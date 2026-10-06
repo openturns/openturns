@@ -56,6 +56,7 @@
  * SparseExpansion (openturns.experimental)
  * SparseMatrix (openturns.experimental)
  * ExceptionPenalizedEvaluation, ExceptionPenalizedProblem (openturns.experimental)
+ * SparseGaussianProcessFitter, SparseGaussianProcessFitterResult, SparseGaussianProcessRegression (openturns.experimental)
  * SquaredNormalFactory (openturns.experimental)
  * TruncatedDistributionFactory (openturns.experimental)
  * SlicedInverseRegression (openturns.experimental)
@@ -177,6 +178,13 @@
  * KDTree: new method getOrdering() returns a deterministic space-filling ordering of the points
  * Analytic reduced log-likelihood gradient for GaussianProcessFitter
    (the finite-difference gradient is replaced by an exact one)
+ * Analytic ELBO gradient for SparseGaussianProcessFitter
+   (the finite-difference gradient is replaced by an exact one)
+ * Analytic metamodel hessian for SparseGaussianProcessRegression
+   (the finite-difference hessian is replaced by an exact one)
+ * HMAT linear algebra method for SparseGaussianProcessFitter and
+   SparseGaussianProcessRegression (ELBO computation and metamodel evaluation),
+   the ELBO gradient and its optimization remain LAPACK-only
 
 === Documentation ===
  * Theory: add interpolation page
