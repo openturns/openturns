@@ -77,6 +77,8 @@ Quantile simulation (experimental)
     experimental.MonteCarloQuantileSimulation
     experimental.BlockQuantileSimulation
     experimental.ExactTailQuantileSimulation
+    experimental.TwoStageQuantileSimulation
+    experimental.SequentialQuantileSimulation
     experimental.QuantileSimulationResult
     experimental.QuantileSimulationResultImplementation
 
