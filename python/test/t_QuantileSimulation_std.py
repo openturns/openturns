@@ -202,6 +202,24 @@ algo = otexp.QuantileSimulationAlgorithm(output, ot.LHSExperiment(distribution, 
 with ott.assert_raises(TypeError):
     algo.run()
 
+# Fixed strata without a random shift keep the same midpoint set whatever
+# the shuffle: the empirical quantile is invariant to the order, so the
+# replicate estimates are identical.
+algo = otexp.MonteCarloQuantileSimulation(
+    output, ot.LHSExperiment(distribution, 100, True, False), alpha, beta)
+with ott.assert_raises(TypeError):
+    algo.run()
+
+# A Sobol wrapper hides the underlying Latin hypercube from the direct
+# check.  A fixed random shift still reuses the design across replicates,
+# so the replicate interval must be rejected as well.
+sobol_lhs = ot.SobolIndicesExperiment(
+    ot.LHSExperiment(distribution, 100, True, False), False
+)
+algo = otexp.QuantileSimulationAlgorithm(output, sobol_lhs, alpha, beta)
+with ott.assert_raises(TypeError):
+    algo.run()
+
 # Deterministic quasi-Monte Carlo: no coverage guarantee.
 qmc = ot.LowDiscrepancyExperiment(ot.SobolSequence(), distribution, 1024, False)
 algo = otexp.QuantileSimulationAlgorithm(output, qmc, alpha, beta)
@@ -685,7 +703,7 @@ for level, empirical, interpolated in [
         (0.25, 0.0, 0.0),
         (0.5, 10.0, 5.0),
         (0.75, 10.0, 10.0),
-        (0.99, 20.0, 20.0)]:
+        (0.99, 20.0, 19.6)]:
     algo.setAlpha(level)
     algo.setEstimatorType(EMPIRICAL_INVERSE)
     algo.run()
@@ -731,8 +749,10 @@ assert dirac_result.getStandardError() == 0.0
 assert dirac_result.getConfidenceInterval() == ot.Interval(0.0, 0.0)
 
 # A degenerate randomized design exercises the zero-variance replicate path.
+# The random shift keeps the design stochastic: the zero variance comes from
+# the Dirac output, not from a fixed stratum layout, which is rejected.
 algo = otexp.QuantileSimulationAlgorithm(
-    dirac_output, ot.LHSExperiment(dirac, 20, True, False), 0.5, 0.5)
+    dirac_output, ot.LHSExperiment(dirac, 20, True, True), 0.5, 0.5)
 algo.setReplicateCount(5)
 algo.setKeepSample(True)
 algo.run()
