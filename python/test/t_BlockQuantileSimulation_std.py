@@ -255,6 +255,38 @@ interval = result.getConfidenceInterval()
 assert interval.getLowerBound()[0] <= result.getQuantileEstimate()
 assert result.getQuantileEstimate() <= interval.getUpperBound()[0]
 
+# The percentile bootstrap resamples the block quantiles: two blocks give a
+# resampled distribution that is too coarse for the coverage label, so the
+# interval is reported without coverage and stays a diagnostic.
+algo = otexp.BlockQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(400)
+algo.setBlockLength(200)
+algo.setBootstrapSize(200)
+algo.run()
+result = algo.getResult()
+assert result.getBlockCount() == 2
+assert result.getCoverageType() == COVERAGE_NONE
+interval = result.getConfidenceInterval()
+assert interval.getLowerBound()[0] <= result.getQuantileEstimate()
+assert result.getQuantileEstimate() <= interval.getUpperBound()[0]
+
+# The bootstrap also needs enough resamples: 50 is below the floor even with
+# 20 blocks, while 100 supports the label.
+algo = otexp.BlockQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(800)
+algo.setBlockLength(40)
+algo.setBootstrapSize(50)
+algo.run()
+result = algo.getResult()
+assert result.getBlockCount() == 20
+assert result.getCoverageType() == COVERAGE_NONE
+
+algo.setBootstrapSize(100)
+algo.run()
+result = algo.getResult()
+assert result.getBlockCount() == 20
+assert result.getCoverageType() == COVERAGE_ASYMPTOTIC
+
 # ---------------------------------------------------------------------
 # 7. Reproducibility
 # ---------------------------------------------------------------------
@@ -646,5 +678,16 @@ try:
         algo.run()
 finally:
     ot.ResourceMap.SetAsUnsignedInteger(block_count_key, saved_block_count)
+
+# ---------------------------------------------------------------------
+# A known discrete output distribution cannot claim asymptotic coverage.
+# ---------------------------------------------------------------------
+ot.RandomGenerator.SetSeed(20260120)
+discrete_output = ot.RandomVector(ot.Bernoulli(0.5))
+algo = otexp.BlockQuantileSimulation(discrete_output, 0.5, 0.9)
+algo.setSampleSize(3000)
+algo.setBlockLengthPolicy(ASYMPTOTIC)
+algo.run()
+assert algo.getResult().getCoverageType() == COVERAGE_NONE
 
 print("OK")

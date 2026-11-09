@@ -24,9 +24,12 @@ smallest asymptotic variance; the median is robust when the block
 quantiles are heavy-tailed; the trimmed mean is a compromise controlled
 by :meth:`setTrimmingFraction`.  The default confidence interval is the
 Student interval on the block quantiles, and a percentile bootstrap
-interval is available through :meth:`setBootstrapSize`.  The
-combination formulas, the bias-variance trade-off, the block-length
-policies and the confidence intervals are presented in
+interval is available through :meth:`setBootstrapSize`.  The bootstrap
+interval carries the asymptotic coverage label only when the design has
+at least 20 blocks and the bootstrap size is at least 100; below these
+floors the result is reported without coverage and the interval remains
+a diagnostic.  The combination formulas, the bias-variance trade-off,
+the block-length policies and the confidence intervals are presented in
 :any:`quantile_theory_block`.
 
 The statistical block length :math:`b` is selected by
@@ -51,9 +54,11 @@ The statistical block length :math:`b` is selected by
   ``BIAS_TARGET``.
 
 The block length :math:`b` is a statistical parameter.  It is distinct
-from the inherited evaluation block size: ``setBlockSize(1000)``
-evaluates 1000 points per progress step, while ``setBlockLength(100000)``
-computes one block quantile from 100000 points.
+from the inherited evaluation block size: ``setBlockLength(100000)``
+computes one block quantile from 100000 points, and the whole block is
+evaluated in one call.  The inherited ``setBlockSize()`` does not split
+the statistical block into smaller evaluation batches; it is only
+reported in the result.
 
 Parameters
 ----------
@@ -83,7 +88,13 @@ rejected because their blocks would not be identically distributed.
 The coverage label is ``COVERAGE_ASYMPTOTIC`` when the block length
 dominates :math:`\sqrt N`, and ``COVERAGE_NONE`` otherwise.  The
 ``SQRT_N`` policy always reports ``COVERAGE_NONE`` because its bias and
-standard error are of the same order.
+standard error are of the same order.  The asymptotic label assumes a
+smooth output distribution with a positive density at the quantile.
+For a discrete or atomic output the block quantiles need not converge
+to the quantile, so the label is not a coverage guarantee.  The label is
+selected from the block-length policy.  A known discrete output
+distribution is reported with ``COVERAGE_NONE``; a general atomic output
+cannot be detected from a finite sample.
 
 The block sample contains :math:`Bb` evaluations, reported as the
 effective sample size.  The reported sample size also counts the pilot
@@ -214,7 +225,7 @@ R"RAW(Accessor to the sample size.
 Returns
 -------
 sampleSize : int
-    Requested total number of model evaluations.
+    Requested block-sample size.
 )RAW"
 
 // ---------------------------------------------------------------------
@@ -225,11 +236,11 @@ R"RAW(Accessor to the sample size.
 Parameters
 ----------
 sampleSize : int
-    Requested total number of model evaluations.  The block sample
-    contains the largest multiple of the block length that does not
-    exceed this value.  The ``BIAS_TARGET`` and ``ADAPTIVE`` policies
-    evaluate additional pilot points, which the result sample size
-    includes.
+    Requested block-sample size.  The block sample contains the largest
+    multiple of the block length that does not exceed this value.  The
+    ``BIAS_TARGET`` and ``ADAPTIVE`` policies draw an additional pilot
+    sample, so the total number of model evaluations reported by the
+    result can exceed this value.
 )RAW"
 
 // ---------------------------------------------------------------------
