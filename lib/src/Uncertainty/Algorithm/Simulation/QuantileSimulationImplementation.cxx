@@ -24,6 +24,9 @@
 #include "openturns/QuantileSimulationImplementation.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Uniform.hxx"
+#include "openturns/Distribution.hxx"
+#include "openturns/TensorProductExperiment.hxx"
+#include "openturns/BlockIndependentDistribution.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -64,6 +67,70 @@ String coverageDescription(const QuantileSimulationResultImplementation::Coverag
       break;
   }
   return "unknown";
+}
+
+/**
+ * Check that a tensor product experiment samples the input distribution.
+ *
+ * A tensor product experiment samples the product of its marginal designs.
+ * Its reported distribution is a BlockIndependentDistribution wrapper, so a
+ * structural comparison with the input distribution fails whenever the input
+ * is not itself a BlockIndependentDistribution, even when the laws agree.
+ * The check therefore decomposes the wrapper: the dimensions must match, the
+ * input marginal over every block must equal the corresponding marginal
+ * design, and the input must be independent across the blocks.  The last
+ * condition rejects a dependent target whose marginals coincide with the
+ * designs, such as a correlated normal sampled by a tensor of independent
+ * normal designs.
+ */
+Bool tensorProductSamplesDistribution(const TensorProductExperiment & experiment,
+                                      const Distribution & inputDistribution)
+{
+  const TensorProductExperiment::WeightedExperimentCollection collection(
+      experiment.getWeightedExperimentCollection());
+  const UnsignedInteger numberOfBlocks = collection.getSize();
+  if (numberOfBlocks == 0)
+    return false;
+  UnsignedInteger dimension = 0;
+  Indices blockSizes(numberOfBlocks);
+  for (UnsignedInteger blockIndex = 0; blockIndex < numberOfBlocks; ++blockIndex)
+  {
+    blockSizes[blockIndex] = collection[blockIndex].getDistribution().getDimension();
+    dimension += blockSizes[blockIndex];
+  }
+  if (dimension != inputDistribution.getDimension())
+    return false;
+  // Marginal compatibility, block by block.
+  Indices blockIndices;
+  UnsignedInteger firstIndex = 0;
+  for (UnsignedInteger blockIndex = 0; blockIndex < numberOfBlocks; ++blockIndex)
+  {
+    blockIndices = Indices(blockSizes[blockIndex]);
+    for (UnsignedInteger localIndex = 0; localIndex < blockSizes[blockIndex]; ++localIndex)
+      blockIndices[localIndex] = firstIndex + localIndex;
+    if (!(inputDistribution.getMarginal(blockIndices) == collection[blockIndex].getDistribution()))
+      return false;
+    firstIndex += blockSizes[blockIndex];
+  }
+  // A single block spans the whole distribution: the marginal check above
+  // already compares the complete law.  When the input is fully independent,
+  // matching block marginals imply that the laws agree.  Otherwise the input
+  // must itself be block independent over the same blocks.
+  if (numberOfBlocks == 1)
+    return true;
+  if (inputDistribution.hasIndependentCopula())
+    return true;
+  const BlockIndependentDistribution * inputBlocks =
+      dynamic_cast<const BlockIndependentDistribution *>(inputDistribution.getImplementation().get());
+  if (inputBlocks == nullptr)
+    return false;
+  const BlockIndependentDistribution::DistributionCollection inputCollection(inputBlocks->getDistributionCollection());
+  if (inputCollection.getSize() != numberOfBlocks)
+    return false;
+  for (UnsignedInteger blockIndex = 0; blockIndex < numberOfBlocks; ++blockIndex)
+    if (!(inputCollection[blockIndex] == collection[blockIndex].getDistribution()))
+      return false;
+  return true;
 }
 }
 
@@ -237,6 +304,71 @@ void QuantileSimulationImplementation::checkInputs() const
         << "The confidence level must be in (0, 1), but beta = " << beta_;
   if (sampleSize_ == 0)
     throw InvalidArgumentException(HERE) << "The sample size must be set before running the algorithm";
+}
+
+/* Check the experiment against the output input distribution */
+UnsignedInteger QuantileSimulationImplementation::checkExperiment(const WeightedExperiment & experiment) const
+{
+  UnsignedInteger inputDimension = 0;
+  try
+  {
+    inputDimension = output_.isComposite()
+                     ? output_.getAntecedent().getDimension()
+                     : output_.getDimension();
+  }
+  catch (const Exception &)
+  {
+    throw InvalidArgumentException(HERE) << "The input dimension of the output random vector cannot be retrieved";
+  }
+  if (experiment.getDistribution().getDimension() != inputDimension)
+    throw InvalidArgumentException(HERE)
+        << "The experiment distribution dimension (" << experiment.getDistribution().getDimension()
+        << ") does not match the input dimension (" << inputDimension << ")";
+  // A stochastic experiment must sample from the input distribution of the
+  // output.  Otherwise the estimate describes the experiment distribution
+  // and the coverage label would be meaningless.  Fixed designs are
+  // diagnostic and may carry arbitrary supplied values.
+  // TensorProductExperiment reports a BlockIndependentDistribution wrapper,
+  // so it is validated block by block instead of structurally.
+  if (experiment.isRandom())
+  {
+    Distribution inputDistribution;
+    Bool hasInputDistribution = true;
+    try
+    {
+      inputDistribution = output_.isComposite()
+                          ? output_.getAntecedent().getDistribution()
+                          : output_.getDistribution();
+    }
+    catch (const Exception &)
+    {
+      hasInputDistribution = false;
+    }
+    if (hasInputDistribution)
+    {
+      Bool sameDistribution = true;
+      const TensorProductExperiment * tensorExperiment =
+          dynamic_cast<const TensorProductExperiment *>(experiment.getImplementation().get());
+      if (tensorExperiment != nullptr)
+        sameDistribution = tensorProductSamplesDistribution(*tensorExperiment, inputDistribution);
+      else
+      {
+        try
+        {
+          sameDistribution = (experiment.getDistribution() == inputDistribution);
+        }
+        catch (const Exception &)
+        {
+          // Some distributions do not implement structural equality:
+          // keep the dimension check as the fallback.
+        }
+      }
+      if (!sameDistribution)
+        throw InvalidArgumentException(HERE)
+            << "The experiment distribution does not match the input distribution of the output random vector";
+    }
+  }
+  return inputDimension;
 }
 
 /* Check the required coverage against the achieved coverage */
