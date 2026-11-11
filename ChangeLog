@@ -64,7 +64,7 @@
  * PushForwardDistribution (openturns.experimental)
  * PushForwardOverMesh (openturns.experimental)
  * QuadraticProgrammingProblem (openturns.experimental)
- * QuantileSimulation, QuantileSimulationAlgorithm, QuantileSimulationImplementation, QuantileSimulationResult, QuantileSimulationResultImplementation (openturns.experimental)
+ * QuantileSimulation, MonteCarloQuantileSimulation, QuantileSimulationImplementation, QuantileSimulationResult, QuantileSimulationResultImplementation (openturns.experimental)
  * RatioDistribution (openturns.experimental)
  * UniVariateDistributionPolynomialFactory
  * UniformOverMeshFactory (openturns.experimental)
