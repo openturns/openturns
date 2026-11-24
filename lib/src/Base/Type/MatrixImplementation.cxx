@@ -1327,6 +1327,23 @@ Bool MatrixImplementation::computeLargestEigenValueModuleSym(Scalar & maximumMod
   Scalar nextEigenValue = nextEigenVector.norm();
   if (!std::isfinite(nextEigenValue))
     throw InvalidArgumentException(HERE) << "Cannot compute eigen value due to nan/inf values";
+  if (!(nextEigenValue > 0.0) && (dimension > 0))
+  {
+    // The starting vector lies in the nullspace: a single power iteration
+    // cannot cover all invariant subspaces (eg block-diagonal matrices where
+    // the first nonzero basis product misses the dominant block), fall back
+    // to the full symmetric eigensolver (eigenvalues are ascending, the zero
+    // matrix gives a zero module)
+    const Point eigenValues(computeEigenValuesSym());
+    maximumModule = std::max(std::abs(eigenValues[0]), std::abs(eigenValues[dimension - 1]));
+    return true;
+  }
+  if (!(nextEigenValue > 0.0))
+  {
+    // Empty matrix
+    maximumModule = 0.0;
+    return true;
+  }
   maximumModule = nextEigenValue / std::sqrt(1.0 * dimension);
   Bool found = false;
   Scalar precision = 0.0;
@@ -1528,6 +1545,7 @@ MatrixImplementation MatrixImplementation::computeRegularizedCholesky() const
         const Bool found = computeLargestEigenValueModuleSym(maxEV);
         if (!found) throw InternalException(HERE) << "In MatrixImplementation::computeRegularizedCholesky, could not find largest eigenvalue module up to the desired precision";
         LOGDEBUG(OSS() << "maxEV=" << maxEV);
+        if (!(maxEV > 0.0)) throw InvalidArgumentException(HERE) << "In MatrixImplementation::computeRegularizedCholesky, cannot relatively regularize a matrix with zero spectral scale";
         scaling *= maxEV;
       }
       cumulatedScaling += scaling ;
