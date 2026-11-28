@@ -27,8 +27,8 @@ far. The four built-in implementations are:
 - :class:`~openturns.experimental.WatsonBarnesCriterion`, the predicted value
   completed by the expected improvement.
 
-A criterion defined in Python is illustrated in the companion example
-:ref:`plot_python_ego_criterion`.
+A criterion defined in Python is illustrated in the companion example of the
+same directory, `plot_python_ego_criterion.py`.
 """
 
 # %%
