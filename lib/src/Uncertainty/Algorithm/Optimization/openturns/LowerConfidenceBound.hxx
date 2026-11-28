@@ -37,14 +37,17 @@ BEGIN_NAMESPACE_OPENTURNS
  *
  * where k is the conservative factor relative to the standard deviation.
  * Because the algorithm always maximizes the objective returned by
- * buildObjective(), a minimization uses -m(x) + k * s(x), and a maximization
- * mirrors it into m(x) + k * s(x), so the value recorded for the criterion is
- * the negated confidence bound, not an improvement.
+ * buildObjective(), the orientation of the problem changes what is recorded:
+ * a minimization records the negated lower confidence bound, -m(x) + k * s(x),
+ * while a maximization records the upper confidence bound m(x) + k * s(x) of
+ * its mirror problem, without negation. In both cases getCriterionValues() is
+ * the maximum of the objective the algorithm maximized, not an improvement
+ * margin over the best value observed so far.
  *
  * The criterion is the confidence-bound infill rule of
- * Cox, Dennis D., and Susan John. "A statistical method for global
- * optimization." [Proceedings] 1992 IEEE International Conference on Systems,
- * Man, and Cybernetics. IEEE, 1992.
+ * D. D. Cox and S. John, "A statistical method for global optimization", 1992
+ * IEEE International Conference on Systems, Man, and Cybernetics, pp.
+ * 1241-1246.
  *
  * Algorithmic difficulties:
  *

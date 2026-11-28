@@ -123,8 +123,7 @@ protected:
 
 /* Default constructor */
 LowerConfidenceBound::LowerConfidenceBound()
-  : EfficientGlobalOptimizationCriterionImplementation()
-  , conservativeFactor_(ResourceMap::GetAsScalar("LowerConfidenceBound-DefaultConservativeFactor"))
+  : LowerConfidenceBound(ResourceMap::GetAsScalar("LowerConfidenceBound-DefaultConservativeFactor"))
 {
   // Nothing to do
 }

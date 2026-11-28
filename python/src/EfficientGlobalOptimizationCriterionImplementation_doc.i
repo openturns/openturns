@@ -21,8 +21,11 @@ state into the criterion with :meth:`setGaussianProcessRegression`,
 iteration it is serving.
 
 The objective returned by :meth:`buildObjective` is always *maximized*, whatever
-the direction of the problem: a criterion built for a minimization returns the
-opposite of its quantity of interest.
+the direction of the problem: each criterion must orient its own objective so
+that larger values are better. A quantity that is naturally minimized, such as
+a lower confidence bound, is therefore negated for a minimization; a quantity
+that is already an improvement, such as the expected improvement, is returned
+as is and must not be negated.
 
 Subclass :class:`~openturns.experimental.PythonEfficientGlobalOptimizationCriterion`
 to define a criterion in Python.

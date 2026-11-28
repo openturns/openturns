@@ -128,8 +128,7 @@ protected:
 
 /* Default constructor */
 ExpectedImprovement::ExpectedImprovement()
-  : EfficientGlobalOptimizationCriterionImplementation()
-  , aeiTradeoff_(ResourceMap::GetAsScalar("EfficientGlobalOptimization-DefaultAEITradeoff"))
+  : ExpectedImprovement(ResourceMap::GetAsScalar("EfficientGlobalOptimization-DefaultAEITradeoff"))
 {
   // Nothing to do
 }

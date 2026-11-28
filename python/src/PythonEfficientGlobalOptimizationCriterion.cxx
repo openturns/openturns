@@ -124,6 +124,11 @@ Function PythonEfficientGlobalOptimizationCriterion::buildObjective() const
 /* Convergence test on the criterion value, forwarded to Python */
 Bool PythonEfficientGlobalOptimizationCriterion::checkConvergence(const Scalar criterionValue) const
 {
+  // A plain object may implement buildObjective() only: the absence of a
+  // checkConvergence() hook means "never stop", matching the default of the
+  // C++ base class, rather than an error raised in the middle of the loop.
+  if (!PyObject_HasAttrString(pyObj_, const_cast<char *>("checkConvergence")))
+    return false;
   ScopedPyObjectPointer methodName(convert<String, _PyString_>("checkConvergence"));
   ScopedPyObjectPointer argument(convert<Scalar, _PyFloat_>(criterionValue));
   ScopedPyObjectPointer callResult(PyObject_CallMethodObjArgs(pyObj_, methodName.get(), argument.get(), nullptr));
