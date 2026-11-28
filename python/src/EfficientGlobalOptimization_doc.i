@@ -316,10 +316,13 @@ criterion : :class:`~openturns.experimental.EfficientGlobalOptimizationCriterion
 
 Notes
 -----
-The returned handle shares its implementation with the algorithm: changing one
-of its parameters changes the criterion the algorithm uses. This is how
-:func:`setAEITradeoff` and :func:`setNoiseFunction` reach the default
-criterion.)RAW"
+The returned handle is independent of the criterion the algorithm uses: the
+algorithm keeps a private copy, and the criterion setters copy-on-write, so
+changing one parameter of the returned handle does not change the criterion
+the algorithm maximizes. To apply a change, set the parameter on the handle
+and pass it back to :func:`setCriterion`. The algorithm's own setters,
+:func:`setAEITradeoff` and :func:`setNoiseFunction`, do update the criterion
+it uses.)RAW"
 
 // ---------------------------------------------------------------------
 

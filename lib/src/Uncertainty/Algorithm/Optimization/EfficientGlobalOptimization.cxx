@@ -96,7 +96,13 @@ void EfficientGlobalOptimization::run()
     result.store(inputSample[index], outputSample[index], 0.0, 0.0, 0.0, 0.0);
   Point optimalPoint(result.getOptimalPoint());
   Point optimalValue(result.getOptimalValue());
-  result = OptimizationResult(getProblem()); // reset to clear history
+  // reset to clear the enrichment history, but keep the best of the initial
+  // design as the incumbent: it is handed to the criterion at each iteration
+  // and reported as the optimum, so a criterion never sees a best value worse
+  // than one already measured in the design of experiments
+  result = OptimizationResult(getProblem());
+  result.setOptimalPoint(optimalPoint);
+  result.setOptimalValue(optimalValue);
   LOGINFO(OSS() << "Initial best x=" << optimalPoint << " f(x)=" << optimalValue);
 
   // compute minimum distance between design points to assess the correlation lengths of the metamodel

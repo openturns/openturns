@@ -36,12 +36,22 @@ BEGIN_NAMESPACE_OPENTURNS
  * observed so far, and the criterion is the usual expected improvement of the
  * Gaussian process over that value.
  *
- * With a noise function, the true best value is unknown, so the reference level
- * is a quantile of the conditional prediction over the current design,
+ * With a noise function, the true best value is unknown, so the reference
+ * level is a quantile of the conditional prediction over the current design,
  * min or max of m(x_i) + c * s(x_i) according to the direction of the problem,
- * c being the AEI tradeoff. The expected improvement is then scaled by the
- * fraction of the predictive variance that is not noise, which is the augmented
- * expected improvement (AEI) of Huang et al. (2006).
+ * c being the AEI tradeoff. The expected improvement is then multiplied by
+ *
+ *   1 - sqrt(noiseVariance) / sqrt(noiseVariance + predictiveVariance)
+ *
+ * this augmented expected improvement (AEI) attenuation, a ratio of standard
+ * deviations, not the fraction of the predictive variance that is not noise.
+ * The AEI is defined in D. Huang, T. T. Allen, W. I. Notz and N. Zeng, "Global
+ * Optimization of Stochastic Black-Box Systems via Sequential Kriging
+ * Meta-Models", Journal of Global Optimization, 34(3), pp. 441-466, 2006,
+ * https://doi.org/10.1007/s10898-005-2454-3, with an erratum in the same
+ * journal, 54(2), p. 431, 2012, https://doi.org/10.1007/s10898-011-9821-z; the
+ * erratum is not consulted here, so the implemented form is the one above and
+ * its agreement with the corrected paper is not verified.
  */
 class OT_API ExpectedImprovement
   : public EfficientGlobalOptimizationCriterionImplementation

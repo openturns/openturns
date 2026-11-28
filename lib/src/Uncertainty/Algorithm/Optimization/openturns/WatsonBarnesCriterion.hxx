@@ -46,14 +46,15 @@ BEGIN_NAMESPACE_OPENTURNS
  * maximization. The algorithm always maximizes the objective, so the
  * exploitation term is the opposite of the conditional mean in a minimization.
  *
- * The criterion is the second infill rule of:
- * Watson, Alan G., and Randal J. Barnes. "Infill sampling criteria to locate
- * extremes." (1995).
+ * The criterion is the second infill rule of
+ * Alan G. Watson and Randal J. Barnes, "Infill sampling criteria to locate
+ * extremes", Mathematical Geology, 27(5), pp. 589-608, 1995,
+ * https://doi.org/10.1007/bf02093902.
  *
- * Expected improvement definition, the term WB2 adds to the predicted value:
- * Jones, Donald R., Matthias Schonlau, William J. Welch. "Efficient global
- * optimization of expensive black-box functions." Journal of Global
- * Optimization, 13(4), pages 455-492, 1998.
+ * The expected improvement added to the predicted value is defined in
+ * Donald R. Jones, Matthias Schonlau and William J. Welch, "Efficient global
+ * optimization of expensive black-box functions", Journal of Global
+ * Optimization, 13(4), pp. 455-492, 1998.
  *
  * Algorithmic difficulty: the two terms of WB2 are summed with a fixed weight
  * of one. Both carry the scale of the objective, and their magnitudes are not
