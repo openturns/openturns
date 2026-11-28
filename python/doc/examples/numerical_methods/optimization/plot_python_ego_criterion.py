@@ -15,10 +15,9 @@ iteration:
 - which scalar function must the inner solver maximize?
 - does the criterion value reached at the new point end the enrichment?
 
-The built-in criteria are illustrated in the companion example
-:ref:`plot_ego_infill_criteria`. They are exposed to Python as classes
-implementing the same interface; a criterion defined in Python is wrapped in a
-The criterion defined in Python is wrapped in a
+The built-in criteria are illustrated in the companion example of the same
+directory, `plot_ego_infill_criteria.py`. A criterion defined in Python is
+wrapped in a
 :class:`~openturns.experimental.EfficientGlobalOptimizationCriterion` handle,
 so the algorithm does not care whether the objective comes from C++ or from
 Python.
