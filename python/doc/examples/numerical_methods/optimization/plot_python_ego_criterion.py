@@ -15,13 +15,13 @@ iteration:
 - which scalar function must the inner solver maximize?
 - does the criterion value reached at the new point end the enrichment?
 
-The built-in criterion is the expected improvement,
-:class:`~openturns.experimental.ExpectedImprovement`, which balances the
-predicted value and the predictive deviation. The custom criterion implemented
-here is a *lower confidence bound improvement*: it targets an optimistic
-estimate of the objective, the predicted value lowered by a multiple of the
-predictive deviation, and rewards the points where that estimate beats the best
-value observed so far.
+The built-in criteria are illustrated in the companion example
+:ref:`plot_ego_infill_criteria`. They are exposed to Python as classes
+implementing the same interface; a criterion defined in Python is wrapped in a
+The criterion defined in Python is wrapped in a
+:class:`~openturns.experimental.EfficientGlobalOptimizationCriterion` handle,
+so the algorithm does not care whether the objective comes from C++ or from
+Python.
 """
 
 # %%
@@ -56,7 +56,9 @@ inputSample = experiment.generate()
 outputSample = model(inputSample)
 covarianceModel = ot.SquaredExponential([0.5], [1.0])
 basis = ot.ConstantBasisFactory(dimension).build()
-fitter = ot.GaussianProcessFitter(inputSample, outputSample, covarianceModel, basis)
+fitter = ot.GaussianProcessFitter(
+    inputSample, outputSample, covarianceModel, basis
+)
 fitter.run()
 gpr = ot.GaussianProcessRegression(fitter.getResult())
 gpr.run()
@@ -65,11 +67,12 @@ gpr.run()
 # The custom criterion
 # --------------------
 #
-# Subclassing :class:`~openturns.experimental.PythonEfficientGlobalOptimizationCriterion`
+# Subclassing
+# :class:`~openturns.experimental.PythonEfficientGlobalOptimizationCriterion`
 # requires one method, `buildObjective`. The current state of the loop is
-# available through the accessors of the base class: the Gaussian process of the
-# current iteration, the current design, the best value observed so far, the
-# direction of the problem and the noise function.
+# available through the accessors of the base class: the Gaussian process of
+# the current iteration, the current design, the best value observed so far,
+# the direction of the problem and the noise function.
 #
 # The algorithm always maximizes the objective returned by the criterion, while
 # the problem is stated as a minimization, so the objective below is an
@@ -80,7 +83,9 @@ gpr.run()
 # %%
 
 
-class LowerConfidenceBoundCriterion(otexp.PythonEfficientGlobalOptimizationCriterion):
+class LowerConfidenceBoundCriterion(
+    otexp.PythonEfficientGlobalOptimizationCriterion
+):
     def __init__(self, exploration=2.0, tolerance=1e-3):
         super().__init__()
         self.exploration = float(exploration)
@@ -91,8 +96,9 @@ class LowerConfidenceBoundCriterion(otexp.PythonEfficientGlobalOptimizationCrite
             self.getGaussianProcessRegression()
         )
         best = self.getOptimalValue()
-        # +1 in a minimization, -1 in a maximization: the formula below works in
-        # the "smaller is better" scale, whatever the direction of the problem
+        # +1 in a minimization, -1 in a maximization: the formula below
+        # works in the "smaller is better" scale, whatever the direction of
+        # the problem
         direction = 1.0 if self.getMinimization() else -1.0
         exploration = self.exploration
 
@@ -105,51 +111,70 @@ class LowerConfidenceBoundCriterion(otexp.PythonEfficientGlobalOptimizationCrite
         return ot.PythonFunction(1, 1, lowerConfidenceBoundImprovement)
 
     def checkConvergence(self, criterionValue):
-        # the objective is nonnegative: a negligible maximum ends the enrichment
+        # the objective is nonnegative: a negligible maximum ends the loop
         return criterionValue < self.tolerance
 
 
 # %%
 # The criterion is handed to the algorithm through its handle::
 
-# %%
 algo = otexp.EfficientGlobalOptimization(problem, gpr.getResult())
-algo.setMaximumCallsNumber(10)
-algo.setCriterion(
-    otexp.EfficientGlobalOptimizationCriterion(LowerConfidenceBoundCriterion())
+criterion = otexp.EfficientGlobalOptimizationCriterion(
+    LowerConfidenceBoundCriterion()
 )
+algo.setCriterion(criterion)
+algo.setMaximumCallsNumber(6)
+# The inner optimization of the criterion objective is the expensive part of
+# the loop, so its multi-start budget is reduced here to keep the example fast;
+# it is not a recommendation for a real run.
+algo.setMultiStartExperimentSize(30)
+algo.setMultiStartNumber(5)
 
 # %%
-# The enrichment stops as soon as the criterion declares convergence, which
-# `getHasConverged` reports, and the value of the criterion at each iteration is
-# available:
+# The enrichment stops either at the call budget, or as soon as the criterion
+# declares convergence, reported by `getHasConverged`:
 
-# %%
 algo.run()
 result = algo.getResult()
-algo.getHasConverged()
+print("has converged:", algo.getHasConverged())
+print("best x=%s f=%s" % (result.getOptimalPoint(), result.getOptimalValue()))
 
 # %%
+# The value of the criterion at each iteration is available with
+# :meth:`~openturns.experimental.EfficientGlobalOptimization.getCriterionValues`:
+
 algo.getCriterionValues()
 
 # %%
-result.getOptimalPoint()
+# The design really followed the custom criterion: compare the points it added
+# with the ones the default expected improvement would have selected on the
+# same initial design.
 
 # %%
-# The design really followed the custom criterion: the points it added are the
-# ones that the lower confidence bound selected, not the ones the expected
-# improvement would have selected.
+reference = otexp.EfficientGlobalOptimization(problem, gpr.getResult())
+reference.setCriterion(otexp.ExpectedImprovement())
+reference.setMaximumCallsNumber(6)
+reference.setMultiStartExperimentSize(30)
+reference.setMultiStartNumber(5)
+reference.run()
 
-# %%
+# The result sample holds the points added by the enrichment, the initial
+# design is not part of it
 inputHistory = result.getInputSample()
+referenceHistory = reference.getResult().getInputSample()
 graph = model.draw([0.0], [2.0], [200])
-graph.setTitle("Lower confidence bound enrichment")
-# the cloud carries the abscissa and the observed value as two columns
+graph.setTitle("Custom enrichment criterion versus expected improvement")
 cloud = ot.Cloud(inputSample, model(inputSample), "initial design")
 cloud.setPointStyle("bullet")
 cloud.setColor("black")
 graph.add(cloud)
-cloud = ot.Cloud(inputHistory, model(inputHistory), "added points")
+cloud = ot.Cloud(
+    referenceHistory, model(referenceHistory), "expected improvement"
+)
+cloud.setPointStyle("circle")
+cloud.setColor("steelblue")
+graph.add(cloud)
+cloud = ot.Cloud(inputHistory, model(inputHistory), "custom criterion")
 cloud.setPointStyle("diamond")
 cloud.setColor("forestgreen")
 graph.add(cloud)
