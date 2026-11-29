@@ -276,6 +276,7 @@ Bool SCIPProblemCore::checkTermination()
 
 Bool SCIPProblemCore::evaluateObjective(const Point & x, Scalar & value)
 {
+  objectiveEvaluationFailed_ = false;
   try
   {
     const Point y(problem_.getObjective()(x));
@@ -285,9 +286,15 @@ Bool SCIPProblemCore::evaluateObjective(const Point & x, Scalar & value)
   }
   catch (const std::exception & exc)
   {
+    objectiveEvaluationFailed_ = true;
     return evaluationFailed(x, exc.what());
   }
   return checkTermination();
+}
+
+Bool SCIPProblemCore::hasObjectiveEvaluationFailed() const
+{
+  return objectiveEvaluationFailed_;
 }
 
 Bool SCIPProblemCore::evaluateEqualityConstraint(const Point & x, Point & values)
