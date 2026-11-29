@@ -92,8 +92,16 @@ public:
   Matrix getLinearConstraintCoefficients() const;
   Interval getLinearConstraintBounds() const;
 
-  /** Evaluation with history and budget, return false when the evaluation failed */
+  /**
+   * Objective evaluation with history and budget. Returns false when the value
+   * could not be computed, and also when a cooperative limit was reached right
+   * after a successful evaluation: in the latter case value holds the recorded
+   * value and hasObjectiveEvaluationFailed() is false.
+   */
   Bool evaluateObjective(const Point & x, Scalar & value);
+
+  /** Whether the last evaluateObjective() call failed in the user objective */
+  Bool hasObjectiveEvaluationFailed() const;
   Bool evaluateEqualityConstraint(const Point & x, Point & values);
   Bool evaluateInequalityConstraint(const Point & x, Point & values);
   Bool evaluateConstraintMarginal(const UnsignedInteger marginalIndex,
@@ -174,6 +182,7 @@ private:
 
   // Last evaluation error
   String lastErrorMessage_;
+  Bool objectiveEvaluationFailed_ = false;
 };
 
 END_NAMESPACE_OPENTURNS

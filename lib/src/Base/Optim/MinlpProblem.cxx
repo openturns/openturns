@@ -276,6 +276,7 @@ Bool MinlpProblem::checkTermination()
 
 Bool MinlpProblem::evaluateObjective(const Point & x, Scalar & value)
 {
+  objectiveEvaluationFailed_ = false;
   try
   {
     const Point y(problem_.getObjective()(x));
@@ -285,9 +286,15 @@ Bool MinlpProblem::evaluateObjective(const Point & x, Scalar & value)
   }
   catch (const std::exception & exc)
   {
+    objectiveEvaluationFailed_ = true;
     return evaluationFailed(x, exc.what());
   }
   return checkTermination();
+}
+
+Bool MinlpProblem::hasObjectiveEvaluationFailed() const
+{
+  return objectiveEvaluationFailed_;
 }
 
 Bool MinlpProblem::evaluateEqualityConstraint(const Point & x, Point & values)
