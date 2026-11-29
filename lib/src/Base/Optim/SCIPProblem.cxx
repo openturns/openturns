@@ -368,8 +368,11 @@ void SCIPProblem::createLinearConstraints()
     OT_SCIP_CALL(SCIPcreateConsBasicLinear(scip_, &cons, name.c_str(),
                                            static_cast<int>(rowVariables.size()),
                                            rowVariables.data(), rowCoefficients.data(), lhs, rhs));
-    OT_SCIP_CALL(SCIPaddCons(scip_, cons));
+    // Release the capture before propagating an error: a failed SCIPaddCons()
+    // throws, and the local capture would otherwise be lost.
+    const SCIP_RETCODE addConsRetcode = SCIPaddCons(scip_, cons);
     OT_SCIP_CALL(SCIPreleaseCons(scip_, &cons));
+    OT_SCIP_CALL(addConsRetcode);
   }
 }
 
@@ -404,8 +407,11 @@ void SCIPProblem::createExpressionConstraint(const Function & constraint,
   // reference is released in both cases.
   OT_SCIP_CALL(SCIPreleaseExpr(scip_, &expr));
   OT_SCIP_CALL(createConsRetcode);
-  OT_SCIP_CALL(SCIPaddCons(scip_, cons));
+  // Release the capture before propagating an error: a failed SCIPaddCons()
+  // throws, and the local capture would otherwise be lost.
+  const SCIP_RETCODE addConsRetcode = SCIPaddCons(scip_, cons);
   OT_SCIP_CALL(SCIPreleaseCons(scip_, &cons));
+  OT_SCIP_CALL(addConsRetcode);
 }
 
 /* Nonlinear objective: minimize the auxiliary variable z subject to z = f(x) */
@@ -449,8 +455,11 @@ void SCIPProblem::createExpressionObjective()
                                                                       expr, 0.0, 0.0);
   OT_SCIP_CALL(SCIPreleaseExpr(scip_, &expr));
   OT_SCIP_CALL(createConsRetcode);
-  OT_SCIP_CALL(SCIPaddCons(scip_, cons));
+  // Release the capture before propagating an error: a failed SCIPaddCons()
+  // throws, and the local capture would otherwise be lost.
+  const SCIP_RETCODE addConsRetcode = SCIPaddCons(scip_, cons);
   OT_SCIP_CALL(SCIPreleaseCons(scip_, &cons));
+  OT_SCIP_CALL(addConsRetcode);
 }
 
 /* Inject the starting point as an initial candidate */
