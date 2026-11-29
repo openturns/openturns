@@ -550,25 +550,6 @@ OptimizationResult::Status SCIPProblem::computeStatus(const SCIP_STATUS scipStat
   if (core_.isStopped() || (scipStatus == SCIP_STATUS_USERINTERRUPT) || (scipStatus == SCIP_STATUS_TERMINATE))
     return OptimizationResult::INTERRUPTION;
 
-  // A search limit reached without an incumbent is an exhausted budget, not a
-  // solver failure: report it before requiring an incumbent. The OpenTURNS
-  // status enum has no dedicated iteration/node limit: follow the HiGHS
-  // precedent and report a search limit as MAXIMUMCALLS.
-  switch (scipStatus)
-  {
-    case SCIP_STATUS_NODELIMIT:
-    case SCIP_STATUS_TOTALNODELIMIT:
-    case SCIP_STATUS_STALLNODELIMIT:
-    case SCIP_STATUS_SOLLIMIT:
-    case SCIP_STATUS_BESTSOLLIMIT:
-    // SCIP_STATUS_PRIMALLIMIT was introduced in SCIP 9.1 and SCIP 10 is the
-    // version required by the build, so it is always defined.
-    case SCIP_STATUS_PRIMALLIMIT:
-      return OptimizationResult::MAXIMUMCALLS;
-    default:
-      break;
-  }
-
   // Without an incumbent there is nothing to report
   if (!hasSolution_)
     return OptimizationResult::FAILURE;
@@ -578,6 +559,17 @@ OptimizationResult::Status SCIPProblem::computeStatus(const SCIP_STATUS scipStat
     case SCIP_STATUS_OPTIMAL:
     case SCIP_STATUS_GAPLIMIT:
       return OptimizationResult::SUCCESS;
+    // The OpenTURNS status enum has no dedicated iteration/node limit: follow
+    // the HiGHS precedent and report a search limit as MAXIMUMCALLS.
+    case SCIP_STATUS_NODELIMIT:
+    case SCIP_STATUS_TOTALNODELIMIT:
+    case SCIP_STATUS_STALLNODELIMIT:
+    case SCIP_STATUS_SOLLIMIT:
+    case SCIP_STATUS_BESTSOLLIMIT:
+    // SCIP_STATUS_PRIMALLIMIT was introduced in SCIP 9.1 and SCIP 10 is the
+    // version required by the build, so it is always defined.
+    case SCIP_STATUS_PRIMALLIMIT:
+      return OptimizationResult::MAXIMUMCALLS;
     default:
       return OptimizationResult::FAILURE;
   }
