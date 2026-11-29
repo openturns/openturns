@@ -204,6 +204,13 @@ void SCIPProblem::setParameters()
   if (!core_.isLinear() && !ResourceMap::HasKey("SCIP-misc/usesymmetry"))
     OT_SCIP_CALL(SCIPsetIntParam(scip_, "misc/usesymmetry", 0));
 
+  // SCIPcreate() silenced the plugin initialization: restore SCIP's native
+  // verbosity before forwarding the user options. A plain run stays quiet
+  // because quiet mode is enabled at the end of this method, while debug
+  // logging or a display option produces output. An explicit
+  // SCIP-display/verblevel key still wins, as it is forwarded below.
+  OT_SCIP_CALL(SCIPsetIntParam(scip_, "display/verblevel", SCIP_VERBLEVEL_NORMAL));
+
   const std::vector<String> keys(ResourceMap::GetKeys());
   Bool userVerbosity = false;
   for (const String & key : keys)
