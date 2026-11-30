@@ -695,18 +695,17 @@ SCIP_RETCODE SCIPProblem::evalExpr(::SCIP * /* scip */, SCIP_EXPR * expr, SCIP_R
     Scalar result = 0.0;
     if (objective)
     {
-      // evaluateObjective() also checks the budget once the value is stored in
-      // the history: a negative answer due to a cooperative stop is not an
-      // evaluation failure, the value is valid and checkLimits() will
-      // interrupt the solve cleanly.
-      if (!data->owner->core_.evaluateObjective(x, result)
-          && !data->owner->core_.isCallLimitReached()
-          && !data->owner->core_.isTimeOut()
-          && !data->owner->core_.isStopped())
+      const Bool evaluated = data->owner->core_.evaluateObjective(x, result);
+      // A genuine failure in the user objective is an evaluation error, even
+      // when a cooperative limit is already pending: dropping it would hand
+      // SCIP the initial result as a valid objective value.
+      if (!evaluated && data->owner->core_.hasObjectiveEvaluationFailed())
       {
         data->owner->setEvaluationError(data->owner->core_.getLastErrorMessage());
         return SCIP_ERROR;
       }
+      // A false return with a valid value only signals a cooperative limit:
+      // the recorded value is used and checkLimits() interrupts the solve.
       // children[0] is the auxiliary variable z
       *value = result - SCIPexprGetEvalValue(SCIPexprGetChildren(expr)[0]);
     }
