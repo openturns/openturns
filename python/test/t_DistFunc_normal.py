@@ -142,3 +142,15 @@ p = ot.DistFunc.pNormalND([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], L, 10000)
 p1 = ot.DistFunc.pNormal(1.0) - ot.DistFunc.pNormal(-1.0)
 expected = p1 * p1 * p1
 ott.assert_almost_equal(p, expected, 1e-2)
+
+# A box in the deep right tail, where the CDF rounds to 1: the probability is
+# computed with the survival function, and the reference is a tensor product of
+# Gauss-Legendre rules with 200 nodes per direction
+print("MVN d=2 deep right tail")
+sigma = ot.CovarianceMatrix(2)
+sigma[0, 0] = 1.0
+sigma[1, 0] = 0.5
+sigma[1, 1] = 1.0
+L = sigma.computeCholesky()
+p = ot.DistFunc.pNormalND([9.0, 4.0], [10.0, 5.0], [0.0, 0.0], L, 1048576)
+ott.assert_almost_equal(p, 4.9068041153547847e-20, 1e-5, 0.0)
