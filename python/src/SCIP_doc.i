@@ -33,7 +33,8 @@ The optimization limits are mapped to native SCIP limits whenever possible:
   the ``numerics/feastol`` parameter;
 * :meth:`~openturns.OptimizationAlgorithm.setMaximumCallsNumber` is enforced
   cooperatively: the solve is interrupted as soon as the budget of objective
-  and constraint evaluations is exhausted.
+  evaluations is exhausted. Constraint and derivative evaluations are not
+  counted, so expensive constraint callbacks are not bounded by this limit.
 
 SCIP can be adapted using the numerous parameters described in its
 `online documentation <https://www.scipopt.org/doc/html/parameters.php>`_.
@@ -55,7 +56,7 @@ they are not forwarded to SCIP:
    * - Key
      - Description
    * - ``SCIP-DefaultMaximumCallsNumber`` (``UnsignedInteger``, default: ``1000000``)
-     - Default number of function evaluations.
+     - Default number of objective evaluations.
    * - ``SCIP-DefaultMaximumIterationNumber`` (``UnsignedInteger``, default: ``10000``)
      - Default number of branch-and-bound nodes.
 
