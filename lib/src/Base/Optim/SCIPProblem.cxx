@@ -472,6 +472,21 @@ void SCIPProblem::injectStartingPoint()
   // appears in the evaluation history, even if SCIP rejects it.
   Scalar objectiveValue = 0.0;
   const Bool evaluated = core_.evaluateObjective(startingPoint_, objectiveValue);
+  if (!evaluated)
+  {
+    // A false return means either a genuine failure in the user objective, or a
+    // cooperative limit reached right after a successful evaluation. In the
+    // first case there is no objective value to submit: checking the candidate
+    // would call the nonlinear objective again and abort the solve. In the
+    // second one the value is already recorded in the history and the solve is
+    // about to stop, so checking the candidate would evaluate the objective
+    // once more. Either way the injection is skipped, and the history keeps the
+    // recorded evaluation.
+    LOGINFO(OSS() << (core_.hasObjectiveEvaluationFailed()
+                      ? "SCIP discarded the starting point: its objective could not be evaluated"
+                      : "SCIP skipped the starting point injection: a cooperative limit was reached"));
+    return;
+  }
 
   // SCIPtrySolFree is only available once the problem is transformed. This is
   // idempotent and SCIPsolve() resumes from the transformed stage.
@@ -482,12 +497,11 @@ void SCIPProblem::injectStartingPoint()
   OT_SCIP_CALL(SCIPcreateSol(scip_, &sol, nullptr));
   for (UnsignedInteger i = 0; i < core_.getDimension(); ++ i)
     OT_SCIP_CALL(SCIPsetSolVal(scip_, sol, SCIPvarGetTransVar(variables_[i]), startingPoint_[i]));
-  // The auxiliary variable must always be set: a solution with unset values
-  // is partial and SCIP refuses to check it. When the objective could not be
-  // evaluated, the artificial value makes the point infeasible and SCIP
-  // silently rejects it.
+  // The auxiliary variable must always be set: a solution with unset values is
+  // partial and SCIP refuses to check it. The objective was evaluated above, so
+  // the recorded value is the one of the starting point.
   if (objectiveVariable_ != nullptr)
-    OT_SCIP_CALL(SCIPsetSolVal(scip_, sol, SCIPvarGetTransVar(objectiveVariable_), evaluated ? objectiveValue : 0.0));
+    OT_SCIP_CALL(SCIPsetSolVal(scip_, sol, SCIPvarGetTransVar(objectiveVariable_), objectiveValue));
 
   SCIP_Bool stored = FALSE;
   // An infeasible or out of bounds starting point is silently rejected.
