@@ -29,7 +29,7 @@
 #include "openturns/DistFunc.hxx"
 #include "openturns/SpecFunc.hxx"
 #include "openturns/Exception.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/Student.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -355,7 +355,7 @@ Scalar Student3DRectangularProbability(const Scalar nu,
   const Point upper({b1, b2, b3});
   const Interval interval(Interval(lower, upper).intersect(distribution.getRange()));
   if (interval.isEmpty()) return 0.0;
-  return IteratedQuadrature().integrate(distribution.getPDF(), interval)[0];
+  return NestedQuadrature().integrate(distribution.getPDF(), interval)[0];
 }
 
 END_NAMESPACE_OPENTURNS

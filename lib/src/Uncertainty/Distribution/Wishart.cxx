@@ -263,7 +263,7 @@ Scalar Wishart::computeCDF(const Point & point) const
     return DistFunc::pGamma(0.5 * nu_, 0.5 * point[0] / (cholesky_(0, 0) * cholesky_(0, 0)));
   }
   const Scalar a = ResourceMap::GetAsScalar("Wishart-CDFScaleFactor");
-  return DistributionImplementation::computeCDFUnimodal(point, getMean(), a * getStandardDeviation(), IteratedQuadrature(), std::pow(cdfEpsilon_, dimension_));
+  return DistributionImplementation::computeCDFUnimodal(point, getMean(), a * getStandardDeviation(), NestedQuadrature(), std::pow(cdfEpsilon_, dimension_));
 }
 
 /* Compute the mean of the distribution */

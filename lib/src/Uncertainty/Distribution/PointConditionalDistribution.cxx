@@ -23,7 +23,7 @@
 #include <cmath>
 #include "openturns/Exception.hxx"
 #include "openturns/PointConditionalDistribution.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/ParametricFunction.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/ResourceMap.hxx"

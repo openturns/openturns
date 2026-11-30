@@ -1,6 +1,6 @@
 """
-Estimate a multivariate integral with IteratedQuadrature
-========================================================
+Estimate a multivariate integral with NestedQuadrature
+======================================================
 """
 
 # %%
@@ -15,7 +15,7 @@ Estimate a multivariate integral with IteratedQuadrature
 #    I_f = \int_{a}^{b}\, \int_{l_1(x_0)}^{u_1(x_0)}\, \int_{l_2(x_0, x_1)}^{u_2(x_0,x_1)}\, \int_{l_{d-1}(x_0, \dots, x_{d-2})}^{u_{d-1}(x_0, \dots, x_{d-2})}
 #    \, f(x_0, \dots, x_{d-1})\mathrm{d}{x_{d-1}}\dots\mathrm{d}{x_0}
 #
-# using an iterated quadrature algorithm :class:`~openturns.IteratedQuadrature`, based on the Gauss-Kronrod
+# using an iterated quadrature algorithm :class:`~openturns.NestedQuadrature`, based on the Gauss-Kronrod
 # :class:`~openturns.GaussKronrod` 1d quadrature algorithm.
 
 import openturns as ot
@@ -67,7 +67,7 @@ g.setYTitle("y")
 view = otv.View(g)
 
 # %%
-# We compute the integral using an  :class:`~openturns.IteratedQuadrature`
+# We compute the integral using an  :class:`~openturns.NestedQuadrature`
 # algorithm with
 # the :class:`~openturns.GaussKronrodRule`  *G11K23*, which means that we use
 # on each subinterval:
@@ -81,7 +81,7 @@ maximumSubIntervals = 32
 maximumError = 1e-4
 GKRule = ot.GaussKronrodRule(ot.GaussKronrodRule.G1K3)
 integ_algo = ot.GaussKronrod(maximumSubIntervals, maximumError, GKRule)
-integration_algo = ot.IteratedQuadrature(integ_algo)
+integration_algo = ot.NestedQuadrature(integ_algo)
 
 # %%
 # To get the nodes used to approximate the integral, we need to use a :class:`~openturns.MemoizeFunction`
@@ -263,7 +263,7 @@ integrand_memoized = ot.MemoizeFunction(integrand)
 maximumSubIntervals = 4
 maximumError = 1e-4
 GKRule = ot.GaussKronrodRule(ot.GaussKronrodRule.G7K15)
-integration_algo = ot.IteratedQuadrature(
+integration_algo = ot.NestedQuadrature(
     ot.GaussKronrod(maximumSubIntervals, maximumError, GKRule)
 )
 I_value = integration_algo.integrate(

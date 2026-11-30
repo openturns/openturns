@@ -1000,10 +1000,10 @@ void ResourceMap::loadDefaultConfiguration()
   // FejerExperiment parameters //
   addAsUnsignedInteger("FejerExperiment-DefaultMarginalNodesNumber", 64);
 
-  // IteratedQuadrature parameters //
-  addAsScalar("IteratedQuadrature-MaximumError", 1.0e-7);
-  addAsString("IteratedQuadrature-Rule", "G3K7");
-  addAsUnsignedInteger("IteratedQuadrature-MaximumSubIntervals", 32);
+  // NestedQuadrature parameters //
+  addAsScalar("NestedQuadrature-MaximumError", 1.0e-7);
+  addAsString("NestedQuadrature-Rule", "G3K7");
+  addAsUnsignedInteger("NestedQuadrature-MaximumSubIntervals", 32);
 
   // Fehlberg parameters //
   addAsScalar("Fehlberg-InitialStep", 1.0e-7);

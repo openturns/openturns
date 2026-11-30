@@ -1,4 +1,4 @@
-%feature("docstring") OT::IteratedQuadrature
+%feature("docstring") OT::NestedQuadrature
 R"RAW(Multivariate integration algorithm.
 
 Parameters
@@ -7,8 +7,8 @@ univariateQuadrature : :class:`~openturns.IntegrationAlgorithm`
 
     By default, the integration algorithm is the Gauss-Kronrod
     algorithm (:class:`~openturns.GaussKronrod`)  with the parameters
-    `IteratedQuadrature-MaximumSubIntervals`,
-    `IteratedQuadrature-MaximumError`, `IteratedQuadrature-Rule` in :class:`~openturns.ResourceMap`.
+    `NestedQuadrature-MaximumSubIntervals`,
+    `NestedQuadrature-MaximumError`, `NestedQuadrature-Rule` in :class:`~openturns.ResourceMap`.
 
 Notes
 -----
@@ -52,17 +52,17 @@ Create an iterated quadrature algorithm:
 
 Evaluate the integral with high precision:
 
->>> Iref = ot.IteratedQuadrature(ot.GaussKronrod(100000, 1e-13, ot.GaussKronrodRule(ot.GaussKronrodRule.G11K23))).integrate(f, a, b, l, u)
+>>> Iref = ot.NestedQuadrature(ot.GaussKronrod(100000, 1e-13, ot.GaussKronrodRule(ot.GaussKronrodRule.G11K23))).integrate(f, a, b, l, u)
 
-Evaluate the integral with the default IteratedQuadrature algorithm:
+Evaluate the integral with the default NestedQuadrature algorithm:
 
->>> Idefault = ot.IteratedQuadrature().integrate(f, a, b, l, u)
+>>> Idefault = ot.NestedQuadrature().integrate(f, a, b, l, u)
 >>> relative_error = abs(1.0-Idefault[0]/Iref[0])
 )RAW"
 
 // ---------------------------------------------------------------------
 
-%feature("docstring") OT::IteratedQuadrature::integrate
+%feature("docstring") OT::NestedQuadrature::integrate
 R"RAW(Evaluation of the integral of :math:`f` on a domain.
 
 Available usages:
@@ -88,7 +88,7 @@ value : :class:`~openturns.Point`
     Approximation of the integral.)RAW"
 
 // ---------------------------------------------------------------------
-%feature("docstring") OT::IteratedQuadrature::getAlgorithm
+%feature("docstring") OT::NestedQuadrature::getAlgorithm
 "Accessor to the underlying 1D integration algorithm.
 
 Returns
@@ -97,7 +97,7 @@ algo : :class:`~openturns.IntegrationAlgorithm`
     The 1D integration algorithm used recursively over the dimensions of the integration domain."
 
 // ---------------------------------------------------------------------
-%feature("docstring") OT::IteratedQuadrature::setAlgorithm
+%feature("docstring") OT::NestedQuadrature::setAlgorithm
 "Set the underlying 1D integration algorithm.
 
 Parameters

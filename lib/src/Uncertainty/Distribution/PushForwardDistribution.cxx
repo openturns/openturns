@@ -36,7 +36,7 @@
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/IdentityFunction.hxx"
 #include "openturns/IntervalMesher.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/LeastSquaresEquationsSolver.hxx"
 #include "openturns/LevelSetContinuation.hxx"
 #include "openturns/LinearFunction.hxx"
@@ -1095,14 +1095,14 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
                                requestedError * std::max(densityScale, SpecFunc::ScalarEpsilon),
                                GaussKronrodRule(GaussKronrodRule::G7K15));
   const PushForwardDistributionFunctions::CoAreaIntegrand integrand(origin, kernel, antecedent_, jacobian);
-  IteratedQuadrature::FunctionCollection lowerBounds(fibreDimension - 1);
-  IteratedQuadrature::FunctionCollection upperBounds(fibreDimension - 1);
+  NestedQuadrature::FunctionCollection lowerBounds(fibreDimension - 1);
+  NestedQuadrature::FunctionCollection upperBounds(fibreDimension - 1);
   for (UnsignedInteger level = 1; level < fibreDimension; ++level)
   {
     lowerBounds[level - 1] = Function(new PushForwardDistributionFunctions::CoAreaBoundFunction(systems[level], level, false, feasibilityTolerance, constraintTolerance));
     upperBounds[level - 1] = Function(new PushForwardDistributionFunctions::CoAreaBoundFunction(systems[level], level, true, feasibilityTolerance, constraintTolerance));
   }
-  return IteratedQuadrature(algorithm).integrate(Function(integrand), tMin, tMax, lowerBounds, upperBounds)[0];
+  return NestedQuadrature(algorithm).integrate(Function(integrand), tMin, tMax, lowerBounds, upperBounds)[0];
 }
 
 /* Compute the PDF in the scalar nonlinear co-area case f: R^3 -> R. The
@@ -2464,7 +2464,7 @@ void PushForwardDistribution::computeMean() const
   if (function_.isLinear())
     mean_ = function_(antecedent_.getMean());
   else if (function_.getInputDimension() <= ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-MomentsMaximumDimension"))
-    mean_ = IteratedQuadrature().integrate(Function(antecedent_.getPDF() * function_), searchInterval_);
+    mean_ = NestedQuadrature().integrate(Function(antecedent_.getPDF() * function_), searchInterval_);
   else
   {
     const UnsignedInteger sampleSize = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-SampleSize");
@@ -2513,7 +2513,7 @@ void PushForwardDistribution::computeCovariance() const
     }
     const Function momentsFunction(ComposedFunction(SymbolicFunction(imageVariables, formulas), function_));
     const Function integrand(antecedent_.getPDF() * momentsFunction);
-    const Point covarianceAsPoint(IteratedQuadrature().integrate(integrand, searchInterval_));
+    const Point covarianceAsPoint(NestedQuadrature().integrate(integrand, searchInterval_));
     covariance_ = CovarianceMatrix(outputDimension);
     index = 0;
     for (UnsignedInteger j = 0; j < outputDimension; ++j)

@@ -275,7 +275,7 @@ Scalar InverseWishart::computeCDF(const Point & point) const
       ++index;
     }
 
-  return DistributionImplementation::computeCDFUnimodal(point, location, scale, IteratedQuadrature(), std::pow(cdfEpsilon_, dimension_));
+  return DistributionImplementation::computeCDFUnimodal(point, location, scale, NestedQuadrature(), std::pow(cdfEpsilon_, dimension_));
 }
 
 /* Compute the mean of the distribution */

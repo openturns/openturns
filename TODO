@@ -22,3 +22,4 @@ Remove deprecated LHSExperiment alwaysShuffle/randomShift arguments
 Remove deprecated KernelSmoothing boundaryCorrection argument
 Remove LinearProblem alias in some future version
 Remove QuadraticProblem alias in some future version
+Remove IteratedQuadrature alias in some future version

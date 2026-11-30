@@ -75,7 +75,7 @@
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/FastLegendre.hxx"
 #include "openturns/FilonQuadrature.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/SimplicialCubature.hxx"
 #include "openturns/CubaIntegration.hxx"
 #include "openturns/OptimizationProblem.hxx"
@@ -660,7 +660,7 @@ Scalar DistributionImplementation::getRoughness() const
     // Small dimension
     if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Distribution-SmallDimensionRoughness"))
     {
-      roughness = IteratedQuadrature().integrate(pdfSquaredWrapper, range_)[0];
+      roughness = NestedQuadrature().integrate(pdfSquaredWrapper, range_)[0];
     } // Small dimension
     else
     {
@@ -1363,7 +1363,7 @@ Scalar DistributionImplementation::computeProbabilityContinuous(const Interval &
     }
   }
   else
-    probability = IteratedQuadrature().integrate(getPDF(), reducedInterval)[0];
+    probability = NestedQuadrature().integrate(getPDF(), reducedInterval)[0];
 
   return SpecFunc::Clip01(probability);
 }
@@ -1651,10 +1651,10 @@ Scalar DistributionImplementation::computeEntropy() const
       {
         const JointDistribution joint(Collection<Distribution>(dimension_, Normal()), *this);
         const EntropyKernel entropyKernel(&joint);
-        return IteratedQuadrature().integrate(entropyKernel, joint.getRange())[0] - dimension_ * Normal().computeEntropy();
+        return NestedQuadrature().integrate(entropyKernel, joint.getRange())[0] - dimension_ * Normal().computeEntropy();
       }
       const EntropyKernel entropyKernel(this);
-      return IteratedQuadrature().integrate(entropyKernel, range_)[0];
+      return NestedQuadrature().integrate(entropyKernel, range_)[0];
     } // Low dimension
   } // isContinuous()
   const UnsignedInteger size = ResourceMap::GetAsUnsignedInteger("Distribution-EntropySamplingSize");
@@ -3377,7 +3377,7 @@ void DistributionImplementation::computeCovarianceCopula() const
   // Off-diagonal terms if the copula is not the independent copula
   if (!hasIndependentCopula())
   {
-    const IteratedQuadrature integrator;
+    const NestedQuadrature integrator;
     const Interval unitSquare(Point(2, 0.0), Point(2, 1.0));
     // Performs the integration for each covariance in the strictly lower triangle of the covariance matrix
     // We start with the loop over the coefficients because the most expensive task is to get the 2D marginal copulas
@@ -3425,7 +3425,7 @@ void DistributionImplementation::computeCovarianceContinuous() const
     // Do we use the adaptive quadrature algorithm?
     const Bool useAdaptiveAlgorithm = ResourceMap::GetAsBool("Distribution-UseCovarianceAdaptiveAlgorithm");
     IntegrationAlgorithm integrator;
-    if (useAdaptiveAlgorithm) integrator = IteratedQuadrature(GaussKronrod());
+    if (useAdaptiveAlgorithm) integrator = NestedQuadrature(GaussKronrod());
     else integrator = GaussLegendre(Indices(2, static_cast<UnsignedInteger>(std::ceil(std::sqrt(1.0 * integrationNodesNumber_)))));
     // Performs the integration for each covariance in the strictly lower triangle of the covariance matrix
     // We loop over the coefficients in the outer loop because the most expensive task is to get the 2D marginal distributions
@@ -3701,7 +3701,7 @@ CorrelationMatrix DistributionImplementation::getKendallTau() const
     return tau;
   }
   // General case
-  const IteratedQuadrature integrator;
+  const NestedQuadrature integrator;
   // Performs the integration in the strictly lower triangle of the tau matrix
   Indices indices(2);
   for(UnsignedInteger rowIndex = 0; rowIndex < dimension_; ++rowIndex)
