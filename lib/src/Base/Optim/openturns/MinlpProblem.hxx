@@ -32,6 +32,7 @@
 #include "openturns/SymmetricTensor.hxx"
 #include "openturns/Function.hxx"
 #include "openturns/Interval.hxx"
+#include "openturns/SparseMatrix.hxx"
 
 #include <chrono>
 #include <utility>
@@ -90,6 +91,12 @@ public:
   Bool isLinear() const;
   Point getLinearCost() const;
   Matrix getLinearConstraintCoefficients() const;
+  /**
+   * Constraint coefficients in compressed sparse column form. It avoids the
+   * dense materialization of getLinearConstraintCoefficients(), which stores
+   * rows by columns entries even when most coefficients are zero.
+   */
+  SparseMatrix getSparseLinearConstraintCoefficients() const;
   Interval getLinearConstraintBounds() const;
 
   /**
@@ -143,8 +150,22 @@ public:
 
 private:
 
-  /** Build the normalized constraint view */
+  /** Build the normalized constraint dimensions */
   void initializeConstraints();
+
+  /**
+   * Build the generic constraint functions of the normalized view. They are
+   * created on demand: the structured linear form needs no generic function to
+   * be handed to a solver, and LinearFunction has no sparse form, so the dense
+   * coefficient matrix is materialized only when the generic API is used.
+   */
+  void buildNormalizedConstraints() const;
+
+  /** Generic equality constraint of the normalized view, built on demand */
+  const Function & getNormalizedEqualityConstraint() const;
+
+  /** Generic inequality constraint of the normalized view, built on demand */
+  const Function & getNormalizedInequalityConstraint() const;
 
   /** Record an evaluation failure */
   Bool evaluationFailed(const Point & x, const String & message);
@@ -157,8 +178,9 @@ private:
   Bool hasInequalityConstraint_ = false;
   UnsignedInteger equalityDimension_ = 0;
   UnsignedInteger inequalityDimension_ = 0;
-  Function equalityConstraint_;
-  Function inequalityConstraint_;
+  mutable Bool normalizedConstraintsBuilt_ = false;
+  mutable Function equalityConstraint_;
+  mutable Function inequalityConstraint_;
 
   // Objective evaluation history
   Sample evaluationInputHistory_;

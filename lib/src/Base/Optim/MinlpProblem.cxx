@@ -63,31 +63,25 @@ const Point & MinlpProblem::getStartingPoint() const
   return startingPoint_;
 }
 
-/* Build the normalized constraint view */
+/* Build the normalized constraint dimensions */
 void MinlpProblem::initializeConstraints()
 {
   if (!problem_.isLinear())
   {
     hasEqualityConstraint_ = problem_.hasEqualityConstraint();
     if (hasEqualityConstraint_)
-    {
-      equalityConstraint_ = problem_.getEqualityConstraint();
-      equalityDimension_ = equalityConstraint_.getOutputDimension();
-    }
+      equalityDimension_ = problem_.getEqualityConstraint().getOutputDimension();
     hasInequalityConstraint_ = problem_.hasInequalityConstraint();
     if (hasInequalityConstraint_)
-    {
-      inequalityConstraint_ = problem_.getInequalityConstraint();
-      inequalityDimension_ = inequalityConstraint_.getOutputDimension();
-    }
+      inequalityDimension_ = problem_.getInequalityConstraint().getOutputDimension();
     return;
   }
 
-  // A structured linear problem stores its constraints as L <= A.x <= U
-  const Matrix coefficients(problem_.getLinearConstraintCoefficients());
+  // A structured linear problem stores its constraints as L <= A.x <= U: the
+  // normalized dimensions follow from the bounds alone, so no coefficient
+  // matrix is materialized here.
   const Interval bounds(problem_.getLinearConstraintBounds());
-  const UnsignedInteger dimension = problem_.getDimension();
-  const UnsignedInteger nbRows = coefficients.getNbRows();
+  const UnsignedInteger nbRows(getSparseLinearConstraintCoefficients().getNbRows());
   if (nbRows != bounds.getDimension())
     throw InvalidDimensionException(HERE) << "The linear constraint matrix has "
         << nbRows << " rows but the constraint bounds have dimension "
@@ -111,11 +105,40 @@ void MinlpProblem::initializeConstraints()
         ++ inequalityDimension;
     }
   }
+  hasEqualityConstraint_ = (equalityDimension > 0);
+  equalityDimension_ = equalityDimension;
+  hasInequalityConstraint_ = (inequalityDimension > 0);
+  inequalityDimension_ = inequalityDimension;
+}
 
-  if (equalityDimension > 0)
+/* Build the generic constraint functions of the normalized view on demand */
+void MinlpProblem::buildNormalizedConstraints() const
+{
+  if (normalizedConstraintsBuilt_)
+    return;
+  normalizedConstraintsBuilt_ = true;
+
+  if (!problem_.isLinear())
   {
-    Point constant(equalityDimension);
-    Matrix linear(equalityDimension, dimension);
+    if (hasEqualityConstraint_)
+      equalityConstraint_ = problem_.getEqualityConstraint();
+    if (hasInequalityConstraint_)
+      inequalityConstraint_ = problem_.getInequalityConstraint();
+    return;
+  }
+
+  // LinearFunction has no sparse form, so the dense coefficient matrix is
+  // materialized here, and only when the generic API is used: a solver with a
+  // structured fast path, like SCIP, never reaches this method.
+  const Matrix coefficients(problem_.getLinearConstraintCoefficients());
+  const Interval bounds(problem_.getLinearConstraintBounds());
+  const UnsignedInteger dimension = problem_.getDimension();
+  const UnsignedInteger nbRows = coefficients.getNbRows();
+
+  if (equalityDimension_ > 0)
+  {
+    Point constant(equalityDimension_);
+    Matrix linear(equalityDimension_, dimension);
     UnsignedInteger row = 0;
     for (UnsignedInteger i = 0; i < nbRows; ++ i)
     {
@@ -130,14 +153,12 @@ void MinlpProblem::initializeConstraints()
       }
     }
     equalityConstraint_ = LinearFunction(Point(dimension), constant, linear);
-    equalityDimension_ = equalityDimension;
-    hasEqualityConstraint_ = true;
   }
 
-  if (inequalityDimension > 0)
+  if (inequalityDimension_ > 0)
   {
-    Point constant(inequalityDimension);
-    Matrix linear(inequalityDimension, dimension);
+    Point constant(inequalityDimension_);
+    Matrix linear(inequalityDimension_, dimension);
     UnsignedInteger row = 0;
     for (UnsignedInteger i = 0; i < nbRows; ++ i)
     {
@@ -163,8 +184,6 @@ void MinlpProblem::initializeConstraints()
       }
     }
     inequalityConstraint_ = LinearFunction(Point(dimension), constant, linear);
-    inequalityDimension_ = inequalityDimension;
-    hasInequalityConstraint_ = true;
   }
 }
 
@@ -190,11 +209,23 @@ UnsignedInteger MinlpProblem::getInequalityDimension() const
 
 Function MinlpProblem::getEqualityConstraint() const
 {
-  return equalityConstraint_;
+  return getNormalizedEqualityConstraint();
 }
 
 Function MinlpProblem::getInequalityConstraint() const
 {
+  return getNormalizedInequalityConstraint();
+}
+
+const Function & MinlpProblem::getNormalizedEqualityConstraint() const
+{
+  buildNormalizedConstraints();
+  return equalityConstraint_;
+}
+
+const Function & MinlpProblem::getNormalizedInequalityConstraint() const
+{
+  buildNormalizedConstraints();
   return inequalityConstraint_;
 }
 
@@ -202,6 +233,7 @@ OptimizationProblem MinlpProblem::getNormalizedProblem() const
 {
   if (!problem_.isLinear())
     return problem_;
+  buildNormalizedConstraints();
 
   OptimizationProblem normalized(problem_.getObjective());
   if (hasEqualityConstraint_)
@@ -230,6 +262,11 @@ Point MinlpProblem::getLinearCost() const
 Matrix MinlpProblem::getLinearConstraintCoefficients() const
 {
   return problem_.getLinearConstraintCoefficients();
+}
+
+SparseMatrix MinlpProblem::getSparseLinearConstraintCoefficients() const
+{
+  return problem_.getImplementation()->getSparseLinearConstraintCoefficients();
 }
 
 Interval MinlpProblem::getLinearConstraintBounds() const
@@ -301,7 +338,7 @@ Bool MinlpProblem::evaluateEqualityConstraint(const Point & x, Point & values)
 {
   try
   {
-    values = hasEqualityConstraint_ ? equalityConstraint_(x) : Point(0);
+    values = hasEqualityConstraint_ ? getNormalizedEqualityConstraint()(x) : Point(0);
   }
   catch (const std::exception & exc)
   {
@@ -314,7 +351,7 @@ Bool MinlpProblem::evaluateInequalityConstraint(const Point & x, Point & values)
 {
   try
   {
-    values = hasInequalityConstraint_ ? inequalityConstraint_(x) : Point(0);
+    values = hasInequalityConstraint_ ? getNormalizedInequalityConstraint()(x) : Point(0);
   }
   catch (const std::exception & exc)
   {
@@ -330,7 +367,7 @@ Bool MinlpProblem::evaluateConstraintMarginal(const UnsignedInteger marginalInde
   {
     try
     {
-      value = equalityConstraint_.getMarginal(marginalIndex)(x)[0];
+      value = getNormalizedEqualityConstraint().getMarginal(marginalIndex)(x)[0];
     }
     catch (const std::exception & exc)
     {
@@ -342,7 +379,7 @@ Bool MinlpProblem::evaluateConstraintMarginal(const UnsignedInteger marginalInde
   {
     try
     {
-      value = inequalityConstraint_.getMarginal(marginalIndex - equalityDimension_)(x)[0];
+      value = getNormalizedInequalityConstraint().getMarginal(marginalIndex - equalityDimension_)(x)[0];
     }
     catch (const std::exception & exc)
     {
@@ -373,7 +410,7 @@ Bool MinlpProblem::evaluateEqualityConstraintGradient(const Point & x, Matrix & 
 {
   try
   {
-    jacobian = hasEqualityConstraint_ ? equalityConstraint_.gradient(x) : Matrix(problem_.getDimension(), 0);
+    jacobian = hasEqualityConstraint_ ? getNormalizedEqualityConstraint().gradient(x) : Matrix(problem_.getDimension(), 0);
   }
   catch (const std::exception & exc)
   {
@@ -386,7 +423,7 @@ Bool MinlpProblem::evaluateInequalityConstraintGradient(const Point & x, Matrix 
 {
   try
   {
-    jacobian = hasInequalityConstraint_ ? inequalityConstraint_.gradient(x) : Matrix(problem_.getDimension(), 0);
+    jacobian = hasInequalityConstraint_ ? getNormalizedInequalityConstraint().gradient(x) : Matrix(problem_.getDimension(), 0);
   }
   catch (const std::exception & exc)
   {
@@ -402,7 +439,7 @@ Bool MinlpProblem::evaluateConstraintMarginalGradient(const UnsignedInteger marg
   {
     try
     {
-      gradient = equalityConstraint_.getMarginal(marginalIndex).gradient(x);
+      gradient = getNormalizedEqualityConstraint().getMarginal(marginalIndex).gradient(x);
     }
     catch (const std::exception & exc)
     {
@@ -414,7 +451,7 @@ Bool MinlpProblem::evaluateConstraintMarginalGradient(const UnsignedInteger marg
   {
     try
     {
-      gradient = inequalityConstraint_.getMarginal(marginalIndex - equalityDimension_).gradient(x);
+      gradient = getNormalizedInequalityConstraint().getMarginal(marginalIndex - equalityDimension_).gradient(x);
     }
     catch (const std::exception & exc)
     {
@@ -445,7 +482,7 @@ Bool MinlpProblem::evaluateEqualityConstraintHessian(const Point & x, SymmetricT
 {
   try
   {
-    hessian = hasEqualityConstraint_ ? equalityConstraint_.hessian(x)
+    hessian = hasEqualityConstraint_ ? getNormalizedEqualityConstraint().hessian(x)
               : SymmetricTensor(problem_.getDimension(), 0);
   }
   catch (const std::exception & exc)
@@ -459,7 +496,7 @@ Bool MinlpProblem::evaluateInequalityConstraintHessian(const Point & x, Symmetri
 {
   try
   {
-    hessian = hasInequalityConstraint_ ? inequalityConstraint_.hessian(x)
+    hessian = hasInequalityConstraint_ ? getNormalizedInequalityConstraint().hessian(x)
               : SymmetricTensor(problem_.getDimension(), 0);
   }
   catch (const std::exception & exc)
