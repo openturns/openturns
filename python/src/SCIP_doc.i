@@ -139,12 +139,16 @@ Inequality constraints are defined by a function :math:`h` such that :math:`h(x)
 >>> scipAlgorithm.setStartingPoint([0,0,0,0])
 >>> scipAlgorithm.setMaximumCallsNumber(10000)
 >>> scipAlgorithm.setMaximumIterationNumber(1000)
+>>> # The node budget can be reached without a feasible point: the status is
+>>> # then checked on demand instead of raising.
+>>> scipAlgorithm.setCheckStatus(False)
 
 >>> # Running the solver
 >>> scipAlgorithm.run() # doctest: +SKIP
 
 >>> # Retrieving the results
 >>> result = scipAlgorithm.getResult() # doctest: +SKIP
+>>> result.getStatus() # doctest: +SKIP
 >>> optimalPoint = result.getOptimalPoint() # doctest: +SKIP
 >>> optimalValue = result.getOptimalValue() # doctest: +SKIP
 >>> evaluationNumber = result.getInputSample().getSize() # doctest: +SKIP
