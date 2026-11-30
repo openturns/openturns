@@ -12,7 +12,12 @@ BINARY = ot.OptimizationProblemImplementation.BINARY
 
 
 def check_milp(name, problem, expectedPoint, expectedValue):
-    """Solve a linear problem, where SCIP must prove optimality."""
+    """Solve a linear problem, where SCIP must prove optimality.
+
+    expectedPoint is the unique optimum, or None when the optimum is not
+    unique: the objective value is then the only assertion, because every
+    feasible point of the optimal face is a correct result.
+    """
     algo = otexp.SCIP(problem)
     algo.setStartingPoint([0.0] * problem.getDimension())
     algo.setMaximumCallsNumber(1000)
@@ -21,8 +26,9 @@ def check_milp(name, problem, expectedPoint, expectedValue):
     result = algo.getResult()
     print(name, result.getStatusMessage())
     assert result.getStatus() == ot.OptimizationResult.SUCCESS, name
-    ott.assert_almost_equal(result.getOptimalPoint(), expectedPoint, 1e-6, 1e-6)
     ott.assert_almost_equal(result.getOptimalValue(), [expectedValue], 1e-6, 1e-6)
+    if expectedPoint is not None:
+        ott.assert_almost_equal(result.getOptimalPoint(), expectedPoint, 1e-6, 1e-6)
 
 
 # Binary knapsack:
@@ -39,13 +45,14 @@ problem.setVariablesType([BINARY] * 4)
 check_milp("knapsack", problem, [0.0, 1.0, 1.0, 1.0], -18.0)
 
 # Continuous linear problem: the integrality constraints are absent, SCIP uses
-# its LP solver on the same structured problem.
+# its LP solver on the same structured problem. Every feasible point with
+# x0 + x1 = 1 minimizes the objective, so no particular optimum is required.
 cost = [1.0, 1.0]
 bounds = ot.Interval([0.0] * 2, [10.0] * 2)
 A = ot.Matrix([[1.0, 1.0]])
 LU = ot.Interval([1.0], [1.0e30])
 problem = otexp.LinearProgrammingProblem(cost, bounds, A, LU)
-check_milp("continuous", problem, [0.0, 1.0], 1.0)
+check_milp("continuous", problem, None, 1.0)
 
 # Mixed integer linear problem with a maximization and a one-sided inequality:
 #   maximize 3*x0 + 2*x1
