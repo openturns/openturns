@@ -328,23 +328,35 @@ void SCIPProblem::createVariables()
 /* Matrix fast path for a structured linear problem */
 void SCIPProblem::createLinearConstraints()
 {
-  const Matrix coefficients(core_.getLinearConstraintCoefficients());
+  // The coefficients are read in compressed sparse column form: a dense matrix
+  // would store rows by columns entries, while the nonzeros are all the solver
+  // needs to create one constraint per row.
+  const SparseMatrix coefficients(core_.getSparseLinearConstraintCoefficients());
   const Interval bounds(core_.getLinearConstraintBounds());
   const UnsignedInteger nbRows(coefficients.getNbRows());
   if (nbRows == 0)
     return;
 
-  const UnsignedInteger dimension(core_.getDimension());
   const Scalar infinity(SCIPinfinity(scip_));
   const Interval::BoolCollection finiteLowerBounds(bounds.getFiniteLowerBound());
   const Interval::BoolCollection finiteUpperBounds(bounds.getFiniteUpperBound());
+
+  // The storage is compressed sparse column and SCIPcreateConsBasicLinear wants
+  // the variables of a row, so the nonzeros are gathered by row: the cost is
+  // the number of nonzeros, not rows by columns.
+  std::vector<std::vector<std::pair<UnsignedInteger, Scalar> > > rowEntries(nbRows);
+  const Indices columnPointer(coefficients.getColumnPointer());
+  const Indices rowIndices(coefficients.getRowIndices());
+  const Point values(coefficients.getValues());
+  const UnsignedInteger nbColumns(coefficients.getNbColumns());
+  for (UnsignedInteger column = 0; column < nbColumns; ++ column)
+    for (UnsignedInteger entry = columnPointer[column]; entry < columnPointer[column + 1]; ++ entry)
+      rowEntries[rowIndices[entry]].push_back(std::make_pair(column, values[entry]));
 
   // SCIPcreateConsBasicLinear takes a writable SCIP_VAR ** array and
   // Collection only exposes a const data(), hence std::vector here.
   std::vector<SCIP_VAR *> rowVariables;
   std::vector<SCIP_Real> rowCoefficients;
-  rowVariables.reserve(dimension);
-  rowCoefficients.reserve(dimension);
   for (UnsignedInteger row = 0; row < nbRows; ++ row)
   {
     const Scalar lhs(finiteLowerBounds[row] ? bounds.getLowerBound()[row] : -infinity);
@@ -354,14 +366,12 @@ void SCIPProblem::createLinearConstraints()
 
     rowVariables.clear();
     rowCoefficients.clear();
-    for (UnsignedInteger column = 0; column < dimension; ++ column)
+    rowVariables.reserve(rowEntries[row].size());
+    rowCoefficients.reserve(rowEntries[row].size());
+    for (const std::pair<UnsignedInteger, Scalar> & entry : rowEntries[row])
     {
-      const Scalar coefficient(coefficients(row, column));
-      if (coefficient != 0.0)
-      {
-        rowVariables.push_back(variables_[column]);
-        rowCoefficients.push_back(coefficient);
-      }
+      rowVariables.push_back(variables_[entry.first]);
+      rowCoefficients.push_back(entry.second);
     }
     const String name("ot_linear_" + std::to_string(row));
     SCIP_CONS * cons = nullptr;
