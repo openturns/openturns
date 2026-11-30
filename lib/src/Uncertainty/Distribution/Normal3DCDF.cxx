@@ -24,7 +24,7 @@
 #include "openturns/Normal3DCDF.hxx"
 #include "openturns/DistFunc.hxx"
 #include "openturns/SpecFunc.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/Normal.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -382,7 +382,7 @@ Scalar Normal3DRectangularProbability(const Scalar a1,
   const Point upper({b1, b2, b3});
   const Interval interval(Interval(lower, upper).intersect(distribution.getRange()));
   if (interval.isEmpty()) return 0.0;
-  return IteratedQuadrature().integrate(distribution.getPDF(), interval)[0];
+  return NestedQuadrature().integrate(distribution.getPDF(), interval)[0];
 }
 
 #undef NORMAL3DCDF_INF

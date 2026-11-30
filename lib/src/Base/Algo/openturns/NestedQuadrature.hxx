@@ -19,8 +19,8 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#ifndef OPENTURNS_ITERATEDQUADRATURE_HXX
-#define OPENTURNS_ITERATEDQUADRATURE_HXX
+#ifndef OPENTURNS_NESTEDQUADRATURE_HXX
+#define OPENTURNS_NESTEDQUADRATURE_HXX
 
 #include "openturns/IntegrationAlgorithmImplementation.hxx"
 #include "openturns/IntegrationAlgorithm.hxx"
@@ -28,10 +28,10 @@
 BEGIN_NAMESPACE_OPENTURNS
 
 /**
- * @class IteratedQuadrature
+ * @class NestedQuadrature
  */
 
-class OT_API IteratedQuadrature
+class OT_API NestedQuadrature
   : public IntegrationAlgorithmImplementation
 {
 
@@ -42,18 +42,18 @@ public:
   typedef Collection< Function > FunctionCollection;
 
   /** Default constructor without parameters */
-  IteratedQuadrature();
+  NestedQuadrature();
 
 #ifdef SWIG
   /** Dummy copy ctor to fix overload precedence */
-  IteratedQuadrature(const IteratedQuadrature & other);
+  NestedQuadrature(const NestedQuadrature & other);
 #endif
 
   /** Parameter constructor */
-  IteratedQuadrature(const IntegrationAlgorithm & algorithm);
+  NestedQuadrature(const IntegrationAlgorithm & algorithm);
 
   /** Virtual copy constructor */
-  IteratedQuadrature * clone() const override;
+  NestedQuadrature * clone() const override;
 
   /** Compute an approximation of \int_a^b\int_{L_1(x_1)}^{U_1(x_1)}\int_{L_1(x_1,x_2)}^{U_2(x_1,x_2)}\dots\int_{L_1(x_1,\dots,x_{n-1})}^{U_2(x_1,\dots,x_{n-1})} f(x_1,\dots,x_n)dx_1\dotsdx_n, where [a,b] is an 1D interval, L_k and U_k are functions from R^k into R.
    */
@@ -90,8 +90,8 @@ private:
   /* Underlying integration algorithm */
   IntegrationAlgorithm algorithm_;
 
-} ; /* class IteratedQuadrature */
+} ; /* class NestedQuadrature */
 
 END_NAMESPACE_OPENTURNS
 
-#endif /* OPENTURNS_ITERATEDQUADRATURE_HXX */
+#endif /* OPENTURNS_NESTEDQUADRATURE_HXX */

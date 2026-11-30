@@ -607,7 +607,7 @@ ot_add_python_module(algo algo_module.i
                       GaussKronrodRule.i GaussKronrodRule_doc.i
                       GaussKronrod.i GaussKronrod_doc.i
                       GaussLegendre.i GaussLegendre_doc.i
-                      IteratedQuadrature.i IteratedQuadrature_doc.i
+                      NestedQuadrature.i NestedQuadrature_doc.i
                       ExpertMixture.i ExpertMixture_doc.i
                       KarhunenLoeveReduction.i KarhunenLoeveReduction_doc.i
                       KarhunenLoeveResultImplementation.i KarhunenLoeveResultImplementation_doc.i

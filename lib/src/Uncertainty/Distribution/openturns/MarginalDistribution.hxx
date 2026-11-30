@@ -24,7 +24,7 @@
 #include "openturns/Distribution.hxx"
 #include "openturns/DistributionImplementation.hxx"
 #include "openturns/IntegrationAlgorithm.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/GaussKronrod.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -224,8 +224,8 @@ protected:
       of the underlying distribution */
   Bool usePDF_ = ResourceMap::GetAsBool("MarginalDistribution-UsePDF");
 
-  /** Integration algorithm used to compute the PDF. By default it is an IteratedQuadrature. */
-  IntegrationAlgorithm integrationAlgorithm_ = IteratedQuadrature(
+  /** Integration algorithm used to compute the PDF. By default it is an NestedQuadrature. */
+  IntegrationAlgorithm integrationAlgorithm_ = NestedQuadrature(
         GaussKronrod(ResourceMap::GetAsUnsignedInteger("MarginalDistribution-MaximumSubIntervals"),
                      ResourceMap::GetAsScalar("MarginalDistribution-MaximumError"),
                      GaussKronrod::GetRuleFromName(ResourceMap::GetAsString("MarginalDistribution-Rule"))

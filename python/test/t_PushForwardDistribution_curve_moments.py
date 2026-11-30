@@ -12,9 +12,9 @@ ot.TESTPREAMBLE()
 # The integrand is smooth, so a higher-order rule with fewer subintervals
 # reaches the structural truncation floor of the finite search box (the same
 # values as with the default settings) at a fraction of the cost.
-ot.ResourceMap.SetAsUnsignedInteger("IteratedQuadrature-MaximumSubIntervals", 8)
-ot.ResourceMap.SetAsScalar("IteratedQuadrature-MaximumError", 1e-9)
-ot.ResourceMap.SetAsString("IteratedQuadrature-Rule", "G11K23")
+ot.ResourceMap.SetAsUnsignedInteger("NestedQuadrature-MaximumSubIntervals", 8)
+ot.ResourceMap.SetAsScalar("NestedQuadrature-MaximumError", 1e-9)
+ot.ResourceMap.SetAsString("NestedQuadrature-Rule", "G11K23")
 normalCurve = otexp.PushForwardDistribution(
     ot.SymbolicFunction(["x0", "x1", "x2"], ["x0^2 + x1^2", "x2"]),
     ot.Normal(3),

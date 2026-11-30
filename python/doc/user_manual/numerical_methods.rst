@@ -85,7 +85,7 @@ Integration
     :toctree: _generated/
     :template: classWithPlot.rst_t
 
-    IteratedQuadrature
+    NestedQuadrature
 
 Transformations
 ===============
