@@ -366,10 +366,10 @@
   <!-- OT::FejerExperiment parameters -->
   <FejerExperiment-DefaultMarginalNodesNumber value_int="64" />
 
-  <!-- OT::IteratedQuadrature parameters -->
-  <IteratedQuadrature-MaximumError            value_float="1.0e-7" />
-  <IteratedQuadrature-Rule                    value_str="G3K7"     />
-  <IteratedQuadrature-MaximumSubIntervals     value_int="32"       />
+  <!-- OT::NestedQuadrature parameters -->
+  <NestedQuadrature-MaximumError            value_float="1.0e-7" />
+  <NestedQuadrature-Rule                    value_str="G3K7"     />
+  <NestedQuadrature-MaximumSubIntervals     value_int="32"       />
 
   <!-- OT::Fehlberg parameters -->
   <Fehlberg-InitialStep    value_float="1.0e-7"                       />

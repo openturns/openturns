@@ -167,10 +167,10 @@ distribution and can be used by actual distributions:
 - for discrete distributions, it is a summation of the probabilities
   of the points contributing to the CDF;
 - for absolutely continuous distributions, it is done using an adaptive
-  integration of the PDF using :class:`~openturns.IteratedQuadrature`;
+  integration of the PDF using :class:`~openturns.NestedQuadrature`;
 - for unimodal absolutely continuous distributions, it is done using an
   adaptive integration of the PDF using
-  :class:`~openturns.IteratedQuadrature` over a front of boxes starting
+  :class:`~openturns.NestedQuadrature` over a front of boxes starting
   from the projection of the cell containing the mode and advancing in
   all the directions toward the point at which one want to compute the
   CDF and the directions pointing toward :math:`-\infty`. The size of
