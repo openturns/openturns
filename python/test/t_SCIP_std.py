@@ -122,8 +122,8 @@ assert result.getStatus() in [
     ot.OptimizationResult.SUCCESS,
     ot.OptimizationResult.MAXIMUMCALLS,
 ]
-ott.assert_almost_equal(result.getOptimalPoint(), [3, 1.5, 1.5], 3, 1e-4)
-ott.assert_almost_equal(result.getOptimalValue(), [-6.0], 7, 1e-4)
+ott.assert_almost_equal(result.getOptimalPoint(), [3, 1.5, 1.5], 1e-4, 1e-6)
+ott.assert_almost_equal(result.getOptimalValue(), [-6.0], 1e-4, 1e-6)
 
 # Mixed-integer problem with a multimodal black-box objective: the global
 # minimum cannot be reached, only the consistency of the solution is checked
@@ -163,8 +163,8 @@ point = result.getOptimalPoint()
 for i in range(3):
     assert bounds.getLowerBound()[i] <= point[i] <= bounds.getUpperBound()[i]
     if variablesType[i] != ot.OptimizationProblemImplementation.CONTINUOUS:
-        ott.assert_almost_equal(point[i], round(point[i]), 7, 1e-6)
-ott.assert_almost_equal(result.getOptimalValue(), objectiveFun(point), 7, 1e-6)
+        ott.assert_almost_equal(point[i], round(point[i]), 1e-6, 1e-6)
+ott.assert_almost_equal(result.getOptimalValue(), objectiveFun(point), 1e-6, 1e-6)
 assert result.getOptimalValue()[0] <= objectiveFun(startingPoint)[0] + 1e-8
 
 # The NLP solver used for the nonlinear parts can be selected, or the NLP
