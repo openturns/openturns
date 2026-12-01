@@ -24,6 +24,7 @@
 #include "openturns/HMatrixFactory.hxx"
 #include "openturns/HODLRMatrixFactory.hxx"
 #include "openturns/HODLRMatrixParameters.hxx"
+#include "openturns/PlatformInfo.hxx"
 #include "openturns/Log.hxx"
 #include "openturns/SpecFunc.hxx"
 #include "openturns/NonCenteredFiniteDifferenceGradient.hxx"
@@ -33,6 +34,7 @@
 #include "openturns/AggregatedFunction.hxx"
 #include "openturns/MemoizeFunction.hxx"
 #include "openturns/LinearFunction.hxx"
+#include <limits>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -463,6 +465,11 @@ Point GaussianProcessFitter::computeReducedLogLikelihood(const Point & parameter
                                          << " covariance model requires an argument of size " << reducedCovarianceModel_.getParameter().getSize()
                                          << " but here we got " << parameters.getSize();
   LOGDEBUG(OSS(false) << "Compute reduced log-likelihood for parameters=" << parameters);
+  // Invalidate the cached likelihood before mutating the model below: a
+  // factorization failure must not leave the previous likelihood marked as
+  // valid, or the by-products (factor, trend) kept for the optimum would
+  // describe stale parameters instead of the selected optimum
+  lastReducedLogLikelihood_ = std::numeric_limits<Scalar>::quiet_NaN();
   const Scalar constant = - SpecFunc::LOGSQRT2PI * static_cast<Scalar>(inputSample_.getSize()) * static_cast<Scalar>(outputSample_.getDimension());
   Scalar logDeterminant = 0.0;
   // If the amplitude is deduced from the other parameters, work with
@@ -471,25 +478,39 @@ Point GaussianProcessFitter::computeReducedLogLikelihood(const Point & parameter
   reducedCovarianceModel_.setParameter(parameters);
   // First, compute the log-determinant of the Cholesky factor of the covariance
   // matrix. As a by-product, also compute rho.
-  try
+  // Only HODLR factorization failures for extreme parameter values explored
+  // during optimization are mapped to a worst log-likelihood. LAPACK/HMAT
+  // errors (missing HMat support, noise not handled, ...) must propagate
+  // so that misconfigurations are reported instead of crashing later.
+  switch (method_)
   {
-    if (method_ == GaussianProcessFitterResult::LAPACK)
+    case GaussianProcessFitterResult::LAPACK:
       logDeterminant = computeLapackLogDeterminantCholesky();
-    else if (method_ == GaussianProcessFitterResult::HMAT)
+      break;
+    case GaussianProcessFitterResult::HMAT:
       logDeterminant = computeHMatLogDeterminantCholesky();
-    else
-      logDeterminant = computeHODLRLogDeterminantCholesky();
-  }
-  catch (const std::exception & exc)
-  {
-    // The HODLR factorization may fail for extreme parameter values explored
-    // during optimization. Return a finite but very bad log-likelihood so the
-    // optimizer can continue searching from other starting points instead of
-    // aborting. Must be finite because COBYLA cannot handle inf/-inf values.
-    LOGDEBUG(OSS(false) << "HODLR factorization failed: " << exc.what() << ", returning worst-case log-likelihood");
-    static const Scalar worstLogLikelihood = -SpecFunc::MaxScalar;
-    lastReducedLogLikelihood_ = worstLogLikelihood;
-    return Point(1, lastReducedLogLikelihood_);
+      break;
+    case GaussianProcessFitterResult::HODLR:
+    {
+      try
+      {
+        logDeterminant = computeHODLRLogDeterminantCholesky();
+      }
+      catch (const InternalException & exc)
+      {
+        // The HODLR factorization may fail for extreme parameter values explored
+        // during optimization. Return a finite but very bad log-likelihood so the
+        // optimizer can continue searching from other starting points instead of
+        // aborting. Must be finite because COBYLA cannot handle inf/-inf values.
+        LOGDEBUG(OSS(false) << "HODLR factorization failed: " << exc.what() << ", returning worst-case log-likelihood");
+        static const Scalar worstLogLikelihood = -SpecFunc::MaxScalar;
+        lastReducedLogLikelihood_ = worstLogLikelihood;
+        return Point(1, lastReducedLogLikelihood_);
+      }
+      break;
+    }
+    default:
+      throw InvalidArgumentException(HERE) << "Unknown linear algebra method=" << method_;
   }
   // Compute the amplitude using an analytical formula if needed
   // and update the reduced log-likelihood.
@@ -827,6 +848,8 @@ void GaussianProcessFitter::setMethod(const LinearAlgebra method)
   {
     if (method > 2)
       throw InvalidArgumentException(HERE) << "Expecting 0 (LAPACK), 1 (HMAT) or 2 (HODLR)";
+    if ((method == GaussianProcessFitterResult::HMAT) && !PlatformInfo::HasFeature("hmat"))
+      throw NotYetImplementedException(HERE) << "OpenTURNS has been built without HMat support";
     // Set new method
     method_ = method;
     // reset for new computation
