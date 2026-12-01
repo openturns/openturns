@@ -64,17 +64,8 @@ void CMinpack::checkProblem(const OptimizationProblem & problem) const
   if (!(problem.getResidualFunction().getInputDimension() <= problem.getResidualFunction().getOutputDimension()))
     throw InvalidArgumentException(HERE) << getClassName() << " does not support underdetermined least squares problems";
 
-  if (problem.hasBounds())
-  {
-    const UnsignedInteger dimension = problem.getDimension();
-    const Interval bounds(problem.getBounds());
-    for (UnsignedInteger j = 0; j < dimension; ++ j)
-    {
-      if ((bounds.getFiniteLowerBound()[j] && !bounds.getFiniteUpperBound()[j])
-          || (!bounds.getFiniteLowerBound()[j] && bounds.getFiniteUpperBound()[j]))
-        throw InvalidArgumentException(HERE) << getClassName() << " only supports box bounds";
-    }
-  }
+  // all bound configurations are supported via variable transformation
+  // (unbounded, half-bounded, box-bounded), nothing to reject here
 
   if (problem.hasInequalityConstraint() || problem.hasEqualityConstraint())
     throw InvalidArgumentException(HERE) << getClassName() << " does not support constraints";
@@ -91,16 +82,27 @@ void CMinpack::checkProblem(const OptimizationProblem & problem) const
 
 void CMinpack::Transform(Point & x, int n, const Interval & bounds, Point & jacfac)
 {
-  // this transformation allows one to handle box constraints
-  // http://apps.jcns.fz-juelich.de/doku/sc/lmfit:constraints
+  // Unconstrained to bounded variable transformation to handle bound constraints.
+  // Doubly-bounded variables use a tanh mapping, half-bounded variables an
+  // exponential mapping, unbounded variables the identity. These are standard
+  // bound-to-unconstrained transformations, see e.g.
+  // Gill P.E., Murray W., Wright M.H., Practical Optimization,
+  // Academic Press, 1981, Section 7.5, which covers the changes of variables
+  // used to convert bound-constrained problems into unconstrained ones.
+  // Previous implementation, see also http://apps.jcns.fz-juelich.de/doku/sc/lmfit:constraints:
+  // u = xmiddle + xwidth * tanh(y) for lb <= u <= ub
 
-  // u = xmiddle + xwidth * tanh(x)
+  // u = xmin + exp(y) for lb <= u, u = xmax - exp(y) for u <= ub
   jacfac = Point(n, 1.0);
   const Point xmin(bounds.getLowerBound());
   const Point xmax(bounds.getUpperBound());
+  const Interval::BoolCollection finiteLower(bounds.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpper(bounds.getFiniteUpperBound());
   for (int j = 0; j < n; ++ j)
   {
-    if (bounds.getFiniteLowerBound()[j])
+    const Bool hasLower = finiteLower[j];
+    const Bool hasUpper = finiteUpper[j];
+    if (hasLower && hasUpper)
     {
       const Scalar xmiddle = (xmin[j] + xmax[j]) * 0.5;
       const Scalar xwidth = (xmax[j] - xmin[j]) * 0.5;
@@ -108,18 +110,35 @@ void CMinpack::Transform(Point & x, int n, const Interval & bounds, Point & jacf
       x[j] = xmiddle + th * xwidth;
       jacfac[j] = xwidth * (1.0 - th * th);
     }
+    else if (hasLower)
+    {
+      const Scalar ex = std::exp(x[j]);
+      x[j] = xmin[j] + ex;
+      jacfac[j] = ex;
+    }
+    else if (hasUpper)
+    {
+      const Scalar ex = std::exp(x[j]);
+      x[j] = xmax[j] - ex;
+      jacfac[j] = -ex;
+    }
   }
 }
 
 
 void CMinpack::InverseTransform(Point & x, int n, const Interval & bounds)
 {
-  // x = atanh((u - xmiddle / xwidth))
+  // y = atanh((u - xmiddle) / xwidth) for lb <= u <= ub
+  // y = log(u - xmin) for lb <= u, y = log(xmax - u) for u <= ub
   const Point xmin(bounds.getLowerBound());
   const Point xmax(bounds.getUpperBound());
+  const Interval::BoolCollection finiteLower(bounds.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpper(bounds.getFiniteUpperBound());
   for (int j = 0; j < n; ++ j)
   {
-    if (bounds.getFiniteLowerBound()[j])
+    const Bool hasLower = finiteLower[j];
+    const Bool hasUpper = finiteUpper[j];
+    if (hasLower && hasUpper)
     {
       const Scalar xmiddle = (xmin[j] + xmax[j]) * 0.5;
       const Scalar xwidth = (xmax[j] - xmin[j]) * 0.5;
@@ -130,6 +149,22 @@ void CMinpack::InverseTransform(Point & x, int n, const Interval & bounds)
       if (v >= 1.0)
         v = 1.0 - SpecFunc::Precision;
       x[j] = std::atanh(v);
+    }
+    else if (hasLower)
+    {
+      Scalar v = x[j] - xmin[j];
+      // clip strictly positive distance for the logarithm, also handles nan
+      if (!(v > 0.0))
+        v = SpecFunc::Precision;
+      x[j] = std::log(v);
+    }
+    else if (hasUpper)
+    {
+      Scalar v = xmax[j] - x[j];
+      // clip strictly positive distance for the logarithm, also handles nan
+      if (!(v > 0.0))
+        v = SpecFunc::Precision;
+      x[j] = std::log(v);
     }
   }
 }
