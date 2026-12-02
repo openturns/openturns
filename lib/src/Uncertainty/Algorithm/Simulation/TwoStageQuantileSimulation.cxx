@@ -244,6 +244,9 @@ QuantileSimulationResult TwoStageQuantileSimulation::runFixedSample()
     }
     if (!hasSizeRule || !(requiredAsScalar <= 1.0 * availableConfirmationSize))
     {
+      // Report a required size strictly above the budget so that the result
+      // exposes the shortfall; the confirmation sample itself is clamped to
+      // the available budget below.
       requiredConfirmationSize = availableConfirmationSize;
       if (availableConfirmationSize < std::numeric_limits<UnsignedInteger>::max())
         requiredConfirmationSize = availableConfirmationSize + 1;
