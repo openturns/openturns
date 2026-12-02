@@ -161,10 +161,6 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - ``30``
      - Default minimum number of blocks for the ``MEMORY_BOUND``, ``BIAS_TARGET`` and ``ADAPTIVE`` policies.
 
-See also
---------
-MonteCarloQuantileSimulation, ExactTailQuantileSimulation, QuantileSimulationResult
-
 Examples
 --------
 >>> import openturns as ot
