@@ -116,16 +116,54 @@ Notes
 -----
 The following :class:`~openturns.ResourceMap` keys are used:
 
-- ``SparseGaussianProcessFitter-DefaultOptimizationAlgorithm`` (``String``, default: ``TNC``): the default optimization algorithm.
-- ``SparseGaussianProcessFitter-DefaultOptimizationLowerBound`` (``Scalar``, default: ``1.0e-2``): the default lower bound for the covariance model parameters.
-- ``SparseGaussianProcessFitter-DefaultOptimizationUpperBound`` (``Scalar``, default: ``1.0e2``): the default upper bound for the covariance model parameters.
-- ``SparseGaussianProcessFitter-OptimizationLowerBoundScaleFactor`` (``Scalar``, default: ``1.0e-3``): the lower bound scale factor for the covariance model parameters.
-- ``SparseGaussianProcessFitter-OptimizationUpperBoundScaleFactor`` (``Scalar``, default: ``2.0``): the upper bound scale factor for the covariance model parameters.
-- ``SparseGaussianProcessFitter-DefaultNoiseStdDev`` (``Scalar``, default: ``1.0e-3``): the default noise standard deviation.
-- ``SparseGaussianProcessFitter-DefaultNoiseStdDevLowerBound`` (``Scalar``, default: ``1.0e-12``): the default lower bound for the noise standard deviation.
-- ``SparseGaussianProcessFitter-DefaultNoiseStdDevUpperBound`` (``Scalar``, default: ``1.0e8``): the default upper bound for the noise standard deviation.
-- ``SparseGaussianProcessFitter-OptimizationNormalization`` (``Bool``, default: ``True``): whether to internally scale the hyperparameters during the optimization using a min-max transformation.
-- ``SparseGaussianProcessFitter-LinearAlgebra`` (``String``, default: ``LAPACK``): the default linear algebra method, either ``"LAPACK"`` or ``"HMAT"``.
+.. list-table::
+   :widths: 30 15 15 40
+   :header-rows: 1
+
+   * - Key
+     - Type
+     - Default value
+     - Description
+   * - ``SparseGaussianProcessFitter-DefaultOptimizationAlgorithm``
+     - ``String``
+     - ``TNC``
+     - The default optimization algorithm.
+   * - ``SparseGaussianProcessFitter-DefaultOptimizationLowerBound``
+     - ``Scalar``
+     - ``1.0e-2``
+     - The default lower bound for the covariance model parameters.
+   * - ``SparseGaussianProcessFitter-DefaultOptimizationUpperBound``
+     - ``Scalar``
+     - ``1.0e2``
+     - The default upper bound for the covariance model parameters.
+   * - ``SparseGaussianProcessFitter-OptimizationLowerBoundScaleFactor``
+     - ``Scalar``
+     - ``1.0e-3``
+     - The lower bound scale factor for the covariance model parameters.
+   * - ``SparseGaussianProcessFitter-OptimizationUpperBoundScaleFactor``
+     - ``Scalar``
+     - ``2.0``
+     - The upper bound scale factor for the covariance model parameters.
+   * - ``SparseGaussianProcessFitter-DefaultNoiseStdDev``
+     - ``Scalar``
+     - ``1.0e-3``
+     - The default noise standard deviation.
+   * - ``SparseGaussianProcessFitter-DefaultNoiseStdDevLowerBound``
+     - ``Scalar``
+     - ``1.0e-12``
+     - The default lower bound for the noise standard deviation.
+   * - ``SparseGaussianProcessFitter-DefaultNoiseStdDevUpperBound``
+     - ``Scalar``
+     - ``1.0e8``
+     - The default upper bound for the noise standard deviation.
+   * - ``SparseGaussianProcessFitter-OptimizationNormalization``
+     - ``Bool``
+     - ``True``
+     - Whether to internally scale the hyperparameters during the optimization using a min-max transformation.
+   * - ``SparseGaussianProcessFitter-LinearAlgebra``
+     - ``String``
+     - ``LAPACK``
+     - The default linear algebra method, either ``"LAPACK"`` or ``"HMAT"``.
 
 Examples
 --------
