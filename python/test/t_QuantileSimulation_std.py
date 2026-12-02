@@ -866,6 +866,48 @@ algo.setSampleSize(10)
 algo.run()
 assert math.isfinite(algo.getResult().getQuantileEstimate())
 
+# A tensor of independent designs samples the product of its marginals.  It
+# must be rejected for a dependent target with those same marginals: for a
+# correlation of 0.5 and g(x, y) = x + y, the target 0.95 quantile is
+# sqrt(3) * Phi^-1(0.95) while the product law gives sqrt(2) * Phi^-1(0.95).
+correlated = ot.Normal(
+    [0.0, 0.0], [1.0, 1.0], ot.CorrelationMatrix(2, [1.0, 0.5, 0.5, 1.0]))
+correlated_output = ot.CompositeRandomVector(
+    ot.SymbolicFunction(["x", "y"], ["x + y"]), ot.RandomVector(correlated))
+dependent_tensor = ot.TensorProductExperiment(
+    [ot.MonteCarloExperiment(ot.Normal(), 100),
+     ot.MonteCarloExperiment(ot.Normal(), 100)])
+algo = otexp.MonteCarloQuantileSimulation(
+    correlated_output, dependent_tensor, 0.95, 0.95)
+with ott.assert_raises(TypeError):
+    algo.run()
+
+# Positive control: the same tensor is accepted for the independent target
+# built from the same marginals.
+independent_output = ot.CompositeRandomVector(
+    ot.SymbolicFunction(["x", "y"], ["x + y"]), ot.RandomVector(ot.Normal(2)))
+algo = otexp.MonteCarloQuantileSimulation(
+    independent_output, dependent_tensor, 0.95, 0.95)
+algo.run()
+assert math.isfinite(algo.getResult().getQuantileEstimate())
+
+# A tensor over multivariate blocks is accepted when the target is block
+# independent over the same blocks, even if each block is internally
+# dependent.
+block_normal = ot.Normal(
+    [0.0, 0.0], [1.0, 1.0], ot.CorrelationMatrix(2, [1.0, 0.5, 0.5, 1.0]))
+block_input = ot.BlockIndependentDistribution([block_normal, block_normal])
+block_output = ot.CompositeRandomVector(
+    ot.SymbolicFunction(
+        ["x0", "x1", "x2", "x3"], ["x0 + x1 + x2 + x3"]),
+    ot.RandomVector(block_input))
+block_tensor = ot.TensorProductExperiment(
+    [ot.MonteCarloExperiment(block_normal, 100),
+     ot.MonteCarloExperiment(block_normal, 100)])
+algo = otexp.MonteCarloQuantileSimulation(block_output, block_tensor, 0.5, 0.5)
+algo.run()
+assert math.isfinite(algo.getResult().getQuantileEstimate())
+
 # A NaN output cannot be ordered and is rejected.
 nan_fixed = ot.FixedExperiment(
     ot.Sample([[0.0], [float("nan")], [1.0]]), ot.Point(3, 1.0))
