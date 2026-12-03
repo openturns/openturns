@@ -67,6 +67,23 @@
 %include FejerExperiment.i
 %include ChristoffelSubsampleExperiment.i
 
+/* Uncertainty/Algorithm/Simulation */
+%import simulation_module.i
+%include QuantileSimulationResultImplementation.i
+%include QuantileSimulationResult.i
+%include QuantileSimulationImplementation.i
+%include QuantileSimulation.i
+%include MonteCarloQuantileSimulation.i
+%include BatchQuantileSimulation.i
+%include ExactCoverageQuantileSimulation.i
+%include SubsetSamplingQuantile.i
+%include LastParticleQuantile.i
+%include CrossEntropyQuantile.i
+%include DirectionalSamplingQuantile.i
+%include LineSamplingQuantile.i
+%include PostAnalyticalQuantile.i
+%include InverseProbabilityQuantile.i
+
 /* Uncertainty */
 %import metamodel_module.i
 
