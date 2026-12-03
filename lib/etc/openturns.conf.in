@@ -569,7 +569,6 @@
   <PointConditionalDistribution-UseFullParameters value_bool="false"           />
   <PointConditionalDistribution-RatioUniformCandidateNumber value_int="10000"  />
   <PointConditionalDistribution-SmallDimension value_int="6"                   />
-  <PointConditionalDistribution-CubaAlgorithm value_str="cuhre"                />
   <PointConditionalDistribution-OptimizationAlgorithm value_str="Cobyla"       />
   <PointConditionalDistribution-RangeAdaptationMethod value_str="NormalCopula" />
 

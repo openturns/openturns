@@ -13,7 +13,7 @@ lbIntegration = [0.0, 0.0, 0.0]
 ubIntegration = [1.0, 1.0, 1.0]
 valueRef = -math.sin(1.0) * (math.cos(1.0) - 1.0) * (math.e - 1.0)
 
-algoC = otexp.CuhreIntegration("cuhre")
+algoC = otexp.CuhreIntegration()
 value = algoC.integrate(f, ot.Interval(lbIntegration, ubIntegration))
 ott.assert_almost_equal(value[0], valueRef, 1.0e-3, 1.0e-3)
 
@@ -29,6 +29,24 @@ lbIntegration = [0.0, 0.0, 1.0]
 ubIntegration = [2.0, 3.0, 4.0]
 valueRef = [0.108972129575688278, -0.375]
 
-algoC = otexp.CuhreIntegration("cuhre")
+algoC = otexp.CuhreIntegration()
 value = algoC.integrate(f, ot.Interval(lbIntegration, ubIntegration))
 ott.assert_almost_equal(value, valueRef, 1.0e-3, 1.0e-3)
+
+# Testing explicit degree-9 rule in 2D (no three-coordinate set there).
+ot.ResourceMap.SetAsUnsignedInteger("CuhreIntegration-key", 9)
+f = ot.SymbolicFunction(["x", "y"], ["sin(x) * cos(y)"])
+valueRef = (1.0 - math.cos(1.0)) * math.sin(1.0)
+algoC = otexp.CuhreIntegration()
+value = algoC.integrate(f, ot.Interval([0.0, 0.0], [1.0, 1.0]))
+ott.assert_almost_equal(value[0], valueRef, 1.0e-3, 1.0e-3)
+ot.ResourceMap.SetAsUnsignedInteger("CuhreIntegration-key", 0)
+
+# Testing null integrand with tight tolerance (exact zero must be preserved).
+f = ot.SymbolicFunction(["x", "y"], ["0.0 * x"])
+algoC = otexp.CuhreIntegration()
+algoC.setMaximumRelativeError(1.0e-20)
+algoC.setMaximumAbsoluteError(1.0e-20)
+algoC.setMaximumCallsNumber(195)
+value = algoC.integrate(f, ot.Interval([0.0, 0.0], [1.0, 1.0]))
+ott.assert_almost_equal(value[0], 0.0, 0.0, 0.0)

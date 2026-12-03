@@ -37,8 +37,8 @@ class OT_API CuhreIntegration
 
 public:
 
-  /** Parameter constructor */
-  explicit CuhreIntegration(const String algorithmName = "cuhre");
+  /** Default constructor */
+  CuhreIntegration();
 
   /** Virtual copy constructor */
   CuhreIntegration * clone() const override;
@@ -56,16 +56,9 @@ public:
   Scalar getMaximumAbsoluteError() const;
   void setMaximumAbsoluteError(const Scalar maximumAbsoluteError);
 
-  /** Algorithm name accessor */
-  String getAlgorithmName() const;
-  void setAlgorithmName(const String optAlgo);
-
   /** Maximum calls number accessor */
   UnsignedInteger getMaximumCallsNumber() const;
   void setMaximumCallsNumber(const UnsignedInteger maximumCallsNumber);
-
-  /** Available algorithm names accessor */
-  static Description GetAlgorithmNames();
 
   /** String converter */
   String __repr__() const override;
@@ -79,9 +72,6 @@ public:
   /** Method load() reloads the object from the StorageManager */
   void load(Advocate & adv) override;
 private:
-
-  /* The name of the optimization routine to use */
-  String algorithmName_ = "cuhre";
 
   /* The requested relative accuracy */
   Scalar maximumRelativeError_ = 0.0;

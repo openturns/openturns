@@ -1,10 +1,9 @@
 %feature("docstring") OT::CuhreIntegration
 R"RAW(Multidimensional integration algorithm.
 
-Parameters
-----------
-algorithmName : str
-    The name of the integration routine to use. Only 'cuhre' is available.
+.. warning::
+    This class is experimental and likely to be modified in future releases.
+    To use it, import the ``openturns.experimental`` submodule.
 
 Notes
 -----
@@ -23,7 +22,8 @@ Cuhre is deterministic: it combines the Genz-Malik cubature rules of degree
 7, 9, 11 or 13 for subregion estimation within a globally adaptative
 subdivision scheme: at each iteration, the subregion with the largest error
 estimate is bisected along the axis with the largest fourth difference.
-The integration domain must be at least 2-dimensional.
+The integration domain must be at least 2-dimensional, and at most
+20-dimensional as the rules require 2 to the power dimension corner points.
 The result is returned as a :class:`~openturns.Point` of dimension
 :math:`p`, which is the number of components of the return value of the
 :class:`~openturns.Function` that one will integrate.
@@ -61,13 +61,14 @@ Examples
 Create a Cuhre algorithm:
 
 >>> import openturns as ot
->>> algo = ot.experimental.CuhreIntegration('cuhre')
+>>> import openturns.experimental as otexp
+>>> algo = otexp.CuhreIntegration()
 )RAW"
 
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::CuhreIntegration::integrate
-R"RAW(Evaluation of the integral of :math:`f w` on an interval.
+R"RAW(Evaluation of the integral of :math:`f` on an interval.
 
 Parameters
 ----------
@@ -84,9 +85,10 @@ value : :class:`~openturns.Point`
 Examples
 --------
 >>> import openturns as ot
+>>> import openturns.experimental as otexp
 >>> f = ot.SymbolicFunction(['x', 'y', 'z'], ['sin(x) * cos(y) * exp(z)'])
 >>> interval = ot.Interval([0.0] * 3, [1.0] * 3)
->>> algoC = ot.experimental.CuhreIntegration('cuhre')
+>>> algoC = otexp.CuhreIntegration()
 >>> value = algoC.integrate(f, interval)  # doctest: +SKIP
 )RAW"
 
@@ -129,36 +131,6 @@ Parameters
 ----------
 maximumAbsoluteError : float
     The absolute accuracy that the *integrate* method attempts to achieve."
-
-// ---------------------------------------------------------------------
-
-%feature("docstring") OT::CuhreIntegration::getAlgorithmName
-"Accessor to the name of the integration routine to be used.
-
-Returns
--------
-algorithmName : str
-    The name of the integration routine used by the algorithm."
-
-// ---------------------------------------------------------------------
-
-%feature("docstring") OT::CuhreIntegration::GetAlgorithmNames
-"Retrieves the names of the available integration algorithms.
-
-Returns
--------
-algoName : :class:`~openturns.Description`
-    The names of the available integration algorithms."
-
-// ---------------------------------------------------------------------
-
-%feature("docstring") OT::CuhreIntegration::setAlgorithmName
-"Accessor to the name of the integration routine to be used.
-
-Parameters
-----------
-algorithmName : str
-    The name of the integration routine used by the algorithm. Only 'cuhre' is available."
 
 // ---------------------------------------------------------------------
 

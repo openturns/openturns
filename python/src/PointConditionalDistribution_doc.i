@@ -72,8 +72,8 @@ Notes
 Simplification mechanisms to compute :eq:`condPDF` are implemented for some distributions.
 To know if a simplification is used, ask the method *hasSimplifiedVersion*.
 
-If the dimension of :math:`\inputRV_\cI` is greater than 1, the default integration algorithm is :class:`~openturns.experimental.CuhreIntegration`. If the
-dimension of :math:`\inputRV_\cI` is 1, then the default integration algorithm is the :class:`~openturns.GaussKronrod` algorithm with its default
+If the dimension of :math:`\inputRV_{\overline{\cI}}` is greater than 1, the default integration algorithm is :class:`~openturns.experimental.CuhreIntegration`. If the
+dimension of :math:`\inputRV_{\overline{\cI}}` is 1, then the default integration algorithm is the :class:`~openturns.GaussKronrod` algorithm with its default
 quadrature formula.
 
 In the case where no simplification mechanism has been implemented for the distribution of :math:`\inputRV`, then the range of
@@ -231,8 +231,8 @@ algo : :class:`~openturns.IntegrationAlgorithm`
 
 Notes
 -----
-By default, if the dimension of :math:`\inputRV_\cI` is greater than 1, the integration algorithm is :class:`~openturns.experimental.CuhreIntegration`. If the
-dimension of :math:`\inputRV_\cI` is 1, then the integration algorithm is the :class:`~openturns.GaussKronrod` algorithm with ts default quadrature
+By default, if the dimension of :math:`\inputRV_{\overline{\cI}}` is greater than 1, the integration algorithm is :class:`~openturns.experimental.CuhreIntegration`. If the
+dimension of :math:`\inputRV_{\overline{\cI}}` is 1, then the integration algorithm is the :class:`~openturns.GaussKronrod` algorithm with ts default quadrature
 formula.)RAW"
 // ---------------------------------------------------------------------
 

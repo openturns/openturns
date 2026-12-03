@@ -1226,7 +1226,6 @@ void ResourceMap::loadDefaultConfiguration()
   addAsBool("PointConditionalDistribution-UseSimplifiedVersion", true);
   addAsBool("PointConditionalDistribution-UseGenericConditionalMethods", true);
   addAsBool("PointConditionalDistribution-UseFullParameters", false);
-  addAsString("PointConditionalDistribution-CubaAlgorithm", "cuhre", {"cuhre", "divonne", "suave", "vegas"});
   addAsString("PointConditionalDistribution-OptimizationAlgorithm", "Cobyla");
   addAsString("PointConditionalDistribution-RangeAdaptationMethod", "NormalCopula", {"None", "Normal", "NormalCopula"});
   addAsUnsignedInteger("PointConditionalDistribution-RatioUniformCandidateNumber", 10000);

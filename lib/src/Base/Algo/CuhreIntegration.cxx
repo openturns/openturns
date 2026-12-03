@@ -428,7 +428,10 @@ CuhreRule buildCuhreRule9(const UnsignedInteger dimension)
     Point generator(dimension, 0.0);
     generator[0] = generators[0];
     generator[1] = generators[0];
-    generator[2] = generators[0];
+    /* The generator has only dimension coordinates: the third one exists
+       for dimension >= 3 only. The set is empty below dimension 3 but is
+       kept, as in the Cuba library, as it takes part in the null-rule search. */
+    if (dimension >= 3) generator[2] = generators[0];
     appendCuhreSet(rule, 4 * dimension * (dimension - 1) * (dimension - 2) / 3, w, generator);
   }
   {
@@ -813,7 +816,12 @@ Point integrateCuhre(const Function & function,
       else
       {
         total.average_ = average;
-        total.error_ = std::sqrt(inverseWeightSum);
+        /* Preserve an exactly zero error estimate: the weighted combination
+           involves a variance floor (cuhreNotZero) which would otherwise turn
+           an exactly zero estimate into a tiny nonzero one, preventing
+           convergence on null integrands. total.error_ is zero here only if
+           all the combined estimates were exactly zero. */
+        total.error_ = (total.lastError_ == 0.0 && total.error_ == 0.0) ? 0.0 : std::sqrt(inverseWeightSum);
       }
     }
     /* Store the bisected subregions with their inflated errors, as the
@@ -834,14 +842,14 @@ CLASSNAMEINIT(CuhreIntegration)
 
 static const Factory<CuhreIntegration> Factory_CuhreIntegration;
 
-/* Parameters constructor */
-CuhreIntegration::CuhreIntegration(const String algorithmName)
+/* Default constructor */
+CuhreIntegration::CuhreIntegration()
   : IntegrationAlgorithmImplementation()
   , maximumRelativeError_(ResourceMap::GetAsScalar("CuhreIntegration-DefaultMaximumRelativeError"))
   , maximumAbsoluteError_(ResourceMap::GetAsScalar("CuhreIntegration-DefaultMaximumAbsoluteError"))
   , maximumCallsNumber_(ResourceMap::GetAsUnsignedInteger("CuhreIntegration-DefaultMaximumCallsNumber"))
 {
-  setAlgorithmName(algorithmName);
+  // Nothing to do
 }
 
 /* Virtual constructor */
@@ -858,8 +866,6 @@ Point CuhreIntegration::integrate(const Function & function,
 {
   if (function.getInputDimension() != interval.getDimension())
     throw InvalidArgumentException(HERE) << "Error: interval dimension and input dimension have to match, here interval dimension=" << interval.getDimension() << " and input dimension=" << function.getInputDimension();
-  if (algorithmName_ != "cuhre")
-    throw NotYetImplementedException(HERE) << "Error: only the cuhre algorithm is supported, here algorithm=" << algorithmName_;
   const UnsignedInteger inputDimension = interval.getDimension();
   const UnsignedInteger outputDimension = function.getOutputDimension();
   if (inputDimension < 2)
@@ -899,18 +905,6 @@ void CuhreIntegration::setMaximumAbsoluteError(const Scalar maximumAbsoluteError
   maximumAbsoluteError_ = maximumAbsoluteError;
 }
 
-/* algorithmName accessor */
-String CuhreIntegration::getAlgorithmName() const
-{
-  return algorithmName_;
-}
-
-void CuhreIntegration::setAlgorithmName(const String algorithmName)
-{
-  if (!GetAlgorithmNames().contains(algorithmName)) throw InvalidArgumentException(HERE) << "Error: the name of the integration routine should be \"cuhre\", here algorithm=" << algorithmName;
-  algorithmName_ = algorithmName;
-}
-
 /* maximumCallsNumber accessor */
 UnsignedInteger CuhreIntegration::getMaximumCallsNumber() const
 {
@@ -922,12 +916,6 @@ void CuhreIntegration::setMaximumCallsNumber(const UnsignedInteger maximumCallsN
   maximumCallsNumber_ = maximumCallsNumber;
 }
 
-/* Return the names of the available integration algorithms */
-Description CuhreIntegration::GetAlgorithmNames()
-{
-  return {"cuhre"};
-}
-
 /* String converter */
 String CuhreIntegration::__repr__() const
 {
@@ -935,7 +923,6 @@ String CuhreIntegration::__repr__() const
   oss << "class=" << CuhreIntegration::GetClassName()
       << ", maximumRelativeError=" << maximumRelativeError_
       << ", maximumAbsoluteError=" << maximumAbsoluteError_
-      << ", algorithmName=" << algorithmName_
       << ", maximumCallsNumber=" << maximumCallsNumber_;
   return oss;
 }
@@ -945,8 +932,7 @@ String CuhreIntegration::__str__(const String & ) const
 {
   OSS oss(false);
   oss << CuhreIntegration::GetClassName()
-      << "(algorithmName=" << algorithmName_
-      << ", maximumRelativeError=" << maximumRelativeError_
+      << "(maximumRelativeError=" << maximumRelativeError_
       << ", maximumAbsoluteError=" << maximumAbsoluteError_
       << ", maximumCallsNumber=" << maximumCallsNumber_
       << ")";
@@ -959,7 +945,6 @@ void CuhreIntegration::save(Advocate & adv) const
   IntegrationAlgorithmImplementation::save(adv);
   adv.saveAttribute("maximumRelativeError_", maximumRelativeError_);
   adv.saveAttribute("maximumAbsoluteError_", maximumAbsoluteError_);
-  adv.saveAttribute("algorithmName_", algorithmName_);
   adv.saveAttribute("maximumCallsNumber_", maximumCallsNumber_);
 }
 
@@ -969,7 +954,6 @@ void CuhreIntegration::load(Advocate & adv)
   IntegrationAlgorithmImplementation::load(adv);
   adv.loadAttribute("maximumRelativeError_", maximumRelativeError_);
   adv.loadAttribute("maximumAbsoluteError_", maximumAbsoluteError_);
-  adv.loadAttribute("algorithmName_", algorithmName_);
   adv.loadAttribute("maximumCallsNumber_", maximumCallsNumber_);
 }
 

@@ -20,7 +20,7 @@
  */
 #include "openturns/MarginalUniformOrderStatistics.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
-#include "openturns/CuhreIntegration.hxx"
+#include "openturns/SimplicialCubature.hxx"
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/IntervalMesher.hxx"
 #include "openturns/UniformOrderStatistics.hxx"
@@ -115,9 +115,13 @@ Scalar MarginalUniformOrderStatistics::computeCDF(const Point & point) const
   // Large N case leads to a stack overflow
   if (getN() > ResourceMap::GetAsUnsignedInteger("MarginalUniformOrderStatistics-LargeCaseCDF"))
   {
-    // The Cuhre adaptive cubature is implemented natively, always available
-    const CuhreIntegration algo;
-    return SpecFunc::Clip01(algo.integrate(Function(PDFWrapper(this)), Interval(Point(dimension_), point))[0]);
+    // Integrate over the ordered support (simplex mesh): the cubature rules
+    // sample only points with repeated coordinates, where the density
+    // vanishes, so a box rule cannot be used here
+    SimplicialCubature algo;
+    algo.setMaximumCallsNumber(ResourceMap::GetAsUnsignedInteger("MarginalUniformOrderStatistics-MaximumCallsNumber"));
+    const Mesh domain(simplex_.getVertices() * point, simplex_.getSimplices());
+    return SpecFunc::Clip01(algo.integrate(Function(PDFWrapper(this)), domain)[0]);
   } // large case
   return MarginalDistribution::computeCDF(point);
 }

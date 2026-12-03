@@ -39,7 +39,7 @@ int main(int, char *[])
       const Point lbIntegration({0.0, 0.0, 0.0});
       const Point ubIntegration({1.0, 1.0, 1.0});
       const Scalar valueRef = -sin(1.) * (cos(1.) - 1.) * (M_E - 1.);
-      CuhreIntegration algo("cuhre");
+      CuhreIntegration algo;
       const Point value(algo.integrate(f, Interval(lbIntegration, ubIntegration)));
       assert_almost_equal(value[0], valueRef, 1.e-3, 1.e-3);
     }
@@ -55,7 +55,7 @@ int main(int, char *[])
       const Point lbIntegration({0.0, 0.0, 1.0});
       const Point ubIntegration({2.0, 3.0, 4.0});
       const Point valueRef({0.108972129575688278, -0.375});
-      CuhreIntegration algo("cuhre");
+      CuhreIntegration algo;
       const Point value(algo.integrate(f, Interval(lbIntegration, ubIntegration)));
       assert_almost_equal(value, valueRef, 1.e-3, 1.e-3);
     }
