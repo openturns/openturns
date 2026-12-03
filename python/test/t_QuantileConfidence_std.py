@@ -739,6 +739,18 @@ def check_bilateral_rank_edge_cases():
     assert k1 == k1_ref
     assert k2 == k2_ref
 
+    # 7. quantile clamped to the sample size: with alpha=0.5, beta=0.27
+    # and n=4 the upper rank used to be 4, one past the last in-sample rank.
+    algo = ot.QuantileConfidence(0.5, 0.27)
+    k1, k2 = algo.computeBilateralRank(4)
+    print(f"alpha=0.5 beta=0.27 n=4 k1={k1} k2={k2}")
+    assert k2 < 4
+    assert (k1, k2) == (1, 2)
+    sample = ot.Sample([[0.1], [0.2], [0.3], [0.4]])
+    interval = algo.computeBilateralConfidenceInterval(sample)
+    assert interval.getLowerBound()[0] == 0.2
+    assert interval.getUpperBound()[0] == 0.3
+
 
 # random tests
 def check_bilateral_rank_random(beta=0.95):
