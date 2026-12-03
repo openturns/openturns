@@ -737,6 +737,11 @@ Point integrateCuhre(const Function & function,
   first.bisectDimension_ = Indices(outputDimension, 0);
   regions.push_back(first);
   std::vector<CuhreTotals> totals(outputDimension);
+  UnsignedInteger regionNumber = 1;
+  /* The initial region alone costs rule.pointNumber_ evaluations: fail early
+     if a single region does not fit the evaluation budget. */
+  if (rule.pointNumber_ > maximumEvaluations)
+    throw InternalException(HERE) << "Cuhre integration failed to reach the requested accuracy within " << maximumEvaluations << " integrand evaluations on " << regionNumber << " subregions";
   UnsignedInteger evaluations = sampleCuhreRegion(rule, function, intervalLower, intervalUpper, intervalVolume, regions[0]);
   for (UnsignedInteger c = 0; c < outputDimension; ++c)
   {
@@ -746,7 +751,6 @@ Point integrateCuhre(const Function & function,
     total.weightSum_ = 1.0 / std::max(total.error_ * total.error_, cuhreNotZero);
     total.averageSum_ = total.weightSum_ * total.average_;
   }
-  UnsignedInteger regionNumber = 1;
   for (;;)
   {
     Scalar maxRatio = -std::numeric_limits<Scalar>::max();

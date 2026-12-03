@@ -56,3 +56,11 @@ f = ot.PythonFunction(2, 2, lambda x: [0.0, float("nan")])
 algoC = otexp.CuhreIntegration()
 with ott.assert_raises(TypeError):
     algoC.integrate(f, ot.Interval([0.0, 0.0], [1.0, 1.0]))
+
+# A budget smaller than a single region (65 points in 2D) is rejected
+# before any evaluation.
+f = ot.SymbolicFunction(["x", "y"], ["0.0 * x"])
+algoC = otexp.CuhreIntegration()
+algoC.setMaximumCallsNumber(64)
+with ott.assert_raises(RuntimeError):
+    algoC.integrate(f, ot.Interval([0.0, 0.0], [1.0, 1.0]))
