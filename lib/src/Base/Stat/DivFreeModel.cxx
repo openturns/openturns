@@ -279,7 +279,7 @@ Matrix DivFreeModel::partialGradient(const Point & s,
   {
     MatrixImplementation flat(*derivatives[a].getImplementation());
     flat.symmetrize();
-    const Point values(flat);
+    const Point values(flat.begin(), flat.end());
     for (UnsignedInteger k = 0; k < values.getSize(); ++k)
       gradient(a, k) = values[k];
   }
@@ -509,8 +509,8 @@ Scalar DivFreeModel::computeAsScalar(const Scalar) const
   throw NotDefinedException(HERE) << "Error: the covariance model has input dimension=" << inputDimension_ << ", this method is only for input dimension=1.";
 }
 
-Scalar DivFreeModel::computeAsScalar(const Collection<Scalar>::const_iterator & s_begin,
-                                     const Collection<Scalar>::const_iterator & t_begin) const
+Scalar DivFreeModel::computeAsScalar(const Scalar * s_begin,
+                                     const Scalar * t_begin) const
 {
   const Point s(s_begin, s_begin + inputDimension_);
   const Point t(t_begin, t_begin + inputDimension_);
