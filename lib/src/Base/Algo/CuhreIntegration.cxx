@@ -62,6 +62,10 @@ const UnsignedInteger cuhreRuleNumber = 5;
 /* Tiny value guarding divisions by a vanishing error, matches Cuba NOTZERO. */
 const Scalar cuhreNotZero = std::ldexp(1.0, -104);
 
+/* Maximum input dimension supported by the cubature rules, which require
+   2 to the power dimension corner points. */
+const UnsignedInteger cuhreMaximumInputDimension = 20;
+
 /* One fully symmetric point set of a cubature rule: pointNumber_ points are
  * generated from generator_ by central symmetry and permutation, sharing
  * one weight per rule. scale_ and norm_ describe, for each null rule, the
@@ -114,7 +118,7 @@ void appendCuhreSet(CuhreRule & rule,
                     const Scalar weights[cuhreRuleNumber],
                     const Point & generator)
 {
-  CuhreSet set;
+  CuhreSet set{};
   set.pointNumber_ = pointNumber;
   std::copy(weights, weights + cuhreRuleNumber, set.weight_);
   set.generator_ = generator;
@@ -297,7 +301,7 @@ CuhreRule buildCuhreRule11()
 /* Degree-9 rule, any dimension (default rule). */
 CuhreRule buildCuhreRule9(const UnsignedInteger dimension)
 {
-  if (dimension > 20) throw InvalidArgumentException(HERE) << "Cuhre degree-9 rule needs 2^dimension corner points, which is infeasible with dimension=" << dimension;
+  if (dimension > cuhreMaximumInputDimension) throw InvalidArgumentException(HERE) << "Cuhre degree-9 rule needs 2^dimension corner points, which is infeasible with dimension=" << dimension;
   static const Scalar weights[] =
   {
     -0.002361170967885511788400941242259231309691,
@@ -451,7 +455,7 @@ CuhreRule buildCuhreRule9(const UnsignedInteger dimension)
 /* Degree-7 rule, any dimension. */
 CuhreRule buildCuhreRule7(const UnsignedInteger dimension)
 {
-  if (dimension > 20) throw InvalidArgumentException(HERE) << "Cuhre degree-7 rule needs 2^dimension corner points, which is infeasible with dimension=" << dimension;
+  if (dimension > cuhreMaximumInputDimension) throw InvalidArgumentException(HERE) << "Cuhre degree-7 rule needs 2^dimension corner points, which is infeasible with dimension=" << dimension;
   static const Scalar weights[] =
   {
     0.01941786667474838842844534313920462333850,
@@ -749,6 +753,10 @@ Point integrateCuhre(const Function & function,
     UnsignedInteger worstComponent = 0;
     for (UnsignedInteger c = 0; c < outputDimension; ++c)
     {
+      /* Fail on non-finite estimates: a NaN ratio would silently skip its
+         component and could let the other components pass the stopping test */
+      if (!(std::isfinite(totals[c].average_) && std::isfinite(totals[c].error_)))
+        throw InvalidArgumentException(HERE) << "Cuhre integration failed: the integrand returned a non-finite value";
       const Scalar tolerance = std::max(relativeError * std::fabs(totals[c].average_), absoluteTolerance);
       const Scalar ratio = totals[c].error_ / tolerance;
       if (ratio > maxRatio)
@@ -758,7 +766,10 @@ Point integrateCuhre(const Function & function,
       }
     }
     if ((maxRatio <= 1.0) && (evaluations >= minimumRequired)) break;
-    if (evaluations >= maximumEvaluations)
+    /* Throw before splitting if the two child batches would exceed the
+       evaluation budget, as the driver contracts to never spend more
+       than maximumEvaluations. */
+    if (evaluations + 2 * rule.pointNumber_ > maximumEvaluations)
       throw InternalException(HERE) << "Cuhre integration failed to reach the requested accuracy within " << maximumEvaluations << " integrand evaluations on " << regionNumber << " subregions";
     UnsignedInteger worstRegion = 0;
     Scalar maxError = -std::numeric_limits<Scalar>::max();
@@ -870,8 +881,8 @@ Point CuhreIntegration::integrate(const Function & function,
   const UnsignedInteger outputDimension = function.getOutputDimension();
   if (inputDimension < 2)
     throw InvalidArgumentException(HERE) << "Cuhre minimum input dimension is 2, got " << inputDimension;
-  if (inputDimension > 1024)
-    throw InvalidArgumentException(HERE) << "Cuhre maximum input dimension is 1024, got " << inputDimension;
+  if (inputDimension > cuhreMaximumInputDimension)
+    throw InvalidArgumentException(HERE) << "Cuhre maximum input dimension is " << cuhreMaximumInputDimension << ", got " << inputDimension;
   if (outputDimension > 1024)
     throw InvalidArgumentException(HERE) << "Cuhre maximum output dimension is 1024, got " << outputDimension;
   const UnsignedInteger key = ResourceMap::GetAsUnsignedInteger("CuhreIntegration-key");

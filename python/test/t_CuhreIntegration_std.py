@@ -50,3 +50,9 @@ algoC.setMaximumAbsoluteError(1.0e-20)
 algoC.setMaximumCallsNumber(195)
 value = algoC.integrate(f, ot.Interval([0.0, 0.0], [1.0, 1.0]))
 ott.assert_almost_equal(value[0], 0.0, 0.0, 0.0)
+
+# Non-finite integrand values are rejected instead of being returned.
+f = ot.PythonFunction(2, 2, lambda x: [0.0, float("nan")])
+algoC = otexp.CuhreIntegration()
+with ott.assert_raises(TypeError):
+    algoC.integrate(f, ot.Interval([0.0, 0.0], [1.0, 1.0]))

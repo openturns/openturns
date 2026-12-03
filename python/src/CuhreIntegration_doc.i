@@ -5,8 +5,6 @@ R"RAW(Multidimensional integration algorithm.
     This class is experimental and likely to be modified in future releases.
     To use it, import the ``openturns.experimental`` submodule.
 
-Notes
------
 The Cuhre algorithm approximates the definite integral:
 
 .. math::
@@ -32,6 +30,8 @@ This class is a native reimplementation of the Cuhre routine of the Cuba
 library [hahn2005]_, which follows TOMS Algorithm 698 (DCUHRE) by
 J. Berntsen, T. O. Espelid and A. Genz [berntsen1991]_.
 
+Notes
+-----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 .. list-table::
