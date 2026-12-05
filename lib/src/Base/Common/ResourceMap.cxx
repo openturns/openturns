@@ -1382,13 +1382,11 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("Mixture-SmallSize", 50);
 
   // MixtureFactory parameters //
-  // EM and CEM stopping rules, following the mixmod defaults
+  // EM and CEM stopping rules
   addAsUnsignedInteger("MixtureFactory-DefaultMaximumIterations", 200);
   addAsScalar("MixtureFactory-DefaultEpsilon", 1.0e-3);
-  addAsUnsignedInteger("MixtureFactory-MinimumIterations", 3);
   // SEM has no epsilon rule, it stops by iteration count
   addAsUnsignedInteger("MixtureFactory-SEMMinimumIterations", 50);
-  addAsBool("MixtureFactory-UseRelativeEpsilon", false);
   // Strategy repetitions and initialization budget
   addAsUnsignedInteger("MixtureFactory-DefaultNbTry", 1);
   addAsUnsignedInteger("MixtureFactory-DefaultNbTryInInit", 10);
@@ -1399,20 +1397,9 @@ void ResourceMap::loadDefaultConfiguration()
   addAsString("MixtureFactory-DefaultCriterion", "BIC", {"BIC", "ICL", "NEC"});
   addAsString("MixtureFactory-DefaultInitialization", "SMALL_EM",
               {"RANDOM", "SMALL_EM", "SEM_INIT", "CEM_INIT", "USER_PARTITION"});
-  // Numerical safeguards
-  addAsScalar("MixtureFactory-NormalScoreClamp", 1.0e-12);
-  addAsScalar("MixtureFactory-CorrelationRegularization", 0.0);
-  addAsUnsignedInteger("MixtureFactory-MinimumComponentSize", 3);
-  addAsScalar("MixtureFactory-MinimumWeight", 1.0e-12);
+  // Empty component reinitializations and partition draws of the initializer
   addAsUnsignedInteger("MixtureFactory-MaximumReinitializations", 10);
   addAsUnsignedInteger("MixtureFactory-MaximumPartitionDraws", 10);
-  addAsScalar("MixtureFactory-NECMinimumLogLikelihoodDifference", 1.0e-10);
-  // Weighted maximum likelihood of the M-step
-  addAsUnsignedInteger("MixtureFactory-WeightedMLEMaximumIterations", 1000);
-  addAsScalar("MixtureFactory-WeightedMLEEpsilon", 1.0e-8);
-  // Exact copula M-step
-  addAsUnsignedInteger("MixtureFactory-CopulaMStepMaximumIterations", 200);
-  addAsScalar("MixtureFactory-CopulaMStepEpsilon", 1.0e-6);
   // Exact or fast M-step, and the policy on optimizer failure
   addAsString("MixtureFactory-MStepMode", "EXACT", {"EXACT", "FAST"});
   addAsString("MixtureFactory-OptimizerFailurePolicy", "THROW", {"THROW", "REVERT"});

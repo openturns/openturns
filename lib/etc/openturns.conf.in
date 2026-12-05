@@ -745,13 +745,11 @@
   <Mixture-SmallSize            value_int="50"   />
 
   <!-- OT::MixtureFactory parameters -->
-  <!-- EM and CEM stopping rules, following the mixmod defaults -->
+  <!-- EM and CEM stopping rules -->
   <MixtureFactory-DefaultMaximumIterations          value_int="200"   />
   <MixtureFactory-DefaultEpsilon                    value_float="1.0e-3"       />
-  <MixtureFactory-MinimumIterations                 value_int="3"   />
   <!-- SEM has no epsilon rule, it stops by iteration count -->
   <MixtureFactory-SEMMinimumIterations              value_int="50"   />
-  <MixtureFactory-UseRelativeEpsilon                value_bool="false" />
   <!-- Strategy repetitions and initialization budget -->
   <MixtureFactory-DefaultNbTry                      value_int="1"   />
   <MixtureFactory-DefaultNbTryInInit                value_int="10"   />
@@ -761,20 +759,9 @@
   <MixtureFactory-DefaultMaximumNbClusters          value_int="10"   />
   <MixtureFactory-DefaultCriterion                  value_str="BIC"   />
   <MixtureFactory-DefaultInitialization             value_str="SMALL_EM"   />
-  <!-- Numerical safeguards -->
-  <MixtureFactory-NormalScoreClamp                  value_float="1.0e-12"       />
-  <MixtureFactory-CorrelationRegularization         value_float="0.0"   />
-  <MixtureFactory-MinimumComponentSize              value_int="3"   />
-  <MixtureFactory-MinimumWeight                     value_float="1.0e-12"       />
+  <!-- Empty component reinitializations and partition draws of the initializer -->
   <MixtureFactory-MaximumReinitializations          value_int="10"   />
   <MixtureFactory-MaximumPartitionDraws             value_int="10"   />
-  <MixtureFactory-NECMinimumLogLikelihoodDifference value_float="1.0e-10"       />
-  <!-- Weighted maximum likelihood of the M-step -->
-  <MixtureFactory-WeightedMLEMaximumIterations      value_int="1000"   />
-  <MixtureFactory-WeightedMLEEpsilon                value_float="1.0e-8"       />
-  <!-- Exact copula M-step -->
-  <MixtureFactory-CopulaMStepMaximumIterations      value_int="200"   />
-  <MixtureFactory-CopulaMStepEpsilon                value_float="1.0e-6"       />
   <!-- Exact or fast M-step, and the policy on optimizer failure -->
   <MixtureFactory-MStepMode                         value_str="EXACT"   />
   <MixtureFactory-OptimizerFailurePolicy            value_str="THROW"   />
