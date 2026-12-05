@@ -140,6 +140,8 @@
 #include "openturns/MinCopula.hxx"
 #include "openturns/MixedHistogramFiniteDiscreteDistribution.hxx"
 #include "openturns/Mixture.hxx"
+#include "openturns/MixtureFactory.hxx"
+#include "openturns/MixtureFactoryResult.hxx"
 #include "openturns/Multinomial.hxx"
 #include "openturns/MultinomialFactory.hxx"
 #include "openturns/MultivariateHypergeometric.hxx"

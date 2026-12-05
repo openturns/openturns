@@ -1381,6 +1381,42 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("Mixture-PDFCDFDiscretization", 1000);
   addAsUnsignedInteger("Mixture-SmallSize", 50);
 
+  // MixtureFactory parameters //
+  // EM and CEM stopping rules, following the mixmod defaults
+  addAsUnsignedInteger("MixtureFactory-DefaultMaximumIterations", 200);
+  addAsScalar("MixtureFactory-DefaultEpsilon", 1.0e-3);
+  addAsUnsignedInteger("MixtureFactory-MinimumIterations", 3);
+  // SEM has no epsilon rule, it stops by iteration count
+  addAsUnsignedInteger("MixtureFactory-SEMMinimumIterations", 50);
+  addAsBool("MixtureFactory-UseRelativeEpsilon", false);
+  // Strategy repetitions and initialization budget
+  addAsUnsignedInteger("MixtureFactory-DefaultNbTry", 1);
+  addAsUnsignedInteger("MixtureFactory-DefaultNbTryInInit", 10);
+  addAsUnsignedInteger("MixtureFactory-DefaultMaximumIterationsInInit", 5);
+  addAsUnsignedInteger("MixtureFactory-DefaultMaximumIterationsInInitSem", 100);
+  addAsScalar("MixtureFactory-DefaultEpsilonInInit", 1.0e-3);
+  addAsUnsignedInteger("MixtureFactory-DefaultMaximumNbClusters", 10);
+  addAsString("MixtureFactory-DefaultCriterion", "BIC", {"BIC", "ICL", "NEC"});
+  addAsString("MixtureFactory-DefaultInitialization", "SMALL_EM",
+              {"RANDOM", "SMALL_EM", "SEM_INIT", "CEM_INIT", "USER_PARTITION"});
+  // Numerical safeguards
+  addAsScalar("MixtureFactory-NormalScoreClamp", 1.0e-12);
+  addAsScalar("MixtureFactory-CorrelationRegularization", 0.0);
+  addAsUnsignedInteger("MixtureFactory-MinimumComponentSize", 3);
+  addAsScalar("MixtureFactory-MinimumWeight", 1.0e-12);
+  addAsUnsignedInteger("MixtureFactory-MaximumReinitializations", 10);
+  addAsUnsignedInteger("MixtureFactory-MaximumPartitionDraws", 10);
+  addAsScalar("MixtureFactory-NECMinimumLogLikelihoodDifference", 1.0e-10);
+  // Weighted maximum likelihood of the M-step
+  addAsUnsignedInteger("MixtureFactory-WeightedMLEMaximumIterations", 1000);
+  addAsScalar("MixtureFactory-WeightedMLEEpsilon", 1.0e-8);
+  // Exact copula M-step
+  addAsUnsignedInteger("MixtureFactory-CopulaMStepMaximumIterations", 200);
+  addAsScalar("MixtureFactory-CopulaMStepEpsilon", 1.0e-6);
+  // Exact or fast M-step, and the policy on optimizer failure
+  addAsString("MixtureFactory-MStepMode", "EXACT", {"EXACT", "FAST"});
+  addAsString("MixtureFactory-OptimizerFailurePolicy", "THROW", {"THROW", "REVERT"});
+
   // Multinomial parameters //
   addAsScalar("Multinomial-eta", 1.0e-9);
   addAsScalar("Multinomial-smallA", 10.0);
