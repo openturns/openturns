@@ -29,6 +29,7 @@ Building distributions from samples
     ProfileLikelihoodResult
     CovariatesResult
     TimeVaryingResult
+    experimental.MixtureFactoryResult
 
     :template: DistributionFactory.rst_t
 
@@ -102,6 +103,9 @@ Building distributions from samples
     :template: class.rst_t
 
     MethodOfMomentsFactory
+
+    :template: class.rst_t
+    experimental.MixtureFactory
 
     :template: DistributionFactory.rst_t
 

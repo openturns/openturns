@@ -180,17 +180,17 @@ public:
   /** Build the mixture selected over the candidate grid */
   Distribution build(const Sample & sample) const override;
 
-  /** Build the mixture selected over the candidate grid, discarding the
-   * diagnostics */
-  Mixture buildAsMixture(const Sample & sample) const;
-
   /** Build the mixture selected over the candidate grid and fill the
-   * diagnostics of the selected candidate into result. This is the entry
-   * point of the estimation: the grid is explored, every cell is fitted and
-   * the best one is selected. The mixture is the return value and the result
-   * argument is written, so that the same call gives either the model or the
-   * model with its diagnostics. */
-  Mixture buildAsMixture(const Sample & sample, MixtureFactoryResult & result) const;
+   * diagnostics of the selected candidate into diagnosticsOut. This is the
+   * entry point of the estimation: the grid is explored, every cell is fitted
+   * and the best one is selected. The mixture is the return value and the
+   * diagnostics argument is written, so that the same call gives either the
+   * model or the model with its diagnostics. In Python the argument is not
+   * passed: the binding turns it into an output value, so the call returns
+   * (mixture, diagnostics). Use build(sample) when only the distribution is
+   * needed. */
+  Mixture buildAsMixture(const Sample & sample,
+                         MixtureFactoryResult & diagnosticsOut) const;
 
   /** Build the distribution and the parameter distribution; the parameter
    * distribution of a mixture is not available in this version and is

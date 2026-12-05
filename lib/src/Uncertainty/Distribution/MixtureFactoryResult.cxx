@@ -34,6 +34,11 @@ BEGIN_NAMESPACE_OPENTURNS
 CLASSNAMEINIT(MixtureFactoryResult)
 
 static const Factory<MixtureFactoryResult> Factory_MixtureFactoryResult;
+// The candidate collection is saved as a PersistentCollection of the result
+// class, so that class name must also be registered in the catalog: the XML
+// storage manager skips silently any object whose class is unknown, and the
+// object carrying the study label would then never be registered under it.
+static const Factory<PersistentCollection<MixtureFactoryResult> > Factory_PersistentCollection_MixtureFactoryResult;
 
 /* Default constructor: an empty, non feasible result */
 MixtureFactoryResult::MixtureFactoryResult()

@@ -611,29 +611,23 @@ Distribution MixtureFactory::build(const Point & ) const
     << " vector; use build(sample)";
 }
 
-/* Build the mixture selected over the candidate grid, discarding the
- * diagnostics */
-Mixture MixtureFactory::buildAsMixture(const Sample & sample) const
-{
-  MixtureFactoryResult result;
-  return buildAsMixture(sample, result);
-}
-
 /* Build the mixture and fill the diagnostics: the entry point of the
  * estimation. The candidate grid, the engine and the algorithms are
  * implemented in the following phases. */
 Mixture MixtureFactory::buildAsMixture(const Sample & sample,
-                                       MixtureFactoryResult & result) const
+                                       MixtureFactoryResult & diagnosticsOut) const
 {
   checkConfiguration(sample);
-  result = MixtureFactoryResult();
-  throw NotYetImplementedException(HERE) << "In MixtureFactory::buildAsMixture(const Sample & sample, MixtureFactoryResult & result) const";
+  diagnosticsOut = MixtureFactoryResult();
+  throw NotYetImplementedException(HERE) << "In MixtureFactory::buildAsMixture(const Sample & sample,"
+       << " MixtureFactoryResult & diagnosticsOut) const";
 }
 
-/* Build the selected mixture */
+/* Build the selected mixture, discarding the diagnostics */
 Distribution MixtureFactory::build(const Sample & sample) const
 {
-  return buildAsMixture(sample);
+  MixtureFactoryResult diagnostics;
+  return buildAsMixture(sample, diagnostics);
 }
 
 /* Build the distribution and the parameter distribution. The parameter
