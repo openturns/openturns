@@ -6,6 +6,8 @@
 
 ==== New classes ====
 
+ * MixtureFactory, MixtureFactoryResult (openturns.experimental)
+
 ==== API changes ====
 
  * HiGHS moved out of experimental
