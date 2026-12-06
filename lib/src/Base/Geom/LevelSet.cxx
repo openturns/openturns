@@ -434,6 +434,8 @@ void LevelSet::save(Advocate & adv) const
   adv.saveAttribute("function_", function_);
   adv.saveAttribute("operator_", operator_);
   adv.saveAttribute("level_", level_);
+  adv.saveAttribute("lowerBound_", lowerBound_);
+  adv.saveAttribute("upperBound_", upperBound_);
 }
 
 /* Method load() reloads the object from the StorageManager */
@@ -443,6 +445,10 @@ void LevelSet::load(Advocate & adv)
   adv.loadAttribute("function_", function_);
   adv.loadAttribute("operator_", operator_);
   adv.loadAttribute("level_", level_);
+  if (adv.hasAttribute("lowerBound_"))
+    adv.loadAttribute("lowerBound_", lowerBound_);
+  if (adv.hasAttribute("upperBound_"))
+    adv.loadAttribute("upperBound_", upperBound_);
 }
 
 END_NAMESPACE_OPENTURNS
