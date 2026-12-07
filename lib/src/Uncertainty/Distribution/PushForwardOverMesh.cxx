@@ -369,7 +369,7 @@ Scalar PushForwardOverMesh::computePDF(const Point & point) const
       // A = [f0 f1] * inv(E_ref), J = ||A||
       const Scalar a0 = (f0 * e11 - f1 * e10) / detRef;
       const Scalar a1 = (-f0 * e01 + f1 * e00) / detRef;
-      const Scalar jacobian = std::sqrt(a0 * a0 + a1 * a1);
+      const Scalar jacobian = std::hypot(a0, a1);
       if (!(jacobian > 0.0) || !std::isfinite(jacobian)) continue;
       // Intersect level set f(u)=y with triangle edges
       PointCollection crossings(0);
