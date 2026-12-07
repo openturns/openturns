@@ -314,12 +314,14 @@ Distribution DistributionImplementation::operator * (const DistributionImplement
     if (other.getClassName() == "Dirac")
       return *this * other.getRealization()[0];
   }
-  // Special case: LogNormal distributions
+  // Special case: LogNormal distributions without shift, the generic
+  // ProductDistribution path below preserves nonzero shifts
   if ((getClassName() == "LogNormal") && (other.getClassName() == "LogNormal"))
   {
     const Point parameters(getParameter());
     const Point otherParameters(other.getParameter());
-    return new LogNormal(parameters[0] + otherParameters[0], std::sqrt(parameters[1] * parameters[1] + otherParameters[1] * otherParameters[1]));
+    if ((parameters[2] == 0.0) && (otherParameters[2] == 0.0))
+      return new LogNormal(parameters[0] + otherParameters[0], std::hypot(parameters[1], otherParameters[1]));
   }
   if ((getClassName() == "LogUniform") && (other.getClassName() == "LogUniform"))
   {

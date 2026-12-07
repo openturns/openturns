@@ -1915,7 +1915,7 @@ Scalar PushForwardDistribution::computePDFByNonlinearCoArea(const Point & point)
       {
         const Matrix gradientMatrix(function_.gradient(midpoint));
         if ((gradientMatrix.getNbRows() == 2) && (gradientMatrix.getNbColumns() == 1))
-          gradientNorm = std::sqrt(gradientMatrix(0, 0) * gradientMatrix(0, 0) + gradientMatrix(1, 0) * gradientMatrix(1, 0));
+          gradientNorm = std::hypot(gradientMatrix(0, 0), gradientMatrix(1, 0));
       }
       catch (const Exception &)
       {
@@ -1931,7 +1931,7 @@ Scalar PushForwardDistribution::computePDFByNonlinearCoArea(const Point & point)
           continue;
         const Scalar gradientX = ((value[1] - value[0]) * secondEdge[1] - (value[2] - value[0]) * firstEdge[1]) / determinant;
         const Scalar gradientY = ((value[2] - value[0]) * firstEdge[0] - (value[1] - value[0]) * secondEdge[0]) / determinant;
-        gradientNorm = std::sqrt(gradientX * gradientX + gradientY * gradientY);
+        gradientNorm = std::hypot(gradientX, gradientY);
       }
       if (!(gradientNorm > 0.0))
         continue;
