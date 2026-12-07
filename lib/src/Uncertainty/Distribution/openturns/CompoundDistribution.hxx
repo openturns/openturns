@@ -85,6 +85,12 @@ public:
   /** Parameters description accessor */
   Description getParameterDescription() const override;
 
+  /** Gradients with respect to the conditioning distribution's parameters */
+  using DistributionImplementation::computePDFGradient;
+  Point computePDFGradient(const Point & point) const override;
+  using DistributionImplementation::computeCDFGradient;
+  Point computeCDFGradient(const Point & point) const override;
+
   /* Interface specific to CompoundDistribution */
 
   /** Conditioned distribution accessor */
@@ -120,7 +126,7 @@ private:
   /** set both parameters */
   void setConditionedAndConditioningDistributionsAndLinkFunction(const Distribution & conditionedDistribution,
       const Distribution & conditioningDistribution,
-      const Function & linkFunction);
+      const Function & linkFunction, Bool reuseNodes = false);
 
   /** Compute the expectation of f(\theta)1_{\theta\leq \theta^*} with respect to the prior distribution of \theta */
   Point computeExpectation(const Function & f,

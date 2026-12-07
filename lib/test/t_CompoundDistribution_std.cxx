@@ -31,6 +31,37 @@ int main(int, char *[])
   try
   {
 
+    // X|Y ~ N(Y,1), Y ~ Bernoulli(p). Only the mixture weights depend on p.
+    const SymbolicFunction link(Description({"y"}), Description({"y", "1"}));
+    const Point x = {0.2};
+    const Distribution n0 = Normal(0.0, 1.0);
+    const Distribution n1 = Normal(1.0, 1.0);
+    const CompoundDistribution binary(Normal(), Bernoulli(0.3), link);
+    assert_almost_equal(binary.computePDFGradient(x),
+                        Point(1, n1.computePDF(x) - n0.computePDF(x)));
+    assert_almost_equal(binary.computeCDFGradient(x),
+                        Point(1, n1.computeCDF(x) - n0.computeCDF(x)));
+
+    // Under a common shift of the uniform endpoints the entire mixture
+    // shifts. This identity holds for *every* fixed integration design.
+    {
+      const String oldMethod(ResourceMap::GetAsString("CompoundDistribution-ContinuousDiscretizationMethod"));
+      const UnsignedInteger oldCount(ResourceMap::GetAsUnsignedInteger("CompoundDistribution-MaximumIntegrationNodesNumber"));
+      ResourceMap::SetAsString("CompoundDistribution-ContinuousDiscretizationMethod", "MC");
+      ResourceMap::SetAsUnsignedInteger("CompoundDistribution-MaximumIntegrationNodesNumber", 48);
+      const RandomGeneratorState savedState(RandomGenerator::GetState());
+      const CompoundDistribution continuous(Normal(), Uniform(-1., 2.), link);
+      const RandomGeneratorState state(RandomGenerator::GetState());
+      const Point dcdf(continuous.computeCDFGradient(x));
+      assert_almost_equal(dcdf[0] + dcdf[1], -continuous.computePDF(x));
+      const Point dpdf(continuous.computePDFGradient(x));
+      assert_almost_equal(dpdf[0] + dpdf[1], -continuous.computeDDF(x)[0]);
+      assert_equal(RandomGenerator::GetState() == state, true);
+      RandomGenerator::SetState(savedState);
+      ResourceMap::SetAsString("CompoundDistribution-ContinuousDiscretizationMethod", oldMethod);
+      ResourceMap::SetAsUnsignedInteger("CompoundDistribution-MaximumIntegrationNodesNumber", oldCount);
+    }
+
     // Test basic functionnalities
     //checkClassWithClassName<TestObject>();
 
