@@ -11,6 +11,12 @@ quantileLevel : float  :math:`0<quantileLevel<1`
     
 Notes
 -----
+The per-stage sampling budget is ``getMaximumOuterSampling()`` blocks of
+``getBlockSize()`` samples. The maximum coefficient of variation and the
+maximum standard deviation are not stopping criteria for this algorithm.
+A non-default value for either setting triggers a warning when the
+algorithm runs.
+
 The following explanations are given for a failure event defined as :math:`g(\vect{X})<T` with :math:`\vect{X}` 
 a random vector following a joint PDF :math:`f_\vect{X}`, :math:`T` a threshold and :math:`g` a limit state function,
 without loss of generality.

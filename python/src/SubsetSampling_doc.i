@@ -12,6 +12,12 @@ targetProbability : float, optional
 
 Notes
 -----
+The per-stage sampling budget is ``getMaximumOuterSampling()`` blocks of
+``getBlockSize()`` samples. The maximum coefficient of variation and the
+maximum standard deviation are not stopping criteria for this algorithm.
+A non-default value for either setting triggers a warning when the
+algorithm runs.
+
 The goal is to estimate the following probability
 
 .. math::

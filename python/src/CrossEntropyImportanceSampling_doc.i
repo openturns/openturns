@@ -7,6 +7,12 @@ StandardSpaceCrossEntropyImportanceSampling, PhysicalSpaceCrossEntropyImportance
 
 Notes
 -----
+The per-stage sampling budget is ``getMaximumOuterSampling()`` blocks of
+``getBlockSize()`` samples. The maximum coefficient of variation and the
+maximum standard deviation are not stopping criteria for this algorithm.
+A non-default value for either setting triggers a warning when the
+algorithm runs.
+
 This class inherits from :class:`~openturns.EventSimulation`.
 
 The principle is to perform a simulation study to evaluate the threshold exceedance probability according to an importance density obtained using Cross Entropy algorithm.

@@ -4,6 +4,8 @@
 
 ==== Major changes ====
 
+ * Warn about unused precision stopping criteria in NAIS, cross-entropy importance sampling and subset sampling
+
 ==== New classes ====
 
 ==== API changes ====

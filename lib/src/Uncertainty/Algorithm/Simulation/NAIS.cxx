@@ -163,6 +163,8 @@ Point NAIS::computeWeights(const Sample & sample,
 // Main function that computes the failure probability
 void NAIS::run()
 {
+  warnUnusedPrecisionTargets();
+
   // First, initialize some parameters
   inputSample_.clear();
   outputSample_.clear();

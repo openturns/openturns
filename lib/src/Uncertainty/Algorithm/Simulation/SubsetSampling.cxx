@@ -88,6 +88,8 @@ void SubsetSampling::setEvent(const RandomVector & event)
 /* Performs the actual computation. */
 void SubsetSampling::run()
 {
+  warnUnusedPrecisionTargets();
+
   // First, initialize some parameters
   convergenceStrategy_.setDimension(3);
   numberOfSteps_ = 0;
@@ -105,9 +107,6 @@ void SubsetSampling::run()
   const UnsignedInteger N = maximumOuterSampling * blockSize;
   const Scalar epsilon = ResourceMap::GetAsScalar("SpecFunc-Precision");
   const Function uToX(getEvent().getAntecedent().getDistribution().getInverseIsoProbabilisticTransformation());
-
-  if (getMaximumCoefficientOfVariation() != ResourceMap::GetAsScalar("SimulationAlgorithm-DefaultMaximumCoefficientOfVariation"))
-    LOGWARN(OSS() << "The maximum coefficient of variation was set. It won't be used as termination criteria.");
 
   seedNumber_ = static_cast<UnsignedInteger>(conditionalProbability_ * N);
   if (seedNumber_ < 1)
