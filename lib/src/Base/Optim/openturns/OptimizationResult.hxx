@@ -39,6 +39,8 @@ class OT_API OptimizationResult
 
   // Make the OptimizationAlgorithmImplementation class friend in order to allow them to use protected methods
   friend class OptimizationAlgorithmImplementation;
+  // TEMPORARY: direct access to error histories to avoid deprecated getters, remove with them
+  friend class MultiStart;
 
 public:
   typedef Collection<Sample> SampleCollection;
@@ -87,21 +89,33 @@ public:
   /** Absolute error accessor */
   void setAbsoluteError(const Scalar absoluteError);
   Scalar getAbsoluteError() const;
+  /** Absolute error history accessor
+      @deprecated
+   */
   Sample getAbsoluteErrorHistory() const;
 
   /** Relative error accessor */
   void setRelativeError(const Scalar relativeError);
   Scalar getRelativeError() const;
+  /** Relative error history accessor
+      @deprecated
+   */
   Sample getRelativeErrorHistory() const;
 
   /** Residual error accessor */
   void setResidualError(const Scalar residualError);
   Scalar getResidualError() const;
+  /** Residual error history accessor
+      @deprecated
+   */
   Sample getResidualErrorHistory() const;
 
   /** Constraint error accessor */
   void setConstraintError(const Scalar constraintError);
   Scalar getConstraintError() const;
+  /** Constraint error history accessor
+      @deprecated
+   */
   Sample getConstraintErrorHistory() const;
 
   /** Input / output sample accessor */
@@ -133,7 +147,9 @@ public:
              const Scalar residualError,
              const Scalar constraintError, const Scalar maximumConstraintError = 0.0);
 
-  /** Draw error history graph */
+  /** Draw error history graph
+      @deprecated
+   */
   Graph drawErrorHistory() const;
 
   /** Draw optimal value graph */
