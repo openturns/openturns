@@ -43,6 +43,10 @@ public:
   using TypedInterfaceObject<DomainImplementation>::operator ==;
   Bool operator ==(const Domain & other) const;
 
+  /** Comparison operator */
+  using TypedInterfaceObject<DomainImplementation>::operator !=;
+  Bool operator !=(const Domain & other) const;
+
   /** Default constructor */
   Domain();
 
