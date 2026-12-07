@@ -35,6 +35,9 @@ absoluteError : float
 %feature("docstring") OT::OptimizationResult::getAbsoluteErrorHistory
 "Accessor to the evolution of the absolute error.
 
+.. deprecated:: 1.29
+    Use :meth:`~openturns.OptimizationResult.getInputSample` and :meth:`~openturns.OptimizationResult.getOutputSample` to retrieve the evaluation history instead.
+
 Returns
 -------
 absoluteErrorHistory : :class:`~openturns.Sample`
@@ -68,6 +71,9 @@ constraintError : float
 
 %feature("docstring") OT::OptimizationResult::getConstraintErrorHistory
 "Accessor to the evolution of the constraint error.
+
+.. deprecated:: 1.29
+    Use :meth:`~openturns.OptimizationResult.getInputSample` and :meth:`~openturns.OptimizationResult.getOutputSample` to retrieve the evaluation history instead.
 
 Returns
 -------
@@ -185,6 +191,9 @@ relativeError : float
 %feature("docstring") OT::OptimizationResult::getRelativeErrorHistory
 "Accessor to the evolution of the relative error.
 
+.. deprecated:: 1.29
+    Use :meth:`~openturns.OptimizationResult.getInputSample` and :meth:`~openturns.OptimizationResult.getOutputSample` to retrieve the evaluation history instead.
+
 Returns
 -------
 relativeErrorHistory : :class:`~openturns.Sample`
@@ -216,6 +225,9 @@ residualError : float
 
 %feature("docstring") OT::OptimizationResult::getResidualErrorHistory
 "Accessor to the evolution of the residual error.
+
+.. deprecated:: 1.29
+    Use :meth:`~openturns.OptimizationResult.getInputSample` and :meth:`~openturns.OptimizationResult.getOutputSample` to retrieve the evaluation history instead.
 
 Returns
 -------
@@ -351,6 +363,9 @@ problem : :class:`~openturns.OptimizationProblem`
 
 %feature("docstring") OT::OptimizationResult::drawErrorHistory
 "Draw the convergence criteria history.
+
+.. deprecated:: 1.29
+    Use :meth:`~openturns.OptimizationResult.drawOptimalValueHistory` to draw the convergence history instead.
 
 Returns
 -------

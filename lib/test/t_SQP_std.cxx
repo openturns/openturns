@@ -77,7 +77,6 @@ int main(int, char *[])
     OptimizationResult result(mySQPAlgorithm.getResult());
     fullprint << "result = " << result.getOptimalPoint() << std::endl;
     fullprint << "multipliers = " << result.computeLagrangeMultipliers() << std::endl;
-    result.drawErrorHistory();
     fullprint << "evaluation calls number=" << levelFunction.getEvaluationCallsNumber() << std::endl;
     fullprint << "gradient   calls number=" << levelFunction.getGradientCallsNumber() << std::endl;
     fullprint << "hessian    calls number=" << levelFunction.getHessianCallsNumber() << std::endl;
