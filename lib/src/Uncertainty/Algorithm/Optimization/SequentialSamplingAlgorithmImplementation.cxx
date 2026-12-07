@@ -48,6 +48,15 @@ SequentialSamplingAlgorithmImplementation::SequentialSamplingAlgorithmImplementa
   if (dataSize != y.getSize()) throw InvalidArgumentException(HERE) << "Error: cannot perform approximation based on X/Y samples of different size (" << dataSize << " vs " << y.getSize() << ")";
 }
 
+/* Input-only constructor */
+SequentialSamplingAlgorithmImplementation::SequentialSamplingAlgorithmImplementation(const Sample & x)
+  : PersistentObject()
+  , x_(x)
+  , y_(0, 0)
+  , generationIndices_({x.getSize()})
+{
+  if (x.getSize() == 0) throw InvalidArgumentException(HERE) << "Error: cannot perform approximation based on an empty sample.";
+}
 /* Virtual constructor */
 SequentialSamplingAlgorithmImplementation * SequentialSamplingAlgorithmImplementation::clone() const
 {
@@ -80,8 +89,41 @@ void SequentialSamplingAlgorithmImplementation::update(const Sample & x, const S
 {
   if (x.getSize() != y.getSize())
     throw InvalidArgumentException(HERE) << "Input sample size (" << x.getSize() << ") must match output sample size (" << y.getSize() << ")";
-  x_.add(x);
-  y_.add(y);
+  if (x.getSize() == 0) return;
+  if ((x_.getSize() == 0) && (y_.getSize() == 0))
+  {
+    // first update from an empty state: adopt dimensions
+    x_ = x;
+    y_ = y;
+  }
+  else
+  {
+    if (x.getDimension() != x_.getDimension())
+      throw InvalidArgumentException(HERE) << "Input sample dimension (" << x.getDimension() << ") must match current input dimension (" << x_.getDimension() << ")";
+    if (y.getDimension() != y_.getDimension())
+      throw InvalidArgumentException(HERE) << "Output sample dimension (" << y.getDimension() << ") must match current output dimension (" << y_.getDimension() << ")";
+    x_.add(x);
+    y_.add(y);
+  }
+  generationIndices_.add(x_.getSize());
+}
+
+void SequentialSamplingAlgorithmImplementation::update(const Sample & x)
+{
+  if (x.getSize() == 0) return;
+  if (y_.getSize() != 0)
+    throw InvalidArgumentException(HERE) << "Output sample is not empty, use update(x, y) instead of update(x)";
+  if (x_.getSize() == 0)
+  {
+    // first update from an empty state: adopt dimension as the paired overload does
+    x_ = x;
+  }
+  else
+  {
+    if (x.getDimension() != x_.getDimension())
+      throw InvalidArgumentException(HERE) << "Input sample dimension (" << x.getDimension() << ") must match current input dimension (" << x_.getDimension() << ")";
+    x_.add(x);
+  }
   generationIndices_.add(x_.getSize());
 }
 

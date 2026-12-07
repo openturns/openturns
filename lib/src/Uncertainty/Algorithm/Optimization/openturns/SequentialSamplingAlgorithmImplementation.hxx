@@ -50,6 +50,9 @@ public:
   SequentialSamplingAlgorithmImplementation(const Sample & x,
       const Sample & y);
 
+  /** Input-only constructor (no output sample) */
+  explicit SequentialSamplingAlgorithmImplementation(const Sample & x);
+
   /** Virtual constructor */
   SequentialSamplingAlgorithmImplementation * clone() const override;
 
@@ -69,6 +72,9 @@ public:
 
   /** Update the state */
   virtual void update(const Sample & x, const Sample & y);
+
+  /** Update the state with input sample only (input-only designs) */
+  virtual void update(const Sample & x);
 
   /** Method save() stores the object through the StorageManager */
   void save(Advocate & adv) const override;
