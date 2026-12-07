@@ -74,6 +74,11 @@ assert ot.DomainDisjunctiveUnion([d1, d2]) != ot.DomainDisjunctiveUnion(
 # Handle equality
 assert ot.Domain(d1) == ot.Domain(d1), "Domain handle =="
 assert ot.Domain(d1) != ot.Domain(d2), "Domain handle !="
+domainHandle1 = ot.Domain(d1)
+assert domainHandle1 == domainHandle1, "Domain handle self =="
+assert not domainHandle1 != domainHandle1, "Domain handle self !="
+assert not (domainHandle1 == ot.Domain(d2)), "Domain handle not =="
+assert not (domainHandle1 != ot.Domain(d1)), "Domain handle not !="
 
 # Self equality
 assert d1 == d1, "self =="
