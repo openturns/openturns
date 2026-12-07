@@ -11,9 +11,11 @@ Available constructor:
 Parameters
 ----------
 event : :class:`~openturns.RandomVector`
-    The event we are computing the probability of, must be composite.
+    The event whose probability is estimated. Without an explicit experiment,
+    an event with no antecedent distribution is sampled directly.
 experiment : :class:`~openturns.WeightedExperiment`
-    Sequential experiment
+    Sequential experiment. This requires a composite event with an explicit
+    antecedent distribution.
 convergenceStrategy : :class:`~openturns.HistoryStrategy`, optional
     Storage strategy used to store the values of the probability estimator and
     its variance during the simulation algorithm.
@@ -226,7 +228,8 @@ Probability estimate=0.140000)RAW"
 Parameters
 ----------
 experiment : :class:`~openturns.WeightedExperiment`
-    The experiment that is sampled at each iteration."
+    The experiment that is sampled at each iteration. The event must have
+    an explicit antecedent distribution."
 
 // ---------------------------------------------------------------------
 
@@ -236,7 +239,8 @@ experiment : :class:`~openturns.WeightedExperiment`
 Returns
 -------
 experiment : :class:`~openturns.WeightedExperiment`
-    The experiment that is sampled at each iteration."
+    The experiment that is sampled at each iteration. For directly sampled
+    events, this object is not used."
 
 // ---------------------------------------------------------------------------
 

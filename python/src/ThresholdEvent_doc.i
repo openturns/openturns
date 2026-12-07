@@ -1,7 +1,9 @@
 %feature("docstring") OT::ThresholdEvent
 R"RAW(Random vector defined from a comparison operator and a threshold.
 
-The event occurs when the realization of the underlying random vector exceeds the threshold.
+The event occurs when the comparison of the underlying random vector's
+realization with the threshold is true. In the operator-and-threshold form, a
+scalar antecedent need not be composite; its limit-state function is then the identity.
 
 Parameters
 ----------

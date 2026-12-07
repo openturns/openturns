@@ -30,6 +30,7 @@
 #include "openturns/Less.hxx"
 #include "openturns/Greater.hxx"
 #include "openturns/ComposedFunction.hxx"
+#include "openturns/IdentityFunction.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -54,18 +55,21 @@ ThresholdEventImplementation::ThresholdEventImplementation(const RandomVector & 
   , operator_(op)
   , threshold_(threshold)
 {
-  // Event can only be constructed from composite random vectors
-  if (!antecedent.isComposite())
-    throw InvalidArgumentException(HERE) << "Event can only be constructed from composite random vectors. The random vector ("
-                                         << antecedent << ") passed as first argument of ThresholdEventImplementation "
-                                         << " has incorrect type";
   // ThresholdEventImplementation can only be constructed from 1D random vectors
   if (antecedent.getDimension() != 1)
     throw InvalidArgumentException(HERE) << "ThresholdEventImplementation can only be constructed from 1D random vectors. The random vector ("
                                          << antecedent << ") passed as first argument of ThresholdEventImplementation "
                                          << " has incorrect dimension";
-  function_ = antecedent.getFunction();
-  antecedent_ = antecedent.getAntecedent();
+  if (antecedent.isComposite())
+  {
+    function_ = antecedent.getFunction();
+    antecedent_ = antecedent.getAntecedent();
+  }
+  else
+  {
+    function_ = IdentityFunction(1);
+    antecedent_ = antecedent;
+  }
   setName(antecedent.getName());
   setDescription(antecedent.getDescription());
 }
