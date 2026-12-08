@@ -135,14 +135,20 @@ with ott.assert_raises(Exception):
     ls_acc.contains([1.0])
 with ott.assert_raises(Exception):
     ls_acc.contains(ot.Sample(3, 3))
+# NaN belongs to no domain (no print to keep expout stable)
+nan = float("nan")
+assert not ls_acc.contains([nan, 0.0]), "LevelSet must not contain NaN"
 # contains(Sample) with bounding box (pruning path)
 inside = ls_acc.contains(ot.Sample([[-3.0, -3.0], [1.5, -1.0], [0.0, 0.0]]))
 assert list(inside) == [False, True, False]
+assert list(ls_acc.contains(ot.Sample([[-3.0, -3.0], [nan, 0.0]]))) == [False, False]
 # contains(Sample) without bounding box
 ls_nobb = ot.LevelSet(
     ot.SymbolicFunction(["x", "y"], ["x^4 + y^4"]), ot.LessOrEqual(), 1.0
 )
 assert list(ls_nobb.contains(ot.Sample([[-0.5, -0.5], [1.5, 0.0]]))) == [True, False]
+assert not ls_nobb.contains([nan, 0.0]), "LevelSet without bbox must not contain NaN"
+assert list(ls_nobb.contains(ot.Sample([[0.0, 0.0], [nan, 0.0]]))) == [True, False]
 # non-parallel function exercises the sequential Sample path
 ls_py = ot.LevelSet(
     ot.PythonFunction(2, 1, lambda X: [X[0] + X[1]]), ot.LessOrEqual(), 1.0
