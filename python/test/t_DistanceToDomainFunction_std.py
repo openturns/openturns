@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math
 import openturns as ot
 import openturns.testing as ott
 import os
@@ -53,6 +54,11 @@ distance_to_small_union = ot.DistanceToDomainFunction(small_union)
 ott.assert_almost_equal(distance_to_small_union(sample_dim1), [[0.1]] * 2, 1e-12, 0.0)
 distance_to_big_union = ot.DistanceToDomainFunction(big_union)
 ott.assert_almost_equal(distance_to_big_union(sample_dim1), [[0.1], [0.0]], 1e-12, 0.0)
+
+# NaN belongs to no domain, the distance is not defined
+nan = float("nan")
+assert math.isnan(small_union.computeDistance([nan]))
+assert math.isnan(big_union.computeDistance([nan]))
 
 # extra coverage: default ctor, comparison, string converters
 default = ot.DistanceToDomainFunction()
