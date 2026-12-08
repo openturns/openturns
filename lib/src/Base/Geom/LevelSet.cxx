@@ -24,6 +24,7 @@
 #include "openturns/ConstantFunction.hxx"
 #include "openturns/Less.hxx"
 #include "openturns/SpecFunc.hxx"
+#include <cmath>
 
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -295,6 +296,8 @@ LevelSet LevelSet::join(const LevelSet & other) const
 Bool LevelSet::contains(const Point & point) const
 {
   if (point.getDimension() != dimension_) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << dimension_ << ", got dimension=" << point.getDimension();
+  // NaN belongs to no domain
+  for (UnsignedInteger i = 0; i < dimension_; ++i) if (std::isnan(point[i])) return false;
   // If a bounding box has been computed/provided
   if ((lowerBound_.getDimension() == dimension_) && (upperBound_.getDimension() == dimension_) && !Interval(lowerBound_, upperBound_).contains(point)) return false;
   return operator_(function_(point)[0], level_);
@@ -326,9 +329,17 @@ LevelSet::BoolCollection LevelSet::contains(const Sample & sample) const
   }
   else
   {
-    const Sample values(function_(sample));
+    // NaN belongs to no domain, exclude NaN points from the function evaluation
+    Indices validIndices(0);
     for(UnsignedInteger i = 0; i < size; ++i)
-      result[i] = operator_(values(i, 0), level_);
+    {
+      Bool hasNaN = false;
+      for(UnsignedInteger j = 0; j < dimension_; ++j) if (std::isnan(sample(i, j))) {hasNaN = true; break;}
+      if (!hasNaN) validIndices.add(i);
+    }
+    const Sample values(function_(sample.select(validIndices)));
+    for(UnsignedInteger i = 0; i < validIndices.getSize(); ++i)
+      result[validIndices[i]] = operator_(values(i, 0), level_);
   }
   return result;
 }
