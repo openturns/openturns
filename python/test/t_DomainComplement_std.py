@@ -24,3 +24,7 @@ print("is point ", p3, " inside complement? ", complement.contains(p3))
 print("is point ", p4, " inside complement? ", complement.contains(p4))
 sample = [p3, p4]
 print("is sample ", sample, " inside? ", complement.contains(sample))
+# NaN belongs to no domain, including complements (no print to keep expout stable)
+nan = float("nan")
+assert not complement.contains([nan, 0.0]), "Complement must not contain NaN"
+assert list(complement.contains(ot.Sample([[4.0, 4.0], [nan, 0.0]]))) == [True, False]
