@@ -5,6 +5,16 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+# Compound parameter gradients follow the conditioning law, not the atoms.
+link = ot.SymbolicFunction(["y"], ["y", "1"])
+compound = ot.CompoundDistribution(ot.Normal(), ot.Bernoulli(0.3), link)
+x = [0.2]
+n0, n1 = ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0)
+expected_pdf = n1.computePDF(x) - n0.computePDF(x)
+expected_cdf = n1.computeCDF(x) - n0.computeCDF(x)
+ott.assert_almost_equal(compound.computePDFGradient(x), [expected_pdf])
+ott.assert_almost_equal(compound.computeCDFGradient(x), [expected_cdf])
+
 # Multivariate case
 coll2 = ot.DistributionCollection(0)
 coll2.add(ot.Dirac(1))
