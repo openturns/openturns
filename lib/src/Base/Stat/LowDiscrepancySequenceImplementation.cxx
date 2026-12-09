@@ -19,6 +19,7 @@
  *
  */
 #include "openturns/LowDiscrepancySequenceImplementation.hxx"
+#include "openturns/ResourceMap.hxx"
 #include "openturns/SpecFunc.hxx"
 #include "openturns/Exception.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
@@ -65,7 +66,7 @@ Bool LowDiscrepancySequenceImplementation::hasEqualBase(const LowDiscrepancySequ
 LowDiscrepancySequenceImplementation::LowDiscrepancySequenceImplementation(const UnsignedInteger dimension)
   : PersistentObject()
   , dimension_(dimension)
-  , LCGState_(0)
+  , LCGState_(ResourceMap::GetAsUnsignedInteger("LowDiscrepancySequence-ScramblingSeed"))
 {
   initialize(dimension);
 }
@@ -83,7 +84,10 @@ void LowDiscrepancySequenceImplementation::initialize(const UnsignedInteger dime
 {
   if (!(dimension > 0)) throw InvalidArgumentException(HERE) << "Dimension must be > 0.";
   dimension_ = dimension;
-  LCGState_ = ResourceMap::GetAsUnsignedInteger("LowDiscrepancySequence-ScramblingSeed");
+  // Note: LCGState_ is intentionally preserved here (it is only read from
+  // the ResourceMap in the constructor) so that a state set via
+  // setScramblingState survives initialize() and e.g. the restart of a
+  // LowDiscrepancyExperiment.
 }
 
 
