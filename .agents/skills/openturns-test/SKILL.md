@@ -29,16 +29,23 @@ description: 'OpenTURNS testing guidelines: ctest syntax, expout files. Read bef
 - Use `--output-on-failure --timeout 100 --schedule-random` options as done on CI
 
 ## Before delivering a testcase
-- **Execute it** against the install, after resolving `site-packages` (`*` is
-  not expanded in an assignment, and the directory is `lib64` on a 64-bit
-  platform), or run `ctest -R pyinstallcheck_MyClass_std` from the build
-  directory:
+- **Execute it** against the install, with the interpreter and the module
+  directory the configure step recorded, or run
+  `ctest -R pyinstallcheck_MyClass_std` from the build directory:
 
 ```sh
-site=$(echo "$PWD"/build/install/lib*/python3.*/site-packages)
-PYTHONPATH="$site" /usr/bin/python3 -c "import openturns; print(openturns.__file__)"
-PYTHONPATH="$site" /usr/bin/python3 python/test/t_MyClass_std.py
+module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
+site="$PWD/build/install/$module"
+py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
+PYTHONPATH="$site" "$py" -c "import openturns; print(openturns.__file__)"
+PYTHONPATH="$site" "$py" python/test/t_MyClass_std.py
 ```
+
+  Both values come from the configure step (`OPENTURNS_PYTHON_MODULE_PATH` and
+  `Python_EXECUTABLE` in `build/CMakeCache.txt`); the registered CTest command
+  uses the same interpreter. Hard-coding `/usr/bin/python3` or globbing
+  `lib*/python3.*` can run the file with the wrong interpreter or against
+  another installed OpenTURNS.
 
   `python3 -m py_compile` and `ast.parse` only check the syntax and hide every
   behavioural defect.

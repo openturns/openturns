@@ -78,7 +78,10 @@ description: 'OpenTURNS documentation guidelines: Docstrings, RST structure.'
   `.. code-block:: python`, `:class:` and `:ref:` work everywhere.
 - Build the page before delivering it. The `linux-debug` preset leaves
   `USE_SPHINX` off (`option (USE_SPHINX ... OFF)`), so configure with
-  `cmake --preset=linux-debug -DUSE_SPHINX=ON` first, with a `sphinx-build`
-  executable on `PATH`. Then `cmake --build build --target sphinx_html` (the
-  target name follows `doc_formats`); a page that has never been built is a
-  guess.
+  `cmake --preset=linux-debug -DUSE_SPHINX=ON` first. The target exists only if
+  CMake found `sphinx-build`, `dvisvgm` or `dvipng`, the `sphinx`, `numpydoc`,
+  `sphinx_gallery`, `sphinx_copybutton` and `matplotlib` modules, and
+  `libxml2`; otherwise the configure prints `Disabling documentation (need
+  ...)` and `cmake --build build --target sphinx_html` fails on an unknown
+  target. The target name follows `doc_formats` (`sphinx_html`,
+  `sphinx_latex`); a page that has never been built is a guess.

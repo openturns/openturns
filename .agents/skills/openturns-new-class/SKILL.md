@@ -83,7 +83,9 @@ MyClass * MyClass::clone() const
 - The copy constructor copies every member; a `std::shared_ptr` member is
   shared after the copy, say so in the header comment.
 - When the class has state, pair `operator ==` with the protected `equals()`
-  and declare `using Base::operator ==;` as the exemplar does.
+  and declare `using <DirectBase>::operator ==;` where `<DirectBase>` is the
+  class this one derives from (`using ArchimedeanCopula::operator ==;` for a
+  copula). There is no `Base` alias in the library.
 
 ## 2. SWIG binding
 
@@ -134,18 +136,22 @@ To syntax-check an interface, process the module `.i` as CMake does (exit 0
 means the interface parses, not that the C++ compiles):
 
 ```sh
-swig -c++ -python -Ipython/src -Ilib/src/<Area> -Ibuild/install/include \
-     -Ibuild/install/include/openturns \
+swig -c++ -python -Ipython/src -Ilib/include -Ilib/src/<Area> \
+     -Ibuild/install/include -Ibuild/install/include/openturns \
      -DSWIG_TYPE_TABLE=pyproba -DSWIG_PYTHON_SILENT_MEMLEAK \
      -o "$scratch/wrap.cxx" -outdir "$scratch" \
      python/src/<family>_module.i
 ```
 
+`-Ilib/include` holds `openturns/OTtypes.hxx`, which `OTtypes.i` includes, and
 `-Ilib/src/<Area>` is the directory that contains the `openturns/` folder of
 the area, for example `-Ilib/src/Uncertainty/Distribution` for a copula. Before
 the class is installed, its header exists only there, and the class `.i`
 includes `openturns/MyClass.hxx`; without this `-I`, SWIG reports a missing
-include. Keep the same option for every family module that includes the class.
+include. The module also imports headers from other areas: on a fresh tree the
+complete list is the one CMake passes (the `OT_*_INCLUDE_DIRS` of the family),
+and once the tree is built `build/install/include` covers all of them. Keep
+these options for every family module that includes the class.
 
 `-I` takes the directory with no space (`-Ipath`, not `-I path`); a space makes
 SWIG read the directory as the input file and fail with `Unrecognized option`.
@@ -190,16 +196,24 @@ clone.setTauU(0.75)
 ott.assert_almost_equal(copula.getTauU(), 0.6, 0.0, 0.0)  # independence
 ```
 
-- **Run the file before delivering it**, from the install. Resolve
-  `site-packages` first (`*` is not expanded in an assignment, and the
-  directory is `lib64` on a 64-bit platform), then check that the import is the
-  install, then run the file:
+- **Run the file before delivering it**, from the install. Take the interpreter
+  and the module directory from the configure step, check that the import is
+  the install, then run the file:
 
 ```sh
-site=$(echo "$PWD"/build/install/lib*/python3.*/site-packages)
-PYTHONPATH="$site" /usr/bin/python3 -c "import openturns; print(openturns.__file__)"
-PYTHONPATH="$site" /usr/bin/python3 python/test/t_MyClass_std.py
+module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
+site="$PWD/build/install/$module"
+py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
+PYTHONPATH="$site" "$py" -c "import openturns; print(openturns.__file__)"
+PYTHONPATH="$site" "$py" python/test/t_MyClass_std.py
 ```
+
+  Both values come from the configure step: the module path is the directory
+  CMake installs into (it follows `CMAKE_INSTALL_LIBDIR`), and
+  `Python_EXECUTABLE` is the interpreter it found. Hard-coding
+  `/usr/bin/python3` or globbing `lib*/python3.*` can select another
+  interpreter, join two directories into one invalid `PYTHONPATH` entry, or
+  match nothing.
 
   A testcase that has never run is a conjecture; it is also the only place
   where a method that exists in C++ but not in Python shows up.
