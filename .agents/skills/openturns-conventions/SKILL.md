@@ -52,6 +52,29 @@ description: 'OpenTURNS source and contribution conventions: Python code formatt
   volume, pages, year, plus what the reference covers relative to the code. Write the full citation text in the comment, not a bare key.
 - Do not re-implement special functions/constants that may already exist in SpecFunc.hxx, or DistFunc.hxx for distribution-related special functions.
 
+### Class skeleton and copy semantics
+A concrete class has four members that the library or the compiler will call,
+and a new class that omits one of them is incomplete even if it compiles:
+
+- the destructor (virtual through `PersistentObject`);
+- the copy constructor, which copies **every** member; a `shared_ptr` member is
+  shared after the copy, so say so in the header comment;
+- `clone()`, covariant:
+  ```cpp
+  MyClass * MyClass::clone() const
+  {
+    return new MyClass(*this);
+  }
+  ```
+  Never `return this` (two owners of one object, double free), never
+  `return new Base(*this)` (slicing: the copy silently loses the derived
+  behaviour);
+- `operator ==` paired with the protected `equals()` when the class has state,
+  keeping `using <DirectBase>::operator ==;` where `<DirectBase>` is the class
+  this one actually derives from, as `using ArchimedeanCopula::operator ==;` in
+  `ClaytonCopula.hxx`. There is no `Base` alias in the library: writing
+  `using Base::operator ==;` does not compile.
+
 ## Python
 - Add Python testcases for numeric issues
 - Python files are linted with specific flake8 flags, see `utils/lint.sh`
@@ -61,6 +84,23 @@ description: 'OpenTURNS source and contribution conventions: Python code formatt
 - Avoid any SWIG warning as they will be turned into errors on the CI with `-DCMAKE_SWIG_FLAGS="-Werror"`
 - New classes land in the experimental module first: `%include` in `python/src/experimental_module.i`, docstring in `python/src/<Class>_doc.i`,
   manual entry as `experimental.<Class>`, Python access via `openturns.experimental`, ChangeLog entry tagged `(openturns.experimental)`.
+
+### The Python surface is not the C++ surface
+`python/src/OTtypes.i` applies library-wide `%ignore` rules before any class
+`.i` is parsed. A method declared in the header can therefore be absent from
+Python, and a testcase written from the header will fail at the first call:
+
+| C++ member | Python |
+|---|---|
+| `clone() const` | **not exposed**; use `copy.copy(obj)`, `copy.deepcopy(obj)` or `MyClass(obj)` |
+| `save`/`load(Advocate&)` | not exposed; use `pickle` |
+| public methods | exposed, unless the class `.i` applies its own `%ignore`: `Point.i` hides the public `Point::at` and `Point::getCollection` |
+| protected methods | not exposed, even if declared |
+
+Before using a method from Python, check `hasattr(obj, "name")` or read the
+generated wrapper `.py`. `%copyctor` in the class `.i` is what makes
+`copy.deepcopy` work: it calls `type(self)(self)`. For the full registration
+list of a new class, read `openturns-new-class`.
 
 ## ChangeLog
 - ChangeLog contains one-liners, no free-prose.
