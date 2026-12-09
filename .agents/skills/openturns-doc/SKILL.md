@@ -63,3 +63,19 @@ description: 'OpenTURNS documentation guidelines: Docstrings, RST structure.'
   (for example it would not be mandatory for a new Distribution class)
 - Avoid any Sphinx warning as CI will error (`-W` option), like unreferenced citations in bibliography.rst, too short title underline, unresolvable cross-references, etc.
 - Tables use `.. list-table::` syntax with `:header-rows: 1` and `:widths:` instead of ASCII grid tables syntax.
+
+### Manual entries and standalone pages
+- A new class is listed in the `autosummary` block of the chapter that owns its
+  family (`python/doc/user_manual/probabilistic_modeling.rst` for
+  distributions and copulas), with the template of the family
+  (`class.rst_t`, `Copula.rst_t`, `Distribution.rst_t`). An experimental class
+  is written `experimental.MyClass`. The chapter, not a new standalone page,
+  is what links the class into the manual.
+- A page built outside the full documentation tree has only the extensions its
+  `conf.py` loads. `.. plot::`, `.. minigallery::`, `autoclass` and the
+  OpenTURNS roles fail with `Unknown directive type "plot"` or an unknown-role
+  error when copied from a gallery example; `.. math::`,
+  `.. code-block:: python`, `:class:` and `:ref:` work everywhere.
+- Build the page before delivering it. `cmake --build build --target
+  sphinx_html` is the reference build (the target name follows
+  `doc_formats`); a page that has never been built is a guess.
