@@ -178,6 +178,19 @@ stuck = otexp.SteplemanWinarsky(huge, [1.0e10], [1.0])
 with ott.assert_raises(RuntimeError):
     stuck.run()
 
+# non-finite initial quotient falls back to the first finite quotient
+scaled_shifted = ot.PythonFunction(1, 1, lambda X: [2.0e307 * (X[0] - 1.0e16)])
+restart = otexp.SteplemanWinarsky(scaled_shifted, [1.0e16], [8.0])
+restart.setAlpha(0.25)
+restart.run()
+ott.assert_almost_equal(restart.getResult().getOptimalStep(), [2.0])
+ott.assert_almost_equal(
+    restart.getResult().getFunctionWithOptimalStep().gradient([1.0e16])[0, 0],
+    2.0e307,
+    0.0,
+    2.0e293,
+)
+
 # coincident initial quotients converge during initialization
 linear = ot.PythonFunction(1, 1, lambda X: [X[0]])
 init_conv = otexp.SteplemanWinarsky(linear, [0.0], [1.0])

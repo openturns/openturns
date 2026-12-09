@@ -224,9 +224,11 @@ void SteplemanWinarsky::run()
         }
         if (!std::isfinite(dPrevious))
         {
-          // No usable previous quotient: restart the differences from here
+          // Restart from here, keeping the finite quotient as fallback
           dPrevious = dCurrent;
           hPrevious = h;
+          bestH = h;
+          hasFinite = true;
           continue;
         }
         const Scalar delta = std::abs(dCurrent - dPrevious);
