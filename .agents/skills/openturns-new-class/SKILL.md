@@ -148,10 +148,14 @@ swig -c++ -python -Ipython/src -Ilib/include -Ilib/src/<Area> \
 the area, for example `-Ilib/src/Uncertainty/Distribution` for a copula. Before
 the class is installed, its header exists only there, and the class `.i`
 includes `openturns/MyClass.hxx`; without this `-I`, SWIG reports a missing
-include. The module also imports headers from other areas: on a fresh tree the
-complete list is the one CMake passes (the `OT_*_INCLUDE_DIRS` of the family),
-and once the tree is built `build/install/include` covers all of them. Keep
-these options for every family module that includes the class.
+include. The module also imports headers from other areas. The authoritative
+list is the one `ot_add_python_module` passes to SWIG,
+`${INTERNAL_INCLUDE_DIRS}` plus `${CMAKE_CURRENT_SOURCE_DIR}`
+(`python/src/CMakeLists.txt`); the `OT_*_INCLUDE_DIRS` are only its components.
+Once the tree is configured, `build/install/include` contains the flattened
+headers of every area and the command above is complete; on a bare tree, add
+the parent of each `openturns/` directory the family imports. Keep these options
+for every family module that includes the class.
 
 `-I` takes the directory with no space (`-Ipath`, not `-I path`); a space makes
 SWIG read the directory as the input file and fail with `Unrecognized option`.
@@ -184,7 +188,7 @@ package, and run the testcase with **the install's own interpreter** (see
 - Cover: the default constructor, every parameters constructor, each accessor
   round trip, the parameter domain (`with ott.assert_raises(...)`), the copy,
   and the numerical contract with `ott.assert_almost_equal`. A distribution or
-  a copula also gets `ott.DistributionValidation`.
+  a copula also gets `ott.DistributionValidation(copula).run()`.
 - The copy is tested through Python, not through `clone()`:
 
 ```python
@@ -202,14 +206,29 @@ ott.assert_almost_equal(copula.getTauU(), 0.6, 0.0, 0.0)  # independence
 
 ```sh
 module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
-site="$PWD/build/install/$module"
+prefix=$(sed -n 's/^CMAKE_INSTALL_PREFIX:PATH=//p' build/CMakeCache.txt)
+case "$module" in
+  /*) site="$module" ;;
+  *)  site="$prefix/$module" ;;
+esac
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
-PYTHONPATH="$site" "$py" -c "import openturns; print(openturns.__file__)"
+# Stop if the import is not the install: the testcase would exercise another tree.
+PYTHONPATH="$site" "$py" - "$site" <<'PY'
+import os
+import sys
+import openturns
+site = os.path.realpath(sys.argv[1])
+module = os.path.realpath(openturns.__file__)
+if os.path.commonpath([module, site]) != site:
+    sys.exit("openturns imported from " + module + ", not from " + site)
+PY
 PYTHONPATH="$site" "$py" python/test/t_MyClass_std.py
 ```
 
-  Both values come from the configure step: the module path is the directory
-  CMake installs into (it follows `CMAKE_INSTALL_LIBDIR`), and
+  The three values come from the configure step: the module path is the
+  directory CMake installs into (it follows `CMAKE_INSTALL_LIBDIR`, so it can
+  be `lib64/`, `lib/`, `Lib/` or a custom value), it is relative to
+  `CMAKE_INSTALL_PREFIX` unless it is already absolute, and
   `Python_EXECUTABLE` is the interpreter it found. Hard-coding
   `/usr/bin/python3` or globbing `lib*/python3.*` can select another
   interpreter, join two directories into one invalid `PYTHONPATH` entry, or

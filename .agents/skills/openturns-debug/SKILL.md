@@ -16,17 +16,33 @@ description: 'Debugging guidelines.'
 When a Python test crashes one can run gdb on the Python interpreter to retrieve the stack:
 ```sh
 module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
-site="$PWD/build/install/$module"
+prefix=$(sed -n 's/^CMAKE_INSTALL_PREFIX:PATH=//p' build/CMakeCache.txt)
+case "$module" in
+  /*) site="$module" ;;
+  *)  site="$prefix/$module" ;;
+esac
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
+# Stop here if the import is not the tree: gdb would debug another installation.
+PYTHONPATH="$site" "$py" - "$site" <<'PY'
+import os
+import sys
+import openturns
+site = os.path.realpath(sys.argv[1])
+module = os.path.realpath(openturns.__file__)
+if os.path.commonpath([module, site]) != site:
+    sys.exit("openturns imported from " + module + ", not from " + site)
+PY
 PYTHONPATH="$site" gdb -q -batch -ex run -ex bt --args "$py" ./python/test/t_Axial_std.py
 ```
 
-Read both values from the configure step instead of guessing them: the module
-path is the one CMake installs into (it follows `CMAKE_INSTALL_LIBDIR`, so it
-can be `lib64/`, `lib/`, `Lib/` or a custom value), and `Python_EXECUTABLE` is
+Read the three values from the configure step instead of guessing them: the
+module path is the one CMake installs into (it follows `CMAKE_INSTALL_LIBDIR`,
+so it can be `lib64/`, `lib/`, `Lib/` or a custom value), it is relative to
+`CMAKE_INSTALL_PREFIX` unless it is already absolute, and `Python_EXECUTABLE` is
 the interpreter CMake found, possibly a virtualenv. A glob such as
 `build/install/lib*/python3.*/site-packages` joins several matches into one
-invalid `PYTHONPATH` entry and matches nothing on a non-standard layout.
+invalid `PYTHONPATH` entry and matches nothing on a non-standard layout. The
+import check runs before gdb and stops when `openturns` comes from another tree.
 
 ### Import succeeds, the first C++ call segfaults
 An exit code 139 at the first Python-to-C++ call, with plain `import openturns`
@@ -35,18 +51,28 @@ extensions built for one minor version carry no ABI tag, so another version
 imports them and crashes later. Check both before debugging anything else:
 
 ```sh
-site="$PWD/build/install/$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)"
+module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
+prefix=$(sed -n 's/^CMAKE_INSTALL_PREFIX:PATH=//p' build/CMakeCache.txt)
+case "$module" in
+  /*) site="$module" ;;
+  *)  site="$prefix/$module" ;;
+esac
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
 PYTHONPATH="$site" "$py" -c "import openturns, sys; print(sys.version.split()[0], openturns.__file__)"
 ```
 
-Use the same interpreter and the same `PYTHONPATH` as the failing command. The
-printed version must be the `pythonX.Y` of the install path, and the
-`ot.__file__` line must start with the `$site` that was just set; otherwise the
-import came from another OpenTURNS — a conda environment, a virtualenv or a
-system package silently satisfies `import openturns`.
-`python3 -X faulthandler` turns the silent abort into a Python-level stack,
-which locates the first C++ object if the versions still match.
+Use the same interpreter and the same `PYTHONPATH` as the failing command.
+Compare the first two components of `sys.version_info` of the interpreter that
+ran the failing command with those of `$py`: the extensions built for one minor
+version load under another and crash at the first call. Do not read the version
+from the path name: a custom module path such as `lib/ot-site` has no
+`pythonX.Y` component. The `ot.__file__` line must start with the `$site` that
+was just set; otherwise the import came from another OpenTURNS — a conda
+environment, a virtualenv or a system package silently satisfies
+`import openturns`.
+`PYTHONPATH="$site" "$py" -X faulthandler` turns the silent abort into a
+Python-level stack, which locates the first C++ object if the versions still
+match. Use `$py`, never `python3` from `PATH`, which may be another interpreter.
 
 ## C++
 C++ test binaries live under `build/lib/test/` after `cmake --build build --target tests`:

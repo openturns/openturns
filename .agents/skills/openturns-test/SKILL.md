@@ -35,15 +35,30 @@ description: 'OpenTURNS testing guidelines: ctest syntax, expout files. Read bef
 
 ```sh
 module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
-site="$PWD/build/install/$module"
+prefix=$(sed -n 's/^CMAKE_INSTALL_PREFIX:PATH=//p' build/CMakeCache.txt)
+case "$module" in
+  /*) site="$module" ;;
+  *)  site="$prefix/$module" ;;
+esac
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
-PYTHONPATH="$site" "$py" -c "import openturns; print(openturns.__file__)"
+# Stop if the import is not the install: the testcase would exercise another tree.
+PYTHONPATH="$site" "$py" - "$site" <<'PY'
+import os
+import sys
+import openturns
+site = os.path.realpath(sys.argv[1])
+module = os.path.realpath(openturns.__file__)
+if os.path.commonpath([module, site]) != site:
+    sys.exit("openturns imported from " + module + ", not from " + site)
+PY
 PYTHONPATH="$site" "$py" python/test/t_MyClass_std.py
 ```
 
-  Both values come from the configure step (`OPENTURNS_PYTHON_MODULE_PATH` and
-  `Python_EXECUTABLE` in `build/CMakeCache.txt`); the registered CTest command
-  uses the same interpreter. Hard-coding `/usr/bin/python3` or globbing
+  The three values come from the configure step
+  (`OPENTURNS_PYTHON_MODULE_PATH`, `CMAKE_INSTALL_PREFIX` and
+  `Python_EXECUTABLE` in `build/CMakeCache.txt`); the module path is relative to
+  the install prefix unless it is already absolute, and the registered CTest
+  command uses the same interpreter. Hard-coding `/usr/bin/python3` or globbing
   `lib*/python3.*` can run the file with the wrong interpreter or against
   another installed OpenTURNS.
 
@@ -64,7 +79,8 @@ PYTHONPATH="$site" "$py" python/test/t_MyClass_std.py
   `OutOfBoundException` to `IndexError` and `AssertionException` to
   `AssertionError` (`python/src/OTexceptions.i`). Use the mapped type in
   `ott.assert_raises`; do not guess between `TypeError` and `ValueError`.
-- Distribution and copula checks use `ott.DistributionValidation(dist)`;
+- Distribution and copula checks use `ott.DistributionValidation(dist).run()`:
+  the constructor only builds the validator, `.run()` performs the checks;
   numeric checks use `ott.assert_almost_equal(actual, expected, rtol, atol)`.
 
 ## C++ tests
@@ -81,5 +97,5 @@ PYTHONPATH="$site" "$py" python/test/t_MyClass_std.py
 - Built-in random generator seed is initialized in a deterministic manner by default
 - Python tests use `ott.assert_almost_equal` for floating-point numeric assertions
 - Python tests use `with ott.assert_raises(<ExceptionType>)` exception contexts for exception checks, but note that Exception mapping does not follow C++ exceptions
-- Distribution tests should use `ott.DistributionValidation`
+- Distribution tests should use `ott.DistributionValidation(dist).run()`
 - Run the whole Python testsuite: `OPENTURNS_NUM_THREADS=1 OMP_NUM_THREADS=1 ctest -R pyinstallcheck -j $(( $(nproc) / 2 )) --output-on-failure`
