@@ -29,7 +29,17 @@ description: 'OpenTURNS testing guidelines: ctest syntax, expout files. Read bef
 - Use `--output-on-failure --timeout 100 --schedule-random` options as done on CI
 
 ## Before delivering a testcase
-- **Execute it**: `PYTHONPATH=$PWD/build/install/lib/python3.*/site-packages python3 python/test/t_MyClass_std.py`, or `ctest -R pyinstallcheck_MyClass_std`.
+- **Execute it** against the install, after resolving `site-packages` (`*` is
+  not expanded in an assignment, and the directory is `lib64` on a 64-bit
+  platform), or run `ctest -R pyinstallcheck_MyClass_std` from the build
+  directory:
+
+```sh
+site=$(echo "$PWD"/build/install/lib*/python3.*/site-packages)
+PYTHONPATH="$site" /usr/bin/python3 -c "import openturns; print(openturns.__file__)"
+PYTHONPATH="$site" /usr/bin/python3 python/test/t_MyClass_std.py
+```
+
   `python3 -m py_compile` and `ast.parse` only check the syntax and hide every
   behavioural defect.
 - **Run it against the real extension.** Never replace the class under test by

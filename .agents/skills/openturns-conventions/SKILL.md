@@ -70,7 +70,10 @@ and a new class that omits one of them is incomplete even if it compiles:
   `return new Base(*this)` (slicing: the copy silently loses the derived
   behaviour);
 - `operator ==` paired with the protected `equals()` when the class has state,
-  keeping `using Base::operator ==;` as `ClaytonCopula.hxx` does.
+  keeping `using <DirectBase>::operator ==;` where `<DirectBase>` is the class
+  this one actually derives from, as `using ArchimedeanCopula::operator ==;` in
+  `ClaytonCopula.hxx`. There is no `Base` alias in the library: writing
+  `using Base::operator ==;` does not compile.
 
 ## Python
 - Add Python testcases for numeric issues
@@ -91,7 +94,7 @@ Python, and a testcase written from the header will fail at the first call:
 |---|---|
 | `clone() const` | **not exposed**; use `copy.copy(obj)`, `copy.deepcopy(obj)` or `MyClass(obj)` |
 | `save`/`load(Advocate&)` | not exposed; use `pickle` |
-| public methods of the class `.i` | exposed |
+| public methods | exposed, unless the class `.i` applies its own `%ignore`: `Point.i` hides the public `Point::at` and `Point::getCollection` |
 | protected methods | not exposed, even if declared |
 
 Before using a method from Python, check `hasattr(obj, "name")` or read the

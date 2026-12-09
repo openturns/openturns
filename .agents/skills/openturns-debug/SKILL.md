@@ -15,8 +15,14 @@ description: 'Debugging guidelines.'
 ## Python
 When a Python test crashes one can run gdb on the Python interpreter to retrieve the stack:
 ```sh
-PYTHONPATH=$PWD/build/install/lib/python3.*/site-packages gdb -q -batch -ex run -ex bt --args /usr/bin/python3 ./python/test/t_Axial_std.py
+site=$(echo "$PWD"/build/install/lib*/python3.*/site-packages)
+PYTHONPATH="$site" gdb -q -batch -ex run -ex bt --args /usr/bin/python3 ./python/test/t_Axial_std.py
 ```
+
+Resolve the `site-packages` path into a variable first: `*` is not expanded
+inside the value of a variable assignment, and the directory is `lib64` on a
+64-bit platform, so a literal `lib/python3.*` sends Python a path that does not
+exist.
 
 ### Import succeeds, the first C++ call segfaults
 An exit code 139 at the first Python-to-C++ call, with plain `import openturns`
@@ -25,12 +31,16 @@ extensions built for one minor version carry no ABI tag, so another version
 imports them and crashes later. Check both before debugging anything else:
 
 ```sh
-python3 --version
-python3 -c "import openturns; print(openturns.__file__)"
+site=$(echo "$PWD"/build/install/lib*/python3.*/site-packages)
+PYTHONPATH="$site" /usr/bin/python3 --version
+PYTHONPATH="$site" /usr/bin/python3 -c "import openturns; print(openturns.__file__)"
 ```
 
-The `python3.X` directory of the printed path must match `python3 --version`,
-and `/usr/bin/python3` must be the interpreter that owns the install. A conda
+Use the same interpreter and the same resolved `PYTHONPATH` as the failing
+command; `python3` alone may resolve to a virtualenv or a conda environment
+that does not see the install at all. The `python3.X` directory of the printed
+path must match `python3 --version`, and `/usr/bin/python3` must be the
+interpreter that owns the install. A conda
 environment, a virtualenv or a newer system Python silently satisfies the
 import. `python3 -X faulthandler` turns the silent abort into a Python-level
 stack, which locates the first C++ object if the versions still match.

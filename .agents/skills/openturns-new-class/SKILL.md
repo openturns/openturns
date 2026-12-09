@@ -17,16 +17,19 @@ copy their structure, not their content.
 
 | role | example (distribution) | what to take from it |
 |---|---|---|
-| C++ interface | `lib/src/Uncertainty/Distribution/openturns/ClaytonCopula.hxx` | licence header, guard, `CLASSNAME`, `OT_API`, namespaces, `clone()` declaration, `using Base::method;` before an override |
+| C++ interface | `lib/src/Uncertainty/Distribution/openturns/ClaytonCopula.hxx` | licence header, guard, `CLASSNAME`, `OT_API`, namespaces, `clone()` declaration, `using <DirectBase>::method;` before an override |
 | C++ implementation | `lib/src/Uncertainty/Distribution/ClaytonCopula.cxx` | constructor delegation, `checkParameter`, `clone()`, `equals`, `__str__` |
 | SWIG class | `python/src/ClaytonCopula.i`, `python/src/ClaytonCopula_doc.i` | `%{ #include %}` block, `%copyctor`, docstring block |
 | Python test | `python/test/t_ClaytonCopula_std.py` | constructor, parameters, numerical checks, exception checks |
 | manual entry | `python/doc/user_manual/probabilistic_modeling.rst` (section "Copulas") | `autosummary` block and template name |
 
-For a two-parameter Archimedean copula, `JoeCopula.cxx` shows how the second
-parameter enters the generator and its derivatives; for an experimental class,
-`python/src/SparseExpansion*` and `python/src/experimental_module.i` are the
-reference instead.
+For the generator chain (generator, its first two derivatives, inverse,
+parameter checks), `ClaytonCopula.cxx` and `GumbelCopula.cxx` are the
+exemplars; no shipped Archimedean copula has two parameters, so a second one
+has to be threaded by hand through the same four methods. `JoeCopula` is *not*
+an Archimedean example: it derives from `ExtremeValueCopula` and evaluates a
+Pickands function. For an experimental class, `python/src/SparseExpansion*` and
+`python/src/experimental_module.i` are the reference instead.
 
 Nothing in the task tells you the paths: they are conventions, and a model that
 guesses them burns tool calls. Use this map.
@@ -131,12 +134,18 @@ To syntax-check an interface, process the module `.i` as CMake does (exit 0
 means the interface parses, not that the C++ compiles):
 
 ```sh
-swig -c++ -python -Ipython/src -Ibuild/install/include \
+swig -c++ -python -Ipython/src -Ilib/src/<Area> -Ibuild/install/include \
      -Ibuild/install/include/openturns \
      -DSWIG_TYPE_TABLE=pyproba -DSWIG_PYTHON_SILENT_MEMLEAK \
      -o "$scratch/wrap.cxx" -outdir "$scratch" \
      python/src/<family>_module.i
 ```
+
+`-Ilib/src/<Area>` is the directory that contains the `openturns/` folder of
+the area, for example `-Ilib/src/Uncertainty/Distribution` for a copula. Before
+the class is installed, its header exists only there, and the class `.i`
+includes `openturns/MyClass.hxx`; without this `-I`, SWIG reports a missing
+include. Keep the same option for every family module that includes the class.
 
 `-I` takes the directory with no space (`-Ipath`, not `-I path`); a space makes
 SWIG read the directory as the input file and fail with `Unrecognized option`.
@@ -181,8 +190,17 @@ clone.setTauU(0.75)
 ott.assert_almost_equal(copula.getTauU(), 0.6, 0.0, 0.0)  # independence
 ```
 
-- **Run the file before delivering it**, from the install:
-  `PYTHONPATH=$PWD/build/install/lib/python3.*/site-packages python3 python/test/t_MyClass_std.py`.
+- **Run the file before delivering it**, from the install. Resolve
+  `site-packages` first (`*` is not expanded in an assignment, and the
+  directory is `lib64` on a 64-bit platform), then check that the import is the
+  install, then run the file:
+
+```sh
+site=$(echo "$PWD"/build/install/lib*/python3.*/site-packages)
+PYTHONPATH="$site" /usr/bin/python3 -c "import openturns; print(openturns.__file__)"
+PYTHONPATH="$site" /usr/bin/python3 python/test/t_MyClass_std.py
+```
+
   A testcase that has never run is a conjecture; it is also the only place
   where a method that exists in C++ but not in Python shows up.
 - A syntax check (`python3 -m py_compile`, `ast.parse`) proves nothing about
