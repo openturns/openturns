@@ -18,57 +18,92 @@ When a Python test crashes one can run gdb on the Python interpreter to retrieve
 module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
 prefix=$(sed -n 's/^CMAKE_INSTALL_PREFIX:PATH=//p' build/CMakeCache.txt)
 case "$module" in
-  /*) site="$module" ;;
-  *)  site="$prefix/$module" ;;
+  /*|[A-Za-z]:[\\/]*) site="$module" ;;
+  *)                  site="$prefix/$module" ;;
+esac
+# A packaged build is staged: ctest prepends INSTALL_DESTDIR to the module path.
+# The entry is UNINITIALIZED when -DINSTALL_DESTDIR=... is given without a type.
+destdir=$(sed -n 's/^INSTALL_DESTDIR:[A-Z]*=//p' build/CMakeCache.txt)
+site="$destdir$site"
+# The distro builds skip the RPATH: point the staged extension at the staged libOT.
+libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:PATH=//p' build/CMakeCache.txt)
+case "$libdir" in
+  /*|[A-Za-z]:[\\/]*) ;;
+  *)                  libdir="$destdir$prefix/$libdir" ;;
 esac
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
-# Stop here if the import is not the tree: gdb would debug another installation.
-PYTHONPATH="$site" "$py" - "$site" <<'PY'
+if PYTHONPATH="$site" \
+   LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+   "$py" - "$site" <<'PY'
 import os
 import sys
 import openturns
 site = os.path.realpath(sys.argv[1])
 module = os.path.realpath(openturns.__file__)
-if os.path.commonpath([module, site]) != site:
-    sys.exit("openturns imported from " + module + ", not from " + site)
+package = os.path.join(site, "openturns")
+try:
+    inside = os.path.commonpath([module, package]) == package
+except ValueError:  # different drives on Windows
+    inside = False
+if not inside:
+    sys.exit("openturns imported from " + module + ", not from " + package)
 PY
-PYTHONPATH="$site" gdb -q -batch -ex run -ex bt --args "$py" ./python/test/t_Axial_std.py
+then
+  PYTHONPATH="$site" \
+  LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  gdb -q -batch -ex run -ex bt --args "$py" ./python/test/t_Axial_std.py
+fi
 ```
 
-Read the three values from the configure step instead of guessing them: the
+Read these five values from the configure step instead of guessing them: the
 module path is the one CMake installs into (it follows `CMAKE_INSTALL_LIBDIR`,
 so it can be `lib64/`, `lib/`, `Lib/` or a custom value), it is relative to
-`CMAKE_INSTALL_PREFIX` unless it is already absolute, and `Python_EXECUTABLE` is
-the interpreter CMake found, possibly a virtualenv. A glob such as
+`CMAKE_INSTALL_PREFIX` unless it is already absolute (a Windows drive path is
+absolute for CMake, with either separator), `INSTALL_DESTDIR` is set only by the
+packaged builds and prefixes the installed tree (`distro/debian/rules`,
+`distro/rpm/openturns.spec`), `CMAKE_INSTALL_LIBDIR` locates the native libraries
+those builds ship without an RPATH, and `Python_EXECUTABLE` is the interpreter
+CMake found, possibly a virtualenv. A glob such as
 `build/install/lib*/python3.*/site-packages` joins several matches into one
 invalid `PYTHONPATH` entry and matches nothing on a non-standard layout. The
-import check runs before gdb and stops when `openturns` comes from another tree.
+import check runs before gdb and skips it when `openturns` comes from another
+tree, instead of debugging the wrong installation.
 
 ### Import succeeds, the first C++ call segfaults
 An exit code 139 at the first Python-to-C++ call, with plain `import openturns`
-succeeding, is an interpreter/ABI mismatch, not a bug in the class. The
-extensions built for one minor version carry no ABI tag, so another version
-imports them and crashes later. Check both before debugging anything else:
+succeeding, is a possible interpreter/ABI mismatch; it does not rule out a
+defect in the class. The extensions built for one minor version carry no ABI
+tag, so another version imports them and crashes later. Check both before
+debugging anything else:
 
 ```sh
 module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
 prefix=$(sed -n 's/^CMAKE_INSTALL_PREFIX:PATH=//p' build/CMakeCache.txt)
 case "$module" in
-  /*) site="$module" ;;
-  *)  site="$prefix/$module" ;;
+  /*|[A-Za-z]:[\\/]*) site="$module" ;;
+  *)                  site="$prefix/$module" ;;
 esac
+# A packaged build is staged: ctest prepends INSTALL_DESTDIR to the module path.
+# The entry is UNINITIALIZED when -DINSTALL_DESTDIR=... is given without a type.
+destdir=$(sed -n 's/^INSTALL_DESTDIR:[A-Z]*=//p' build/CMakeCache.txt)
+site="$destdir$site"
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
-PYTHONPATH="$site" "$py" -c "import openturns, sys; print(sys.version.split()[0], openturns.__file__)"
+PYTHONPATH="$site" "$py" -c "import os, sys, openturns; print(sys.version_info[:2], os.path.realpath(openturns.__file__))"
 ```
 
-Use the same interpreter and the same `PYTHONPATH` as the failing command.
-Compare the first two components of `sys.version_info` of the interpreter that
-ran the failing command with those of `$py`: the extensions built for one minor
-version load under another and crash at the first call. Do not read the version
-from the path name: a custom module path such as `lib/ot-site` has no
-`pythonX.Y` component. The `ot.__file__` line must start with the `$site` that
-was just set; otherwise the import came from another OpenTURNS — a conda
-environment, a virtualenv or a system package silently satisfies
+Run this with the interpreter and the `PYTHONPATH` that the failing command
+actually used, not only with `$py` and `$site`: when the crash came from
+`ctest`, another virtualenv or another shell, reproduce its environment first,
+then compare it with the configure-derived one. Compare the first two components
+of `sys.version_info` of the interpreter that ran the failing command with those
+of `$py`: the extensions built for one minor version load under another and
+crash at the first call. Do not read the version from the path name: a custom
+module path such as `lib/ot-site` has no `pythonX.Y` component. The printed
+module path is resolved, so compare it with the resolved package directory
+(`cd "$site/openturns" && pwd -P`), not with the raw string, which can contain
+`..` or a symlink; the guard in the gdb recipe above performs exactly that
+comparison. A module outside `$site/openturns` means another OpenTURNS — a conda
+environment, a virtualenv or a system package — silently satisfied
 `import openturns`.
 `PYTHONPATH="$site" "$py" -X faulthandler` turns the silent abort into a
 Python-level stack, which locates the first C++ object if the versions still

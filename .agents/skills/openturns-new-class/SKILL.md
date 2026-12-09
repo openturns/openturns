@@ -208,31 +208,57 @@ ott.assert_almost_equal(copula.getTauU(), 0.6, 0.0, 0.0)  # independence
 module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
 prefix=$(sed -n 's/^CMAKE_INSTALL_PREFIX:PATH=//p' build/CMakeCache.txt)
 case "$module" in
-  /*) site="$module" ;;
-  *)  site="$prefix/$module" ;;
+  /*|[A-Za-z]:[\\/]*) site="$module" ;;
+  *)                  site="$prefix/$module" ;;
+esac
+# A packaged build is staged: ctest prepends INSTALL_DESTDIR to the module path.
+# The entry is UNINITIALIZED when -DINSTALL_DESTDIR=... is given without a type.
+destdir=$(sed -n 's/^INSTALL_DESTDIR:[A-Z]*=//p' build/CMakeCache.txt)
+site="$destdir$site"
+# The distro builds skip the RPATH: point the staged extension at the staged libOT.
+libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:PATH=//p' build/CMakeCache.txt)
+case "$libdir" in
+  /*|[A-Za-z]:[\\/]*) ;;
+  *)                  libdir="$destdir$prefix/$libdir" ;;
 esac
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
-# Stop if the import is not the install: the testcase would exercise another tree.
-PYTHONPATH="$site" "$py" - "$site" <<'PY'
+if PYTHONPATH="$site" \
+   LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+   "$py" - "$site" <<'PY'
 import os
 import sys
 import openturns
 site = os.path.realpath(sys.argv[1])
 module = os.path.realpath(openturns.__file__)
-if os.path.commonpath([module, site]) != site:
-    sys.exit("openturns imported from " + module + ", not from " + site)
+package = os.path.join(site, "openturns")
+try:
+    inside = os.path.commonpath([module, package]) == package
+except ValueError:  # different drives on Windows
+    inside = False
+if not inside:
+    sys.exit("openturns imported from " + module + ", not from " + package)
 PY
-PYTHONPATH="$site" "$py" python/test/t_MyClass_std.py
+then
+  PYTHONPATH="$site" \
+  LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$py" python/test/t_MyClass_std.py
+fi
 ```
 
-  The three values come from the configure step: the module path is the
+  The five values come from the configure step: the module path is the
   directory CMake installs into (it follows `CMAKE_INSTALL_LIBDIR`, so it can
   be `lib64/`, `lib/`, `Lib/` or a custom value), it is relative to
-  `CMAKE_INSTALL_PREFIX` unless it is already absolute, and
-  `Python_EXECUTABLE` is the interpreter it found. Hard-coding
-  `/usr/bin/python3` or globbing `lib*/python3.*` can select another
-  interpreter, join two directories into one invalid `PYTHONPATH` entry, or
-  match nothing.
+  `CMAKE_INSTALL_PREFIX` unless it is already absolute (a Windows drive path is
+  absolute for CMake, with either separator), `INSTALL_DESTDIR` is set by the
+  Debian and RPM builds and prefixes the installed tree, exactly as ctest does
+  in `python/test/CMakeLists.txt`, `CMAKE_INSTALL_LIBDIR` locates the native
+  libraries those builds ship without an RPATH and therefore need in
+  `LD_LIBRARY_PATH`, and `Python_EXECUTABLE` is the interpreter it found. The
+  import check skips the testcase when `openturns` comes from another tree, so
+  it never runs against another Python installation; it cannot see a system
+  `libOT` with the same SONAME, hence the library path. Hard-coding
+  `/usr/bin/python3` or globbing `lib*/python3.*` can select another interpreter,
+  join two directories into one invalid `PYTHONPATH` entry, or match nothing.
 
   A testcase that has never run is a conjecture; it is also the only place
   where a method that exists in C++ but not in Python shows up.
