@@ -15,14 +15,18 @@ description: 'Debugging guidelines.'
 ## Python
 When a Python test crashes one can run gdb on the Python interpreter to retrieve the stack:
 ```sh
-site=$(echo "$PWD"/build/install/lib*/python3.*/site-packages)
-PYTHONPATH="$site" gdb -q -batch -ex run -ex bt --args /usr/bin/python3 ./python/test/t_Axial_std.py
+module=$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)
+site="$PWD/build/install/$module"
+py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
+PYTHONPATH="$site" gdb -q -batch -ex run -ex bt --args "$py" ./python/test/t_Axial_std.py
 ```
 
-Resolve the `site-packages` path into a variable first: `*` is not expanded
-inside the value of a variable assignment, and the directory is `lib64` on a
-64-bit platform, so a literal `lib/python3.*` sends Python a path that does not
-exist.
+Read both values from the configure step instead of guessing them: the module
+path is the one CMake installs into (it follows `CMAKE_INSTALL_LIBDIR`, so it
+can be `lib64/`, `lib/`, `Lib/` or a custom value), and `Python_EXECUTABLE` is
+the interpreter CMake found, possibly a virtualenv. A glob such as
+`build/install/lib*/python3.*/site-packages` joins several matches into one
+invalid `PYTHONPATH` entry and matches nothing on a non-standard layout.
 
 ### Import succeeds, the first C++ call segfaults
 An exit code 139 at the first Python-to-C++ call, with plain `import openturns`
@@ -31,19 +35,18 @@ extensions built for one minor version carry no ABI tag, so another version
 imports them and crashes later. Check both before debugging anything else:
 
 ```sh
-site=$(echo "$PWD"/build/install/lib*/python3.*/site-packages)
-PYTHONPATH="$site" /usr/bin/python3 --version
-PYTHONPATH="$site" /usr/bin/python3 -c "import openturns; print(openturns.__file__)"
+site="$PWD/build/install/$(sed -n 's/^OPENTURNS_PYTHON_MODULE_PATH:STRING=//p' build/CMakeCache.txt)"
+py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
+PYTHONPATH="$site" "$py" -c "import openturns, sys; print(sys.version.split()[0], openturns.__file__)"
 ```
 
-Use the same interpreter and the same resolved `PYTHONPATH` as the failing
-command; `python3` alone may resolve to a virtualenv or a conda environment
-that does not see the install at all. The `python3.X` directory of the printed
-path must match `python3 --version`, and `/usr/bin/python3` must be the
-interpreter that owns the install. A conda
-environment, a virtualenv or a newer system Python silently satisfies the
-import. `python3 -X faulthandler` turns the silent abort into a Python-level
-stack, which locates the first C++ object if the versions still match.
+Use the same interpreter and the same `PYTHONPATH` as the failing command. The
+printed version must be the `pythonX.Y` of the install path, and the
+`ot.__file__` line must start with the `$site` that was just set; otherwise the
+import came from another OpenTURNS — a conda environment, a virtualenv or a
+system package silently satisfies `import openturns`.
+`python3 -X faulthandler` turns the silent abort into a Python-level stack,
+which locates the first C++ object if the versions still match.
 
 ## C++
 C++ test binaries live under `build/lib/test/` after `cmake --build build --target tests`:
