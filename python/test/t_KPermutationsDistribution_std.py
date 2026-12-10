@@ -60,3 +60,14 @@ validation1d.run()
 kp = ot.KPermutationsDistribution(3, 5)
 kp.setK(2)
 assert kp.getRange().getDimension() == 2
+
+# getRealizationAsIndices
+ot.RandomGenerator.SetSeed(123)
+realizationAsIndices = distribution.getRealizationAsIndices()
+assert isinstance(realizationAsIndices, ot.Indices)
+assert len(realizationAsIndices) == distribution.getDimension()
+assert len(set(realizationAsIndices)) == len(realizationAsIndices)
+assert all(0 <= i < 12 for i in realizationAsIndices)
+ot.RandomGenerator.SetSeed(123)
+realization = distribution.getRealization()
+assert [int(x) for x in realization] == list(realizationAsIndices)
