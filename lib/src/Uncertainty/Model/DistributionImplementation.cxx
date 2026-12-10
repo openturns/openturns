@@ -844,9 +844,35 @@ Point DistributionImplementation::computeDDF(const Point & point) const
       left[i] += h;
       Point right(point);
       right[i] -= h;
-      const Scalar denom = left[i] - right[i];
+      Scalar denom = left[i] - right[i];
+      // Huge finite |x|: the step h is absorbed by rounding (denom is 0),
+      // but the density need not be flat there (e.g. a shifted distribution
+      // evaluated far from its location): fall back to the representable
+      // neighbors. For infinite x the density is flat 0, derivative is 0.
+      if (!(denom > 0.0))
+      {
+        if (!std::isfinite(point[i]))
+        {
+          ddf[i] = 0.0;
+          continue;
+        }
+        left[i] = std::nextafter(point[i], SpecFunc::Infinity);
+        right[i] = std::nextafter(point[i], -SpecFunc::Infinity);
+        denom = left[i] - right[i];
+        if (!(denom > 0.0))
+        {
+          ddf[i] = 0.0;
+          continue;
+        }
+      }
       const Scalar pdfLeft = computePDF(left);
       const Scalar pdfRight = computePDF(right);
+      // Far tail: both densities underflow to 0, avoid 0/denom noise
+      if ((pdfLeft == 0.0) && (pdfRight == 0.0))
+      {
+        ddf[i] = 0.0;
+        continue;
+      }
       ddf[i] = (pdfLeft - pdfRight) / denom;
       LOGINFO(OSS() << "left=" << left << ", right=" << right << ", pdfLeft=" << pdfLeft << ", pdfRight=" << pdfRight);
     }
