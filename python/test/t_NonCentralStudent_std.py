@@ -35,6 +35,15 @@ print("Point= ", repr(point))
 DDF = distribution.computeDDF(point)
 print("ddf     =", repr(DDF))
 
+# Collapsed FD step at a shifted location: derivative via representable
+# neighbors, not a spurious 0 (true value at 1e12+1 for gamma=1e12)
+ott.assert_almost_equal(
+    float(ot.NonCentralStudent(4.0, 0.0, 1e12).computeDDF([1e12 + 1.0])[0]),
+    -0.214662526,
+    1e-3,
+    0.0,
+)
+
 # PDF value
 LPDF = distribution.computeLogPDF(point)
 print("log pdf=%.6f" % LPDF)
