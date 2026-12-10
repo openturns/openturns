@@ -20,6 +20,7 @@ description: 'OpenTURNS testing guidelines: ctest syntax, expout files. Read bef
 - Python coverage must be typically above 90%
 - Keep tests short, typically <10s
 - When the implementation is mathematically correct, adapt the tests (expected values, formulas), never weaken the code to match stale expectations.
+- Most tests use `<ClassName>_<suffix>` naming format, and the suffix is `std` by default
 
 ## How to run
 - Run tests through ctest utility from the build folder
