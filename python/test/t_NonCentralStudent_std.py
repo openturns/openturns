@@ -43,6 +43,9 @@ ott.assert_almost_equal(
     1e-3,
     0.0,
 )
+# DDF rejects a point of the wrong dimension before any shortcut
+with ott.assert_raises(TypeError):
+    ot.NonCentralStudent().computeDDF([float("nan"), 0.0])
 
 # PDF value
 LPDF = distribution.computeLogPDF(point)

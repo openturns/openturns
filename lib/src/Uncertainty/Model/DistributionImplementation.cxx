@@ -832,6 +832,7 @@ Function DistributionImplementation::getDDF() const
 /* Get the DDF of the distribution */
 Point DistributionImplementation::computeDDF(const Point & point) const
 {
+  if (point.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << getDimension() << ", here dimension=" << point.getDimension();
   if (isContinuous())
   {
     const UnsignedInteger dimension = getDimension();
@@ -840,6 +841,12 @@ Point DistributionImplementation::computeDDF(const Point & point) const
     LOGINFO(OSS() << "h=" << h);
     for (UnsignedInteger i = 0; i < dimension; ++i)
     {
+      // NaN input stays NaN
+      if (std::isnan(point[i]))
+      {
+        ddf[i] = std::numeric_limits<Scalar>::quiet_NaN();
+        continue;
+      }
       Point left(point);
       left[i] += h;
       Point right(point);
