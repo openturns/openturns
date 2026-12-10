@@ -116,6 +116,9 @@ Scalar VonMises::getMu() const
 void VonMises::setKappa(const Scalar kappa)
 {
   if (!(kappa > 0.0)) throw InvalidArgumentException(HERE) << "Error: expected a positive kappa, got kappa=" << kappa;
+  // Huge kappa overflows LogBesselI0 to -inf/nan, giving inf/nan densities.
+  // Reject non-representable concentrations instead.
+  if (!std::isfinite(kappa) || !std::isfinite(SpecFunc::LogBesselI0(kappa))) throw InvalidArgumentException(HERE) << "Error: kappa is too large to be represented, got kappa=" << kappa;
   if (kappa != kappa_)
   {
     kappa_ = kappa;
