@@ -1280,6 +1280,9 @@ void Dirichlet::setTheta(const Point & theta)
     sumTheta_ += thetaI;
   }
   normalizationFactor_ += SpecFunc::LogGamma(sumTheta_);
+  // Huge theta overflows LogGamma/sum to inf/nan: the density and moments
+  // are no longer representable in double, reject instead of propagating nan.
+  if (!std::isfinite(sumTheta_) || !std::isfinite(normalizationFactor_)) throw InvalidArgumentException(HERE) << "Error: Dirichlet theta is too large to be represented, got theta=" << theta;
   setDimension(size - 1);
   isAlreadyComputedMean_ = false;
   isAlreadyComputedCovariance_ = false;
