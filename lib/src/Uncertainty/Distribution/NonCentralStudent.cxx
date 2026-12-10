@@ -98,7 +98,16 @@ Scalar NonCentralStudent::computePDF(const Point & point) const
 {
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
-  return DistFunc::dNonCentralStudent(nu_, delta_, point[0] - gamma_);
+  const Scalar x = point[0] - gamma_;
+  // Far tails: density is 0; also avoids Boost throwing for +-inf.
+  // NaN input stays NaN like Student/Normal.
+  if (std::isnan(x)) return std::numeric_limits<Scalar>::quiet_NaN();
+  if (!std::isfinite(x)) return 0.0;
+  const Scalar pdf = DistFunc::dNonCentralStudent(nu_, delta_, x);
+  // Huge finite |x|: the series/Boost evaluation can overflow to nan
+  // while the true density underflows to 0.
+  if (!(pdf >= 0.0)) return 0.0;
+  return pdf;
 }
 
 /* Get the CDF of the distribution */
