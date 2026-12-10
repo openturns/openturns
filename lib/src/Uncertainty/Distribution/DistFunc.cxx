@@ -1329,10 +1329,15 @@ Scalar DistFunc::qNormal(const Scalar p,
   /* The relative error of the approximation has absolute value less
      than 1.15e-9.  One iteration of Newton's rational method (second
      order) gives full machine precision... */
-  // 2.50662827463100050241576528481 = sqrt(2.pi)
-  const Scalar e = pNormal(x) - p;
-  const Scalar u = e * 2.50662827463100050241576528481 * std::exp(0.5 * x * x);
-  x -= u / (1.0 + 0.5 * x * u);
+  // In the far tails (subnormal p) exp(0.5*x*x) overflows to inf and the
+  // correction evaluates inf/inf=nan. Skip the refinement there: the
+  // rational approximation alone is accurate enough.
+  if (0.5 * x * x < SpecFunc::LogMaxScalar)
+  {
+    const Scalar e = pNormal(x) - p;
+    const Scalar u = e * SpecFunc::SQRT2PI * std::exp(0.5 * x * x);
+    x -= u / (1.0 + 0.5 * x * u);
+  }
   return (tail ? -x : x);
 }
 
@@ -1414,10 +1419,14 @@ Point DistFunc::qNormal(const Point & p,
     /* The relative error of the approximation has absolute value less
     than 1.15e-9.  One iteration of Newton's rational method (second
     order) gives full machine precision... */
-    // 2.50662827463100050241576528481 = sqrt(2.pi)
-    e = pNormal(x) - prob;
-    u = e * 2.50662827463100050241576528481 * std::exp(0.5 * x * x);
-    x -= u / (1.0 + 0.5 * x * u);
+    // Skip the refinement in the far tails (subnormal prob) where
+    // exp(0.5*x*x) overflows to inf and the correction gives nan, see scalar overload
+    if (0.5 * x * x < SpecFunc::LogMaxScalar)
+    {
+      e = pNormal(x) - prob;
+      u = e * SpecFunc::SQRT2PI * std::exp(0.5 * x * x);
+      x -= u / (1.0 + 0.5 * x * u);
+    }
     result[i] = (tail ? -x : x);
   } // i
   return result;
