@@ -845,8 +845,21 @@ Point DistributionImplementation::computeDDF(const Point & point) const
       Point right(point);
       right[i] -= h;
       const Scalar denom = left[i] - right[i];
+      // Huge |x|: the step h is absorbed by rounding, denom is 0 (or nan
+      // for infinite x). The density is flat 0 there, so the derivative is 0.
+      if (!(denom > 0.0))
+      {
+        ddf[i] = 0.0;
+        continue;
+      }
       const Scalar pdfLeft = computePDF(left);
       const Scalar pdfRight = computePDF(right);
+      // Far tail: both densities underflow to 0, avoid 0/denom noise
+      if ((pdfLeft == 0.0) && (pdfRight == 0.0))
+      {
+        ddf[i] = 0.0;
+        continue;
+      }
       ddf[i] = (pdfLeft - pdfRight) / denom;
       LOGINFO(OSS() << "left=" << left << ", right=" << right << ", pdfLeft=" << pdfLeft << ", pdfRight=" << pdfRight);
     }
