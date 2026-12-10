@@ -153,6 +153,29 @@ Scalar FrankCopula::computePDF(const Point & point) const
   }
   // Independent case
   if (theta_ == 0.0) return 1.0;
+  // Large |theta|: exp(-theta*u) under/overflows and expm1 rounds to +-1,
+  // giving 0/0=nan. Evaluate the log-density with max factoring so only
+  // exp of non-positive differences is needed (underflow to 0 is fine).
+  if (std::abs(theta_) > 36.0)
+  {
+    const Scalar la = -theta_ * u;
+    const Scalar lb = -theta_ * v;
+    const Scalar lc = -theta_;
+    const Scalar ld = -theta_ * (u + v);
+    const Scalar m = std::max(std::max(la, lb), std::max(lc, ld));
+    const Scalar sum = std::exp(la - m) + std::exp(lb - m) - std::exp(ld - m) - std::exp(lc - m);
+    // t = exp(m)*sum, s = 1-exp(-theta); PDF = theta*a*b*s/t^2 with a=exp(la) etc.
+    // In log-domain: logPDF = log|theta|+la+lb+log|s|-2*log|t|.
+    if (!(std::abs(sum) > 0.0)) return 0.0;
+    // Stable log|s|: for theta>0, s=1-exp(-theta)~1; for theta<0 huge,
+    // 1-exp(-theta)=-inf overflows, use -theta+log(1-exp(theta)).
+    const Scalar logs = (theta_ > 0.0) ? std::log(-expm1(-theta_)) : -theta_ + std::log1p(-std::exp(theta_));
+    if (!std::isfinite(logs)) return 0.0;
+    const Scalar logt = m + std::log(std::abs(sum));
+    const Scalar logPDF = std::log(std::abs(theta_)) + la + lb + logs - 2.0 * logt;
+    const Scalar pdf = std::exp(logPDF);
+    return std::isfinite(pdf) ? pdf : 0.0;
+  }
   // General case
   const Scalar expMinusTheta = std::exp(-theta_);
   const Scalar expMinusThetaU = std::exp(-theta_ * point[0]);
@@ -192,6 +215,27 @@ Scalar FrankCopula::computeCDF(const Point & point) const
   // If we are in the support
   // Independent case
   if (theta_ == 0.0) return u * v;
+  // Large |theta|: expm1(-theta*u) rounds to +-1, giving log1p(-1)=-inf
+  // and inf CDFs. Use max factoring: t/s with t=a+b-d-c, s=1-c,
+  // log(t/s)=log|t|-log|s| with log|t|=m+log|sum|.
+  if (std::abs(theta_) > 36.0)
+  {
+    const Scalar la = -theta_ * u;
+    const Scalar lb = -theta_ * v;
+    const Scalar lc = -theta_;
+    const Scalar ld = -theta_ * (u + v);
+    const Scalar m = std::max(std::max(la, lb), std::max(lc, ld));
+    const Scalar sum = std::exp(la - m) + std::exp(lb - m) - std::exp(ld - m) - std::exp(lc - m);
+    if (!(std::abs(sum) > 0.0)) return theta_ > 0.0 ? std::min(u, v) : std::max(u + v - 1.0, 0.0);
+    // Stable log|s| for both signs (see PDF branch)
+    const Scalar logs = (theta_ > 0.0) ? std::log(-expm1(-theta_)) : -theta_ + std::log1p(-std::exp(theta_));
+    if (!std::isfinite(logs)) return theta_ > 0.0 ? std::min(u, v) : std::max(u + v - 1.0, 0.0);
+    const Scalar logRatio = m + std::log(std::abs(sum)) - logs;
+    // log1p(N/D)=log(t/s)=logRatio, so CDF=-logRatio/theta
+    const Scalar cdf = -logRatio / theta_;
+    if (std::isfinite(cdf)) return SpecFunc::Clip01(cdf);
+    return theta_ > 0.0 ? std::min(u, v) : std::max(u + v - 1.0, 0.0);
+  }
   // General case
   const Scalar expm1MinusTheta = expm1(-theta_);
   const Scalar expm1MinusThetaU = expm1(-theta_ * point[0]);
