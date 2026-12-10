@@ -99,3 +99,9 @@ ot.Log.Show(ot.Log.TRACE)
 ot.RandomGenerator.SetSeed(1)
 validation = ott.DistributionValidation(distribution)
 validation.run()
+
+# Far upper tail is 0, not nan
+hugeNCC = ot.NonCentralChiSquare(3.0, 2.0)
+ott.assert_almost_equal(float(hugeNCC.computePDF([float("inf")])), 0.0)
+ott.assert_almost_equal(float(hugeNCC.computePDF([1e308])), 0.0)
+ott.assert_almost_equal(hugeNCC.computeDDF([1e308]), [0.0])
