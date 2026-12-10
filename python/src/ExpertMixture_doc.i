@@ -1,38 +1,50 @@
 %feature("docstring") OT::ExpertMixture
 R"RAW(Expert mixture defining a piecewise function according to a classifier.
 
-This implements an expert mixture which is a piecewise function :math:`f`
-defined by the collection of functions :math:`(f_i)_{i=1, \ldots, n_c}` given in
-*basis* and according to a *classifier*:
+An expert mixture is a piecewise function :math:`\model: \Rset^{\inputDim}
+\rightarrow  \Rset^{\outputDim}` defined by:
+
+- a collection of functions :math:`f_i: \Rset^{\inputDim} \rightarrow \Rset^{\outputDim}` with :math:`1 \leq i \leq n_c`,
+- a :class:`~openturns.Classifier` that classifies points within :math:`n_c` classes.
+
+The piecewise function is defined by:
 
 .. math::
 
-    f(\vect{x}) = f_i(\vect{x})
-    
-if :math:`\vect{z} \in \text{Class}_i` where the :math:`n_c \in \Nset` classes are defined by the classifier.
+    \model(\vect{x}) = f_{k(\vect{x})}(\vect{x})
 
-In supervised mode the classifier partitions the input and output space at once:
+where :math:`k(\vect{x})` is the class assigned to :math:`\vect{x}` by the classifier.
 
-.. math::
-
-    \vect{z} = (\vect{x}, f(\vect{x}))
-
-whereas in non-supervised mode only the input space is partitioned:
+In the **supervised mode**, the assigned class :math:`k(\vect{x})` is defined by:
 
 .. math::
 
-    \vect{z} = \vect{x}
+   k(\vect{x}) = \argmax_k \text{grade}(\vect{z}_k(\vect{x}), k)
+
+where the method :meth:`~openturns.Classifier.grade()` is defined by the classifier
+and :math:`\vect{z}_k(\vect{x}) = (\vect{x}, f_k(\vect{x})) \in \Rset^{\inputDim + \outputDim}`.
+Then the classifier must be able to classify points of dimension
+:math:`d_z = \inputDim + \outputDim`.
+
+In the **non-supervised mode**, the assigned class :math:`k(\vect{x})` is defined by:
+
+.. math::
+
+   k(\vect{x}) = \argmax_k \text{grade}(\vect{x}, k)
+
+Then the classifier must be able to classify points of dimension
+:math:`d_z = \inputDim`.
 
 Parameters
 ----------
 basis : sequence of :class:`~openturns.Function`
-    A basis
+    A collection of functions :math:`(f_i)_{i=1, \ldots, n_c}`.
 classifier : :class:`~openturns.Classifier`
-    A classifier
-supervised : bool (default=True)
-    In supervised mode, the classifier partitions the space
-    of :math:`(\vect{x}, f(\vect{x}))` whereas in non-supervised mode the
-    classifier only partitions the input space.
+    A classifier.
+supervised : bool
+    Flag for the supervised mode.
+
+    Default value is *True*.
 
 Notes
 -----

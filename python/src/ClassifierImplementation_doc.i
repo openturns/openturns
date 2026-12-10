@@ -1,5 +1,17 @@
 %define OT_Classifier_doc
-"Base class for classification algorithms.
+R"RAW(Base class for classification algorithms.
+
+A classifier assigns a point :math:`\vect{z} \in \Rset^{d_z}` to a particular
+class within :math:`n_c` classes as follows:
+
+- it calculates the grade of :math:`\vect{z}` in the class :math:`k` for :math:`1 \leq k \leq n_c` with the
+  method :meth:`grade`,
+- then it assigns :math:`\vect{z}` to the class :math:`k(\vect{z})` defined by:
+
+.. math::
+    :label: choiceClass
+
+    k(\vect{z}) = \argmax_{k} \text{grade}(\vect{z},k).
 
 See also
 --------
@@ -7,12 +19,11 @@ MixtureClassifier, ExpertMixture
 
 Notes
 -----
-The classifier enables to define rules that assign a vector to a particular
-class.
-
 The following :class:`~openturns.ResourceMap` key is used:
 
-- ``Classifier-Parallel`` (``Bool``, default: ``true``)"
+- ``Classifier-Parallel`` (``Bool``, default: ``true``)
+
+)RAW"
 
 %enddef
 %feature("docstring") OT::ClassifierImplementation
@@ -26,7 +37,7 @@ OT_Classifier_doc
 Returns
 -------
 n_classes : int
-    The number of classes"
+    The number of classes :math:`n_c`."
 %enddef
 %feature("docstring") OT::ClassifierImplementation::getNumberOfClasses
 OT_Classifier_getNumberOfClasses_doc
@@ -40,12 +51,16 @@ OT_Classifier_getNumberOfClasses_doc
 Parameters
 ----------
 input : sequence of float or 2-d a sequence of float
-    A point or set of points to classify.
+    A point  or set of points of dimension :math:`d_z` to classify.
 
 Returns
 -------
 cls : int or :class:`~openturns.Indices`
-    The class index of the input points, or indices of the classes of each points."
+    The class index of the input points, or indices of the classes of each points.
+
+Notes
+-----
+The class is chosen according to :eq:`choiceClass`."
 %enddef
 %feature("docstring") OT::ClassifierImplementation::classify
 OT_Classifier_classify_doc
@@ -78,7 +93,7 @@ OT_Classifier_grade_doc
 Returns
 -------
 dim : int
-    The dimension of the classifier."
+    The dimension :math:`d_z` of the data to be classified."
 %enddef
 %feature("docstring") OT::ClassifierImplementation::getDimension
 OT_Classifier_getDimension_doc
