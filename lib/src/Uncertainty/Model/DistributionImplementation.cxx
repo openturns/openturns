@@ -840,6 +840,12 @@ Point DistributionImplementation::computeDDF(const Point & point) const
     LOGINFO(OSS() << "h=" << h);
     for (UnsignedInteger i = 0; i < dimension; ++i)
     {
+      // NaN input stays NaN
+      if (std::isnan(point[i]))
+      {
+        ddf[i] = std::numeric_limits<Scalar>::quiet_NaN();
+        continue;
+      }
       Point left(point);
       left[i] += h;
       Point right(point);
