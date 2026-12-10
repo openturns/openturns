@@ -114,7 +114,10 @@ Scalar InverseNormal::computePDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x <= 0.0) return 0.0;
-  return std::sqrt(lambda_ / (2.0 * M_PI * x * x * x)) * std::exp(- lambda_ * (x - mu_) * (x - mu_) / (2.0 * x * mu_ * mu_));
+  // Evaluate via the stable log-PDF below: the direct form overflows
+  // ((x-mu)^2=inf, x^3=inf/0) and evaluates inf/inf or inf*0=nan at
+  // huge/tiny finite x while the density underflows to 0.
+  return std::exp(computeLogPDF(point));
 }
 
 Scalar InverseNormal::computeLogPDF(const Point & point) const
@@ -123,7 +126,12 @@ Scalar InverseNormal::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x <= 0.0) return SpecFunc::LowestScalar;
-  return 0.5 * ( std::log(lambda_) - std::log(2.0 * M_PI * x * x * x)) - lambda_ * (x - mu_) * (x - mu_) / (2.0 * x * mu_ * mu_);
+  // Stable split: log(x^3)=3*log(x) avoids under/overflow of x^3,
+  // (x-mu)^2/x=x-2*mu+mu^2/x avoids overflow of (x-mu)^2.
+  const Scalar logX = std::log(x);
+  const Scalar logPrefactor = 0.5 * (std::log(lambda_) - std::log(2.0 * M_PI) - 3.0 * logX);
+  const Scalar y = x - 2.0 * mu_ + mu_ * mu_ / x;
+  return logPrefactor - lambda_ * y / (2.0 * mu_ * mu_);
 }
 
 /* Get the CDF of the distribution */
