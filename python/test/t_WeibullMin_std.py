@@ -137,3 +137,11 @@ ott.assert_almost_equal(
 # The L2 norm of the PDF diverges for alpha <= 0.5
 with ott.assert_raises(Exception):
     ot.WeibullMin(1.0, 0.5).getRoughness()
+
+# Tiny x: x*x underflows to 0 and 1-powX rounds to 1, DDF must stay finite not nan
+tinyMin = ot.WeibullMin(1.5, 1.0, 0.0)  # ctor order (beta, alpha): exponential, lambda=1/1.5
+for x in [1e-300, 1e-200, 1e-100]:
+    assert math.isfinite(float(tinyMin.computePDF([x])))
+    assert math.isfinite(float(tinyMin.computeDDF([x])[0]))
+ott.assert_almost_equal(float(tinyMin.computeDDF([1e-100])[0]), -0.4444444444444444, 1e-12, 0.0)
+ott.assert_almost_equal(tinyMin.computeDDF([1e308]), [0.0])

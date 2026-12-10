@@ -122,8 +122,17 @@ Point WeibullMin::computeDDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x <= 0.0) return Point(1, 0.0);
-  const Scalar powX = std::pow(x / beta_, alpha_);
-  return Point(1, (alpha_ * (1.0 - powX) - 1.0) / (x * x) * alpha_ * powX * std::exp(-powX));
+  // Huge x underflows the density to 0 and is flat there; the closed form
+  // overflows (powX=inf) to inf*0=nan.
+  if (computePDF(point) == 0.0) return Point(1, 0.0);
+  // Tiny x: x*x underflows to 0 and 1-powX rounds to 1, giving 0/0=nan.
+  // Use (alpha-1)-alpha*powX and log-domain ratio powX/x^2.
+  const Scalar logX = std::log(x);
+  const Scalar logBeta = std::log(beta_);
+  const Scalar powX = std::exp(alpha_ * (logX - logBeta));
+  const Scalar coeff = (alpha_ - 1.0) - alpha_ * powX;
+  const Scalar r = std::exp((alpha_ - 2.0) * logX - alpha_ * logBeta);
+  return Point(1, coeff * alpha_ * std::exp(-powX) * r);
 }
 
 
