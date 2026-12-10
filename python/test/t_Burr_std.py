@@ -127,3 +127,9 @@ ott.assert_almost_equal(
 # The L2 norm of the PDF diverges for c <= 0.5
 with ott.assert_raises(Exception):
     ot.Burr(0.5, 2.0).getRoughness()
+
+# Huge x underflows to 0: DDF must stay 0, not nan
+huge = ot.Burr(2.0, 2.0)
+assert m.isfinite(float(huge.computePDF([1e308])))
+ott.assert_almost_equal(float(huge.computePDF([1e308])), 0.0)
+ott.assert_almost_equal(huge.computeDDF([1e308]), [0.0])
