@@ -1,30 +1,51 @@
 %feature("docstring") OT::Mixture
-R"RAW(Build a linear combination of probability density functions.
+R"RAW(Build a linear combination of cumulative distribution functions.
 
-The probability density function of a *Mixture* is defined by:
+A Mixture distribution is defined by the collection of :math:`N` distributions of dimension
+:math:`\inputDim` and
+:math:`N` weights :math:`(w_1, \dots, w_N)` such that :math:`w_i \geq 0` and :math:`\sum_{i=1}^N w_i = 1`.
+
+
+The cumulative distribution function of the Mixture distribution is defined from the cumulative distribution
+functions :math:`F_i` of the atoms which can be continuous or discrete:
 
 .. math::
+    :label: cdf_mixture
 
-    f(x) =  \sum_{i=1}^N \alpha_i p_i(x), \quad \alpha_i \geq 0, \quad \sum_i \alpha_i = 1
+    F(\vect{x}) =  \sum_{i=1}^N w_i F_i(\vect{x}), \quad \vect{x} \in \Rset^{\inputDim}.
 
-At a point shared by adjacent component supports, the density sums every
-component density valued at its closed support edge, so it can exceed the
-one-sided limits: one point cannot satisfy both edge densities and junction
-continuity at once.
+
+If all the atoms are continuous, then the mixture distribution
+is continuous and its probability density function is defined by:
+
+.. math::
+    :label: pdf_mixture_continuous
+
+    p(\vect{x}) =  \sum_{i=1}^N w_i p_i(\vect{x}).
+
+If all the atoms :math:`\vect{X}_i` are  discrete, then the mixture distribution :math:`\vect{X}` is discrete and
+its probability distribution function is defined by:
+
+.. math::
+    :label: pdf_mixture_discrete
+
+    \Prob{\vect{X} = \vect{x}} =  \sum_{i=1}^N w_i \Prob{\vect{X}_i =\vect{x}}.
+
+IF some atoms are continuous while others are discrete, only the  cumulative distribution function :eq:`cdf_mixture` is defined.
 
 Parameters
 ----------
 collDist : sequence of :class:`~openturns.Distribution`,
-    The collection of distributions which compose the linear combination.
+    A collection of :math:`N` distributions.
 weights : sequence of float, optional
-    A sequence with each component :math:`\geq 0`, of dimension equal to the
-    size of *collDist*. The collection of weights applied to the collection of
-    distributions. By default, the weights are all
-    taken equal to 1. The weights are automatically normalized so that their
-    sum is equal to 1.
+    A weight collection :math:`(w_1, l\dots, w_N)`, with :math:`w_i \geq 0`.
+    
+    Default walue is :math:`w_i = 1` for all :math:`i`.
 
 Notes
 -----
+If :math:`\sum_{i=1}^N w_i \not = 1`, then the weights are automatically normalized by :math:`\sum_{i=1}^N w_i`.
+
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``Mixture-LargeSize`` (``UnsignedInteger``, default: ``20``): the PDF and the CDF are computed by interpolation if the number of atoms is smaller than this threshold.
@@ -49,7 +70,7 @@ Create a *Mixture*:
 Returns
 -------
 collDist : :class:`~openturns.Distribution`,
-    The collection of distributions which compose the linear combination."
+    The :math:`N` atoms."
 
 // ---------------------------------------------------------------------
 %feature("docstring") OT::Mixture::setDistributionCollection
@@ -58,7 +79,7 @@ collDist : :class:`~openturns.Distribution`,
 Parameters
 ----------
 collDist : :class:`~openturns.Distribution`,
-    The collection of distributions which compose the linear combination."
+    The  :math:`N` atoms."
 
 // ---------------------------------------------------------------------
 %feature("docstring") OT::Mixture::getWeights
@@ -66,7 +87,12 @@ R"RAW(Get the weights.
 
 Returns
 -------
-weights : :class:`~openturns.Point` with each component :math:`\geq 0`.)RAW"
+weights : :class:`~openturns.Point`
+    The weights :math:`(w_1, l\dots, w_N)`.
+
+Notes
+-----
+If the Mixture has been built from non normalized weights, the method returns the normalized weights.)RAW"
 
 
 
@@ -76,7 +102,12 @@ R"RAW(Set the weights.
 
 Parameters
 ----------
-weights : sequence of float with each component :math:`\geq 0`.)RAW"
+weights : sequence of float,
+    The weights :math:`(w_1, l\dots, w_N)`.
+
+Notes
+-----
+The weights can be non normalized.)RAW"
 
 // ---------------------------------------------------------------------
 %feature("docstring") OT::Mixture::computeLogPDF
@@ -93,4 +124,9 @@ logPDF : float
     Logarithm of the mixture density.
     The atoms are accumulated with a log-sum-exp, so the result remains
     finite when every individual density has underflowed.
+
+Notes
+-----
+The method can be used only if the mixture is continuous and then relation :eq:`pdf_mixture_continuous` or
+if the mixture is discrete and then relation :eq:`pdf_mixture_discrete`.
 )RAW"
