@@ -23,6 +23,7 @@
 === Python module ===
 
 === Miscellaneous ===
+ * Added KPermutationsDistribution.getRealizationAsIndices
 
  * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
 
