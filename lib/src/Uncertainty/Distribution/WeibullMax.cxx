@@ -150,6 +150,7 @@ Scalar WeibullMax::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x > 0.0) return SpecFunc::LowestScalar;
+  if (std::isinf(x)) return SpecFunc::LowestScalar;
   const Scalar y = -x / beta_;
   // At y == 0, 0 * log(0) is NaN while the continuous extension is 0 for alpha_ == 1
   return std::log(alpha_) + ((alpha_ == 1.0) ? 0.0 : (alpha_ - 1.0) * std::log(y)) - std::log(beta_) - std::pow(y, alpha_);

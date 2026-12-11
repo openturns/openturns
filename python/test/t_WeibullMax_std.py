@@ -146,3 +146,6 @@ for x in [-1e-300, -1e-200, -1e-100]:
     assert math.isfinite(float(tinyMax.computeDDF([x])[0]))
 ott.assert_almost_equal(float(tinyMax.computeDDF([-1e-100])[0]), 0.4444444444444444, 1e-12, 0.0)
 ott.assert_almost_equal(tinyMax.computeDDF([-1e308]), [0.0])
+ott.assert_almost_equal(float(tinyMax.computePDF([float("-inf")])), 0.0)
+ott.assert_almost_equal(float(tinyMax.computeLogPDF([float("-inf")])), float("-inf"))
+ott.assert_almost_equal(tinyMax.computeDDF([float("-inf")]), [0.0])
