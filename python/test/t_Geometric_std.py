@@ -92,3 +92,8 @@ for _ in range(100):
 # nan p is rejected at construction, not silently propagated as nan
 with ott.assert_raises(TypeError):
     ot.Geometric(float("nan"))
+
+# logPDF stays finite where the PDF underflows (k=1e9, p=0.5)
+ott.assert_almost_equal(
+    ot.Geometric(0.5).computeLogPDF([1e9]), -0.6931471805599453 * 1e9, 1e-6, 0.0
+)
