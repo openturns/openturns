@@ -154,3 +154,8 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     ot.AliMikhailHaqCopula(1.0).computeEntropy(), 0.5 - m.log(2.0), 1e-12, 0.0
 )
+
+# Degenerate conditioning u=1: closed form gives 0.375, not 0
+ott.assert_almost_equal(
+    ot.AliMikhailHaqCopula(0.5).computeConditionalCDF(0.5, [1.0]), 0.375, 1e-12, 0.0
+)

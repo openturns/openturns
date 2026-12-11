@@ -127,3 +127,15 @@ assert ot.PlackettCopula(1.0).hasIndependentCopula()
 
 # --- PlackettCopula: entropy at independence is zero ---
 ott.assert_almost_equal(ot.PlackettCopula(1.0).computeEntropy(), 0.0, 1e-12, 0.0)
+
+# Degenerate conditioning u=1: closed form is valid there, not 0
+# (roundtrip: quantile(CDF(0.5)) == 0.5, with CDF(0.5|1) == 1/3)
+ott.assert_almost_equal(
+    ot.PlackettCopula(2.0).computeConditionalCDF(0.5, [1.0]), 1.0 / 3.0, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.PlackettCopula(2.0).computeConditionalQuantile(1.0 / 3.0, [1.0]),
+    0.5,
+    1e-12,
+    0.0,
+)

@@ -295,7 +295,7 @@ Scalar AliMikhailHaqCopula::computeConditionalCDF(const Scalar xj, const Point &
   // Special case for no conditioning or independent copula
   if ((conditioningDimension == 0) || (hasIndependentCopula())) return SpecFunc::Clip01(xj);
   const Scalar u = xcond[0];
-  if (!((u >= 0.0) && (u < 1.0))) return 0.0;
+  if (!((u >= 0.0) && (u <= 1.0))) return 0.0;
   const Scalar v = xj;
   if (!(v > 0.0)) return 0.0;
   if (!(v < 1.0)) return 1.0;

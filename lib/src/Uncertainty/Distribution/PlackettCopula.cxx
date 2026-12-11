@@ -260,7 +260,7 @@ Scalar PlackettCopula::computeConditionalQuantile(const Scalar p, const Point & 
   // Special case when no contitioning or independent copula
   if ((conditioningDimension == 0) || hasIndependentCopula()) return p;
   const Scalar u = xcond[0];
-  if (!((u >= 0.0) && (u < 1.0))) return 0.0;
+  if (!((u >= 0.0) && (u <= 1.0))) return 0.0;
   const Scalar a = thetaMinus1_;
   const Scalar t1 = a * a;
   const Scalar t2 = p * p;
