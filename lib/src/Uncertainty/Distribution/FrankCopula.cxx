@@ -248,7 +248,16 @@ void FrankCopula::computeCovariance() const
 {
   covariance_ = CovarianceMatrix(2);
   covariance_(0, 0) = 1.0 / 12.0;
-  covariance_(0, 1) = (std::abs(theta_) < 1.0e-3 ? theta_ / 72.0 * (1.0 - theta_ * theta_ / 75.0) : 1.0 / 12.0 + (SpecFunc::Debye(theta_, 2) - SpecFunc::Debye(theta_, 1)) / theta_);
+  // Huge |theta|: Debye overflows to nan while the exact value tends to the
+  // (counter)monotonic limit; infinite theta maps to exactly +/-1/12.
+  if (std::isinf(theta_)) covariance_(0, 1) = (theta_ > 0.0 ? 1.0 : -1.0) / 12.0;
+  else if (std::abs(theta_) < 1.0e-3) covariance_(0, 1) = theta_ / 72.0 * (1.0 - theta_ * theta_ / 75.0);
+  else
+  {
+    const Scalar d2 = SpecFunc::Debye(theta_, 2);
+    const Scalar d1 = SpecFunc::Debye(theta_, 1);
+    covariance_(0, 1) = (!std::isfinite(d2) || !std::isfinite(d1)) && !std::isnan(theta_) ? (theta_ > 0.0 ? 1.0 : -1.0) / 12.0 : 1.0 / 12.0 + (d2 - d1) / theta_;
+  }
   covariance_(1, 1) = 1.0 / 12.0;
   isAlreadyComputedCovariance_ = true;
 }
@@ -267,7 +276,15 @@ CorrelationMatrix FrankCopula::getSpearmanCorrelation() const
     rho(1, 0) = theta_ * (1.0 / 6.0 + theta2 * (-1.0 / 450.0 + theta2 / 23520.0));
     return rho;
   }
-  rho(1, 0) = 1.0 - 12.0 / theta_ * (SpecFunc::Debye(theta_, 1) - SpecFunc::Debye(theta_, 2));
+  // Huge |theta|: Debye overflows to nan while the exact value tends to +/-1;
+  // infinite theta maps to exactly +/-1. NaN theta keeps propagating nan.
+  if (std::isinf(theta_)) rho(1, 0) = (theta_ > 0.0 ? 1.0 : -1.0);
+  else
+  {
+    const Scalar d1 = SpecFunc::Debye(theta_, 1);
+    const Scalar d2 = SpecFunc::Debye(theta_, 2);
+    rho(1, 0) = (!std::isfinite(d1) || !std::isfinite(d2)) && !std::isnan(theta_) ? (theta_ > 0.0 ? 1.0 : -1.0) : 1.0 - 12.0 / theta_ * (d1 - d2);
+  }
   return rho;
 }
 
@@ -275,7 +292,15 @@ CorrelationMatrix FrankCopula::getSpearmanCorrelation() const
 CorrelationMatrix FrankCopula::getKendallTau() const
 {
   CorrelationMatrix tau(2);
-  tau(0, 1) = (std::abs(theta_) < 1.0e-3 ? theta_ / 9.0 * (1.0 - 0.01 * theta_ * theta_) : 1.0 + 4.0 * (SpecFunc::Debye(theta_, 1) - 1.0) / theta_);
+  if (std::abs(theta_) < 1.0e-3) tau(0, 1) = theta_ / 9.0 * (1.0 - 0.01 * theta_ * theta_);
+  // Huge |theta|: Debye overflows to nan while the exact value tends to +/-1;
+  // infinite theta maps to exactly +/-1. NaN theta keeps propagating nan.
+  else if (std::isinf(theta_)) tau(0, 1) = (theta_ > 0.0 ? 1.0 : -1.0);
+  else
+  {
+    const Scalar d1 = SpecFunc::Debye(theta_, 1);
+    tau(0, 1) = !std::isfinite(d1) && !std::isnan(theta_) ? (theta_ > 0.0 ? 1.0 : -1.0) : 1.0 + 4.0 * (d1 - 1.0) / theta_;
+  }
   return tau;
 }
 

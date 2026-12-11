@@ -152,3 +152,14 @@ for theta in [-700.0, -1e10]:
     hugeNeg = ot.FrankCopula(theta)
     ott.assert_almost_equal(float(hugeNeg.computeCDF([0.5, 0.7])), 0.2, 1e-2, 0.0)
     assert m.isfinite(float(hugeNeg.computePDF([0.5, 0.5])))
+
+# Huge/infinite theta: tau/rho tend to +/-1 instead of segfaulting
+for theta, expected in [(1e10, 1.0), (-1e10, -1.0)]:
+    ott.assert_almost_equal(ot.FrankCopula(theta).getKendallTau()[0, 1], expected, 1e-6, 0.0)
+    ott.assert_almost_equal(
+        ot.FrankCopula(theta).getSpearmanCorrelation()[0, 1], expected, 1e-6, 0.0
+    )
+ott.assert_almost_equal(ot.FrankCopula(float("inf")).getKendallTau()[0, 1], 1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("-inf")).getKendallTau()[0, 1], -1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("inf")).getSpearmanCorrelation()[0, 1], 1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("-inf")).getSpearmanCorrelation()[0, 1], -1.0)
