@@ -135,3 +135,9 @@ validation.run()
 
 # --- GalambosCopula has no independent case ---
 assert not ot.GalambosCopula(0.5).hasIndependentCopula()
+
+# Null-probability conditioning u=0: symmetric Pickands has A'(0)=-1,
+# limit is 1, not 0
+ott.assert_almost_equal(
+    ot.GalambosCopula(2.0).computeConditionalCDF(0.5, [0.0]), 1.0, 1e-6, 0.0
+)

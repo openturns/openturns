@@ -88,3 +88,9 @@ validation = ott.DistributionValidation(copula)
 validation.skipMoments()  # slow
 validation.skipCorrelation()  # slow
 validation.run()
+
+# Null-probability conditioning u=0: limit is v**(1+A'(0)), not 0
+# Joe(theta=2, symmetric psi): A'(0)=-psi2, limit sqrt(0.5)
+ott.assert_almost_equal(
+    ot.JoeCopula(2.0).computeConditionalCDF(0.5, [0.0]), 0.5**0.5, 1e-6, 0.0
+)
