@@ -144,10 +144,22 @@ void CompoundDistribution::setParameter(const Point & parameter)
   // valid atom for the proposed parameters) leaves the current distribution
   // unchanged, with consistent mixture approximations and marginal
   // bookkeeping, and allows a later retry with the same parameters
-  CompoundDistribution replacement(conditionedDistribution_, conditioningDistribution, linkFunction_);
-  replacement.setName(getName());
-  replacement.setDescription(getDescription());
+  CompoundDistribution replacement(*this);
+  replacement.setConditionedAndConditioningDistributionsAndLinkFunction(
+    conditionedDistribution_, conditioningDistribution, linkFunction_, true);
   *this = replacement;
+}
+
+// Mixture differentiates its individual atoms. Our parameters instead belong
+// to the conditioning law, and can affect both mixture weights and locations.
+Point CompoundDistribution::computePDFGradient(const Point & point) const
+{
+  return DistributionImplementation::computePDFGradient(point);
+}
+
+Point CompoundDistribution::computeCDFGradient(const Point & point) const
+{
+  return DistributionImplementation::computeCDFGradient(point);
 }
 
 Description CompoundDistribution::getParameterDescription() const
@@ -192,8 +204,9 @@ Function CompoundDistribution::getLinkFunction() const
 
 void CompoundDistribution::setConditionedAndConditioningDistributionsAndLinkFunction(const Distribution & conditionedDistribution,
     const Distribution & conditioningDistribution,
-    const Function & linkFunction)
+    const Function & linkFunction, Bool reuseNodes)
 {
+  const UnsignedInteger previousContinuousDimension = continuousMarginalsIndices_.getSize();
   const UnsignedInteger conditioningDimension = conditioningDistribution.getDimension();
   const UnsignedInteger conditionedParametersDimension = conditionedDistribution.getParameterDimension();
   // We must check that the conditioning distribution has the same dimension as the input dimension of the link function and that the conditioning distribution has the same dimension as the input dimension of the link function
@@ -253,24 +266,30 @@ void CompoundDistribution::setConditionedAndConditioningDistributionsAndLinkFunc
   UnsignedInteger continuousAtomsNumber = 0;
   if (continuousDimension > 0)
   {
-    const MultivariateUniform measure(Point(continuousDimension, -1.0), Point(continuousDimension, 1.0));
     // Create the DOE for continuous integration
-    const String method(ResourceMap::GetAsString("CompoundDistribution-ContinuousDiscretizationMethod"));
-    const UnsignedInteger maximumIntegrationNumber = ResourceMap::GetAsUnsignedInteger( "CompoundDistribution-MaximumIntegrationNodesNumber" );
-    // All these quantities are needed for the upper class algorithms even if locally they are only useful for GaussProduct
-    const UnsignedInteger maximumNumber = static_cast< UnsignedInteger > (round(std::pow(maximumIntegrationNumber, 1.0 / continuousDimension)));
-    const UnsignedInteger candidateNumber = ResourceMap::GetAsUnsignedInteger( "CompoundDistribution-MarginalIntegrationNodesNumber" );
-    if (candidateNumber > maximumNumber) LOGWARN(OSS() << "The requested number of marginal integration nodes=" << candidateNumber << " would lead to an excessive number of integration nodes=" << std::pow(candidateNumber, 1.0 * continuousDimension) << ". It has been reduced to " << maximumNumber << ". You should increase the ResourceMap key \"CompoundDistribution-MaximumIntegrationNodesNumber\" or decrease the ResourceMap key \"CompoundDistribution-MarginalIntegrationNodesNumber\"");
-    WeightedExperiment experiment;
-    if (method == "GaussProduct")
-      experiment = GaussProductExperiment(measure, Indices(continuousDimension, std::min(maximumNumber, candidateNumber)));
-    else if (method == "QMC")
-      experiment = LowDiscrepancyExperiment(SobolSequence(), measure, maximumIntegrationNumber);
-    else
-      experiment = MonteCarloExperiment(measure, maximumIntegrationNumber);
-    continuousNodes_ = experiment.generateWithWeights(continuousWeights_);
-    // Also adapt the integration nodes number in the upper class
-    setIntegrationNodesNumber(std::min(maximumNumber, candidateNumber));
+    // The nodes are in the reference cube, not the physical support. Using
+    // the same nodes when perturbing a parameter prevents random integration
+    // noise from being divided by the finite-difference step.
+    if (!reuseNodes || previousContinuousDimension != continuousDimension)
+    {
+      const MultivariateUniform measure(Point(continuousDimension, -1.0), Point(continuousDimension, 1.0));
+      const String method(ResourceMap::GetAsString("CompoundDistribution-ContinuousDiscretizationMethod"));
+      const UnsignedInteger maximumIntegrationNumber = ResourceMap::GetAsUnsignedInteger( "CompoundDistribution-MaximumIntegrationNodesNumber" );
+      // All these quantities are needed for the upper class algorithms even if locally they are only useful for GaussProduct
+      const UnsignedInteger maximumNumber = static_cast< UnsignedInteger > (round(std::pow(maximumIntegrationNumber, 1.0 / continuousDimension)));
+      const UnsignedInteger candidateNumber = ResourceMap::GetAsUnsignedInteger( "CompoundDistribution-MarginalIntegrationNodesNumber" );
+      if (candidateNumber > maximumNumber) LOGWARN(OSS() << "The requested number of marginal integration nodes=" << candidateNumber << " would lead to an excessive number of integration nodes=" << std::pow(candidateNumber, 1.0 * continuousDimension) << ". It has been reduced to " << maximumNumber << ". You should increase the ResourceMap key \"CompoundDistribution-MaximumIntegrationNodesNumber\" or decrease the ResourceMap key \"CompoundDistribution-MarginalIntegrationNodesNumber\"");
+      WeightedExperiment experiment;
+      if (method == "GaussProduct")
+        experiment = GaussProductExperiment(measure, Indices(continuousDimension, std::min(maximumNumber, candidateNumber)));
+      else if (method == "QMC")
+        experiment = LowDiscrepancyExperiment(SobolSequence(), measure, maximumIntegrationNumber);
+      else
+        experiment = MonteCarloExperiment(measure, maximumIntegrationNumber);
+      continuousNodes_ = experiment.generateWithWeights(continuousWeights_);
+      // Also adapt the integration nodes number in the upper class
+      setIntegrationNodesNumber(std::min(maximumNumber, candidateNumber));
+    }
     // Normalization factor for the weights
     // Not needed as the Mixture will be automatically normalized
     // const Scalar normalizationFactor(Interval(continuousLowerBounds, continuousUpperBounds).getVolume());
