@@ -767,6 +767,10 @@
   <Normal-MarginalIntegrationNodesNumber value_int="16"       />
   <Normal-MaximumNumberOfPoints          value_int="10000000" />
   <Normal-MinimumNumberOfPoints          value_int="100000"   />
+  <Normal-QuadratureMaximumNodeNumber    value_int="20000000" />
+  <Normal-QuadratureMaximumWidth         value_float="9.0"     />
+  <Normal-QuadratureMinimumEigenvalue    value_float="0.1"    />
+  <Normal-QuadratureMinimumEigenvalueDimension6 value_float="0.3" />
   <Normal-RectangularProbabilityAlgorithm value_str="Genz"     />
   <Normal-SmallDimension                 value_int="6"        />
 

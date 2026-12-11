@@ -123,18 +123,47 @@ Point EllipticalDistribution::denormalize(const Point & u) const
   return x;
 }
 
+/* Correlation matrix of the given coordinates, in the given order */
+CorrelationMatrix EllipticalDistribution::getMarginalCorrelation(const Indices & indices) const
+{
+  const UnsignedInteger size = indices.getSize();
+  CorrelationMatrix correlation(size);
+  for (UnsignedInteger i = 0; i < size; ++i)
+    for (UnsignedInteger j = 0; j < i; ++j)
+      correlation(i, j) = R_(indices[i], indices[j]);
+  return correlation;
+}
+
+/* Whether a finite bound which overflowed to an infinity while being
+   standardized empties the event: a finite upper bound at -infinity or a finite
+   lower bound at +infinity is an empty constraint, whereas a finite lower bound
+   at -infinity or a finite upper bound at +infinity is a vacuous one. The
+   distinction matters because the Interval constructor turns an infinite bound
+   into an unbounded side, which would erase the emptiness: the constraint has to
+   be recognized here, before the interval is built */
+static Bool isOverflowedConstraintEmpty(const Scalar lower,
+                                        const Bool hasFiniteLower,
+                                        const Scalar upper,
+                                        const Bool hasFiniteUpper)
+{
+  return (hasFiniteLower && std::isinf(lower) && (lower > 0.0))
+         || (hasFiniteUpper && std::isinf(upper) && (upper < 0.0));
+}
+
 /* Rewrite the box of an event on the coordinates that are not perfectly correlated */
 Bool EllipticalDistribution::reducePerfectlyCorrelatedCoordinates(const Interval & interval,
     Indices & keptIndices,
-    Interval & reducedInterval) const
+    Interval & standardizedInterval) const
 {
   const UnsignedInteger dimension = getDimension();
   if (dimension < 2) return false;
   if (interval.getDimension() != dimension)
     throw InvalidArgumentException(HERE) << "Error: the given interval must have dimension=" << dimension << ", here dimension=" << interval.getDimension();
   // A zero-variance coordinate is a Dirac factor: it has no correlation with
-  // the other coordinates and the callers handle it separately, so leave the
-  // event untouched as soon as one is present
+  // the other coordinates and the reduction, which divides by the scale, cannot
+  // represent it. Both callers check the constraint it carries and marginalize
+  // the satisfied ones out before calling this helper, so leave the event
+  // untouched as soon as one is present
   for (UnsignedInteger k = 0; k < dimension; ++k)
     if (sigma_[k] <= 0.0) return false;
   // Group the coordinates: the first member of a group is its representative
@@ -182,6 +211,11 @@ Bool EllipticalDistribution::reducePerfectlyCorrelatedCoordinates(const Interval
   const Point lowerBound(interval.getLowerBound());
   const Point upperBound(interval.getUpperBound());
   keptIndices = Indices(reducedDimension);
+  // Write the representatives before the bound loop: an overflowing bound
+  // returns an empty event, and the caller still reads the complete list of the
+  // coordinates on which the reduced interval is expressed
+  for (UnsignedInteger g = 0; g < reducedDimension; ++g)
+    keptIndices[g] = groups[g][0];
   Point reducedLower(reducedDimension);
   Point reducedUpper(reducedDimension);
   Interval::BoolCollection reducedFiniteLower(reducedDimension);
@@ -190,13 +224,19 @@ Bool EllipticalDistribution::reducePerfectlyCorrelatedCoordinates(const Interval
   {
     const Indices & group(groups[g]);
     const UnsignedInteger representative = group[0];
-    keptIndices[g] = representative;
     if (group.getSize() == 1)
     {
-      reducedLower[g] = lowerBound[representative];
-      reducedUpper[g] = upperBound[representative];
+      reducedLower[g] = finiteLower[representative] ? (lowerBound[representative] - mean_[representative]) / sigma_[representative] : -SpecFunc::MaxScalar;
+      reducedUpper[g] = finiteUpper[representative] ? (upperBound[representative] - mean_[representative]) / sigma_[representative] : SpecFunc::MaxScalar;
       reducedFiniteLower[g] = finiteLower[representative];
       reducedFiniteUpper[g] = finiteUpper[representative];
+      if (isOverflowedConstraintEmpty(reducedLower[g], reducedFiniteLower[g],
+                                      reducedUpper[g], reducedFiniteUpper[g]))
+      {
+        standardizedInterval = Interval(Point(reducedDimension, SpecFunc::MaxScalar),
+                                        Point(reducedDimension, -SpecFunc::MaxScalar));
+        return true;
+      }
       continue;
     }
     // Every member m writes Z_m = sign * Z_representative, so its constraint
@@ -228,10 +268,20 @@ Bool EllipticalDistribution::reducePerfectlyCorrelatedCoordinates(const Interval
     }
     reducedFiniteLower[g] = hasFiniteLower;
     reducedFiniteUpper[g] = hasFiniteUpper;
-    reducedLower[g] = hasFiniteLower ? mean_[representative] + sigma_[representative] * lower : -SpecFunc::MaxScalar;
-    reducedUpper[g] = hasFiniteUpper ? mean_[representative] + sigma_[representative] * upper : SpecFunc::MaxScalar;
+    reducedLower[g] = hasFiniteLower ? lower : -SpecFunc::MaxScalar;
+    reducedUpper[g] = hasFiniteUpper ? upper : SpecFunc::MaxScalar;
+    // A finite bound which overflows to the wrong infinity empties the event:
+    // the interval built below would turn it into an unbounded side and return
+    // the probability of the remaining coordinates instead of zero
+    if (isOverflowedConstraintEmpty(reducedLower[g], reducedFiniteLower[g],
+                                    reducedUpper[g], reducedFiniteUpper[g]))
+    {
+      standardizedInterval = Interval(Point(reducedDimension, SpecFunc::MaxScalar),
+                                      Point(reducedDimension, -SpecFunc::MaxScalar));
+      return true;
+    }
   }
-  reducedInterval = Interval(reducedLower, reducedUpper, reducedFiniteLower, reducedFiniteUpper);
+  standardizedInterval = Interval(reducedLower, reducedUpper, reducedFiniteLower, reducedFiniteUpper);
   return true;
 }
 

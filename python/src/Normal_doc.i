@@ -64,11 +64,54 @@ In the first usage, a scalar centered and unit-variance normal distribution is b
 
 The following :class:`~openturns.ResourceMap` keys are used:
 
-- ``Normal-MarginalIntegrationNodesNumber`` (``UnsignedInteger``, default: ``16``): number of points of the numerical integration used to compute the CDF in each direction.
-- ``Normal-MaximumNumberOfPoints`` (``UnsignedInteger``, default: ``10000000``): maximum number of points of the grid used to compute the CDF.
-- ``Normal-MinimumCDFEpsilon`` (``Scalar``, default: ``0.05``): relative precision of the Monte Carlo estimation of the CDF.
-- ``Normal-MinimumNumberOfPoints`` (``UnsignedInteger``, default: ``100000``): minimum number of points of the grid used to compute the CDF.
-- ``Normal-RectangularProbabilityAlgorithm`` (``String``, default: ``Genz``): algorithm used to compute rectangular probabilities in large dimension, either ``Genz`` (quasi-Monte Carlo) or ``Ridgway`` (sequential Monte Carlo, more robust for tail probabilities [fasano2025]_).
+.. list-table::
+   :widths: 32 12 12 44
+   :header-rows: 1
+
+   * - Key
+     - Type
+     - Default value
+     - Description
+   * - ``Normal-MarginalIntegrationNodesNumber``
+     - ``UnsignedInteger``
+     - ``16``
+     - number of points of the numerical integration used to compute the CDF in each direction.
+   * - ``Normal-MaximumNumberOfPoints``
+     - ``UnsignedInteger``
+     - ``10000000``
+     - maximum number of points of the grid used to compute the CDF.
+   * - ``Normal-MinimumCDFEpsilon``
+     - ``Scalar``
+     - ``0.05``
+     - relative precision of the Monte Carlo estimation of the CDF.
+   * - ``Normal-MinimumNumberOfPoints``
+     - ``UnsignedInteger``
+     - ``100000``
+     - minimum number of points of the grid used to compute the CDF.
+   * - ``Normal-QuadratureMaximumNodeNumber``
+     - ``UnsignedInteger``
+     - ``20000000``
+     - largest number of nodes of the tensor-product quadrature, so that a large ``Normal-SmallDimension`` cannot select a rule whose node count overflows the index type; a dimension that needs more nodes is left to the estimator.
+   * - ``Normal-QuadratureMaximumWidth``
+     - ``Scalar``
+     - ``9``
+     - largest width, in marginal standard deviations, of the part of the integration domain that carries a non-negligible density, for which the tensor-product quadrature is used.
+   * - ``Normal-QuadratureMinimumEigenvalue``
+     - ``Scalar``
+     - ``0.1``
+     - smallest eigenvalue of the correlation matrix above which the tensor-product quadrature is used in dimension 4 and 5.
+   * - ``Normal-QuadratureMinimumEigenvalueDimension6``
+     - ``Scalar``
+     - ``0.3``
+     - same threshold in dimension 6 and above, including when ``Normal-SmallDimension`` is raised above 6.
+   * - ``Normal-RectangularProbabilityAlgorithm``
+     - ``String``
+     - ``Genz``
+     - algorithm used to compute rectangular probabilities in large dimension, either ``Genz`` (quasi-Monte Carlo) or ``Ridgway`` (sequential Monte Carlo, more robust for tail probabilities [fasano2025]_).
+   * - ``Normal-SmallDimension``
+     - ``UnsignedInteger``
+     - ``6``
+     - largest dimension for which the CDF and the rectangular probability are computed by tensor-product quadrature when the correlation matrix is well conditioned and the box narrow enough.
 
 Note that the correlation matrix :math:`\mat{R}` can be accessed through the method
 :meth:`getShapeMatrix`. The shape matrix is the correlation matix of any normal
@@ -135,17 +178,58 @@ F : float
 
 Notes
 -----
-The algorithm depends on the dimension:
+The algorithm depends on the dimension and on the conditioning of the correlation
+matrix, and is the same as the one used by :meth:`computeProbability`:
 
 - dim 1: direct evaluation via the complementary error function;
 - any dim, independent copula: product of the marginal CDFs;
+- any dim, coordinates with a correlation of exactly :math:`\pm 1`: these
+  coordinates are merged and the event is evaluated on the corresponding
+  standardized marginal, whose location is zero and whose scale is one, so that
+  a bound keeps its distance to a large mean. This is an identity: the reduction
+  removes the perfectly correlated coordinates exactly, and the probability of
+  the reduced marginal is then computed with the algorithm of its own
+  dimension;
 - dim 2: specialized 2D routine (:meth:`~openturns.DistFunc.pNormal2D`);
 - dim 3: specialized 3D routine (:meth:`~openturns.DistFunc.pNormal3D`);
-- dim 4-``Normal-SmallDimension`` (default 6): tensor-product Gauss-Kronrod
-  quadrature on :math:`N^\inputDim` nodes;
-- dim > ``Normal-SmallDimension``: rectangular probability with the algorithm selected by
-  ``Normal-RectangularProbabilityAlgorithm`` (``Genz`` quasi-Monte Carlo with ``Genz-DefaultSampleSize``
-  Sobol' realizations by default, or ``Ridgway`` sequential Monte Carlo).
+- dim 4-``Normal-SmallDimension`` (default 6) with a smallest eigenvalue of the
+  correlation matrix above ``Normal-QuadratureMinimumEigenvalue`` (default
+  ``0.1`` in dimension 4 and 5, and ``Normal-QuadratureMinimumEigenvalueDimension6``,
+  default ``0.3``, from dimension 6 upwards even when ``Normal-SmallDimension``
+  is raised), a node count below
+  ``Normal-QuadratureMaximumNodeNumber`` (default ``20000000``), a box narrower
+  than ``Normal-QuadratureMaximumWidth`` (default ``9``) marginal standard
+  deviations once restricted to the numerical range of the distribution, a
+  mass discarded by the restriction to the six standard deviations where the
+  density is not negligible below ``1e-5`` of the probability of the event (an
+  event which lives in the far tail, and whose mass is of the order of the
+  discarded one, is left to the estimator), and a value within
+  :math:`[0, 1]` below the smallest marginal probability of the box (an
+  intersection cannot carry more than any of its members, so a rule larger than
+  this bound is not promoted to the result):
+  tensor-product Gauss-Kronrod quadrature on :math:`N^\inputDim` nodes over the
+  box restricted to its infinite directions, evaluated in the standardized
+  coordinates of the standard representative
+  :math:`\cN(\vect{0}, \mat{R})`;
+- otherwise: rectangular probability with the algorithm selected by
+  ``Normal-RectangularProbabilityAlgorithm`` (``Genz`` quasi-Monte Carlo with
+  ``Genz-DefaultSampleSize`` Sobol' realizations by default, or ``Ridgway``
+  sequential Monte Carlo). A fixed product rule cannot follow the direction of
+  the smallest eigenvector of an ill-conditioned correlation matrix, nor resolve
+  the marginal densities over a wide box, which is why the two thresholds exist;
+  the estimator is then used instead. Neither algorithm has a deterministic
+  error bound: the quadrature is exact to rounding for a weakly correlated
+  matrix and a narrow box, and its error reaches about ``1e-5`` for a strongly
+  correlated one. A non-finite value returned by the estimator, which its
+  conditional recursion can produce on a nearly singular correlation matrix, is
+  replaced by the tensor-product quadrature and a warning is emitted when the
+  node budget allows the rule and the rule returns a probability in
+  :math:`[0, 1]`. That fallback is an approximation without a guaranteed error
+  bound: the rule bypasses the width and conditioning thresholds and integrates
+  the event restricted to the six standard deviations where the density is not
+  negligible, so that the mass of the discarded marginal tails adds to the
+  error of the rule. Otherwise the non-finite value is returned with a warning
+  rather than paying :math:`15^\inputDim` evaluations.
 
 )RAW"
 
@@ -168,14 +252,57 @@ P : float
 
 Notes
 -----
-The algorithm depends on the dimension:
+The algorithm depends on the dimension and on the conditioning of the correlation
+matrix, and is the same as the one used by :meth:`computeCDF`:
 
 - dim 1: generic 1D algorithm;
 - any dim, independent copula: product of the marginal probabilities;
+- any dim, coordinates with a correlation of exactly :math:`\pm 1`: these
+  coordinates are merged and the event is evaluated on the corresponding
+  standardized marginal, whose location is zero and whose scale is one, so that
+  a bound keeps its distance to a large mean. This is an identity: the reduction
+  removes the perfectly correlated coordinates exactly, and the probability of
+  the reduced marginal is then computed with the algorithm of its own
+  dimension;
 - dim 2: specialized 2D routine (:meth:`~openturns.DistFunc.pNormal2D`);
 - dim 3: specialized 3D routine (:meth:`~openturns.DistFunc.pNormal3D`);
-- dim >= 4: rectangular probability with the algorithm selected by
-  ``Normal-RectangularProbabilityAlgorithm`` (``Genz`` quasi-Monte Carlo with ``Genz-DefaultSampleSize``
-  Sobol' realizations by default, or ``Ridgway`` sequential Monte Carlo).
+- dim 4-``Normal-SmallDimension`` (default 6) with a smallest eigenvalue of the
+  correlation matrix above ``Normal-QuadratureMinimumEigenvalue`` (default
+  ``0.1`` in dimension 4 and 5, and ``Normal-QuadratureMinimumEigenvalueDimension6``,
+  default ``0.3``, from dimension 6 upwards even when ``Normal-SmallDimension``
+  is raised), a node count below
+  ``Normal-QuadratureMaximumNodeNumber`` (default ``20000000``), a box narrower
+  than ``Normal-QuadratureMaximumWidth`` (default ``9``) marginal standard
+  deviations once restricted to the numerical range of the distribution, a
+  mass discarded by the restriction to the six standard deviations where the
+  density is not negligible below ``1e-5`` of the probability of the event (an
+  event which lives in the far tail, and whose mass is of the order of the
+  discarded one, is left to the estimator), and a value within
+  :math:`[0, 1]` below the smallest marginal probability of the box (an
+  intersection cannot carry more than any of its members, so a rule larger than
+  this bound is not promoted to the result):
+  tensor-product Gauss-Kronrod quadrature on :math:`N^\inputDim` nodes over the
+  box restricted to its infinite directions, evaluated in the standardized
+  coordinates of the standard representative
+  :math:`\cN(\vect{0}, \mat{R})`;
+- otherwise: rectangular probability with the algorithm selected by
+  ``Normal-RectangularProbabilityAlgorithm`` (``Genz`` quasi-Monte Carlo with
+  ``Genz-DefaultSampleSize`` Sobol' realizations by default, or ``Ridgway``
+  sequential Monte Carlo). A fixed product rule cannot follow the direction of
+  the smallest eigenvector of an ill-conditioned correlation matrix, nor resolve
+  the marginal densities over a wide box, which is why the two thresholds exist;
+  the estimator is then used instead. Neither algorithm has a deterministic
+  error bound: the quadrature is exact to rounding for a weakly correlated
+  matrix and a narrow box, and its error reaches about ``1e-5`` for a strongly
+  correlated one. A non-finite value returned by the estimator, which its
+  conditional recursion can produce on a nearly singular correlation matrix, is
+  replaced by the tensor-product quadrature and a warning is emitted when the
+  node budget allows the rule and the rule returns a probability in
+  :math:`[0, 1]`. That fallback is an approximation without a guaranteed error
+  bound: the rule bypasses the width and conditioning thresholds and integrates
+  the event restricted to the six standard deviations where the density is not
+  negligible, so that the mass of the discarded marginal tails adds to the
+  error of the rule. Otherwise the non-finite value is returned with a warning
+  rather than paying :math:`15^\inputDim` evaluations.
 
 )RAW"

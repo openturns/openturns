@@ -19,6 +19,8 @@
  *
  */
 #include <cmath>
+#include <algorithm>
+#include <limits>
 
 #include "openturns/Normal.hxx"
 #include "openturns/Distribution.hxx"
@@ -39,6 +41,27 @@ BEGIN_NAMESPACE_OPENTURNS
 CLASSNAMEINIT(Normal)
 
 static const Factory<Normal> Factory_Normal;
+
+/* Distance, in marginal standard deviations, beyond which the standard normal
+   density is below 1e-9 and its tail carries less than 1e-9 per coordinate. The
+   tensor quadrature restricts the box to that support, and the width guard
+   measures the width of the restricted box, so that the domain the guard admits
+   and the domain the rule integrates always coincide: measuring the support
+   while integrating the raw box made the result depend on the empty part of the
+   box (with a correlation of 0.01 in dimension 6, enlarging the box from
+   [-6, 3] to [-7.65, 3] per coordinate changed the probability by 1.4e-5). */
+static const Scalar SignificantSupport = 6.0;
+
+/* Relative mass which the restriction to the significant support may discard:
+   the rule is accepted when the discarded mass is at most this fraction of the
+   probability it computed. The restriction discards at most d times a six sigma
+   tail, i.e. about 4e-9 in dimension 4, so an event below 4e-4 is left to the
+   estimator, whose relative accuracy in the tail is the one it had before the
+   quadrature existed, whereas a larger event keeps the accuracy of the rule.
+   The fraction is the relative accuracy the rule itself reaches on a strongly
+   correlated matrix: above it the truncation would dominate the error of the
+   rule, and the estimator is both more accurate and, in that tail, as fast. */
+static const Scalar QuadratureRelativeTolerance = 1.0e-5;
 
 /* Constructor for multiD standard normal distribution */
 Normal::Normal(const UnsignedInteger dimension)
@@ -247,6 +270,293 @@ Scalar Normal::computePDF(const Point & point) const
   return EllipticalDistribution::computePDF(point);
 }
 
+/* Threshold of the smallest eigenvalue of the correlation matrix above which
+   the tensor quadrature is trusted in the given dimension. The values are
+   empirical: measured on equicorrelated and one-factor correlation matrices,
+   the quadrature error stays below 1e-7 above them and reaches 1e-3 below. */
+Scalar Normal::getQuadratureMinimumEigenvalue(const UnsignedInteger dimension) const
+{
+  return ResourceMap::GetAsScalar(dimension <= 5 ? "Normal-QuadratureMinimumEigenvalue" : "Normal-QuadratureMinimumEigenvalueDimension6");
+}
+
+/* Bounds of the box in the standardized coordinates of the standard
+   representative N(0, R): the box cut at the numerical range of the
+   distribution and at the SignificantSupport of its density. The three
+   consumers of the rule, the width guard, the integration and the
+   discarded-mass check, apply exactly these bounds, so that the guard admits
+   the domain integrated and the mass check measures the domain discarded.
+   Returns false when the restrictions leave an empty box. A CDF is a one-sided
+   box spanning from the lower end of the support to the point: with a
+   correlation of 0.01 between the first two coordinates of a dimension 6
+   standard normal, the error of the rule is 1e-8 for a point at one standard
+   deviation, 7e-7 at two, 1.3e-5 at three, 2e-4 at five and the result exceeds
+   one at six, whereas the estimator stays within 1e-10 of the reference. */
+Bool Normal::getStandardizedQuadratureBox(const Point & lowerBound,
+                                          const Point & upperBound,
+                                          Point & lower,
+                                          Point & upper) const
+{
+  const UnsignedInteger dimension = getDimension();
+  const Point rangeLower(getRange().getLowerBound());
+  const Point rangeUpper(getRange().getUpperBound());
+  lower = Point(dimension);
+  upper = Point(dimension);
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    const Scalar standardizedLower = (std::max(lowerBound[j], rangeLower[j]) - mean_[j]) / sigma_[j];
+    const Scalar standardizedUpper = (std::min(upperBound[j], rangeUpper[j]) - mean_[j]) / sigma_[j];
+    lower[j] = std::max(standardizedLower, -SignificantSupport);
+    upper[j] = std::min(standardizedUpper, SignificantSupport);
+    if (!(upper[j] > lower[j])) return false;
+  }
+  return true;
+}
+
+/* Rule of the tensor quadrature in the given dimension */
+static GaussKronrodRule getQuadratureRule(const UnsignedInteger dimension)
+{
+  switch (dimension)
+  {
+    case 4:
+      return GaussKronrodRule::G15K31;
+    case 5:
+      return GaussKronrodRule::G11K23;
+    case 6:
+    default:
+      return GaussKronrodRule::G7K15;
+  }
+}
+
+/* Number of nodes of the tensor rule in the given dimension, or zero when the
+   count does not fit in the index type. The count is the power of the number of
+   marginal nodes, 31 in dimension 4, 23 in dimension 5 and 15 above: it exceeds
+   the largest 64-bit UnsignedInteger from dimension 17 on, and the largest
+   32-bit one from dimension 9 on. */
+UnsignedInteger Normal::getQuadratureNodeNumber(const UnsignedInteger dimension) const
+{
+  const UnsignedInteger marginalNodesNumber = 2 * getQuadratureRule(dimension).getOtherKronrodNodes().getDimension() + 1;
+  UnsignedInteger nodeNumber = 1;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    // Check before multiplying: the result is the bound of the node loop, and an
+    // overflow would turn it into a small count or into zero
+    if (nodeNumber > std::numeric_limits<UnsignedInteger>::max() / marginalNodesNumber) return 0;
+    nodeNumber *= marginalNodesNumber;
+  }
+  return nodeNumber;
+}
+
+/* Whether the tensor quadrature is affordable in the given dimension,
+   independently of the conditioning of the correlation matrix and of the width
+   of the box: the rule is only used below Normal-SmallDimension and while its
+   nodes fit in the node budget */
+Bool Normal::hasAffordableQuadrature(const UnsignedInteger dimension) const
+{
+  if (dimension > ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension")) return false;
+  const UnsignedInteger nodeNumber = getQuadratureNodeNumber(dimension);
+  return (nodeNumber != 0) && (nodeNumber <= ResourceMap::GetAsUnsignedInteger("Normal-QuadratureMaximumNodeNumber"));
+}
+
+/* Whether the tensor quadrature can be trusted for the given box. Three
+   conditions are needed. The correlation matrix must be positive definite,
+   because the rule evaluates the density through its Cholesky factor, and well
+   enough conditioned, because a fixed product rule cannot follow the direction
+   carried by the eigenvector of the smallest eigenvalue; the first condition is
+   mathematical and independent of the ResourceMap threshold, which a user can
+   lower to a negative value. The box must also be narrow enough, in units of
+   the marginal standard deviations, for the fixed number of nodes to resolve
+   the marginal densities. The width threshold is measured on the fifteen nodes
+   used in dimension 6, on one-factor matrices, for centered boxes: with a
+   smallest eigenvalue of 0.5 the error grows from 1e-9 at six standard
+   deviations to 2e-7 at eight, 2e-6 at nine, 1e-5 at ten
+   and 2e-2 at the boundary of the numerical range, where the computed
+   probability even exceeds one; with a smallest eigenvalue of 0.3 the same
+   widths give at most 7e-5 at nine and 7e-4 at ten. At nine the quadrature is
+   therefore still as accurate as the estimators, whose error is about 1e-5 on
+   the same boxes, whereas at twelve it is fifty times less accurate and sixty
+   times slower. The criteria are necessary conditions, not an error bound: for
+   a strongly correlated matrix the quadrature already loses about 1e-5 on a
+   narrow box, which the conditioning threshold only mitigates. */
+Bool Normal::useQuadrature(const Point & lowerBound,
+                           const Point & upperBound) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (dimension > ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"))
+    return false;
+  // The rule integrates every coordinate on a fixed number of nodes, so the
+  // count is the power of that number: check it before selecting the rule, a
+  // dimension above the index range would otherwise wrap around to a small or
+  // zero count
+  if (!hasAffordableQuadrature(dimension))
+  {
+    const UnsignedInteger nodeNumber = getQuadratureNodeNumber(dimension);
+    String nodeDescription;
+    if (nodeNumber == 0)
+      nodeDescription = "more nodes than can be indexed";
+    else
+      nodeDescription = OSS() << nodeNumber << " nodes";
+    LOGWARN(OSS() << "Warning, in Normal::computeCDF() and Normal::computeProbability(), the tensor-product quadrature is not affordable: dimension=" << dimension << " needs " << nodeDescription << " against the " << ResourceMap::GetAsUnsignedInteger("Normal-QuadratureMaximumNodeNumber") << " nodes of Normal-QuadratureMaximumNodeNumber, using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+    return false;
+  }
+  // The thresholds are ResourceMap values, and a comparison with a NaN is
+  // false: the affirmative form below rejects a non-finite threshold instead of
+  // letting it accept every matrix or every box
+  const Scalar smallestEigenvalue = R_.computeEigenValues()[0];
+  if (!(smallestEigenvalue > 0.0))
+  {
+    LOGWARN(OSS() << "Warning, in Normal::computeCDF() and Normal::computeProbability(), the correlation matrix is singular for the tensor quadrature: smallest eigenvalue=" << smallestEigenvalue << " <= 0, using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+    return false;
+  }
+  const Scalar minimumEigenvalue = getQuadratureMinimumEigenvalue(dimension);
+  if (!(smallestEigenvalue >= minimumEigenvalue))
+  {
+    LOGWARN(OSS() << "Warning, in Normal::computeCDF() and Normal::computeProbability(), the correlation matrix is too ill-conditioned for the tensor quadrature: smallest eigenvalue=" << smallestEigenvalue << " < minimum eigenvalue=" << minimumEigenvalue << ", using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+    return false;
+  }
+  // A degenerate coordinate has no density to integrate
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    if (sigma_[j] == 0.0) return false;
+  Point lower;
+  Point upper;
+  if (!getStandardizedQuadratureBox(lowerBound, upperBound, lower, upper))
+    return false;
+  Scalar maximumScaledWidth = 0.0;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    maximumScaledWidth = std::max(maximumScaledWidth, upper[j] - lower[j]);
+  const Scalar maximumWidth = ResourceMap::GetAsScalar("Normal-QuadratureMaximumWidth");
+  if (!(maximumScaledWidth <= maximumWidth))
+  {
+    LOGWARN(OSS() << "Warning, in Normal::computeCDF() and Normal::computeProbability(), the integration domain is too wide for the tensor quadrature: largest width=" << maximumScaledWidth << " marginal standard deviations > " << maximumWidth << ", using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+    return false;
+  }
+  return true;
+}
+
+/* Mass of the event which the restrictions of the quadrature on the box
+   discard: the part of each marginal event outside the effective bounds
+   returned by getStandardizedQuadratureBox. The rule integrates the box cut at
+   the numerical range of the distribution and at six marginal standard
+   deviations, where the standard normal density falls below 1e-9: discarding
+   the far tail is harmless for an event which carries a probability of the
+   order of one, and wrong for an event which lives there. The numerical-range
+   cut is not count-free either: near a mean of 1e17 the range stops one
+   representable value from the mean, i.e. at 5.5 marginal standard deviations
+   for a scale of 16/5.5, and the rule then loses the mass between the request
+   and that cut. The mass is bounded by the sum over the coordinates of the
+   marginal tails beyond the effective bounds, on each side. */
+Scalar Normal::getTruncatedSupportMass(const Interval & interval,
+                                       const Point & lower,
+                                       const Point & upper) const
+{
+  const UnsignedInteger dimension = getDimension();
+  const Interval::BoolCollection finiteLower(interval.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpper(interval.getFiniteUpperBound());
+  const Point lowerBound(interval.getLowerBound());
+  const Point upperBound(interval.getUpperBound());
+  Scalar truncatedMass = 0.0;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    if (sigma_[j] == 0.0) continue;
+    // The requested bounds, before the restrictions, so that the mass lost to
+    // the numerical-range cut is counted as well as the mass lost to the clip
+    const Scalar requestedLower = finiteLower[j] ? (lowerBound[j] - mean_[j]) / sigma_[j] : -SpecFunc::MaxScalar;
+    const Scalar requestedUpper = finiteUpper[j] ? (upperBound[j] - mean_[j]) / sigma_[j] : SpecFunc::MaxScalar;
+    if (lower[j] > requestedLower)
+      truncatedMass += DistFunc::pNormal(lower[j]) - DistFunc::pNormal(requestedLower);
+    if (upper[j] < requestedUpper)
+      truncatedMass += DistFunc::pNormal(upper[j], true) - DistFunc::pNormal(requestedUpper, true);
+  }
+  return truncatedMass;
+}
+
+/* Largest probability an event contained in the box can carry: the smallest of
+   the marginal probabilities of the box. The probability of an intersection is
+   at most the probability of any of its members, so that a quadrature answer
+   above this bound is not the probability of the event, whatever the error of
+   the rule. The box is the effective one of getStandardizedQuadratureBox, whose
+   bounds are finite and expressed in the standardized coordinates. */
+Scalar Normal::getMarginalProbabilityBound(const Point & lower,
+                                           const Point & upper) const
+{
+  const UnsignedInteger dimension = getDimension();
+  Scalar bound = 1.0;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    bound = std::min(bound, DistFunc::pNormal(upper[j]) - DistFunc::pNormal(lower[j]));
+  return bound;
+}
+
+/* Probability content of a finite box by tensor Gauss-Kronrod quadrature */
+Scalar Normal::computeProbabilityByQuadrature(const Point & lowerBound,
+    const Point & upperBound) const
+{
+  const UnsignedInteger dimension = getDimension();
+  // The quadrature needs a finite box: it is restricted to the numerical range
+  // of the distribution, whose tails carry less than 1e-14 of the total mass,
+  // then to the support where its density exceeds 1e-9. The second truncation
+  // discards at most d times the standard normal tail beyond six standard
+  // deviations, i.e. 6e-9 in dimension 6, which is the accuracy of the rule
+  // itself. The box is the one of getStandardizedQuadratureBox, mapped to the
+  // standardized coordinates of the standard representative N(0, R). The change
+  // of variable is exact, and it keeps the nodes, the weights and the
+  // normalization of the integrand bounded, whereas the raw bounds lose the
+  // width of the box for a large mean, and the raw weights and density
+  // normalization overflow or underflow for extreme standard deviations
+  Point lower;
+  Point upper;
+  if (!getStandardizedQuadratureBox(lowerBound, upperBound, lower, upper)) return 0.0;
+  GaussKronrodRule rule;
+  if ((dimension != 4) && (dimension != 5) && (dimension != 6))
+    LOGWARN(OSS() << "The dimension=" << dimension << " of the Normal distribution is large for Gauss quadrature! Expect a high computational cost and a reduced accuracy for CDF evaluation.");
+  rule = getQuadratureRule(dimension);
+  Point kronrodWeights(1, rule.getZeroKronrodWeight());
+  kronrodWeights.add(rule.getOtherKronrodWeights());
+  kronrodWeights.add(rule.getOtherKronrodWeights());
+  Point kronrodNodes(1, 0.0);
+  kronrodNodes.add(rule.getOtherKronrodNodes());
+  kronrodNodes.add(rule.getOtherKronrodNodes() * (-1.0));
+  // The integrand is the density of the standard representative N(0, R), whose
+  // normalization is the inverse of the determinant of the Cholesky factor of
+  // the correlation matrix; the power of 2 pi is in the density generator
+  const TriangularMatrix choleskyStandard(R_.computeCholesky());
+  Scalar normalizationStandard = 1.0;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    normalizationStandard /= choleskyStandard(j, j);
+  Point middle(dimension);
+  Point halfWidth(dimension);
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    middle[j] = 0.5 * (upper[j] + lower[j]);
+    halfWidth[j] = 0.5 * (upper[j] - lower[j]);
+  }
+  // Perform the integration
+  const UnsignedInteger marginalNodesNumber = kronrodNodes.getDimension();
+  // The count is the node number of the dimension, checked against the node
+  // budget by the callers: it is never rebuilt from a floating point power here
+  const UnsignedInteger size = getQuadratureNodeNumber(dimension);
+  Indices indices(dimension, 0);
+  Scalar probability = 0.0;
+  for (UnsignedInteger linearIndex = 0; linearIndex < size; ++linearIndex)
+  {
+    Point node(dimension);
+    Scalar weight = 1.0;
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+    {
+      const UnsignedInteger indiceJ = indices[j];
+      node[j] = middle[j] + halfWidth[j] * kronrodNodes[indiceJ];
+      weight *= halfWidth[j] * kronrodWeights[indiceJ];
+    }
+    const Scalar betaSquare = choleskyStandard.solveLinearSystem(node).normSquare();
+    probability += weight * normalizationStandard * computeDensityGenerator(betaSquare);
+    /* Update the indices */
+    ++indices[0];
+    /* Propagate the remainders */
+    for (UnsignedInteger j = 0; j < dimension - 1; ++j) indices[j + 1] += (indices[j] == marginalNodesNumber);
+    /* Correction of the indices. The last index cannot overflow. */
+    for (UnsignedInteger j = 0; j < dimension - 1; ++j) indices[j] = indices[j] % marginalNodesNumber;
+  } // Loop over the n-D nodes
+  return probability;
+}
+
 /* Get the CDF of the distribution */
 Scalar Normal::computeCDF(const Scalar x) const
 {
@@ -312,89 +622,121 @@ Scalar Normal::computeCDF(const Point & point) const
   // The point has some components greater than the corresponding range upper bound
   if (toKeep.getSize() != dimension) return getMarginal(toKeep).computeCDF(reducedPoint);
   /* General case */
+  // The event is the one-sided box bounded by the point, with no lower bound
+  const Interval cdfInterval(Point(dimension, SpecFunc::LowestScalar), reducedPoint, Interval::BoolCollection(dimension, false), Interval::BoolCollection(dimension, true));
+  // Merge the coordinates that are perfectly correlated. This is an identity
+  // which reduces the dimension of an exactly singular correlation matrix, on
+  // which neither the tensor quadrature nor the estimators are reliable. The
+  // reduced interval is evaluated on the standardized marginal: the map back to
+  // the raw scale would round its bound away when the mean is large.
+  Interval reducedInterval;
+  Indices keptIndices;
+  if (reducePerfectlyCorrelatedCoordinates(cdfInterval, keptIndices, reducedInterval))
+  {
+    const UnsignedInteger reducedDimension = keptIndices.getSize();
+    const Normal standardizedMarginal(Point(reducedDimension, 0.0), Point(reducedDimension, 1.0), getMarginalCorrelation(keptIndices));
+    return standardizedMarginal.computeProbability(reducedInterval);
+  }
   // For the bidimensional case, use specialized high precision routine
   if (dimension == 2) return DistFunc::pNormal2D(u[0], u[1], R_(0, 1));
   // For the tridimensional case, use specialized high precision routine
   if (dimension == 3) return DistFunc::pNormal3D(u[0], u[1], u[2], R_(0, 1), R_(0, 2), R_(1, 2));
   // For moderate dimension, use a Gauss-Kronrod integration. We use a non-adaptive
-  // integration based on Kronrod's nodes only.
-  if (dimension <= ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"))
+  // integration based on Kronrod's nodes only, and only when the correlation
+  // matrix is well enough conditioned and the box narrow enough for the rule to
+  // resolve the density.
+  if (useQuadrature(lowerBounds, reducedPoint))
   {
-    GaussKronrodRule rule;
-    switch (dimension)
+    // useQuadrature has already checked that the restricted box is not empty
+    Point effectiveLower;
+    Point effectiveUpper;
+    getStandardizedQuadratureBox(lowerBounds, reducedPoint, effectiveLower, effectiveUpper);
+    const Scalar probability = computeProbabilityByQuadrature(lowerBounds, reducedPoint);
+    // A deterministic rule is not a bound: at the limit of the width threshold
+    // it can overshoot one, as it returned 1.0000136 on a six-dimensional
+    // equicorrelated matrix with a width of nine. A value outside [0, 1] is not
+    // a probability and is left to the estimator. Inside, the probability of the
+    // event cannot exceed the probability of any of its marginal events, so a
+    // value above the smallest of them is not the probability of the event
+    // either; the bound is a difference of two CDF values, accurate to a few
+    // times the machine precision, hence the roundoff allowance. The rule
+    // answers only if the restriction of the domain discards a negligible part
+    // of the event
+    const Scalar marginalBound = getMarginalProbabilityBound(effectiveLower, effectiveUpper);
+    if ((probability >= 0.0) && (probability <= 1.0))
     {
-      case 4:
-        rule = GaussKronrodRule::G15K31;
-        break;
-      case 5:
-        rule = GaussKronrodRule::G11K23;
-        break;
-      case 6:
-        rule = GaussKronrodRule::G7K15;
-        break;
-      default:
-        LOGWARN(OSS() << "The dimension=" << dimension << " of the Normal distribution is large for Gauss quadrature! Expect a high computational cost and a reduced accuracy for CDF evaluation.");
-        rule = GaussKronrodRule::G7K15;
-        break;
-    }
-    Point kronrodWeights(1, rule.getZeroKronrodWeight());
-    kronrodWeights.add(rule.getOtherKronrodWeights());
-    kronrodWeights.add(rule.getOtherKronrodWeights());
-    Point kronrodNodes(1, 0.0);
-    kronrodNodes.add(rule.getOtherKronrodNodes());
-    kronrodNodes.add(rule.getOtherKronrodNodes() * (-1.0));
-    // Perform the integration
-    const UnsignedInteger marginalNodesNumber = kronrodNodes.getDimension();
-    const UnsignedInteger size = static_cast< UnsignedInteger >(round(std::pow(1.0 * marginalNodesNumber, 1.0 * dimension)));
-    Indices indices(dimension, 0);
-    Sample allNodes(size, dimension);
-    Point allWeights(size);
-    for (UnsignedInteger linearIndex = 0; linearIndex < size; ++linearIndex)
-    {
-      Point node(dimension);
-      Scalar weight = 1.0;
-      for (UnsignedInteger j = 0; j < dimension; ++j)
+      if (probability > marginalBound + 2.0 * SpecFunc::Precision)
+        LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the tensor quadrature returned " << probability << ", above the " << marginalBound << " probability of the smallest marginal event, using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+      else
       {
-        const UnsignedInteger indiceJ = indices[j];
-        const Scalar delta = 0.5 * (reducedPoint[j] - lowerBounds[j]);
-        node[j] = lowerBounds[j] + delta * (1.0 + kronrodNodes[indiceJ]);
-        weight *= delta * kronrodWeights[indiceJ];
+        const Scalar truncatedMass = getTruncatedSupportMass(cdfInterval, effectiveLower, effectiveUpper);
+        if (truncatedMass <= QuadratureRelativeTolerance * probability)
+          return probability;
+        LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the event carries a probability of " << probability << ", and restricting the domain to the numerical range and to the " << SignificantSupport << " standard deviations where the density is not negligible would discard a mass of " << truncatedMass << ": using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
       }
-      allNodes[linearIndex] = node;
-      allWeights[linearIndex] = weight;
-      /* Update the indices */
-      ++indices[0];
-      /* Propagate the remainders */
-      for (UnsignedInteger j = 0; j < dimension - 1; ++j) indices[j + 1] += (indices[j] == marginalNodesNumber);
-      /* Correction of the indices. The last index cannot overflow. */
-      for (UnsignedInteger j = 0; j < dimension - 1; ++j) indices[j] = indices[j] % marginalNodesNumber;
-    } // Loop over the n-D nodes
-    // Parallel evalusation of the PDF
-    const Sample allPDF(computePDF(allNodes));
-    // Some black magic to use BLAS on the internal representation of samples
-    const Scalar probability = allWeights.dot(allPDF.getImplementation()->getData());
-    return probability;
+    }
+    else
+      LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the tensor quadrature returned " << probability << ", outside [0, 1], using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
   }
   // For very large dimension, use a quasi-Monte Carlo algorithm (Genz) or a sequential Monte Carlo algorithm (Ridgway)
-  LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the dimension is very high.");
+  if (dimension > ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"))
+    LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the dimension is very high.");
   const Point lowestBounds(dimension, SpecFunc::LowestScalar);
   const String algorithm(ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm"));
+  Scalar probability = 0.0;
   if (algorithm == "Genz")
   {
     LOGWARN(OSS() << "We will use a quasi-Monte Carlo method (Genz algorithm) for the computation with " << ResourceMap::GetAsUnsignedInteger("Genz-DefaultSampleSize") << " Sobol' realizations.");
-    return DistFunc::pNormalND(lowestBounds, point, mean_, cholesky_);
+    probability = DistFunc::pNormalND(lowestBounds, point, mean_, cholesky_);
   }
-  if (algorithm == "Ridgway")
+  else if (algorithm == "Ridgway")
   {
     LOGWARN(OSS() << "We will use a sequential Monte Carlo method (Ridgway algorithm) for the computation with " << ResourceMap::GetAsUnsignedInteger("Ridgway-DefaultParticleNumber") << " particles.");
-    return DistFunc::pNormalOrthantND(lowestBounds, point, mean_, cholesky_);
+    probability = DistFunc::pNormalOrthantND(lowestBounds, point, mean_, cholesky_);
   }
-  throw InvalidArgumentException(HERE) << "Error: unknown rectangular probability algorithm=" << algorithm << ", expected Genz or Ridgway";
+  else throw InvalidArgumentException(HERE) << "Error: unknown rectangular probability algorithm=" << algorithm << ", expected Genz or Ridgway";
+  // A non-finite value is not an answer: the conditional recursion of the
+  // estimators multiplies an entry of the Cholesky factor by a quantile that
+  // saturates when two coordinates are nearly tied, which happens on the nearly
+  // singular correlation matrices of SystemFORM. The deterministic rule is what
+  // this code used before the conditioning test and it never returns a nan, so
+  // use it and say that the accuracy is the one of the rule. The rule is the
+  // last resort of the estimator, not a general answer: it is used only where
+  // its nodes are affordable, so that a fallback above Normal-SmallDimension
+  // does not run 15^d evaluations
+  if (!std::isfinite(probability))
+  {
+    // The rule needs the Cholesky factor of the correlation matrix, which
+    // exists only when the matrix is positive definite, independently of the
+    // conditioning threshold
+    if (hasAffordableQuadrature(dimension) && R_.isPositiveDefinite())
+    {
+      // The rule is a last resort, so it must still be an answer: on an
+      // ill-conditioned matrix it can return a value above one, as it did for
+      // the eps=1e-6 CDF of #3475, where it returned 7.5. A value outside
+      // [0, 1] is not a probability and replaces nothing. Inside, the
+      // restriction of the rule to the significant support discards at most
+      // d Phi(-6), i.e. 6e-9 in dimension 6, so the fallback keeps an absolute
+      // error bound of that order even where the truncated mass dominates the
+      // answer, as on an event which the near-singularity makes empty
+      const Scalar quadratureProbability = computeProbabilityByQuadrature(lowerBounds, reducedPoint);
+      if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0))
+      {
+        LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, using the tensor quadrature instead.");
+        return quadratureProbability;
+      }
+    }
+    LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, and the tensor quadrature is either not affordable or not reliable on this event: the non-finite value is returned as is.");
+  }
+  return probability;
 } // computeCDF
 
 Sample Normal::computeCDF(const Sample & sample) const
 {
-  if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"))
+  // The Ridgway estimator draws from the global random generator, which is not
+  // thread-safe: keep the evaluation sequential when it may be reached
+  if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension")
+      && ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") != "Ridgway")
     return DistributionImplementation::computeCDFParallel(sample);
   return DistributionImplementation::computeCDFSequential(sample);
 }
@@ -513,12 +855,25 @@ Scalar Normal::computeProbability(const Interval & interval) const
   if (nonDegenerate.getSize() == 0) return 1.0;
   if (nonDegenerate.getSize() < dimension)
     return getMarginal(nonDegenerate).computeProbability(interval.getMarginal(nonDegenerate));
+  // Merge the coordinates that are perfectly correlated: this is an identity
+  // which reduces the dimension of an exactly singular correlation matrix, on
+  // which neither the tensor quadrature nor the estimators are reliable. The
+  // reduced interval is evaluated on the standardized marginal, see computeCDF
+  Interval reducedInterval;
+  Indices keptIndices;
+  if (reducePerfectlyCorrelatedCoordinates(interval, keptIndices, reducedInterval))
+  {
+    const UnsignedInteger reducedDimension = keptIndices.getSize();
+    const Normal standardizedMarginal(Point(reducedDimension, 0.0), Point(reducedDimension, 1.0), getMarginalCorrelation(keptIndices));
+    return standardizedMarginal.computeProbability(reducedInterval);
+  }
   // For the bidimensional case, use specialized high precision routine
   if (dimension == 2) return DistFunc::pNormal2D(lower[0], lower[1], upper[0], upper[1], R_(0, 1));
   // For the tridimensional case, use specialized high precision routine
   if (dimension == 3) return DistFunc::pNormal3D(lower[0], lower[1], lower[2], upper[0], upper[1], upper[2], R_(0, 1), R_(0, 2), R_(1, 2));
-  // For very large dimension, use a quasi-Monte Carlo algorithm (Genz) or a sequential Monte Carlo algorithm (Ridgway)
-  LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the dimension is large.");
+  // For moderate dimension, use the tensor quadrature when the correlation
+  // matrix is well enough conditioned and the box narrow enough for the rule to
+  // resolve the density
   Point lowerBounds(interval.getLowerBound());
   Point upperBounds(interval.getUpperBound());
   for (UnsignedInteger i = 0; i < dimension; ++i)
@@ -526,18 +881,73 @@ Scalar Normal::computeProbability(const Interval & interval) const
     if (!finiteLower[i]) lowerBounds[i] = SpecFunc::LowestScalar;
     if (!finiteUpper[i]) upperBounds[i] = SpecFunc::MaxScalar;
   }
+  if (useQuadrature(lowerBounds, upperBounds))
+  {
+    // useQuadrature has already checked that the restricted box is not empty
+    Point effectiveLower;
+    Point effectiveUpper;
+    getStandardizedQuadratureBox(lowerBounds, upperBounds, effectiveLower, effectiveUpper);
+    const Scalar probability = computeProbabilityByQuadrature(lowerBounds, upperBounds);
+    // See the same guard in computeCDF, including the [0, 1] check and the
+    // marginal bound: at the limit of the width threshold the rule can overshoot
+    // one, and it can return a value above the probability of a marginal event,
+    // which no intersection can carry
+    const Scalar marginalBound = getMarginalProbabilityBound(effectiveLower, effectiveUpper);
+    if ((probability >= 0.0) && (probability <= 1.0))
+    {
+      if (probability > marginalBound + 2.0 * SpecFunc::Precision)
+        LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the tensor quadrature returned " << probability << ", above the " << marginalBound << " probability of the smallest marginal event, using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+      else
+      {
+        const Scalar truncatedMass = getTruncatedSupportMass(interval, effectiveLower, effectiveUpper);
+        if (truncatedMass <= QuadratureRelativeTolerance * probability)
+          return probability;
+        LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the event carries a probability of " << probability << ", and restricting the domain to the numerical range and to the " << SignificantSupport << " standard deviations where the density is not negligible would discard a mass of " << truncatedMass << ": using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+      }
+    }
+    else
+      LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the tensor quadrature returned " << probability << ", outside [0, 1], using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+  }
+  // For very large dimension or an ill-conditioned correlation matrix, use a
+  // quasi-Monte Carlo algorithm (Genz) or a sequential Monte Carlo algorithm (Ridgway)
+  if (dimension > ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"))
+    LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the dimension is large.");
   const String algorithm(ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm"));
+  Scalar probability = 0.0;
   if (algorithm == "Genz")
   {
     LOGWARN(OSS() << "We will use a quasi-Monte Carlo method (Genz algorithm) for the computation with " << ResourceMap::GetAsUnsignedInteger("Genz-DefaultSampleSize") << " Sobol' realizations.");
-    return DistFunc::pNormalND(lowerBounds, upperBounds, mean_, cholesky_);
+    probability = DistFunc::pNormalND(lowerBounds, upperBounds, mean_, cholesky_);
   }
-  if (algorithm == "Ridgway")
+  else if (algorithm == "Ridgway")
   {
     LOGWARN(OSS() << "We will use a sequential Monte Carlo method (Ridgway algorithm) for the computation with " << ResourceMap::GetAsUnsignedInteger("Ridgway-DefaultParticleNumber") << " particles.");
-    return DistFunc::pNormalOrthantND(lowerBounds, upperBounds, mean_, cholesky_);
+    probability = DistFunc::pNormalOrthantND(lowerBounds, upperBounds, mean_, cholesky_);
   }
-  throw InvalidArgumentException(HERE) << "Error: unknown rectangular probability algorithm=" << algorithm << ", expected Genz or Ridgway";
+  else throw InvalidArgumentException(HERE) << "Error: unknown rectangular probability algorithm=" << algorithm << ", expected Genz or Ridgway";
+  // See the same guard in computeCDF: the estimator must never return a
+  // non-finite probability, the deterministic rule answers instead where its
+  // nodes are affordable
+  if (!std::isfinite(probability))
+  {
+    // The rule needs the Cholesky factor of the correlation matrix, which
+    // exists only when the matrix is positive definite, independently of the
+    // conditioning threshold
+    if (hasAffordableQuadrature(dimension) && R_.isPositiveDefinite())
+    {
+      // See the same guard in computeCDF, including the [0, 1] check: the rule
+      // returned 7.4 for the eps=1e-6 matrix of #3475, which is not a
+      // probability and must not replace the non-finite estimator value
+      const Scalar quadratureProbability = computeProbabilityByQuadrature(lowerBounds, upperBounds);
+      if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0))
+      {
+        LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, using the tensor quadrature instead.");
+        return quadratureProbability;
+      }
+    }
+    LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, and the tensor quadrature is either not affordable or not reliable on this event: the non-finite value is returned as is.");
+  }
+  return probability;
 }
 
 /* Get the CDF gradient of the distribution */
