@@ -162,3 +162,14 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     float(ot.FrankCopula(40.0).computeCDF([1e-18, 1e-14])), 4.0e-31, 1e-12, 0.0
 )
+
+# Huge/infinite theta: tau/rho tend to +/-1 instead of segfaulting
+for theta, expected in [(1e10, 1.0), (-1e10, -1.0)]:
+    ott.assert_almost_equal(ot.FrankCopula(theta).getKendallTau()[0, 1], expected, 1e-6, 0.0)
+    ott.assert_almost_equal(
+        ot.FrankCopula(theta).getSpearmanCorrelation()[0, 1], expected, 1e-6, 0.0
+    )
+ott.assert_almost_equal(ot.FrankCopula(float("inf")).getKendallTau()[0, 1], 1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("-inf")).getKendallTau()[0, 1], -1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("inf")).getSpearmanCorrelation()[0, 1], 1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("-inf")).getSpearmanCorrelation()[0, 1], -1.0)
