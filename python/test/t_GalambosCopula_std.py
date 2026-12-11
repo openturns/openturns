@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math as m
 import openturns as ot
 import openturns.testing as ott
 
@@ -141,3 +142,13 @@ assert not ot.GalambosCopula(0.5).hasIndependentCopula()
 ott.assert_almost_equal(
     ot.GalambosCopula(2.0).computeConditionalCDF(0.5, [0.0]), 1.0, 1e-6, 0.0
 )
+
+# --- GalambosCopula: huge theta tends to comonotonicity, not independence ---
+ott.assert_almost_equal(
+    ot.GalambosCopula(1e10).computeCDF([0.5, 0.7]), 0.5, 1e-9, 0.0
+)
+ott.assert_almost_equal(
+    ot.GalambosCopula(1e10).computeCDF([0.9, 0.9]), 0.9, 1e-9, 0.0
+)
+assert m.isfinite(ot.GalambosCopula(1e10).computePDF([0.5, 0.5]))
+ott.assert_almost_equal(ot.GalambosCopula(1e10).computePDF([0.5, 0.7]), 0.0, 0.0, 1e-300)
