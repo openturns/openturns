@@ -170,10 +170,11 @@ Point ClaytonCopula::computeDDF(const Point & point) const
     std::swap(u, v);
     exchanged = true;
   }
-  // W case (Frechet lower bound)
+  // W case (Frechet lower bound): singular on u+v=1, detected with a
+  // tolerance as 1.0-v is rarely exactly representable (eg u=0.3, v=0.7)
   if (theta_ == -1.0)
   {
-    if (u == 1.0 - v) return Point(2, SpecFunc::LowestScalar);
+    if (std::abs(u + v - 1.0) <= 1.0e-12) return Point(2, SpecFunc::LowestScalar);
     return Point(2, 0.0);
   }
   Point ddf(2);
@@ -248,10 +249,11 @@ Scalar ClaytonCopula::computePDF(const Point & point) const
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0)) return 0.0;
   // We can impose u <= v as the copula is symmetric in (u, v)
   if (u > v) std::swap(u, v);
-  // W case (Frechet lower bound)
+  // W case (Frechet lower bound): singular on u+v=1, detected with a
+  // tolerance as 1.0-v is rarely exactly representable (eg u=0.3, v=0.7)
   if (theta_ == -1.0)
   {
-    if (u == 1.0 - v) return SpecFunc::Infinity;
+    if (std::abs(u + v - 1.0) <= 1.0e-12) return SpecFunc::Infinity;
     return 0.0;
   }
   // Independent case
@@ -293,10 +295,11 @@ Scalar ClaytonCopula::computeLogPDF(const Point & point) const
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0)) return SpecFunc::LowestScalar;
   // We can impose u <= v as the copula is symmetric in (u, v)
   if (u > v) std::swap(u, v);
-  // W case (Frechet lower bound)
+  // W case (Frechet lower bound): singular on u+v=1, detected with a
+  // tolerance as 1.0-v is rarely exactly representable (eg u=0.3, v=0.7)
   if (theta_ == -1.0)
   {
-    if (u == 1.0 - v) return SpecFunc::Infinity;
+    if (std::abs(u + v - 1.0) <= 1.0e-12) return SpecFunc::Infinity;
     return SpecFunc::LowestScalar;
   }
   // Independent case

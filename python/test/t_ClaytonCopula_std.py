@@ -196,3 +196,8 @@ with ott.assert_raises(TypeError):
     ot.ClaytonCopula(float("nan"))
 with ott.assert_raises(TypeError):
     ot.ClaytonCopula(2.0).setTheta(float("nan"))
+
+# W bound (theta=-1) singular on u+v=1 detected with FP tolerance
+assert m.isinf(ot.ClaytonCopula(-1.0).computePDF([0.5, 0.5]))
+assert m.isinf(ot.ClaytonCopula(-1.0).computePDF([0.3, 0.7]))
+assert m.isinf(ot.ClaytonCopula(-1.0).computeLogPDF([0.3, 0.7]))
