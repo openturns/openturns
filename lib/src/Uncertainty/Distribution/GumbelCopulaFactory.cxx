@@ -44,6 +44,12 @@ GumbelCopulaFactory * GumbelCopulaFactory::clone() const
 
 /* Here is the interface that all derived class must implement */
 
+/* Whether the family exists in the given dimension */
+Bool GumbelCopulaFactory::isDimensionSupported(const UnsignedInteger dimension) const
+{
+  return dimension == 2;
+}
+
 Distribution GumbelCopulaFactory::build(const Sample & sample) const
 {
   return buildAsGumbelCopula(sample).clone();

@@ -63,6 +63,12 @@ public:
   /** Build a distribution using its default constructor */
   virtual Distribution build() const;
 
+  /** Whether the factory can build a distribution of the given dimension.
+   * The default is true; a factory whose family only exists in some dimensions
+   * overrides this, so that a caller can tell an unsupported dimension, which
+   * is a configuration error, from data its family cannot fit. */
+  virtual Bool isDimensionSupported(const UnsignedInteger dimension) const;
+
   /** Build the distribution and the parameter distribution */
   virtual DistributionFactoryResult buildEstimator(const Sample & sample) const;
 

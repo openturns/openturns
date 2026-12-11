@@ -48,6 +48,7 @@ public:
   Distribution build(const Sample & sample) const override;
   Distribution build(const Point & parameters) const override;
   Distribution build() const override;
+  Bool isDimensionSupported(const UnsignedInteger dimension) const override;
   FrankCopula buildAsFrankCopula(const Sample & sample) const;
   FrankCopula buildAsFrankCopula(const Point & parameters) const;
   FrankCopula buildAsFrankCopula() const;

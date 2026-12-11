@@ -46,6 +46,12 @@ AliMikhailHaqCopulaFactory * AliMikhailHaqCopulaFactory::clone() const
 
 /* Here is the interface that all derived class must implement */
 
+/* Whether the family exists in the given dimension */
+Bool AliMikhailHaqCopulaFactory::isDimensionSupported(const UnsignedInteger dimension) const
+{
+  return dimension == 2;
+}
+
 Distribution AliMikhailHaqCopulaFactory::build(const Sample & sample) const
 {
   return buildAsAliMikhailHaqCopula(sample).clone();

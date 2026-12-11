@@ -51,6 +51,13 @@ StudentCopulaFactory * StudentCopulaFactory::clone() const
 
 /* Here is the interface that all derived class must implement */
 
+/* Whether the family exists in the given dimension, from the bivariate
+ * copula up */
+Bool StudentCopulaFactory::isDimensionSupported(const UnsignedInteger dimension) const
+{
+  return dimension >= 2;
+}
+
 Distribution StudentCopulaFactory::build(const Sample & sample) const
 {
   return buildAsStudentCopula(sample).clone();
