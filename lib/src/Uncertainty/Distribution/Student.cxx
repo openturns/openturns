@@ -164,17 +164,23 @@ String Student::__str__(const String & offset) const
  *  be written as p(x) = phi(t(x-mu)S^(-1)(x-mu))                      */
 Scalar Student::computeDensityGenerator(const Scalar betaSquare) const
 {
+  // t -> Normal limit
+  if (std::isinf(nu_)) return std::exp(studentNormalizationFactor_ - 0.5 * betaSquare);
   return std::exp(studentNormalizationFactor_ - 0.5 * (nu_ + getDimension()) * log1p(betaSquare / nu_));
 }
 
 Scalar Student::computeLogDensityGenerator(const Scalar betaSquare) const
 {
+  // t -> Normal limit
+  if (std::isinf(nu_)) return studentNormalizationFactor_ - 0.5 * betaSquare;
   return studentNormalizationFactor_ - 0.5 * (nu_ + getDimension()) * log1p(betaSquare / nu_);
 }
 
 /* Compute the derivative of the density generator */
 Scalar Student::computeDensityGeneratorDerivative(const Scalar betaSquare) const
 {
+  // t -> Normal limit
+  if (std::isinf(nu_)) return -0.5 * std::exp(studentNormalizationFactor_ - 0.5 * betaSquare);
   const Scalar iNu = 1.0 / nu_;
   const UnsignedInteger dimension = getDimension();
   return -0.5 * std::exp(studentNormalizationFactor_ - (0.5 * (nu_ + dimension) + 1.0) * log1p(betaSquare * iNu)) * (1.0 + dimension * iNu);
@@ -183,6 +189,8 @@ Scalar Student::computeDensityGeneratorDerivative(const Scalar betaSquare) const
 /* Compute the second derivative of the density generator */
 Scalar Student::computeDensityGeneratorSecondDerivative(const Scalar betaSquare) const
 {
+  // t -> Normal limit
+  if (std::isinf(nu_)) return 0.25 * std::exp(studentNormalizationFactor_ - 0.5 * betaSquare);
   const Scalar iNu = 1.0 / nu_;
   const UnsignedInteger dimension = getDimension();
   return 0.25 * std::exp(studentNormalizationFactor_ - (0.5 * (nu_ + dimension) + 2.0) * log1p(betaSquare * iNu)) * (1.0 + dimension * iNu) * (1.0 + (dimension + 2.0) * iNu);
@@ -960,9 +968,19 @@ void Student::setNu(const Scalar nu)
   if (nu <= 2.0) LOGWARN(OSS() << "As nu <= 2, the covariance of the distribution will not be defined");
   const UnsignedInteger dimension = getDimension();
   nu_ = nu;
-  // Only set the covarianceScalingFactor if nu > 0, else its value is -1.0
-  if (nu > 2.0) covarianceScalingFactor_ = nu_ / (nu_ - 2.0);
-  studentNormalizationFactor_ = SpecFunc::LogGamma(0.5 * (nu + dimension)) - SpecFunc::LogGamma(0.5 * nu) - 0.5 * dimension * std::log(nu * M_PI);
+  if (std::isinf(nu))
+  {
+    // t -> Normal limit: Gamma-ratio normalization tends to (2*pi)^(-d/2)
+    // and the generator to exp(-t/2); the covariance scaling tends to 1
+    covarianceScalingFactor_ = 1.0;
+    studentNormalizationFactor_ = -1.0 * dimension * SpecFunc::LOGSQRT2PI;
+  }
+  else
+  {
+    // Only set the covarianceScalingFactor if nu > 0, else its value is -1.0
+    if (nu > 2.0) covarianceScalingFactor_ = nu_ / (nu_ - 2.0);
+    studentNormalizationFactor_ = SpecFunc::LogGamma(0.5 * (nu + dimension)) - SpecFunc::LogGamma(0.5 * nu) - 0.5 * dimension * std::log(nu * M_PI);
+  }
   computeRange();
 }
 

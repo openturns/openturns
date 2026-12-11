@@ -412,3 +412,11 @@ with ott.assert_raises(Exception):
 # Infinite tail DDF is flat 0, not nan
 ott.assert_almost_equal(ot.Student(3.0).computeDDF([float("inf")]), [0.0])
 ott.assert_almost_equal(ot.Student(3.0).computeDDF([float("-inf")]), [0.0])
+
+# nu=inf is the Normal law, not nan
+ott.assert_almost_equal(
+    float(ot.Student(float("inf"), [0.0], [1.0]).computePDF([0.5])),
+    float(ot.Normal([0.0], [1.0]).computePDF([0.5])),
+    1e-12,
+    0.0,
+)

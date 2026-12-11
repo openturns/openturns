@@ -94,3 +94,12 @@ with ott.assert_raises(TypeError):
     copula.setParameter([1.0, 2.0, 3.0])
 with ott.assert_raises(TypeError):
     copula.setR(ot.CorrelationMatrix(2))
+
+# nu=inf is the Normal limit, not nan
+R = ot.CorrelationMatrix(2)
+ott.assert_almost_equal(
+    float(ot.StudentCopula(float("inf"), R).computePDF([0.5, 0.5])),
+    float(ot.NormalCopula(R).computePDF([0.5, 0.5])),
+    1e-12,
+    0.0,
+)
