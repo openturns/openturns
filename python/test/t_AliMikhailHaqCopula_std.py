@@ -159,3 +159,9 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     ot.AliMikhailHaqCopula(0.5).computeConditionalCDF(0.5, [1.0]), 0.375, 1e-12, 0.0
 )
+
+# theta=1 limits: tau=1/3 and finite covariance, not nan
+ott.assert_almost_equal(
+    ot.AliMikhailHaqCopula(1.0).getKendallTau()[0, 1], 1.0 / 3.0, 1e-12, 0.0
+)
+assert m.isfinite(ot.AliMikhailHaqCopula(1.0).getCovariance()[0, 1])
