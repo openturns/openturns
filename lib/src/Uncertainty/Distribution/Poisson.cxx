@@ -285,10 +285,29 @@ void Poisson::setLambda(const Scalar lambda)
   if (!(lambda > 0.0)) throw InvalidArgumentException(HERE) << "Lambda must be positive, here lambda=" << lambda;
   if (lambda != lambda_)
   {
+    const Scalar oldLambda = lambda_;
     lambda_ = lambda;
     isAlreadyComputedMean_ = false;
     isAlreadyComputedCovariance_ = false;
-    computeRange();
+    try
+    {
+      computeRange();
+    }
+    catch (const std::exception & ex)
+    {
+      // Restore a consistent state (skipped for the placeholder value used
+      // under construction, whose object is discarded with the throw below),
+      // then report a clean error instead of leaking the raw boost failure
+      // (eg lambda=1e300 breaks the gamma series in the range computation)
+      if (oldLambda > 0.0)
+      {
+        lambda_ = oldLambda;
+        isAlreadyComputedMean_ = false;
+        isAlreadyComputedCovariance_ = false;
+        computeRange();
+      }
+      throw InvalidArgumentException(HERE) << "Lambda value " << lambda << " is too large to be supported (" << ex.what() << ")";
+    }
   }
 }
 
