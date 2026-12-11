@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math as m
 import openturns as ot
 import openturns.testing as ott
 
@@ -94,3 +95,7 @@ validation.run()
 ott.assert_almost_equal(
     ot.JoeCopula(2.0).computeConditionalCDF(0.5, [0.0]), 0.5**0.5, 1e-6, 0.0
 )
+
+# NaN propagates instead of collapsing to 0
+assert m.isnan(ot.JoeCopula(2.0).computePDF([float("nan"), 0.5]))
+assert m.isnan(ot.JoeCopula(2.0).computeCDF([float("nan"), 0.5]))

@@ -129,6 +129,7 @@ Scalar IndependentCopula::computePDF(const Point & point) const
   for (UnsignedInteger i = 0; i < dimension; i++)
   {
     Scalar x = point[i];
+    if (std::isnan(x)) return x; // propagate nan
     // If one component is outside of the support, the PDF is null
     if ((x <= 0.0) || (x >= 1.0)) return 0.0;
   }
@@ -146,6 +147,7 @@ Scalar IndependentCopula::computeCDF(const Point & point) const
   for (UnsignedInteger i = 0; i < dimension; i++)
   {
     Scalar x = point[i];
+    if (std::isnan(x)) return x; // propagate nan
     // If one component is at the left of the support of its matginal distribution, the CDF is null
     if (x <= 0.0) return 0.0;
     // If the component is inside of the support, multiply the value of the CDF by x

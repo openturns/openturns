@@ -120,6 +120,7 @@ Scalar ExtremeValueCopula::computePDF(const Point & point) const
 
   const Scalar u = point[0];
   const Scalar v = point[1];
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
   // A copula has a null PDF outside of ]0, 1[^2
   if (!((u > 0.0) && (u < 1.0) && (v > 0.0) && (v < 1.0)))
   {
@@ -146,6 +147,7 @@ Scalar ExtremeValueCopula::computeLogPDF(const Point & point) const
 
   const Scalar u = point[0];
   const Scalar v = point[1];
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
   // A copula has a null PDF outside of ]0, 1[^2
   if (!((u > 0.0) && (u < 1.0) && (v > 0.0) && (v < 1.0)))
   {
@@ -174,6 +176,7 @@ Scalar ExtremeValueCopula::computeCDF(const Point & point) const
 
   const Scalar u = point[0];
   const Scalar v = point[1];
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
   // If we are outside of the support, in the lower parts
   if (!((u > 0.0) && (v > 0.0)))
   {

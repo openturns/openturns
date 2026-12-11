@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math as m
 import openturns as ot
 import openturns.testing as ott
 
@@ -129,3 +130,7 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     ot.IndependentCopula(2).computeConditionalQuantile(0.5, [1.0]), 0.5, 0.0, 0.0
 )
+
+# NaN propagates instead of being swallowed (was CDF 0.5 / PDF 1.0)
+assert m.isnan(ot.IndependentCopula(2).computeCDF([float("nan"), 0.5]))
+assert m.isnan(ot.IndependentCopula(2).computePDF([float("nan"), 0.5]))
