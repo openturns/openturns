@@ -837,6 +837,12 @@
   <MaximumLikelihoodFactory-MaximumRelativeError         value_float="1.0e-10"        />
   <MaximumLikelihoodFactory-DefaultOptimizationAlgorithm value_str="TNC"            />
   <MaximumLikelihoodFactory-MaximumCallsNumber           value_int="1000" />
+  <!-- On an empty or fully penalized optimum, retry with a MultiStart of the
+       configured solver over low discrepancy starting points in the bounds,
+       instead of the derivative free Cobyla retry. The bounds must be set, with
+       the dimension of the parameters in question, and closed on both sides. -->
+  <MaximumLikelihoodFactory-DefaultUseMultiStart         value_bool="false"       />
+  <MaximumLikelihoodFactory-DefaultMultiStartNbPoints    value_int="10"           />
 
   <!-- OT::LeastSquaresDistributionFactory parameters -->
   <LeastSquaresDistributionFactory-MaximumAbsoluteError         value_float="1.0e-10"        />
