@@ -23,6 +23,7 @@
 
 #include "openturns/DistributionFactoryImplementation.hxx"
 #include "openturns/DistributionFactory.hxx"
+#include "openturns/Interval.hxx"
 #include "openturns/OptimizationAlgorithm.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -65,6 +66,25 @@ public:
   /** Build a distribution based on a set of parameters */
   Point buildParameter(const Sample & sample) const;
 
+  /** Build a distribution based on a weighted sample. The weights are
+   * nonnegative, of the same size as the sample, and with a strictly positive
+   * sum; they are normalized internally, so a zero weight removes the
+   * observation from the objective. */
+  Distribution build(const Sample & sample, const Point & weights) const;
+
+  /** Build the maximum likelihood parameter vector of a weighted sample */
+  Point buildParameter(const Sample & sample, const Point & weights) const;
+
+  /** Build the maximum likelihood parameter vector of a weighted sample, on
+   * the closed box given here instead of the configured optimization bounds.
+   * The weights are nonnegative, of the same size as the sample, and with a
+   * strictly positive sum; they are normalized internally, so a zero weight
+   * removes the observation from the objective. The box must be closed on every
+   * coordinate and of the parameter dimension of the distribution: the solver
+   * works on its unit cube, so the parameter it returns belongs to the box. */
+  Point buildParameter(const Sample & sample, const Point & weights,
+                       const Interval & bounds) const;
+
   /** Optimization solver accessor */
   void setOptimizationAlgorithm(const OptimizationAlgorithm & solver);
   OptimizationAlgorithm getOptimizationAlgorithm() const;
@@ -88,7 +108,34 @@ public:
     const Sample & sample, const Bool isRegular = false);
 
   static Distribution BuildGaussianEstimator(const Distribution & distribution, const Sample & sample);
+private:
+  /** Build the maximum likelihood parameter vector. An empty normalizedWeights
+   * selects the unweighted sample mean of the log PDF, a non empty one the
+   * weighted mean, so that both public paths share a single implementation. An
+   * empty affineBounds selects the optimization bounds as configured on the
+   * object, a non empty one makes the optimization work on the unit cube of
+   * that box, see buildParameterOnUnitCube. */
+  Point buildParameterImpl(const Sample & sample,
+                           const Point & normalizedWeights,
+                           const Interval & affineBounds = Interval()) const;
+
 protected:
+  /** Build the maximum likelihood parameter vector of a weighted sample, with
+   * the optimization performed on the unit cube of the given box: the solver
+   * works on t in [0, 1]^q and the parameter of the family is
+   * theta_j = box.lowerBound[j] + (box.upperBound[j] - box.lowerBound[j]) * t_j,
+   * so that the step of a derivative free solver has the same meaning on every
+   * coordinate. The box must be closed and of the parameter dimension of the
+   * family, and every coordinate must have a finite bound on both sides; the
+   * admissibility of the family parameter that the box cannot express is
+   * handled by the penalty of the objective, as in the unbounded case.
+   * Protected, not public: it is the implementation of the three argument
+   * buildParameter overload, which is the public entry point of the
+   * box-constrained weighted estimation. */
+  Point buildParameterOnUnitCube(const Sample & sample,
+                                 const Point & weights,
+                                 const Interval & affineBounds) const;
+
   /* The underlying distribution */
   Distribution distribution_;
 
