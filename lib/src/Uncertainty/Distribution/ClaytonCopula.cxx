@@ -469,10 +469,13 @@ Scalar ClaytonCopula::computeConditionalCDF(const Scalar xj, const Point & xcond
   // Special case for no conditioning
   if ((conditioningDimension == 0) || (hasIndependentCopula())) return SpecFunc::Clip01(xj);
   const Scalar u = xcond[0];
-  if (!((u >= 0.0) && (u < 1.0))) return 0.0;
+  if (!((u >= 0.0) && (u <= 1.0))) return 0.0;
   const Scalar v = xj;
   if (!(v > 0.0)) return 0.0;
   if (!(v < 1.0)) return 1.0;
+  // Degenerate conditioning u=0: pow(0,-theta)=inf gives inf*0=nan below,
+  // while the limit is 1 for every v in ]0,1[
+  if (u == 0.0) return 1.0;
   // If we are in the support
   const Scalar factor = std::pow(u, -theta_) + std::pow(v, -theta_) - 1.0;
   if (!(factor > 0.0)) return 0.0;

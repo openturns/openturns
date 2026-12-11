@@ -179,3 +179,9 @@ for thetaClayton in [0.0, 2.0, 50.0, 200.0]:
         ott.assert_almost_equal(
             clayton.computeLogPDF(pt), m.log(clayton.computePDF(pt)), 1e-12, 0.0
         )
+
+# Degenerate conditioning: u=0 gives 1, u=1 computes v**(theta+1), never nan/0
+ott.assert_almost_equal(ot.ClaytonCopula(2.0).computeConditionalCDF(0.5, [0.0]), 1.0)
+ott.assert_almost_equal(
+    ot.ClaytonCopula(2.0).computeConditionalCDF(0.5, [1.0]), 0.125, 1e-12, 0.0
+)
