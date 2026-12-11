@@ -133,8 +133,10 @@ Point LogNormal::computeDDF(const Point & point) const
   const Scalar x = point[0] - gamma_;
   // Here we keep the bound within the special case as the distribution is continuous
   if (x <= 0.0) return Point(1, 0.0);
+  const Scalar pdf = computePDF(point);
+  if (pdf == 0.0) return Point(1, 0.0);
   Scalar v = sigmaLog_ * sigmaLog_;
-  return Point(1, (muLog_ - std::log(x) - v) / (v * x) * computePDF(point));
+  return Point(1, (muLog_ - std::log(x) - v) / (v * x) * pdf);
 }
 
 

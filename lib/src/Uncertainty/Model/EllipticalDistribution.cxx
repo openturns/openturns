@@ -197,6 +197,9 @@ Point EllipticalDistribution::computeDDF(const Point & point) const
   // General case: solve forward L*z = (point - mean_), then back substitute L^T * w = z
   const Point iLx(cholesky_.solveLinearSystem(point - mean_));
   const Scalar betaSquare = iLx.normSquare();
+  // Far tails: the density is flat 0, avoid 0*inf=nan. NaN stays NaN.
+  if (std::isnan(betaSquare)) return Point(dimension, std::numeric_limits<Scalar>::quiet_NaN());
+  if (!std::isfinite(betaSquare)) return Point(dimension, 0.0);
   const Scalar factor = 2.0 * normalizationFactor_ * computeDensityGeneratorDerivative(betaSquare);
   return factor * cholesky_.transpose().solveLinearSystem(iLx);
 }

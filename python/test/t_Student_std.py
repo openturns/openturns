@@ -408,3 +408,7 @@ with ott.assert_raises(Exception):
     ot.Student(5.0, [0.0, 0.0], [1.0, 1.0]).setParametersCollection(
         ot.PointCollection([ot.Point(3), ot.Point(1), ot.Point(2)])
     )
+
+# Infinite tail DDF is flat 0, not nan
+ott.assert_almost_equal(ot.Student(3.0).computeDDF([float("inf")]), [0.0])
+ott.assert_almost_equal(ot.Student(3.0).computeDDF([float("-inf")]), [0.0])

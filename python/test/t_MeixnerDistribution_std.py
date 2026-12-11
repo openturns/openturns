@@ -165,3 +165,5 @@ for x in [1e308, -1e308]:
     assert m.isfinite(float(hugeMeix.computePDF([x])))
     ott.assert_almost_equal(float(hugeMeix.computePDF([x])), 0.0)
     ott.assert_almost_equal(hugeMeix.computeDDF([x]), [0.0])
+ott.assert_almost_equal(float(hugeMeix.computePDF([float("inf")])), 0.0)
+ott.assert_almost_equal(float(hugeMeix.computePDF([float("-inf")])), 0.0)
