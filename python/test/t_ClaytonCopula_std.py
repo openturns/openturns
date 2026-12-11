@@ -185,3 +185,8 @@ ott.assert_almost_equal(ot.ClaytonCopula(2.0).computeConditionalCDF(0.5, [0.0]),
 ott.assert_almost_equal(
     ot.ClaytonCopula(2.0).computeConditionalCDF(0.5, [1.0]), 0.125, 1e-12, 0.0
 )
+
+# Numerical quadrature overshoot is clipped to [-1, 1]
+rho = ot.ClaytonCopula(1e10).getSpearmanCorrelation()[0, 1]
+assert rho <= 1.0 and rho >= -1.0, rho
+ott.assert_almost_equal(rho, 1.0, 1e-4, 0.0)

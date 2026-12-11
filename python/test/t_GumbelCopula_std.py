@@ -220,3 +220,8 @@ ott.assert_almost_equal(
     0.0,
     0.0,
 )
+
+# Numerical quadrature overshoot is clipped to [-1, 1]
+for theta in [1e10, float("inf")]:
+    rho = ot.GumbelCopula(theta).getSpearmanCorrelation()[0, 1]
+    assert rho <= 1.0 and rho >= -1.0, rho

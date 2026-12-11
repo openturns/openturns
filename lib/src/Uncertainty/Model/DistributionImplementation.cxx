@@ -3626,7 +3626,12 @@ CorrelationMatrix DistributionImplementation::getCorrelation() const
     if (sigmaI > 0.0)
       for (UnsignedInteger j = 0; j < i; ++j)
         if (sigma[j] > 0)
-          R(i, j) = covariance_(i, j) / (sigmaI * sigma[j]);
+        {
+          const Scalar r = covariance_(i, j) / (sigmaI * sigma[j]);
+          // Numerical quadrature of nearly-singular laws (e.g. comonotonic
+          // copulas) can overshoot [-1, 1] by ~1e-5; clip finite values.
+          R(i, j) = (std::isfinite(r) ? std::max(-1.0, std::min(1.0, r)) : r);
+        }
   }
   return R;
 }
