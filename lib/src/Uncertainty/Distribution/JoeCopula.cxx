@@ -155,6 +155,8 @@ void JoeCopula::setTheta(const Scalar theta)
 {
   if (!(theta > 0.0))
     throw InvalidArgumentException(HERE) << "Theta must be positive";
+  if (std::isinf(theta))
+    throw InvalidArgumentException(HERE) << "Theta must be finite (infinite Pickands function is not supported, use a large finite value)";
   if (theta != theta_)
   {
     theta_ = theta;

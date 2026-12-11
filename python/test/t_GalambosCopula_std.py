@@ -155,3 +155,9 @@ ott.assert_almost_equal(ot.GalambosCopula(1e10).computePDF([0.5, 0.7]), 0.0, 0.0
 
 # NaN propagates instead of being swallowed to 0
 assert m.isnan(ot.GalambosCopula(2.0).computeCDF([float("nan"), 0.5]))
+
+# Infinite theta is rejected with a clean error, not a parser leak
+with ott.assert_raises(TypeError):
+    ot.GalambosCopula(float("inf"))
+with ott.assert_raises(TypeError):
+    ot.GalambosCopula(2.0).setTheta(float("inf"))
