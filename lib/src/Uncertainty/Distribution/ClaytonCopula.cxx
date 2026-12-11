@@ -581,6 +581,9 @@ Description ClaytonCopula::getParameterDescription() const
 /* Theta accessor */
 void ClaytonCopula::setTheta(const Scalar theta)
 {
+  // Reject non-finite values: nan silently poisons PDFs, inf leaves a
+  // partially-supported M limit (CDF works, PDF/rho break); use large finite
+  if (!std::isfinite(theta)) throw InvalidArgumentException(HERE) << "Theta MUST be finite, got " << theta;
   if (!(theta >= -1.0)) throw InvalidArgumentException(HERE) << "Theta MUST be greater or equal to -1";
   if (theta != theta_)
   {

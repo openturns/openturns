@@ -196,6 +196,11 @@ with ott.assert_raises(TypeError):
     ot.ClaytonCopula(float("nan"))
 with ott.assert_raises(TypeError):
     ot.ClaytonCopula(2.0).setTheta(float("nan"))
+# inf theta is rejected (partial M limit); use large finite instead
+with ott.assert_raises(TypeError):
+    ot.ClaytonCopula(float("inf"))
+with ott.assert_raises(TypeError):
+    ot.ClaytonCopula(2.0).setTheta(float("inf"))
 
 # W bound (theta=-1) singular on u+v=1 detected with FP tolerance
 assert m.isinf(ot.ClaytonCopula(-1.0).computePDF([0.5, 0.5]))
