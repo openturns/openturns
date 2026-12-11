@@ -169,6 +169,10 @@ Scalar Bernoulli::computeScalarQuantile(const Scalar prob,
 {
   if (!((prob >= 0.0) && (prob <= 1.0)))
     throw InvalidArgumentException(HERE) << "computeScalarQuantile expected prob to belong to [0,1], but is " << prob;
+  // Boundary levels hit the range bounds exactly (eg p=1, prob=0 must give
+  // 1, not 0, as 1-p>=prob is true for 0>=0)
+  if (prob == 0.0) return tail ? getRange().getUpperBound()[0] : getRange().getLowerBound()[0];
+  if (prob == 1.0) return tail ? getRange().getLowerBound()[0] : getRange().getUpperBound()[0];
   if (tail)
     return 0.5 - (p_ - 0.5) > prob ? 1.0 : 0.0;
   else
