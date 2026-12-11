@@ -103,3 +103,11 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# Boundary quantiles hit the range bounds exactly, not ~1e-14
+ott.assert_almost_equal(
+    ot.StudentCopula(3.0, R).computeQuantile(0.0), [0.0, 0.0], 0.0, 0.0
+)
+ott.assert_almost_equal(
+    ot.StudentCopula(3.0, R).computeQuantile(1.0), [1.0, 1.0], 0.0, 0.0
+)

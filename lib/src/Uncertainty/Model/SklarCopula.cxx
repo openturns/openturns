@@ -293,6 +293,11 @@ Point SklarCopula::computeQuantile(const Scalar prob,
   // keep a slight margin for numerical purpose as we rely on integrations
   const Scalar epsilon = cdfEpsilon_;
   if (!((prob >= -epsilon) && (prob <= 1.0 + epsilon))) throw InvalidArgumentException(HERE) << "Error: cannot compute a quantile for a probability level outside of [0, 1]";
+  // Boundary levels map exactly onto the range bounds; the generic solver
+  // below only reaches them up to ~1e-14 through the elliptical quantile
+  const Scalar q = tail ? 1.0 - prob : prob;
+  if (q == 0.0) return getRange().getLowerBound();
+  if (q == 1.0) return getRange().getUpperBound();
   if (dimension == 1) return Point(1, (tail ? 1.0 - prob : prob));
   Point uq(distribution_.computeQuantile(prob, tail));
   for (UnsignedInteger i = 0; i < dimension; ++i) uq[i] = marginalCollection_[i].computeCDF(uq[i]);
