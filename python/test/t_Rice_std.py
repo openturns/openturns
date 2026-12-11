@@ -116,3 +116,5 @@ for x in [1e308, -1e308]:
     assert math.isfinite(float(hugeRice.computePDF([x])))
     ott.assert_almost_equal(float(hugeRice.computePDF([x])), 0.0)
     ott.assert_almost_equal(hugeRice.computeDDF([x]), [0.0])
+ott.assert_almost_equal(float(hugeRice.computePDF([float("inf")])), 0.0)
+ott.assert_almost_equal(float(hugeRice.computeLogPDF([float("inf")])), float("-inf"))
