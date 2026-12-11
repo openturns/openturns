@@ -29,6 +29,7 @@ Building distributions from samples
     ProfileLikelihoodResult
     CovariatesResult
     TimeVaryingResult
+    experimental.MixtureFactoryResult
 
     :template: DistributionFactory.rst_t
 
@@ -103,6 +104,9 @@ Building distributions from samples
 
     MethodOfMomentsFactory
 
+    :template: class.rst_t
+    experimental.MixtureFactory
+
     :template: DistributionFactory.rst_t
 
     MultinomialFactory
@@ -157,6 +161,41 @@ Building distributions from samples
     experimental.WrappedNormalFactory
     WeibullMinFactory
     WeibullMaxFactory
+
+Mixture estimation and the ``otmixmod`` module
+----------------------------------------------
+
+The :class:`~openturns.experimental.MixtureFactory` class estimates a mixture of
+joint distributions from a sample, selects the number of components over a grid
+and returns the diagnostics of the fit. The objective is to replace the
+``MixtureFactory`` class of the ``otmixmod`` module, which relies on the MIXMOD
+external library. The two classes do not share their API, so a script which uses
+``otmixmod`` has to be adapted:
+
+- ``otmixmod.MixtureFactory.build`` becomes
+  :meth:`~openturns.experimental.MixtureFactory.buildAsMixture`, which returns
+  the mixture and a :class:`~openturns.experimental.MixtureFactoryResult`
+  holding the labels, the responsibilities, the criteria and the convergence
+  state, instead of returning the labels and a three value vector;
+- the number of components, the initialization and the model type are set on the
+  factory (:meth:`~openturns.experimental.MixtureFactory.setNbClusters`,
+  :meth:`~openturns.experimental.MixtureFactory.setInitialization`,
+  :meth:`~openturns.experimental.MixtureFactory.setModelTypes`) instead of being
+  read from an ``otmixmod`` strategy object;
+- :meth:`~openturns.experimental.MixtureFactory.BuildClusters` keeps the
+  signature of the ``otmixmod`` static helper of the same name, so the partition
+  of a labelled sample does not need to be rewritten.
+
+Two of the MIXMOD Gaussian models have a counterpart here: the diagonal
+covariance, which the ``INDEPENDENT`` structure gives with the normal marginal
+family, and the full covariance, which the ``FREE`` structure gives with the
+normal marginal and copula families, since a normal copula with normal marginals
+is a multivariate normal. The component proportions are estimated, or fixed to
+:math:`1/K` with ``EQUAL_PROPORTIONS``. The volume, shape and orientation
+constraints of the MIXMOD models are not covered: they are the subject of a
+``GaussianMixtureFactory`` class, which will cover the MIXMOD Gaussian models.
+The ``otmixmod`` module stays available until then, and is deprecated once that
+class is released.
 
 Building copulas from samples
 =============================

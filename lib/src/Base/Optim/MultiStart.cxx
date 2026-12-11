@@ -240,16 +240,16 @@ void MultiStart::run()
     {
       progressCallback_.first((100.0 * callsNumber) / getMaximumCallsNumber(), progressCallback_.second);
     }
-    if (stopCallback_.first)
+    // A local interruption is a stop request of the caller: the configured
+    // solver may carry the stop callback itself, and MultiStart then has no
+    // outer callback of its own. The latched flag is honoured with or without
+    // one, so that no further local search runs after the caller asked to stop.
+    if (localInterruption || (stopCallback_.first && stopCallback_.first(stopCallback_.second)))
     {
-      Bool stop = localInterruption || stopCallback_.first(stopCallback_.second);
-      if (stop)
-      {
-        LOGINFO(OSS() << "MultiStart was stopped by user");
-        result_.setStatus(OptimizationResult::INTERRUPTION);
-        result_.setStatusMessage(OSS() << "MultiStart was stopped by user");
-        break;
-      }
+      LOGINFO(OSS() << "MultiStart was stopped by user");
+      result_.setStatus(OptimizationResult::INTERRUPTION);
+      result_.setStatusMessage(OSS() << "MultiStart was stopped by user");
+      break;
     }
   }
 

@@ -422,10 +422,6 @@ public:
       }
     }
 
-    for (UnsignedInteger j = 0; j < unknownParameterSize; ++ j)
-      if (!std::isfinite(logPdfGradient[j]))
-        return result;
-
     // The gradient of the objective with respect to the unit cube coordinate is
     // the gradient with respect to the parameter multiplied by the width of the
     // box on that coordinate, by the chain rule of theta_j = lower_j + width_j
@@ -434,6 +430,15 @@ public:
       for (UnsignedInteger j = 0; j < unknownParameterSize; ++ j)
         logPdfGradient[j] *= affineUpperBound_[unknownParameterIndices_[j]]
           - affineLowerBound_[unknownParameterIndices_[j]];
+
+    // The finite check is done on the gradient the solver receives, that is
+    // after the scaling: a finite derivative in the parameter space can still
+    // overflow once multiplied by the width of a very wide box, and an infinite
+    // gradient is no more usable than an infinite objective, so the zero matrix
+    // fallback applies to it too.
+    for (UnsignedInteger j = 0; j < unknownParameterSize; ++ j)
+      if (!std::isfinite(logPdfGradient[j]))
+        return result;
 
     result = MatrixImplementation(getInputDimension(), 1, logPdfGradient);
     return result;
@@ -488,7 +493,17 @@ Point normalizeLikelihoodWeights(const Point & weights, const UnsignedInteger si
   // the same scale as the unweighted one.
   Point normalizedWeights(weights.getSize());
   for (UnsignedInteger i = 0; i < weights.getSize(); ++ i)
-    normalizedWeights[i] = (weights[i] / maximumWeight) / totalWeight;
+  {
+    const Scalar normalizedWeight = (weights[i] / maximumWeight) / totalWeight;
+    // A strictly positive weight can underflow to zero when the weights span
+    // more than the exponent range, for example [1e308, 1e-100]. The row filter
+    // of the fit reads a zero normalized weight as a zero input weight and
+    // removes the row from the objective and from the usability check, where the
+    // caller asked for it to be weighed and checked. The smallest positive
+    // normal keeps the row with a weight which is negligible in the objective.
+    normalizedWeights[i] = (weights[i] > 0.0 && ! (normalizedWeight > 0.0))
+      ? std::numeric_limits<Scalar>::min() : normalizedWeight;
+  }
   return normalizedWeights;
 }
 
@@ -1036,6 +1051,12 @@ Point MaximumLikelihoodFactory::buildParameterImpl(const Sample & sample,
       // gets the full configured duration, not the remainder of a shared wall
       // clock. Copying it keeps the configured time bound on both attempts.
       cobyla.setMaximumTimeDuration(solver_.getMaximumTimeDuration());
+      // The stop callback of the configured solver is forwarded: the rescue is
+      // a second attempt of the same fit, and a caller which asked to stop must
+      // be able to stop it as well, instead of waiting for its duration bound.
+      const std::pair< OptimizationAlgorithmImplementation::StopCallback, void *> stopCallback(solver_.getImplementation()->getStopCallback());
+      if (stopCallback.first)
+        cobyla.setStopCallback(stopCallback.first, stopCallback.second);
       fallback = cobyla;
     }
     LOGWARN(OSS() << "The optimization of the log likelihood by " << solver.getImplementation()->getClassName() << " yielded an empty optimum or an inadmissible parameter, retrying with " << fallback.getImplementation()->getClassName() << " from " << (usedMultiStart ? "low discrepancy starting points in the optimization bounds" : "the current parameter as starting point"));

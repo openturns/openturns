@@ -43,8 +43,8 @@ The following :class:`~openturns.ResourceMap` keys are used:
 - ``MaximumLikelihoodFactory-MaximumConstraintError`` (``Scalar``, default: ``1.0e-10``): constraint error of the optimization
 - ``MaximumLikelihoodFactory-MaximumObjectiveError`` (``Scalar``, default: ``1.0e-10``): objective error of the optimization
 - ``MaximumLikelihoodFactory-MaximumRelativeError`` (``Scalar``, default: ``1.0e-10``): relative error of the optimization
-- ``MaximumLikelihoodFactory-DefaultUseMultiStart`` (``Bool``, default: ``false``): whether a failed optimization of the log likelihood is retried with a MultiStart of the configured solver, over low discrepancy starting points sampled in the optimization bounds, instead of the derivative free Cobyla retry
-- ``MaximumLikelihoodFactory-DefaultMultiStartNbPoints`` (``UnsignedInteger``, default: ``10``): number of starting points of the MultiStart fallback, the current parameter included
+- ``MaximumLikelihoodFactory-DefaultUseMultiStart`` (``Bool``, default: ``False``): whether a failed optimization of the log likelihood is retried with a MultiStart of the configured solver, over low discrepancy starting points sampled in the optimization bounds, instead of the derivative free Cobyla retry.
+- ``MaximumLikelihoodFactory-DefaultMultiStartNbPoints`` (``UnsignedInteger``, default: ``10``): number of starting points of the MultiStart fallback, the current parameter included.
 
 See also
 --------
@@ -174,12 +174,11 @@ dist : :class:`~openturns.Distribution`
 
 Raises
 ------
-ValueError :
-    If the sample dimension does not match the distribution dimension.
 TypeError :
-    If the weights size does not match the sample size, if a weight is
-    negative, infinite or nan, if the total weight is null, or, in the
-    unweighted case, if the optimization did not yield a feasible point.
+    If the sample dimension does not match the distribution dimension, if the
+    weights size does not match the sample size, if a weight is negative,
+    infinite or nan, if the total weight is null, or, in the unweighted case,
+    if the optimization did not yield a feasible point.
 RuntimeError :
     If the weighted optimization did not yield a usable optimum, even with the
     fallback.
