@@ -50,6 +50,7 @@ public:
   Distribution build(const Sample & sample) const override;
   Distribution build(const Point & parameters) const override;
   Distribution build() const override;
+  Bool isDimensionSupported(const UnsignedInteger dimension) const override;
   AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Sample & sample) const;
   AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Point & parameters) const;
   AliMikhailHaqCopula buildAsAliMikhailHaqCopula() const;

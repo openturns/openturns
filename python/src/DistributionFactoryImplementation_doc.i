@@ -191,3 +191,32 @@ indices : :class:`~openturns.Indices`
 %feature("docstring") OT::DistributionFactoryImplementation::getKnownParameterIndices
 OT_DistributionFactory_getKnownParameterIndices_doc
 
+// ---------------------------------------------------------------------
+
+%define OT_DistributionFactory_isDimensionSupported_doc
+"Check whether the factory supports a dimension.
+
+Parameters
+----------
+dimension : int
+    Dimension of the distribution to build.
+
+Returns
+-------
+supported : bool
+    Whether the factory can build a distribution of this dimension.
+
+Notes
+-----
+The base implementation returns ``True`` for every dimension as a permissive
+default, not as a promise: a factory which does not override this method may
+still reject the dimension in its build method. Only a factory which overrides
+the method reports a dimension restriction, so a caller which needs a definite
+answer must rely on such an override or on a trial build. A factory whose family
+exists only in some dimensions is expected to override it, so that an
+unsupported dimension can be reported as a configuration error instead of a
+fitting failure."
+%enddef
+%feature("docstring") OT::DistributionFactoryImplementation::isDimensionSupported
+OT_DistributionFactory_isDimensionSupported_doc
+

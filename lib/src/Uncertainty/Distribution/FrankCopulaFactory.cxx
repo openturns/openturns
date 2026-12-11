@@ -47,6 +47,12 @@ FrankCopulaFactory * FrankCopulaFactory::clone() const
 
 /* Here is the interface that all derived class must implement */
 
+/* Whether the family exists in the given dimension */
+Bool FrankCopulaFactory::isDimensionSupported(const UnsignedInteger dimension) const
+{
+  return dimension == 2;
+}
+
 Distribution FrankCopulaFactory::build(const Sample & sample) const
 {
   return buildAsFrankCopula(sample).clone();

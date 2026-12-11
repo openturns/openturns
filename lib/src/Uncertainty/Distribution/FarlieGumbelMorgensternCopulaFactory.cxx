@@ -44,6 +44,12 @@ FarlieGumbelMorgensternCopulaFactory * FarlieGumbelMorgensternCopulaFactory::clo
 
 /* Here is the interface that all derived class must implement */
 
+/* Whether the family exists in the given dimension */
+Bool FarlieGumbelMorgensternCopulaFactory::isDimensionSupported(const UnsignedInteger dimension) const
+{
+  return dimension == 2;
+}
+
 Distribution FarlieGumbelMorgensternCopulaFactory::build(const Sample & sample) const
 {
   return buildAsFarlieGumbelMorgensternCopula(sample).clone();
