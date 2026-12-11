@@ -146,3 +146,9 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     ot.PlackettCopula(0.0).computeConditionalQuantile(0.6, [0.0]), 1.0, 0.0, 0.0
 )
+
+# nan theta is rejected, not silently accepted
+with ott.assert_raises(TypeError):
+    ot.PlackettCopula(float("nan"))
+with ott.assert_raises(TypeError):
+    ot.PlackettCopula(2.0).setTheta(float("nan"))
