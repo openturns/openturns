@@ -34,7 +34,13 @@
 #include "openturns/Normal.hxx"
 #include "openturns/BootstrapExperiment.hxx"
 #include "openturns/KernelSmoothing.hxx"
+#include "openturns/Cobyla.hxx"
 #include "openturns/ComposedFunction.hxx"
+#include "openturns/MultiStart.hxx"
+#include "openturns/LowDiscrepancyExperiment.hxx"
+#include "openturns/SobolSequence.hxx"
+#include "openturns/JointDistribution.hxx"
+#include "openturns/Uniform.hxx"
 #include "openturns/Interval.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -47,7 +53,7 @@ static const Factory<MaximumLikelihoodFactory> Factory_MaximumLikelihoodFactory;
 MaximumLikelihoodFactory::MaximumLikelihoodFactory()
   : DistributionFactoryImplementation()
 {
-  // Nothing to do
+  configureFallbackFromResourceMap();
 }
 
 /* Parameters constructor */
@@ -65,6 +71,16 @@ MaximumLikelihoodFactory::MaximumLikelihoodFactory(const Distribution & distribu
   solver_.setMaximumRelativeError(ResourceMap::GetAsScalar("MaximumLikelihoodFactory-MaximumRelativeError"));
   solver_.setMaximumResidualError(ResourceMap::GetAsScalar("MaximumLikelihoodFactory-MaximumObjectiveError"));
   solver_.setMaximumConstraintError(ResourceMap::GetAsScalar("MaximumLikelihoodFactory-MaximumConstraintError"));
+  configureFallbackFromResourceMap();
+}
+
+/* Configure the fallback policy of the optimization from the ResourceMap */
+void MaximumLikelihoodFactory::configureFallbackFromResourceMap()
+{
+  useMultiStart_ = ResourceMap::GetAsBool("MaximumLikelihoodFactory-DefaultUseMultiStart");
+  multiStartNbPoints_ = ResourceMap::GetAsUnsignedInteger("MaximumLikelihoodFactory-DefaultMultiStartNbPoints");
+  if (! (multiStartNbPoints_ > 1))
+    throw InvalidArgumentException(HERE) << "Error: expected a MaximumLikelihoodFactory-DefaultMultiStartNbPoints value strictly greater than 1, got " << multiStartNbPoints_;
 }
 
 /* Virtual constructor */
@@ -79,7 +95,9 @@ String MaximumLikelihoodFactory::__repr__() const
   OSS oss(true);
   oss << "class=" << this->getClassName()
       << " distribution=" << distribution_
-      << " solver=" << solver_;
+      << " solver=" << solver_
+      << " useMultiStart=" << useMultiStart_
+      << " multiStartNbPoints=" << multiStartNbPoints_;
   return oss;
 }
 
@@ -750,6 +768,59 @@ LogLikelihoodProblem buildLogLikelihoodProblem(const Sample & sample,
     problem.setInequalityConstraint(optimizationInequalityConstraint);
   return {problem, evaluation};
 }
+
+/* Build the starting points of the MultiStart fallback of an optimization, in
+ * startingPointsOut. A closed box is needed: a coordinate open on either side
+ * has no finite range to sample, and a coordinate whose bounds are equal has no
+ * volume to explore. The bound values of an Interval are always finite numbers,
+ * the finiteness of the bound itself is given by its flags, never by
+ * std::isfinite, so the flags are what is checked here. The function returns
+ * false when the box is not usable. */
+Bool buildMultiStartStartingPoints(const Interval & bounds,
+                                   const UnsignedInteger dimension,
+                                   const UnsignedInteger nbPoints,
+                                   const Point & warmStartingPoint,
+                                   Sample & startingPointsOut)
+{
+  const Point lowerBound(bounds.getLowerBound());
+  const Point upperBound(bounds.getUpperBound());
+  const Interval::BoolCollection finiteLowerBound(bounds.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpperBound(bounds.getFiniteUpperBound());
+  for (UnsignedInteger j = 0; j < dimension; ++ j)
+  {
+    if (! finiteLowerBound[j] || ! finiteUpperBound[j] || ! (lowerBound[j] < upperBound[j]))
+      return false;
+  }
+  // The box distribution, with independent uniform marginals, so that the low
+  // discrepancy points fill the whole box.
+  JointDistribution::DistributionCollection marginals;
+  for (UnsignedInteger j = 0; j < dimension; ++ j)
+    marginals.add(Uniform(lowerBound[j], upperBound[j]));
+  const JointDistribution boxDistribution(marginals);
+  const Distribution box = boxDistribution;
+  // MultiStart requires every starting point to belong to the optimization
+  // bounds, so the warm starting point is kept only when it is inside the box,
+  // and the low discrepancy sample is one point shorter.
+  const Bool warmInsideBox = bounds.contains(warmStartingPoint);
+  const UnsignedInteger nbLdpPoints = nbPoints - (warmInsideBox ? 1 : 0);
+  // The multi digit scrambling of the Sobol sequence is a deterministic
+  // congruential map, driven by the SobolSequence-MultidigitMultiplier
+  // ResourceMap key and not by the RandomGenerator class, so the same dimension
+  // and the same box always give the same starting points. The randomize flag
+  // of the experiment would add a random cyclic shift of the points, and is
+  // turned off.
+  const LowDiscrepancySequence sequence(SobolSequence(dimension, "MULTIDIGIT"));
+  LowDiscrepancyExperiment experiment(sequence, box, nbLdpPoints, true);
+  experiment.setRandomize(false);
+  Point weightsOut;
+  const Sample ldpPoints(experiment.generateWithWeights(weightsOut));
+  startingPointsOut = Sample(0, dimension);
+  if (warmInsideBox)
+    startingPointsOut.add(warmStartingPoint);
+  for (UnsignedInteger i = 0; i < ldpPoints.getSize(); ++ i)
+    startingPointsOut.add(Point(ldpPoints[i]));
+  return true;
+}
 }
 
 Point MaximumLikelihoodFactory::buildParameterImpl(const Sample & sample,
@@ -839,6 +910,11 @@ Point MaximumLikelihoodFactory::buildParameterImpl(const Sample & sample,
 
   if (weighted)
     LOGDEBUG(OSS() << "Weighted maximum likelihood of MaximumLikelihoodFactory with " << objectiveSample.getSize() << " observations");
+  // A fully penalized optimum is rejected, and the optimization is retried with a
+  // fallback, in the weighted path, and in the unweighted path only when the
+  // MultiStart fallback is enabled, so that an existing run with the default
+  // settings is identical to the previous version.
+  const Bool fallbackAllowed = (weighted || useMultiStart_);
 
   // Define optimization problem
   const LogLikelihoodProblem attempt(buildLogLikelihoodProblem(objectiveSample, distribution_,
@@ -848,10 +924,10 @@ Point MaximumLikelihoodFactory::buildParameterImpl(const Sample & sample,
 
   // The unknown entries of the current distribution parameter, used as a
   // starting point when the configured solver carries a starting point of a
-  // different dimension. In the mixture path this is the previous marginal, so
-  // an update starts where the last one left off. In the unit cube mode the
-  // starting point of the solver must be a point of the cube, so the current
-  // parameter is mapped first.
+  // different dimension, and as the warm starting point of the fallback. In the
+  // mixture path this is the previous marginal, so an update starts where the
+  // last one left off. In the unit cube mode the starting point of the solver
+  // must be a point of the cube, so the current parameter is mapped first.
   const Point effectiveParameter(distribution_.getParameter());
   const Point currentParameter(useUnitCube
     ? warmPointInUnitCube(knownParameterIndices_, affineBounds,
@@ -859,6 +935,7 @@ Point MaximumLikelihoodFactory::buildParameterImpl(const Sample & sample,
     : currentUnknownParameter(distribution_, knownParameterIndices_));
 
   Point parameter;
+  Bool usableOptimum = false;
 
   // The first attempt never swallows an exception: a solver which throws is a
   // configuration or a process failure and must propagate.
@@ -879,19 +956,109 @@ Point MaximumLikelihoodFactory::buildParameterImpl(const Sample & sample,
 
   const OptimizationResult primaryResult(solver.getResult());
   parameter = primaryResult.getOptimalPoint();
-  // The optimum is rejected when it is empty, and, in the weighted path, when
-  // it gives an infinite log likelihood to a positive weight observation. The
-  // value of the objective cannot tell: it is clamped to a finite floor for the
-  // solver, so the admissibility is checked on the reconstructed parameter and
-  // on the finite log likelihood of the positive weight observations.
+  // A stop request is not an ordinary failure: the solver returns an
+  // interruption, and starting another solver after the caller asked to stop
+  // would ignore the request. A usable optimum retained on interruption is
+  // still used; an unusable one ends the fit with the interrupted status.
+  const Bool interrupted = (primaryResult.getStatus() == OptimizationResult::INTERRUPTION);
   Bool rejected = (parameter.getDimension() == 0);
-  if (! rejected && weighted)
+  if (! rejected && fallbackAllowed)
     rejected = ! attempt.evaluation.isUsableParameter(parameter);
-  if (rejected)
+  usableOptimum = ! rejected;
+
+  if (rejected && fallbackAllowed && ! interrupted)
+  {
+    // The gradient is analytic where the parameter vector is admissible, but it
+    // is a zero matrix otherwise, so a solver which trusts it can stop on an
+    // inadmissible point without noticing. The fallback is a second chance, not
+    // a guarantee: the mixture factory configures Cobyla, or MultiStart based
+    // on Cobyla, as the solver itself when the objective is hard.
+
+    // A fresh problem for the fallback, so the evaluation counter of its
+    // objective starts at zero and its budget is its own.
+    const LogLikelihoodProblem fallbackAttempt(buildLogLikelihoodProblem(objectiveSample, distribution_,
+      knownParameterValues_, knownParameterIndices_, objectiveWeights,
+      optimizationBounds_, optimizationInequalityConstraint_, affineBounds));
+    const OptimizationProblem & fallbackProblem(fallbackAttempt.problem);
+    const Interval effectiveBounds(useUnitCube
+      ? buildUnitCube(effectiveParameterSize - knownParameterIndices_.getSize())
+      : optimizationBounds_);
+    OptimizationAlgorithm fallback;
+    Bool usedMultiStart = false;
+    // A MultiStart of the configured solver needs a closed box to sample its
+    // starting points in, and the configured solver must not be a MultiStart
+    // itself, which forbids nesting. Its setup is a rescue step like the run
+    // itself: a box whose low discrepancy sequence is unavailable, such as a
+    // dimension above the maximum dimension of the Sobol sequence, must not
+    // escape the fallback, the Cobyla retry is used instead.
+    if (useMultiStart_ && multiStartNbPoints_ > 1
+        && solver_.getImplementation()->getClassName() != "MultiStart"
+        && effectiveBounds.getDimension() == fallbackProblem.getDimension())
+    {
+      try
+      {
+        Sample startingPoints;
+        if (buildMultiStartStartingPoints(effectiveBounds, fallbackProblem.getDimension(), multiStartNbPoints_, currentParameter, startingPoints))
+        {
+          MultiStart multiStartSolver(solver_, startingPoints);
+          // The local results are not used, and keeping one optimization result
+          // per local search is costly when the fit is called from the mixture.
+          multiStartSolver.setKeepResults(false);
+          // The configured duration bounds each attempt, not the whole fit: the
+          // primary attempt and the rescue each get the full limit, exactly as a
+          // caller who runs the two attempts by hand would. The duration is
+          // copied from the configured solver, whose local searches inherit it
+          // through MultiStart::run; without it the rescue would be unbounded.
+          multiStartSolver.setMaximumTimeDuration(solver_.getMaximumTimeDuration());
+          fallback = multiStartSolver;
+          usedMultiStart = true;
+        }
+      }
+      catch (const Exception & ex)
+      {
+        LOGWARN(OSS() << "The MultiStart fallback could not be set up: " << ex
+          << ", retrying with Cobyla");
+      }
+    }
+    if (! usedMultiStart)
+    {
+      Cobyla cobyla;
+      cobyla.setStartingPoint(currentParameter);
+      // The budget of the fallback comes from the configured solver, so the
+      // caller controls the cost of both attempts with a single setting. With
+      // the MultiStart, its constructor sets its global budget to the number
+      // of starting points times the budget of the local solver, so the
+      // configured budget is the budget of one local search in both cases.
+      cobyla.setMaximumCallsNumber(solver_.getMaximumCallsNumber());
+      cobyla.setMaximumAbsoluteError(solver_.getMaximumAbsoluteError());
+      cobyla.setMaximumConstraintError(solver_.getMaximumConstraintError());
+      // The duration is a per-attempt limit: the rescue is a new attempt and
+      // gets the full configured duration, not the remainder of a shared wall
+      // clock. Copying it keeps the configured time bound on both attempts.
+      cobyla.setMaximumTimeDuration(solver_.getMaximumTimeDuration());
+      fallback = cobyla;
+    }
+    LOGWARN(OSS() << "The optimization of the log likelihood by " << solver.getImplementation()->getClassName() << " yielded an empty optimum or an inadmissible parameter, retrying with " << fallback.getImplementation()->getClassName() << " from " << (usedMultiStart ? "low discrepancy starting points in the optimization bounds" : "the current parameter as starting point"));
+    try
+    {
+      fallback.setProblem(fallbackProblem);
+      fallback.run();
+      parameter = fallback.getResult().getOptimalPoint();
+      usableOptimum = (parameter.getDimension() != 0
+                       && fallbackAttempt.evaluation.isUsableParameter(parameter));
+    }
+    catch (const Exception & ex)
+    {
+      // The rescue itself failing is not a process failure: this is the last
+      // attempt, and the reason of the failure is reported by the throw below.
+      LOGWARN(OSS() << "The fallback optimization by " << fallback.getImplementation()->getClassName() << " failed with " << ex);
+    }
+  }
+
+  if (! usableOptimum)
   {
     if (weighted)
-      throw NotDefinedException(HERE) << "Error: the weighted optimization of"
-        << " MaximumLikelihoodFactory did not yield a usable optimum";
+      throw NotDefinedException(HERE) << "Error: the weighted optimization of MaximumLikelihoodFactory did not yield a usable optimum, even with the fallback";
     throw InvalidArgumentException(HERE) << "optimization in MaximumLikelihoodFactory did not yield feasible points";
   }
 
@@ -1015,6 +1182,33 @@ void MaximumLikelihoodFactory::setOptimizationInequalityConstraint(const Functio
   optimizationInequalityConstraint_ = optimizationInequalityConstraint;
 }
 
+/* MultiStart fallback accessor */
+void MaximumLikelihoodFactory::setUseMultiStart(const Bool useMultiStart)
+{
+  useMultiStart_ = useMultiStart;
+}
+
+Bool MaximumLikelihoodFactory::getUseMultiStart() const
+{
+  return useMultiStart_;
+}
+
+/* Number of starting points of the MultiStart fallback accessor */
+void MaximumLikelihoodFactory::setMultiStartNbPoints(const UnsignedInteger multiStartNbPoints)
+{
+  // One starting point is the warm starting point alone, which is the first
+  // attempt, so it is not a fallback. A user who wants no fallback disables it
+  // with setUseMultiStart(false).
+  if (! (multiStartNbPoints > 1))
+    throw InvalidArgumentException(HERE) << "Error: expected a number of starting points strictly greater than 1 for the MultiStart fallback, got " << multiStartNbPoints;
+  multiStartNbPoints_ = multiStartNbPoints;
+}
+
+UnsignedInteger MaximumLikelihoodFactory::getMultiStartNbPoints() const
+{
+  return multiStartNbPoints_;
+}
+
 void MaximumLikelihoodFactory::setOptimizationAlgorithm(const OptimizationAlgorithm& solver)
 {
   solver_ = solver;
@@ -1033,6 +1227,8 @@ void MaximumLikelihoodFactory::save(Advocate & adv) const
   adv.saveAttribute("solver_", solver_);
   adv.saveAttribute("optimizationBounds_", optimizationBounds_);
   adv.saveAttribute("optimizationInequalityConstraint_", optimizationInequalityConstraint_);
+  adv.saveAttribute("useMultiStart_", useMultiStart_);
+  adv.saveAttribute("multiStartNbPoints_", multiStartNbPoints_);
 }
 
 /* Method load() reloads the object from the StorageManager */
@@ -1045,6 +1241,13 @@ void MaximumLikelihoodFactory::load(Advocate & adv)
     adv.loadAttribute("solver_", solver_);
   adv.loadAttribute("optimizationBounds_", optimizationBounds_);
   adv.loadAttribute("optimizationInequalityConstraint_", optimizationInequalityConstraint_);
+  // The fallback policy was not persisted in the previous versions, so its
+  // attributes are optional, and the value read from the ResourceMap by the
+  // constructor is kept when they are absent.
+  if (adv.hasAttribute("useMultiStart_"))
+    adv.loadAttribute("useMultiStart_", useMultiStart_);
+  if (adv.hasAttribute("multiStartNbPoints_"))
+    adv.loadAttribute("multiStartNbPoints_", multiStartNbPoints_);
 }
 
 

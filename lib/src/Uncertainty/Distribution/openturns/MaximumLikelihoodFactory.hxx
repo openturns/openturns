@@ -96,6 +96,21 @@ public:
   /** Accessor to inequality constraint */
   void setOptimizationInequalityConstraint(const Function & optimizationInequalityConstraint);
 
+  /** MultiStart fallback accessor. On an empty or fully penalized optimum, the
+   * log likelihood optimization is retried with a MultiStart of the configured
+   * solver, whose starting points are the current parameter and low discrepancy
+   * points sampled in the optimization bounds, instead of the derivative free
+   * Cobyla retry. The MultiStart needs a closed box: when the bounds are unset,
+   * do not have the dimension of the parameters in question, or are open on
+   * either side of one of them, the Cobyla retry is used instead. */
+  void setUseMultiStart(const Bool useMultiStart);
+  Bool getUseMultiStart() const;
+
+  /** Number of starting points of the MultiStart fallback, the current parameter
+   * included, so the low discrepancy sample has one point less. */
+  void setMultiStartNbPoints(const UnsignedInteger multiStartNbPoints);
+  UnsignedInteger getMultiStartNbPoints() const;
+
   /** Method save() stores the object through the StorageManager */
   void save(Advocate & adv) const override;
 
@@ -119,6 +134,10 @@ private:
                            const Point & normalizedWeights,
                            const Interval & affineBounds = Interval()) const;
 
+  /** Configure the fallback policy from the ResourceMap. Both constructors call
+   * it, so that a default constructed object, as used by the persistence layer,
+   * is configured like an explicit one. */
+  void configureFallbackFromResourceMap();
 protected:
   /** Build the maximum likelihood parameter vector of a weighted sample, with
    * the optimization performed on the unit cube of the given box: the solver
@@ -147,6 +166,13 @@ protected:
 
   // Inequality constraint used for parameter optimization
   Function optimizationInequalityConstraint_;
+
+  // On an empty or fully penalized optimum, retry with a MultiStart of the
+  // configured solver instead of the Cobyla retry
+  Bool useMultiStart_ = false;
+
+  // Number of starting points of the MultiStart fallback
+  UnsignedInteger multiStartNbPoints_ = 0;
 
 }; /* class MaximumLikelihoodFactory */
 

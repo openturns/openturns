@@ -1474,6 +1474,8 @@ void ResourceMap::loadDefaultConfiguration()
   addAsScalar("MaximumLikelihoodFactory-MaximumRelativeError", 1.0e-10);
   addAsString("MaximumLikelihoodFactory-DefaultOptimizationAlgorithm", "TNC");
   addAsUnsignedInteger("MaximumLikelihoodFactory-MaximumCallsNumber", 1000);
+  addAsBool("MaximumLikelihoodFactory-DefaultUseMultiStart", false);
+  addAsUnsignedInteger("MaximumLikelihoodFactory-DefaultMultiStartNbPoints", 10);
 
   // LeastSquaresDistributionFactory parameters //
   addAsScalar("LeastSquaresDistributionFactory-MaximumAbsoluteError", 1.0e-10);

@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import os
 import openturns as ot
 import openturns.testing as ott
 
@@ -130,6 +131,35 @@ ott.assert_almost_equal(
     "the zero-weight point must not prevent the Uniform endpoints from reaching the MLE",
 )
 
+# The default configuration of the fallback comes from the ResourceMap
+assert not factory.getUseMultiStart()
+assert factory.getMultiStartNbPoints() == 10
+
+# A single starting point is the warm starting point alone, which is the first
+# attempt, so it is not a fallback
+factory.setUseMultiStart(True)
+assert factory.getUseMultiStart()
+factory.setMultiStartNbPoints(4)
+assert factory.getMultiStartNbPoints() == 4
+with ott.assert_raises(Exception):
+    factory.setMultiStartNbPoints(1)
+with ott.assert_raises(Exception):
+    factory.setMultiStartNbPoints(0)
+
+# Closed bounds whose dimension matches the one of the parameters do not change
+# a successful estimate, with the flag on or off
+factory.setOptimizationBounds(ot.Interval([-5.0, 0.1], [5.0, 5.0]))
+withFlagOn = factory.build(sample, weights).getParameter()
+factory.setUseMultiStart(False)
+withoutFlagOn = factory.build(sample, weights).getParameter()
+ott.assert_almost_equal(
+    withFlagOn,
+    withoutFlagOn,
+    1.0e-4,
+    1.0e-6,
+    "the fallback flag must not change a successful estimate",
+)
+
 # The all-known early return restores the parameter order: the known indices
 # need not be sorted, so each value is placed at its indexed position even when
 # nothing is estimated.
@@ -168,4 +198,121 @@ ott.assert_almost_equal(
     "the shortcut must accept usable fixed parameters, even with a zero weight row outside the support",
 )
 
+# The MultiStart fallback is exercised, not merely configured: the primary
+# solver is given a single evaluation, so it returns its starting point, a
+# Uniform distribution (0.2, 0.8) which excludes the smallest and the largest
+# observations and is therefore unusable. The closed box contains intervals
+# which cover the sample, and the MultiStart fallback starts from low
+# discrepancy points of that box, so at least one of them is usable. Without the
+# fallback the same settings raise, which proves that the successful fit comes
+# from the MultiStart and not from the primary solver. The starting points come
+# a scrambled Sobol sequence whose scrambling is a congruential map driven by a
+# ResourceMap key, so two identical calls give the same estimate.
+fallbackFactory = ot.MaximumLikelihoodFactory(ot.Uniform(0.2, 0.8))
+fallbackFactory.setOptimizationBounds(ot.Interval([0.0, 0.8], [0.2, 1.0]))
+primarySolver = ot.Cobyla()
+primarySolver.setMaximumCallsNumber(1)
+primarySolver.setCheckStatus(False)
+fallbackFactory.setOptimizationAlgorithm(primarySolver)
+fallbackFactory.setMultiStartNbPoints(64)
+boundedSample = ot.Sample([[0.1], [0.9]])
+boundedWeights = ot.Point([1.0, 1.0])
+fallbackFactory.setUseMultiStart(False)
+with ott.assert_raises(Exception):
+    fallbackFactory.build(boundedSample, boundedWeights)
+fallbackFactory.setUseMultiStart(True)
+firstFallback = fallbackFactory.build(boundedSample, boundedWeights)
+secondFallback = fallbackFactory.build(boundedSample, boundedWeights)
+assert (
+    firstFallback.getParameter() == secondFallback.getParameter()
+), "the MultiStart fallback must be deterministic"
+fallbackRange = firstFallback.getRange()
+assert fallbackRange.getLowerBound()[0] <= 0.1 + 1.0e-12, fallbackRange
+assert fallbackRange.getUpperBound()[0] >= 0.9 - 1.0e-12, fallbackRange
+
+# A stop request is not retried: the stop callback flags the primary result as
+# INTERRUPTION on its first evaluation, and the factory must not start another
+# solver after the caller asked to stop. The MultiStart fallback configured
+# here succeeds when the primary is not interrupted, so a retry would return a
+# fit: the interrupted fit must raise instead.
+interruptedFactory = ot.MaximumLikelihoodFactory(ot.Uniform(0.2, 0.8))
+interruptedFactory.setOptimizationBounds(ot.Interval([0.0, 0.8], [0.2, 1.0]))
+interruptedSolver = ot.Cobyla()
+interruptedSolver.setStopCallback(lambda: True)
+interruptedFactory.setOptimizationAlgorithm(interruptedSolver)
+interruptedFactory.setMultiStartNbPoints(64)
+interruptedFactory.setUseMultiStart(True)
+with ott.assert_raises(Exception):
+    interruptedFactory.build(boundedSample, boundedWeights)
+
+# The configured duration bounds each attempt separately: the timeout of the
+# primary attempt is copied to the Cobyla fallback, so the fallback cannot run
+# unbounded after the primary has timed out. With a duration which expires
+# before the first evaluation, both attempts time out and the fit raises; a
+# fallback without the copied duration would find the covering interval.
+durationFactory = ot.MaximumLikelihoodFactory(ot.Uniform(0.2, 0.8))
+durationFactory.setOptimizationBounds(ot.Interval([0.0, 0.8], [0.2, 1.0]))
+timedSolver = ot.Cobyla()
+timedSolver.setMaximumTimeDuration(1.0e-9)
+timedSolver.setCheckStatus(False)
+durationFactory.setOptimizationAlgorithm(timedSolver)
+durationFactory.setUseMultiStart(False)
+with ott.assert_raises(Exception):
+    durationFactory.build(boundedSample, boundedWeights)
+
+# An optimization over a closed box where no parameter vector is admissible:
+# every evaluation of the objective returns the penalty floor, so the optimum
+# is rejected and the fallback cannot help. With the flag off, the fallback is
+# the derivative free Cobyla retry from the warm starting point; with the flag
+# on, it is a MultiStart over low discrepancy starting points in the box. Both
+# report the failure.
+factory.setUseMultiStart(False)
+factory.setOptimizationBounds(ot.Interval([-10.0, -2.0], [10.0, -1.0]))
+assert not factory.getUseMultiStart()
+with ott.assert_raises(Exception):
+    factory.build(sample, weights)
+factory.setUseMultiStart(True)
+assert factory.getUseMultiStart()
+with ott.assert_raises(Exception):
+    factory.build(sample, weights)
+
+# With the flag on, a fully penalized optimum is rejected in the unweighted path
+# too, and the failure is reported as before. Here the known value of the second
+# parameter is inadmissible, so no optimization can succeed, whatever the
+# starting points of the fallback.
+factory2 = ot.MaximumLikelihoodFactory(ot.Normal())
+factory2.setKnownParameter([1], [-1.5])
+factory2.setUseMultiStart(True)
+factory2.setOptimizationBounds(ot.Interval([-10.0], [10.0]))
+with ott.assert_raises(TypeError):
+    factory2.build(sample)
+
+# Without the flag, an unweighted optimization which lands on a fully penalized
+# optimum is not rejected, and the failure comes from setting the parameters of
+# the distribution at the end of the build, exactly as before the fallback
+factory2.setUseMultiStart(False)
+with ott.assert_raises(TypeError):
+    factory2.build(sample)
+
+factory.setOptimizationBounds(ot.Interval())
+factory.setUseMultiStart(False)
+
 assert "MaximumLikelihoodFactory" in str(factory)
+
+# Persistence round-trip through a Study
+if HAVE_LIBXML2:
+    factory.setOptimizationBounds(ot.Interval([-5.0, 0.1], [5.0, 5.0]))
+    factory.setUseMultiStart(True)
+    factory.setMultiStartNbPoints(7)
+    fileName = "t_MaximumLikelihoodFactory_weighted.xml"
+    study = ot.Study(fileName)
+    study.add("factory", factory)
+    study.save()
+    study2 = ot.Study(fileName)
+    study2.load()
+    loaded = ot.MaximumLikelihoodFactory(ot.Normal())
+    study2.fillObject("factory", loaded)
+    assert loaded.getUseMultiStart()
+    assert loaded.getMultiStartNbPoints() == 7
+    assert loaded.getOptimizationBounds().getDimension() == 2
+    os.remove(fileName)
