@@ -144,6 +144,7 @@ Scalar Burr::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x < 0.0) return SpecFunc::LowestScalar;
+  if (std::isinf(x)) return SpecFunc::LowestScalar;
   const Scalar logX = std::log(x);
   const Scalar y = c_ * logX;
   // Stable evaluation of log1p(exp(y))
