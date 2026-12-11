@@ -130,6 +130,15 @@ protected:
   /** Denormalize the given point x_i = mu_i + sigma_i * x_i */
   Point denormalize(const Point & u) const;
 
+  /** Rewrite the box of an event on the coordinates that are not perfectly
+      correlated. Two coordinates whose correlation is exactly +1 or -1 are
+      equal or opposite in the standardized space, so their constraints merge
+      into a single constraint on one of them. This is an identity, not an
+      approximation. Return false when there is no such pair. */
+  Bool reducePerfectlyCorrelatedCoordinates(const Interval & interval,
+      Indices & keptIndices,
+      Interval & reducedInterval) const;
+
 public:
   /** Cholesky factor of the correlation matrix accessor */
   TriangularMatrix getCholesky() const;
