@@ -212,3 +212,7 @@ ott.assert_almost_equal(ot.Binomial(5, 1.0).computeQuantile(0.3), [5.0], 0.0, 0.
 ott.assert_almost_equal(ot.Binomial(0, 0.5).computeQuantile(0.0), [0.0], 0.0, 0.0)
 ott.assert_almost_equal(ot.Binomial(0, 0.5).computeQuantile(0.3), [0.0], 0.0, 0.0)
 ott.assert_almost_equal(ot.Binomial(0, 0.5).computeQuantile(1.0), [0.0], 0.0, 0.0)
+
+# nan p is rejected at construction, not as a boost leak at evaluation
+with ott.assert_raises(TypeError):
+    ot.Binomial(10, float("nan"))
