@@ -147,3 +147,8 @@ ott.assert_almost_equal(
 # The L2 norm of the PDF diverges for nu <= 1
 with ott.assert_raises(Exception):
     ot.ChiSquare(1.0).getRoughness()
+
+# Infinite tail is flat 0, not nan
+ott.assert_almost_equal(float(ot.ChiSquare(3.0).computePDF([float("inf")])), 0.0)
+ott.assert_almost_equal(float(ot.ChiSquare(3.0).computeLogPDF([float("inf")])), float("-inf"))
+ott.assert_almost_equal(ot.ChiSquare(3.0).computeDDF([float("inf")]), [0.0])
