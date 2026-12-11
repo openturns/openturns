@@ -76,3 +76,10 @@ dist = ot.Poisson(4.0)
 ott.assert_almost_equal(
     dist.getRoughness(), sum(p * p for p in dist.getProbabilities())
 )
+
+# Infinite tails carry no atom / all mass, not nan/garbage
+p1 = ot.Poisson(1.0)
+ott.assert_almost_equal(p1.computeCDF([float("inf")]), 1.0, 0.0, 0.0)
+ott.assert_almost_equal(p1.computeCDF([float("-inf")]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(p1.computePDF([float("inf")]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(p1.computePDF([float("-inf")]), 0.0, 0.0, 0.0)
