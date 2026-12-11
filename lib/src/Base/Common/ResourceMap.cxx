@@ -1381,6 +1381,45 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("Mixture-PDFCDFDiscretization", 1000);
   addAsUnsignedInteger("Mixture-SmallSize", 50);
 
+  // MixtureFactory parameters //
+  // EM and CEM stopping rules
+  addAsUnsignedInteger("MixtureFactory-DefaultMaximumIterations", 200);
+  addAsScalar("MixtureFactory-DefaultEpsilon", 1.0e-3);
+  // Clamp of the marginal CDF before the copula density is evaluated
+  addAsScalar("MixtureFactory-UniformScoreClamp", 1.0e-12);
+  // Strategy repetitions and initialization budget
+  addAsUnsignedInteger("MixtureFactory-DefaultNbTry", 1);
+  addAsUnsignedInteger("MixtureFactory-DefaultNbTryInInit", 10);
+  addAsUnsignedInteger("MixtureFactory-DefaultMaximumIterationsInInit", 5);
+  addAsUnsignedInteger("MixtureFactory-DefaultMaximumIterationsInInitSem", 100);
+  addAsScalar("MixtureFactory-DefaultEpsilonInInit", 1.0e-3);
+  addAsUnsignedInteger("MixtureFactory-DefaultMaximumNbClusters", 10);
+  addAsString("MixtureFactory-DefaultCriterion", "BIC", {"BIC", "ICL", "NEC"});
+  addAsString("MixtureFactory-DefaultProportions", "FREE", {"FREE", "EQUAL"});
+  addAsString("MixtureFactory-DefaultInitialization", "SMALL_EM",
+              {"RANDOM", "SMALL_EM", "SEM_INIT", "CEM_INIT", "USER_PARTITION"});
+  // Empty component reinitializations and partition draws of the initializer
+  addAsUnsignedInteger("MixtureFactory-MaximumReinitializations", 10);
+  addAsUnsignedInteger("MixtureFactory-MaximumPartitionDraws", 10);
+  // Inner budget of the blocks of the M-step: the TIGHT mode gives a block the
+  // tight solver budget, the FAST mode stops it early so that one outer
+  // iteration is a partial block coordinate descent step
+  addAsUnsignedInteger("MixtureFactory-TightInnerMaximumCallsNumber", 1000);
+  addAsScalar("MixtureFactory-TightInnerMaximumAbsoluteError", 1.0e-8);
+  addAsUnsignedInteger("MixtureFactory-FastInnerMaximumCallsNumber", 50);
+  addAsScalar("MixtureFactory-FastInnerMaximumAbsoluteError", 1.0e-2);
+  // Decrease of the stage objective the monotonicity guard of the loop still
+  // accepts: a smaller decrease is the rounding of the log sum exp, not the
+  // approximation of the marginal blocks
+  addAsScalar("MixtureFactory-MonotonicityTolerance", 1.0e-6);
+  // Comparison tolerance of the criteria, relative to their magnitude: two
+  // cells whose criterion values are within this tolerance are considered
+  // equal, and the tie-breaking rules of the selection decide
+  addAsScalar("MixtureFactory-CriterionComparisonTolerance", 1.0e-9);
+  // Tight or fast M-step, and the policy on optimizer failure
+  addAsString("MixtureFactory-MStepMode", "TIGHT", {"TIGHT", "FAST"});
+  addAsString("MixtureFactory-OptimizerFailurePolicy", "THROW", {"THROW", "REVERT"});
+
   // Multinomial parameters //
   addAsScalar("Multinomial-eta", 1.0e-9);
   addAsScalar("Multinomial-smallA", 10.0);

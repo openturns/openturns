@@ -1,6 +1,8 @@
 #! /usr/bin/env python
 
+import math
 import os
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -131,6 +133,29 @@ ott.assert_almost_equal(
     "the zero-weight point must not prevent the Uniform endpoints from reaching the MLE",
 )
 
+# A strictly positive weight which underflows to zero in the normalization is
+# still a positive weight, so its row is checked: the fixed Uniform(0, 1) gives no
+# density to 2.0, and the fit must refuse it instead of dropping the row as if
+# the caller had given it a zero weight
+underflowFactory = ot.MaximumLikelihoodFactory(ot.Uniform(0.0, 1.0))
+underflowFactory.setKnownParameter([0, 1], [0.0, 1.0])
+with ott.assert_raises(RuntimeError):
+    underflowFactory.build(ot.Sample([[0.5], [2.0]]), ot.Point([1.0e308, 1.0e-100]))
+
+# The bounded objective of the class scales the gradient by the width of the box,
+# so a finite derivative in the parameter space can still overflow: the solver
+# receives the zero matrix fallback of the objective instead of an infinite
+# gradient. The box of the mean is wide enough to overflow the derivative of the
+# log density at a point away from the estimate; the bounded path is shared with
+# the unweighted fit, and the weighted call below is the one exercised here.
+overflowFactory = ot.MaximumLikelihoodFactory(ot.Normal())
+overflowFactory.setKnownParameter([1], [1.0])
+overflowFactory.setOptimizationBounds(ot.Interval([0.0], [1.0e308]))
+overflowParameter = overflowFactory.build(
+    ot.Sample([[4.0]]), ot.Point([1.0])
+).getParameter()
+assert math.isfinite(overflowParameter[0]), overflowParameter
+
 # The default configuration of the fallback comes from the ResourceMap
 assert not factory.getUseMultiStart()
 assert factory.getMultiStartNbPoints() == 10
@@ -244,6 +269,32 @@ interruptedFactory.setMultiStartNbPoints(64)
 interruptedFactory.setUseMultiStart(True)
 with ott.assert_raises(Exception):
     interruptedFactory.build(boundedSample, boundedWeights)
+
+# The Cobyla rescue is a second attempt of the same fit, so it polls the same
+# stop callback as the primary. The callback lets the single evaluation of the
+# primary through and stops on the first evaluation of the rescue, which must
+# then report the failure instead of returning a fit the caller did not wait
+# for. Without the forwarded callback the rescue would find the covering
+# interval, as the MultiStart case above does.
+rescueStopCalls = []
+
+
+def stopDuringRescue():
+    rescueStopCalls.append(1)
+    return len(rescueStopCalls) >= 2
+
+
+rescueStopFactory = ot.MaximumLikelihoodFactory(ot.Uniform(0.2, 0.8))
+rescueStopFactory.setOptimizationBounds(ot.Interval([0.0, 0.8], [0.2, 1.0]))
+rescueStopSolver = ot.Cobyla()
+rescueStopSolver.setMaximumCallsNumber(1)
+rescueStopSolver.setCheckStatus(False)
+rescueStopSolver.setStopCallback(stopDuringRescue)
+rescueStopFactory.setOptimizationAlgorithm(rescueStopSolver)
+rescueStopFactory.setUseMultiStart(False)
+with ott.assert_raises(Exception):
+    rescueStopFactory.build(boundedSample, boundedWeights)
+assert len(rescueStopCalls) >= 2, "the rescue did not poll the stop callback"
 
 # The configured duration bounds each attempt separately: the timeout of the
 # primary attempt is copied to the Cobyla fallback, so the fallback cannot run

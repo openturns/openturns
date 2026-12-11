@@ -744,6 +744,46 @@
   <Mixture-PDFCDFDiscretization value_int="1000" />
   <Mixture-SmallSize            value_int="50"   />
 
+  <!-- OT::MixtureFactory parameters -->
+  <!-- EM and CEM stopping rules -->
+  <MixtureFactory-DefaultMaximumIterations          value_int="200"   />
+  <MixtureFactory-DefaultEpsilon                    value_float="1.0e-3"       />
+  <!-- Clamp of the marginal CDF before the copula density is evaluated -->
+  <MixtureFactory-UniformScoreClamp                 value_float="1.0e-12"       />
+  <!-- Strategy repetitions and initialization budget -->
+  <MixtureFactory-DefaultNbTry                      value_int="1"   />
+  <MixtureFactory-DefaultNbTryInInit                value_int="10"   />
+  <MixtureFactory-DefaultMaximumIterationsInInit    value_int="5"   />
+  <MixtureFactory-DefaultMaximumIterationsInInitSem value_int="100"   />
+  <MixtureFactory-DefaultEpsilonInInit              value_float="1.0e-3"       />
+  <MixtureFactory-DefaultMaximumNbClusters          value_int="10"   />
+  <MixtureFactory-DefaultCriterion                  value_str="BIC"   />
+  <MixtureFactory-DefaultInitialization             value_str="SMALL_EM"   />
+  <!-- Component proportions: FREE estimates one weight per component, EQUAL
+       fixes every weight to 1/K -->
+  <MixtureFactory-DefaultProportions                 value_str="FREE"   />
+  <!-- Empty component reinitializations and partition draws of the initializer -->
+  <MixtureFactory-MaximumReinitializations          value_int="10"   />
+  <MixtureFactory-MaximumPartitionDraws             value_int="10"   />
+  <!-- Inner budget of the blocks of the M-step: the TIGHT mode lets a block
+       converge as much as the solver allows, the FAST mode stops it early so
+       that one outer iteration is a partial block coordinate descent step -->
+  <MixtureFactory-TightInnerMaximumCallsNumber      value_int="1000"   />
+  <MixtureFactory-TightInnerMaximumAbsoluteError    value_float="1.0e-8"       />
+  <MixtureFactory-FastInnerMaximumCallsNumber       value_int="50"   />
+  <MixtureFactory-FastInnerMaximumAbsoluteError     value_float="1.0e-2"       />
+  <!-- Decrease of the stage objective the monotonicity guard of the loop still
+       accepts: a smaller decrease is the rounding of the log sum exp, not the
+       approximation of the marginal blocks -->
+  <MixtureFactory-MonotonicityTolerance             value_float="1.0e-6"       />
+  <!-- Comparison tolerance of the criteria, relative to their magnitude: two
+       cells whose criterion values are within this tolerance are considered
+       equal, and the tie-breaking rules of the selection decide -->
+  <MixtureFactory-CriterionComparisonTolerance      value_float="1.0e-9"       />
+  <!-- Tight or fast M-step, and the policy on optimizer failure -->
+  <MixtureFactory-MStepMode                         value_str="TIGHT"   />
+  <MixtureFactory-OptimizerFailurePolicy            value_str="THROW"   />
+
   <!-- OT::Multinomial parameters -->
   <Multinomial-eta    value_float="1.0e-9" />
   <Multinomial-smallA value_float="10.0"   />

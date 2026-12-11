@@ -6,6 +6,7 @@
 
 ==== New classes ====
 
+ * MixtureFactory, MixtureFactoryResult (openturns.experimental)
 
 ==== API changes ====
 

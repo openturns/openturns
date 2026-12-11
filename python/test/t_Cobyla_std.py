@@ -102,3 +102,17 @@ firstStop.setStopCallback(stopNow)
 firstStop.run()
 assert firstStop.getResult().getStatus() == ot.OptimizationResult.INTERRUPTION
 assert firstStop.getResult().getOptimalPoint().getDimension() == 0
+
+# A stop request which crosses the time limit is still a stop request: the
+# timeout must not overwrite the interruption, otherwise a caller which treats
+# the two differently takes its own stop for an expiration
+timeLimitedStop = ot.Cobyla(stopProblem)
+timeLimitedStop.setStartingPoint([0.0])
+timeLimitedStop.setCheckStatus(False)
+timeLimitedStop.setMaximumTimeDuration(1.0e-12)
+timeLimitedStop.setStopCallback(stopNow)
+timeLimitedStop.run()
+assert (
+    timeLimitedStop.getResult().getStatus() == ot.OptimizationResult.INTERRUPTION
+), timeLimitedStop.getResult().getStatus()
+assert timeLimitedStop.getResult().getTimeDuration() > 1.0e-12
