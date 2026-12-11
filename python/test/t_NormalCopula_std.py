@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math as m
 import openturns as ot
 import openturns.testing as ott
 
@@ -176,3 +177,6 @@ ott.assert_almost_equal(seqCDF, pt)
 pt2 = ot.Point([0.0, 1.0, 0.5])
 seqCDF2 = indepCopula.computeSequentialConditionalCDF(pt2)
 ott.assert_almost_equal(seqCDF2, [0.0, 1.0, 0.5])
+
+# NaN propagates instead of being swallowed to 0.5
+assert m.isnan(ot.NormalCopula(2).computeCDF([float("nan"), 0.5]))

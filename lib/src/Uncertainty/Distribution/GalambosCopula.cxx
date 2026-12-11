@@ -74,6 +74,7 @@ Scalar GalambosCopula::computeCDF(const Point & point) const
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
   const Scalar u = point[0];
   const Scalar v = point[1];
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
   if (!((u > 0.0) && (v > 0.0))) return 0.0;
   if (!((u < 1.0) || (v < 1.0))) return 1.0;
   if (!(u < 1.0)) return v;

@@ -152,3 +152,6 @@ ott.assert_almost_equal(
 )
 assert m.isfinite(ot.GalambosCopula(1e10).computePDF([0.5, 0.5]))
 ott.assert_almost_equal(ot.GalambosCopula(1e10).computePDF([0.5, 0.7]), 0.0, 0.0, 1e-300)
+
+# NaN propagates instead of being swallowed to 0
+assert m.isnan(ot.GalambosCopula(2.0).computeCDF([float("nan"), 0.5]))
