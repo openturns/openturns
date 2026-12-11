@@ -161,7 +161,10 @@ Scalar Frechet::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x <= 0.0) return SpecFunc::LowestScalar;
-  return std::log(alpha_ / beta_) + (-1.0 - alpha_) * std::log(x / beta_) - std::pow(x / beta_, -alpha_);
+  // Log-domain ratio: x/beta_ can flush to 0 for extreme subnormal x while
+  // log(x) stays finite; log(x/beta_)=log(x)-log(beta_) avoids inf-inf=nan.
+  const Scalar logY = std::log(x) - std::log(beta_);
+  return std::log(alpha_ / beta_) + (-1.0 - alpha_) * logY - std::exp(-alpha_ * logY);
 }
 
 /* Compute the entropy of the distribution */

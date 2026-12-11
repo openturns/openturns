@@ -187,7 +187,9 @@ Point InverseGamma::computeDDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x <= 0.0) return Point(1, 0.0);
-  return Point(1, (1.0 / (lambda_ * x) - (k_ + 1.0)) * computePDF(point) / x);
+  const Scalar pdf = computePDF(point);
+  if (pdf == 0.0) return Point(1, 0.0);
+  return Point(1, (1.0 / (lambda_ * x) - (k_ + 1.0)) * pdf / x);
 }
 
 
