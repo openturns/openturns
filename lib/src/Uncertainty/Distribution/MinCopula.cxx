@@ -143,6 +143,35 @@ Point MinCopula::computeInverseSurvivalFunction(const Scalar prob) const
   return computeQuantile(prob, true);
 }
 
+/* Compute the CDF of Xi | X1, ..., Xi-1. The comonotonic copula concentrates
+ * on the diagonal, so Xi = X1 = ... a.s. and the conditional law given the
+ * past is degenerate at the conditioning value. */
+Scalar MinCopula::computeConditionalCDF(const Scalar xj, const Point & xcond) const
+{
+  const UnsignedInteger conditioningDimension = xcond.getDimension();
+  if (conditioningDimension >= getDimension()) throw InvalidArgumentException(HERE) << "Error: cannot compute a conditional CDF with a conditioning point of dimension greater or equal to the distribution dimension.";
+  for (UnsignedInteger i = 0; i < conditioningDimension; ++i)
+    if (!((xcond[i] >= 0.0) && (xcond[i] <= 1.0))) throw InvalidArgumentException(HERE) << "Error: cannot compute a conditional CDF when the conditioning point y=" << xcond << " is not in [0, 1]";
+  if (!(xj > 0.0)) return 0.0;
+  if (!(xj < 1.0)) return 1.0;
+  if (conditioningDimension == 0) return SpecFunc::Clip01(xj);
+  return (xj < xcond[0] ? 0.0 : 1.0);
+}
+
+/* Compute the quantile of Xi | X1, ..., Xi-1, i.e. x such that CDF(x|y) = q */
+Scalar MinCopula::computeConditionalQuantile(const Scalar p, const Point & xcond) const
+{
+  const UnsignedInteger conditioningDimension = xcond.getDimension();
+  if (conditioningDimension >= getDimension()) throw InvalidArgumentException(HERE) << "Error: cannot compute a conditional quantile with a conditioning point of dimension greater or equal to the distribution dimension.";
+  if (!((p >= 0.0) && (p <= 1.0))) throw InvalidArgumentException(HERE) << "Error: cannot compute a conditional quantile for a probability level outside of [0, 1]";
+  if (p == 0.0) return 0.0;
+  if (p == 1.0) return 1.0;
+  for (UnsignedInteger i = 0; i < conditioningDimension; ++i)
+    if (!((xcond[i] >= 0.0) && (xcond[i] <= 1.0))) throw InvalidArgumentException(HERE) << "Error: cannot compute a conditional quantile when the conditioning point y=" << xcond << " is not in [0, 1]";
+  if (conditioningDimension == 0) return SpecFunc::Clip01(p);
+  return SpecFunc::Clip01(xcond[0]);
+}
+
 /* Compute the entropy of the distribution */
 Scalar MinCopula::computeEntropy() const
 {
