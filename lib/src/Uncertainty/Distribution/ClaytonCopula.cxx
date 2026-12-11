@@ -578,7 +578,7 @@ Description ClaytonCopula::getParameterDescription() const
 /* Theta accessor */
 void ClaytonCopula::setTheta(const Scalar theta)
 {
-  if (theta < -1.0) throw InvalidArgumentException(HERE) << "Theta MUST be greater or equal to -1";
+  if (!(theta >= -1.0)) throw InvalidArgumentException(HERE) << "Theta MUST be greater or equal to -1";
   if (theta != theta_)
   {
     theta_ = theta;

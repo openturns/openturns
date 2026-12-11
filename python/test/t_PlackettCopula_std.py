@@ -139,3 +139,9 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# nan theta is rejected, not silently accepted
+with ott.assert_raises(TypeError):
+    ot.PlackettCopula(float("nan"))
+with ott.assert_raises(TypeError):
+    ot.PlackettCopula(2.0).setTheta(float("nan"))

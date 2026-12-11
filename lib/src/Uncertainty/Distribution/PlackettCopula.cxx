@@ -335,7 +335,7 @@ Bool PlackettCopula::hasIndependentCopula() const
 /* Theta accessor */
 void PlackettCopula::setTheta(const Scalar theta)
 {
-  if (theta < 0.0) throw InvalidArgumentException(HERE) << "Error: expected theta>=0, got theta=" << theta;
+  if (!(theta >= 0.0)) throw InvalidArgumentException(HERE) << "Error: expected theta>=0, got theta=" << theta;
   if (theta != theta_)
   {
     theta_ = theta;

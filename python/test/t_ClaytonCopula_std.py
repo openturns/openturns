@@ -190,3 +190,9 @@ ott.assert_almost_equal(
 rho = ot.ClaytonCopula(1e10).getSpearmanCorrelation()[0, 1]
 assert rho <= 1.0 and rho >= -1.0, rho
 ott.assert_almost_equal(rho, 1.0, 1e-4, 0.0)
+
+# nan theta is rejected, not silently accepted
+with ott.assert_raises(TypeError):
+    ot.ClaytonCopula(float("nan"))
+with ott.assert_raises(TypeError):
+    ot.ClaytonCopula(2.0).setTheta(float("nan"))

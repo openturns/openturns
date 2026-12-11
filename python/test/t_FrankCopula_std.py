@@ -163,3 +163,9 @@ ott.assert_almost_equal(ot.FrankCopula(float("inf")).getKendallTau()[0, 1], 1.0)
 ott.assert_almost_equal(ot.FrankCopula(float("-inf")).getKendallTau()[0, 1], -1.0)
 ott.assert_almost_equal(ot.FrankCopula(float("inf")).getSpearmanCorrelation()[0, 1], 1.0)
 ott.assert_almost_equal(ot.FrankCopula(float("-inf")).getSpearmanCorrelation()[0, 1], -1.0)
+
+# nan theta is rejected, not silently accepted
+with ott.assert_raises(TypeError):
+    ot.FrankCopula(float("nan"))
+with ott.assert_raises(TypeError):
+    ot.FrankCopula(5.0).setTheta(float("nan"))

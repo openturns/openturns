@@ -45,11 +45,12 @@ FrankCopula::FrankCopula()
 /* Parameters constructor */
 FrankCopula::FrankCopula(const Scalar theta)
   : ArchimedeanCopula()
-  , theta_(theta)
+  , theta_(0.0)
 {
   setName( "FrankCopula" );
   // We set the dimension of the FrankCopula distribution
   setDimension( 2 );
+  setTheta(theta);
   computeRange();
 }
 
@@ -474,6 +475,7 @@ Bool FrankCopula::hasIndependentCopula() const
 /* Theta accessor */
 void FrankCopula::setTheta(const Scalar theta)
 {
+  if (std::isnan(theta)) throw InvalidArgumentException(HERE) << "Theta MUST be a number, got nan";
   if (theta != theta_)
   {
     theta_ = theta;
