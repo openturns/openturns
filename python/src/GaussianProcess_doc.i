@@ -107,7 +107,7 @@ Available parameters are :
 
   * 1 (GaussianProcess.HMAT) : H-Matrix method (if H-Mat available)
 
-   * 2 (GaussianProcess.GALLIGAOGIBBS) : Gibbs method (in dimension 1 only)
+   * 2 (GaussianProcess.GALLIGAOGIBBS) : Gibbs method (scalar or vector outputs)
 
    * 3 (GaussianProcess.HODLR) : HODLR Cholesky method
 
@@ -124,7 +124,7 @@ Available parameters are :
 
   * 1 (GaussianProcess.HMAT) : H-Matrix method (if H-Mat available)
 
-  * 2 (GaussianProcess.GALLIGAOGIBBS) : Gibbs method (in dimension 1 only)
+  * 2 (GaussianProcess.GALLIGAOGIBBS) : Gibbs method (scalar or vector outputs)
 
   * 3 (GaussianProcess.HODLR) : HODLR Cholesky method
 
@@ -132,5 +132,13 @@ Parameters
 ----------
 samplingMethod : int
     Fix a method for sampling.
+
+Notes
+-----
+The Gibbs method updates one scalar component at a time and requires
+positive finite component variances. With finitely many sweeps it is an
+approximate sampler. Use Cholesky sampling when exact Gaussian draws
+are needed. The number of sweeps is controlled by
+``GaussianProcess-GibbsMaximumIteration``.
 
 "

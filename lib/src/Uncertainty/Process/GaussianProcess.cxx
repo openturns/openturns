@@ -31,6 +31,7 @@
 #include "openturns/HODLRMatrixParameters.hxx"
 #include "openturns/ConstantFunction.hxx"
 #include "openturns/Normal.hxx"
+#include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -237,9 +238,9 @@ Field GaussianProcess::getRealization() const
   } // DiracCovarianceModel
   else
   {
-    if ((getOutputDimension() == 1) && (samplingMethod_ == 2))
+    if (samplingMethod_ == SamplingMethod::GALLIGAOGIBBS)
       values = getRealizationGibbs();
-    else if (samplingMethod_ == 1)
+    else if (samplingMethod_ == SamplingMethod::HMAT)
       values = getRealizationHMatrix();
     else if (samplingMethod_ == SamplingMethod::HODLR)
       values = getRealizationHODLR();
@@ -258,6 +259,12 @@ Field GaussianProcess::getRealization() const
   return Field(mesh_, trend_.getTrendFunction()(mesh_.getVertices()) + values);
 }
 
+/*
+ * Propagative Gibbs update: D. Arroyo and X. Emery, Iterative algorithms
+ * for non-conditional and conditional simulation of Gaussian random
+ * vectors, Stochastic Environmental Research and Risk Assessment 34,
+ * 1523-1541 (2020), equation (6) with rho=0 and a single coordinate.
+ */
 Sample GaussianProcess::getRealizationGibbs() const
 {
   const Sample vertices(getMesh().getVertices());
@@ -276,14 +283,39 @@ Sample GaussianProcess::getRealizationGibbs() const
     {
       const UnsignedInteger index = static_cast< UnsignedInteger >(permutationSample(n, i));
       LOGDEBUG(OSS() << "Gibbs sampler - update " << i << " -> component " << index << " over " << fullSize - 1);
-      // Here we implement equation (6) of Arroyo and Emery (2020) with rho=0 and J={j}
-      const Sample covarianceRow(covarianceModel_.discretizeRow(vertices, index));
-      const Scalar diagonalIndex = covarianceRow(index, 0);
-      const Point delta(1, (std::sqrt(diagonalIndex) * DistFunc::rNormal() - values(index, 0)) / diagonalIndex);
-      values += covarianceRow * delta;
+      if (outputDimension == 1)
+      {
+        const Sample covarianceRow(covarianceModel_.discretizeRow(vertices, index));
+        const Scalar diagonalIndex = covarianceRow(index, 0);
+        if (!(diagonalIndex > 0.0) || !std::isfinite(diagonalIndex))
+          throw InvalidArgumentException(HERE) << "Gibbs sampling requires positive finite component variances";
+        const Point delta(1, (std::sqrt(diagonalIndex) * DistFunc::rNormal() - values(index, 0)) / diagonalIndex);
+        values += covarianceRow * delta;
+      }
+      else
+      {
+        // A scalar index chooses a vertex and an output component. Evaluate
+        // the corresponding column by blocks, without a dense covariance.
+        const UnsignedInteger vertex = index / outputDimension;
+        const UnsignedInteger component = index % outputDimension;
+        const Point site(vertices[vertex]);
+        const SquareMatrix diagonalBlock(covarianceModel_(site, site));
+        const Scalar variance = diagonalBlock(component, component);
+        if (!(variance > 0.0) || !std::isfinite(variance))
+          throw InvalidArgumentException(HERE) << "Gibbs sampling requires positive finite component variances";
+        const Scalar delta = (std::sqrt(variance) * DistFunc::rNormal() - values(index, 0)) / variance;
+        for (UnsignedInteger iVertex = 0; iVertex < size; ++iVertex)
+        {
+          const SquareMatrix covarianceBlock(iVertex == vertex
+                                             ? diagonalBlock
+                                             : covarianceModel_(vertices[iVertex], site));
+          for (UnsignedInteger iOutput = 0; iOutput < outputDimension; ++iOutput)
+            values(iVertex * outputDimension + iOutput, 0) += covarianceBlock(iOutput, component) * delta;
+        }
+      }
     }
   }
-  // for output dim > 1 we need to reshape data
+  // Reshape flattened (vertex, output component) values into the field.
   if (outputDimension == 1) return values;
   Sample outputValues(size, outputDimension);
   const Point rawData(values.getImplementation()->getData());
