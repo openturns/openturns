@@ -115,6 +115,83 @@ inequalityConstraint : :class:`~openturns.Function`
 
 // ---------------------------------------------------------------------
 
+%feature("docstring") OT::MaximumLikelihoodFactory::build
+R"RAW(Build the distribution.
+
+**Available usages**:
+
+    build()
+
+    build(*sample*)
+
+    build(*param*)
+
+    build(*sample*, *weights*)
+
+With no argument, returns the distribution built with the current parameters of
+the factory: this is the registration and persistence path, not an estimator.
+
+With a :class:`~openturns.Sample`, returns the maximum likelihood estimate of
+the parameters on the sample.
+
+With a :class:`~openturns.Point`, returns the distribution with the given
+parameters, the known parameters being restored first.
+
+With a :class:`~openturns.Sample` and a :class:`~openturns.Point` of weights,
+returns the weighted maximum likelihood estimate of the parameters: the
+objective is the weighted mean of the log PDF, with normalized weights, so it
+has the same scale as the unweighted one.
+
+Parameters
+----------
+sample : 2-d sequence of float
+    Data.
+param : sequence of float
+    The parameters of the distribution.
+weights : 1-d sequence of float
+    Weights of the observations of ``sample``, optional. They must be finite,
+    nonnegative, and have a strictly positive sum; they are normalized
+    internally, so a zero weight removes the observation from the objective.
+
+Returns
+-------
+dist : :class:`~openturns.Distribution`
+    The estimated distribution.
+
+Raises
+------
+ValueError :
+    If the sample dimension does not match the distribution dimension.
+TypeError :
+    If the weights size does not match the sample size, if a weight is
+    negative, infinite or nan, if the total weight is null, or, in the
+    unweighted case, if the optimization did not yield a feasible point.
+RuntimeError :
+    If the weighted optimization did not yield a usable optimum.
+
+See also
+--------
+MaximumLikelihoodFactory.setOptimizationBounds
+
+Notes
+-----
+The objective is the weighted mean of the log PDF, with normalized weights, so
+it keeps the scale of the unweighted one and a component with a small total
+weight is not favoured by a small sum. A zero weight removes its observation
+from the objective, the gradient and the usability check, so a family which
+rejects a point outside its support cannot fail the fit on a row the caller
+excluded.
+
+The value of the objective is clamped to a finite floor for the solver and
+cannot tell an admissible parameter from a penalized one, so the optimum is
+checked separately: the returned parameter must be a valid parameter of the
+family, and the log likelihood of every positive weight observation must be
+finite. When it is not, the weighted estimation fails with a
+:class:`~openturns.NotDefinedException`.
+)RAW"
+
+// ---------------------------------------------------------------------
+
 %feature("docstring") OT::MaximumLikelihoodFactory::BuildGaussianEstimator
 R"RAW(Compute the asymptotic distribution of the parameters.
 

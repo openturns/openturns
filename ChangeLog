@@ -6,6 +6,7 @@
 
 ==== New classes ====
 
+
 ==== API changes ====
 
  * HiGHS moved out of experimental
@@ -16,6 +17,7 @@
  * Removed deprecated viewer.PlotDesign
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
  * Deprecated IteratedQuadrature for NestedQuadrature
+ * Added MaximumLikelihoodFactory::build(Sample, Point), MaximumLikelihoodFactory::buildParameter(Sample, Point) and MaximumLikelihoodFactory::buildParameter(Sample, Point, Interval) for weighted maximum likelihood, the last one on an explicit box
 
 === Documentation ===
 

@@ -49,6 +49,17 @@ int main(int, char *[])
     fullprint << "Default uniform=" << estimatedUniform << std::endl;
     estimatedUniform = factory.buildAsUniform(distribution.getParameter());
     fullprint << "Uniform from parameters=" << estimatedUniform << std::endl;
+
+    // The all-known early return restores the parameter order: the indices need
+    // not be sorted, and the explicit box overload must return the values at
+    // their indexed positions.
+    MaximumLikelihoodFactory mleFactory{Normal()};
+    mleFactory.setKnownParameter(Indices({1, 0}), Point({2.0, 10.0}));
+    const Point allKnownParameter(mleFactory.buildParameter(
+      Sample(1, Point(1, 10.0)), Point(1, 1.0),
+      Interval(Point({9.0, 1.0}), Point({11.0, 3.0}))));
+    assert_almost_equal(allKnownParameter, Point({10.0, 2.0}), 0.0, 0.0,
+                        "the all-known parameter must be in the parameter order");
   }
   catch (TestFailed & ex)
   {
