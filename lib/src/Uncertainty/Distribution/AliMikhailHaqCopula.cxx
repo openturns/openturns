@@ -200,7 +200,10 @@ void AliMikhailHaqCopula::computeCovariance() const
 {
   covariance_ = CovarianceMatrix(2);
   covariance_(0, 0) = 1.0 / 12.0;
-  covariance_(0, 1) = (std::abs(theta_) < 0.005633787383 ? (1.0 / 3.0 + (1.0 / 12.0 + (3.0 / 100.0 + (1.0 / 75.0 + (1.0 / 147.0 + (3.0 / 784.0 + theta_ / 432.0) / theta_) / theta_) / theta_) / theta_) / theta_) / (12.0 * theta_) : ((((1.0 + theta_) * SpecFunc::DiLog(theta_) - 2.0 * (1.0 - theta_) * log1p(-theta_)) / theta_) - 3.0) / theta_ - 0.25);
+  // Closed-form limit at theta=1: (1-theta)*log1p(-theta)->0, the generic
+  // expression gives 0*-inf=nan; the limit is pi^2/3-3.25.
+  if (theta_ == 1.0) covariance_(0, 1) = SpecFunc::PI2_3 - 3.25;
+  else covariance_(0, 1) = (std::abs(theta_) < 0.005633787383 ? (1.0 / 3.0 + (1.0 / 12.0 + (3.0 / 100.0 + (1.0 / 75.0 + (1.0 / 147.0 + (3.0 / 784.0 + theta_ / 432.0) / theta_) / theta_) / theta_) / theta_) / theta_) / (12.0 * theta_) : ((((1.0 + theta_) * SpecFunc::DiLog(theta_) - 2.0 * (1.0 - theta_) * log1p(-theta_)) / theta_) - 3.0) / theta_ - 0.25);
   covariance_(1, 1) = 1.0 / 12.0;
   isAlreadyComputedCovariance_ = true;
 }
@@ -209,7 +212,10 @@ void AliMikhailHaqCopula::computeCovariance() const
 CorrelationMatrix AliMikhailHaqCopula::getKendallTau() const
 {
   CorrelationMatrix tau(2);
-  tau(1, 0) = (std::abs(theta_) < 0.005149755205 ? (2.0 / 9.0 + (1.0 / 18.0 + (1.0 / 45.0 + (1.0 / 90.0 + (2.0 / 315.0 + (1.0 / 252.0 + theta_ / 378.0) * theta_) * theta_) * theta_) * theta_) * theta_) * theta_ : 1.0 - 2.0 / (3.0 * theta_) + log1p(-theta_) * (-2.0 / 3.0 + 4.0 / (3.0 * theta_) - 2.0 / (3.0 * theta_ * theta_)));
+  // Closed-form limit at theta=1: the generic expression is 0/0 (log1p(-1)=-inf
+  // times a vanishing factor); the limit is 1/3.
+  if (theta_ == 1.0) tau(1, 0) = 1.0 / 3.0;
+  else tau(1, 0) = (std::abs(theta_) < 0.005149755205 ? (2.0 / 9.0 + (1.0 / 18.0 + (1.0 / 45.0 + (1.0 / 90.0 + (2.0 / 315.0 + (1.0 / 252.0 + theta_ / 378.0) * theta_) * theta_) * theta_) * theta_) * theta_) * theta_ : 1.0 - 2.0 / (3.0 * theta_) + log1p(-theta_) * (-2.0 / 3.0 + 4.0 / (3.0 * theta_) - 2.0 / (3.0 * theta_ * theta_)));
   return tau;
 }
 
