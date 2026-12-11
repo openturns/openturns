@@ -152,3 +152,7 @@ ott.assert_almost_equal(
 # The L2 norm of the PDF diverges for d1 <= 1
 with ott.assert_raises(Exception):
     ot.FisherSnedecor(1.0, 3.0).getRoughness()
+
+# Infinite tail is flat 0, not nan
+ott.assert_almost_equal(float(ot.FisherSnedecor(5, 3).computePDF([float("inf")])), 0.0)
+ott.assert_almost_equal(float(ot.FisherSnedecor(5, 3).computeLogPDF([float("inf")])), float("-inf"))
