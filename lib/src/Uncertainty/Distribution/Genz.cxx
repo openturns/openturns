@@ -1,7 +1,8 @@
 //                                               -*- C++ -*-
 /**
  *  @brief Genz algorithm to compute rectangular probabilities of multivariate
- *         Normal and Student distributions.
+ *         Normal and Student distributions, and moments of truncated
+ *         multivariate Normal distributions.
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -20,6 +21,7 @@
  *
  */
 #include <cmath>
+#include <algorithm>
 
 #include "openturns/Genz.hxx"
 #include "openturns/Exception.hxx"
@@ -39,6 +41,157 @@ BEGIN_NAMESPACE_OPENTURNS
 namespace
 {
 
+/* Neumaier compensated summation: the weighted estimates add millions of
+   terms of very different magnitudes, and the naive sum loses the small ones */
+struct CompensatedSum
+{
+  Scalar total = 0.0;
+  Scalar correction = 0.0;
+
+  void add(const Scalar value)
+  {
+    const Scalar newTotal = total + value;
+    if (std::abs(total) >= std::abs(value))
+      correction += (total - newTotal) + value;
+    else
+      correction += (value - newTotal) + total;
+    total = newTotal;
+  }
+
+  Scalar getValue() const
+  {
+    return total + correction;
+  }
+
+  void join(const CompensatedSum & other)
+  {
+    add(other.getValue());
+  }
+};
+
+/* Probability of the interval [alpha, beta] of a standard normal variable. The
+   survival function is used when the interval lies in the right tail, where
+   the CDF rounds to 1 and its difference is meaningless while the complement
+   stays representable */
+Scalar getStandardNormalIntervalProbability(const Scalar alpha,
+                                           const Scalar beta)
+{
+  if (alpha >= 0.0)
+    return DistFunc::pNormal(alpha, true) - DistFunc::pNormal(beta, true);
+  return DistFunc::pNormal(beta) - DistFunc::pNormal(alpha);
+}
+
+/* Map a probability to a standard normal quantile. The endpoints 0 and 1 are
+   mapped to finite quantiles by DistFunc::qNormal, so a representable interior
+   probability is inverted as is: raising it to a floor of the order of the
+   machine precision would lift a deep tail coordinate out of the conditional
+   interval it belongs to. The guards below only keep a value rounded outside
+   [0, 1] from reaching the inverse CDF, so that a semi-infinite conditional
+   interval cannot produce an infinite coordinate */
+Scalar getGenzQuantile(const Scalar probability)
+{
+  return DistFunc::qNormal(std::min(1.0, std::max(0.0, probability)));
+}
+
+/* Same as getGenzQuantile for a survival probability: the returned quantile z
+   satisfies 1 - Phi(z) = probability */
+Scalar getGenzSurvivalQuantile(const Scalar survivalProbability)
+{
+  return DistFunc::qNormal(std::min(1.0, std::max(0.0, survivalProbability)), true);
+}
+
+/* Check the arguments shared by the rectangular probability, moment and
+   sampling routines */
+void checkGenzArguments(const Point & a,
+                        const Point & b,
+                        const Point & mu,
+                        const TriangularMatrix & L)
+{
+  const UnsignedInteger d = L.getDimension();
+  if (d == 0) throw InvalidDimensionException(HERE) << "Error: the dimension must be at least 1, here d=" << d;
+  if (a.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the lower bound a must have dimension=" << d << ", here dimension=" << a.getDimension();
+  if (b.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the upper bound b must have dimension=" << d << ", here dimension=" << b.getDimension();
+  if (mu.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the mean mu must have dimension=" << d << ", here dimension=" << mu.getDimension();
+  for (UnsignedInteger i = 0; i < d; ++i)
+  {
+    if (!(a[i] <= b[i])) throw InvalidArgumentException(HERE) << "Error: the lower bound a must be less or equal to the upper bound b, here a[" << i << "]=" << a[i] << " > b[" << i << "]=" << b[i];
+  }
+  for (UnsignedInteger i = 0; i < d; ++i)
+  {
+    if (!(L(i, i) > 0.0)) throw InvalidArgumentException(HERE) << "Error: the diagonal of the Cholesky factor must be strictly positive, here L(" << i << "," << i << ")=" << L(i, i);
+  }
+}
+
+/* Replace the infinite bounds by finite values of the same effect. The sign is
+   kept: a lower bound equal to +inf, or an upper bound equal to -inf, defines
+   an empty interval and must not be turned into a whole line. */
+void getFiniteGenzBounds(const Point & a,
+                         const Point & b,
+                         Point & lower,
+                         Point & upper)
+{
+  lower = a;
+  upper = b;
+  const Scalar maxScalar = SpecFunc::MaxScalar;
+  for (UnsignedInteger i = 0; i < a.getDimension(); ++i)
+  {
+    if (std::isinf(lower[i])) lower[i] = (lower[i] > 0.0) ? maxScalar : -maxScalar;
+    if (std::isinf(upper[i])) upper[i] = (upper[i] > 0.0) ? maxScalar : -maxScalar;
+  }
+}
+
+/* Center of the second-moment accumulation: the projection of the mean onto
+   the box. Centering there instead of at the mean keeps the sampled
+   deviations of the order of the box size when the box lies far from the
+   mean, which avoids the cancellation in E[X X^T] - E[X] E[X]^T */
+Point getMomentCenter(const Point & mu,
+                      const Point & lower,
+                      const Point & upper)
+{
+  const UnsignedInteger d = mu.getDimension();
+  Point center(d);
+  for (UnsignedInteger i = 0; i < d; ++i)
+    center[i] = std::min(upper[i], std::max(lower[i], mu[i]));
+  return center;
+}
+
+/* Sequential Genz decomposition shared by the rectangular probability and the
+   moment entry points, for a normal distribution N(mu, L L^T) and a box [a, b].
+   Given the uniform point u, the coordinates of z = L^{-1} (x - mu) are drawn
+   in turn from their conditional truncated standard normal distribution,
+
+     z_i = Phi^{-1}(e_i + u_i (f_i - e_i)),
+     e_i = Phi((a_i - y_i) / L_ii),  f_i = Phi((b_i - y_i) / L_ii),
+     y_j <- y_j + L_ji z_i,
+
+   and p = prod_i (f_i - e_i) is the conditional probability of the box, so that
+   P(box) = E[p] and, for any function g,
+
+     E[g(X) 1_box] = E[p g(X)].
+
+   The sequential transformation above is the Genz algorithm, see A. Genz,
+   "Numerical computation of multivariate normal probabilities", Journal of
+   Computational and Graphical Statistics 1(2), 141-149 (1992), and A. Genz and
+   F. Bretz, "Computation of Multivariate Normal and t Probabilities", Springer
+   (2009). The accumulation of the first and second moment of the truncated law
+   in the same pass is not part of these works: it follows from the identity
+   above applied to g(x) = x and g(x) = x x^T, see W. C. Horrace, "Some results
+   on the multivariate truncated normal distribution", Journal of Multivariate
+   Analysis 94(1), 209-221 (2005).
+
+   The logarithm of the conditional probability is returned, and SpecFunc::
+   LowestScalar when it is zero: the weights of a low probability box span many
+   orders of magnitude, and both the product of the conditional widths and the
+   sum of their squares underflow. The callers sum them in log space with
+   SpecFunc::LogSumExp, which is associative and commutative, so that a parallel
+   reduction does not depend on the order in which the threads are combined.
+
+   When WithPoint is true the difference x - mu of the proposal point is stored
+   in meanDeviation and the last coordinate is drawn as well. The point is a
+   weighted proposal, not a draw from the truncated law: its own density is
+   prod_i phi(z_i) 1_box / prod_i (f_i - e_i), and only the pair of a point and
+   its weight is distributed as the truncated law. */
+template <Bool WithPoint>
 Scalar mvn_genz(
   const Point & a,
   const Point & b,
@@ -46,30 +199,54 @@ Scalar mvn_genz(
   const Sample & sobol,
   const UnsignedInteger k,
   const UnsignedInteger offset,
-  const UnsignedInteger d)
+  const UnsignedInteger d,
+  Point & meanDeviation)
 {
-  Scalar p = 1.0;
+  Scalar logProbability = 0.0;
   Point y(d, 0.0);
   for (UnsignedInteger i = 0; i < d; ++i)
   {
     // Degenerate dimension: the calling code should have marginalized it
-    if (L(i, i) <= 0.0) return 0.0;
+    if (!(L(i, i) > 0.0)) return SpecFunc::LowestScalar;
     const Scalar ai = (a[i] - y[i]) / L(i, i);
     const Scalar bi = (b[i] - y[i]) / L(i, i);
-    const Scalar ei = DistFunc::pNormal(ai);
-    const Scalar fi = DistFunc::pNormal(bi);
-    p *= (fi - ei);
-    if (p <= 0.0) break;
-    if (i < d - 1)
+    const bool drawPoint = WithPoint || (i < d - 1);
+    Scalar zi = 0.0;
+    Scalar width;
+    if (ai >= 0.0)
     {
-      const Scalar zi = DistFunc::qNormal(ei + sobol(k, i + offset) * (fi - ei));
-      for (UnsignedInteger j = i + 1; j < d; ++j)
-      {
-        y[j] += L(j, i) * zi;
-      }
+      /* The conditional interval lies entirely in the right tail, where the CDF
+         rounds to 1.0 and its difference is meaningless, whereas the survival
+         function stays representable: the same decomposition is written with
+         Q = 1 - Phi,
+           Q(z_i) = Q(a_i) - u_i (Q(a_i) - Q(b_i)),
+         and inverted through the tail flag of qNormal. */
+      const Scalar qa = DistFunc::pNormal(ai, true);
+      const Scalar qb = DistFunc::pNormal(bi, true);
+      width = qa - qb;
+      if (drawPoint)
+        zi = getGenzSurvivalQuantile(qa - sobol(k, i + offset) * width);
+    }
+    else
+    {
+      const Scalar ea = DistFunc::pNormal(ai);
+      const Scalar fb = DistFunc::pNormal(bi);
+      width = fb - ea;
+      if (drawPoint)
+        zi = getGenzQuantile(ea + sobol(k, i + offset) * width);
+    }
+    if (!(width > 0.0)) return SpecFunc::LowestScalar;
+    logProbability += std::log(width);
+    if constexpr (WithPoint)
+    {
+      meanDeviation[i] = y[i] + L(i, i) * zi;
+    }
+    for (UnsignedInteger j = i + 1; j < d; ++j)
+    {
+      y[j] += L(j, i) * zi;
     }
   }
-  return SpecFunc::Clip01(p);
+  return logProbability;
 }
 
 } // anonymous namespace
@@ -99,27 +276,17 @@ Scalar mvn_rectangular_probability(
 {
   const UnsignedInteger d = L.getDimension();
 
-  if (d == 0) throw InvalidDimensionException(HERE) << "Error: the dimension must be at least 1, here d=" << d;
-  if (a.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the lower bound a must have dimension=" << d << ", here dimension=" << a.getDimension();
-  if (b.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the upper bound b must have dimension=" << d << ", here dimension=" << b.getDimension();
-  if (mu.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the mean mu must have dimension=" << d << ", here dimension=" << mu.getDimension();
-  for (UnsignedInteger i = 0; i < d; ++i)
-  {
-    if (!(a[i] <= b[i])) throw InvalidArgumentException(HERE) << "Error: the lower bound a must be less or equal to the upper bound b, here a[" << i << "]=" << a[i] << " > b[" << i << "]=" << b[i];
-  }
+  checkGenzArguments(a, b, mu, L);
   if (n < 1) throw InvalidArgumentException(HERE) << "Error: the sample size n must be positive, here n=" << n;
-  for (UnsignedInteger i = 0; i < d; ++i)
-  {
-    if (!(L(i, i) > 0.0)) throw InvalidArgumentException(HERE) << "Error: the diagonal of the Cholesky factor must be strictly positive, here L(" << i << "," << i << ")=" << L(i, i);
-  }
 
   const Point a0(a - mu);
   const Point b0(b - mu);
 
   if (d == 1)
   {
-    return DistFunc::pNormal(b0[0] / L(0, 0)) -
-           DistFunc::pNormal(a0[0] / L(0, 0));
+    const Scalar alpha = a0[0] / L(0, 0);
+    const Scalar beta = b0[0] / L(0, 0);
+    return SpecFunc::Clip01(getStandardNormalIntervalProbability(alpha, beta));
   }
 
   const LowDiscrepancySequence seq(GetGenzSequence(d - 1));
@@ -132,7 +299,8 @@ Scalar mvn_rectangular_probability(
     const Point & b0_;
     const TriangularMatrix & L_;
     const UnsignedInteger d_;
-    Scalar sum_;
+    Point unusedPoint_;
+    Scalar logSum_;
 
     Reduce(const Sample & sp,
            const Point & a0,
@@ -144,7 +312,7 @@ Scalar mvn_rectangular_probability(
       , b0_(b0)
       , L_(L)
       , d_(d)
-      , sum_(0.0)
+      , logSum_(SpecFunc::LowestScalar)
     {
       // Nothing to do
     }
@@ -156,7 +324,7 @@ Scalar mvn_rectangular_probability(
       , b0_(other.b0_)
       , L_(other.L_)
       , d_(other.d_)
-      , sum_(0.0)
+      , logSum_(SpecFunc::LowestScalar)
     {
       // Nothing to do
     }
@@ -165,19 +333,20 @@ Scalar mvn_rectangular_probability(
     {
       for (UnsignedInteger k = r.begin(); k != r.end(); ++k)
       {
-        sum_ += mvn_genz(a0_, b0_, L_, sobolPoints_, k, 0, d_);
+        logSum_ = SpecFunc::LogSumExp(logSum_,
+                                      mvn_genz<false>(a0_, b0_, L_, sobolPoints_, k, 0, d_, unusedPoint_));
       }
     }
 
     void join(const Reduce& other)
     {
-      sum_ += other.sum_;
+      logSum_ = SpecFunc::LogSumExp(logSum_, other.logSum_);
     }
   };
 
   Reduce body(sobolPoints, a0, b0, L, d);
   TBBImplementation::ParallelReduce(0, n, body);
-  return SpecFunc::Clip01(body.sum_ / n);
+  return SpecFunc::Clip01(std::exp(body.logSum_ - std::log(static_cast<Scalar>(n))));
 }
 
 Scalar mvn_rectangular_probability(
@@ -190,6 +359,185 @@ Scalar mvn_rectangular_probability(
   return mvn_rectangular_probability(a, b, Point(d, 0.0), L, n);
 }
 
+GenzMoments mvn_rectangular_moments(
+  const Point & a,
+  const Point & b,
+  const Point & mu,
+  const TriangularMatrix & L,
+  const UnsignedInteger n)
+{
+  const UnsignedInteger d = L.getDimension();
+
+  checkGenzArguments(a, b, mu, L);
+  if (n < 1) throw InvalidArgumentException(HERE) << "Error: the sample size n must be positive, here n=" << n;
+
+  Point lower;
+  Point upper;
+  getFiniteGenzBounds(a, b, lower, upper);
+  const Point a0(lower - mu);
+  const Point b0(upper - mu);
+
+  GenzMoments moments;
+  moments.probability = 1.0;
+  moments.mean = mu;
+  moments.covariance = CovarianceMatrix(d);
+  moments.effectiveSampleSize = 1.0 * n;
+
+  // Exact one-dimensional formulas: phi and Phi denote the standard normal
+  // pdf and cdf, and for a < Z < b
+  // E[Z] = (phi(a) - phi(b)) / (Phi(b) - Phi(a)),
+  // E[Z^2] = 1 + (a phi(a) - b phi(b)) / (Phi(b) - Phi(a)).
+  if (d == 1)
+  {
+    const Scalar sigma = L(0, 0);
+    const Scalar alpha = a0[0] / sigma;
+    const Scalar beta = b0[0] / sigma;
+    const Scalar probability = getStandardNormalIntervalProbability(alpha, beta);
+    if (!(probability > 0.0))
+      throw InvalidArgumentException(HERE) << "Error: the rectangular probability is zero, the moments are undefined";
+    const Scalar alphaPDF = std::isfinite(alpha) ? alpha * DistFunc::dNormal(alpha) : 0.0;
+    const Scalar betaPDF = std::isfinite(beta) ? beta * DistFunc::dNormal(beta) : 0.0;
+    const Scalar standardMean = (DistFunc::dNormal(alpha) - DistFunc::dNormal(beta)) / probability;
+    const Scalar standardSecondMoment = 1.0 + (alphaPDF - betaPDF) / probability;
+    moments.probability = SpecFunc::Clip01(probability);
+    moments.mean = Point(1, mu[0] + sigma * standardMean);
+    moments.covariance(0, 0) = sigma * sigma * std::max(0.0, standardSecondMoment - standardMean * standardMean);
+    return moments;
+  }
+
+  const LowDiscrepancySequence seq(GetGenzSequence(d));
+  const Sample sobolPoints(seq.generate(n));
+
+  const Point center(getMomentCenter(mu, lower, upper));
+  const Point shift(mu - center);
+
+  struct MomentsReduce
+  {
+    const Sample & sobolPoints_;
+    const Point & a0_;
+    const Point & b0_;
+    const Point & shift_;
+    const TriangularMatrix & L_;
+    const UnsignedInteger d_;
+    CompensatedSum probability_;
+    /* The logarithm of the sum of the squared weights: the squared weights of
+       a deep tail box underflow when they are summed as numbers, and the
+       effective sample size is a ratio of two such sums. SpecFunc::LogSumExp
+       is associative and commutative, so the parallel reduction does not depend
+       on the order in which the threads are combined */
+    Scalar logSumSquaredProbability_;
+    Collection<CompensatedSum> firstMoment_;
+    Collection<CompensatedSum> secondMoment_;
+    Point meanDeviation_;
+    Point centerDeviation_;
+
+    MomentsReduce(const Sample & sp,
+                  const Point & a0,
+                  const Point & b0,
+                  const Point & shift,
+                  const TriangularMatrix & L,
+                  const UnsignedInteger d)
+      : sobolPoints_(sp)
+      , a0_(a0)
+      , b0_(b0)
+      , shift_(shift)
+      , L_(L)
+      , d_(d)
+      , logSumSquaredProbability_(SpecFunc::LowestScalar)
+      , firstMoment_(d)
+      , secondMoment_(d * (d + 1) / 2)
+      , meanDeviation_(d, 0.0)
+      , centerDeviation_(d, 0.0)
+    {
+      // Nothing to do
+    }
+
+    MomentsReduce(const MomentsReduce & other,
+                  TBBImplementation::Split)
+      : sobolPoints_(other.sobolPoints_)
+      , a0_(other.a0_)
+      , b0_(other.b0_)
+      , shift_(other.shift_)
+      , L_(other.L_)
+      , d_(other.d_)
+      , logSumSquaredProbability_(SpecFunc::LowestScalar)
+      , firstMoment_(other.d_)
+      , secondMoment_(other.d_ * (other.d_ + 1) / 2)
+      , meanDeviation_(other.d_, 0.0)
+      , centerDeviation_(other.d_, 0.0)
+    {
+      // Nothing to do
+    }
+
+    void operator()(const TBBImplementation::BlockedRange<UnsignedInteger> & r)
+    {
+      for (UnsignedInteger k = r.begin(); k != r.end(); ++k)
+      {
+        const Scalar logWeight = mvn_genz<true>(a0_, b0_, L_, sobolPoints_, k, 0, d_, meanDeviation_);
+        // A point with a zero weight carries no information, and may come
+        // with an undetermined coordinate
+        if (!(std::isfinite(logWeight))) continue;
+        logSumSquaredProbability_ = SpecFunc::LogSumExp(logSumSquaredProbability_, 2.0 * logWeight);
+        // A weight rounded to zero cannot contribute to the sums, and its
+        // contribution to the moments is negligible
+        const Scalar p = std::exp(logWeight);
+        if (!(p > 0.0)) continue;
+        probability_.add(p);
+        for (UnsignedInteger i = 0; i < d_; ++i)
+          centerDeviation_[i] = shift_[i] + meanDeviation_[i];
+        for (UnsignedInteger i = 0; i < d_; ++i)
+        {
+          firstMoment_[i].add(p * centerDeviation_[i]);
+          for (UnsignedInteger j = 0; j <= i; ++j)
+            secondMoment_[i * (i + 1) / 2 + j].add(p * centerDeviation_[i] * centerDeviation_[j]);
+        }
+      }
+    }
+
+    void join(const MomentsReduce & other)
+    {
+      probability_.join(other.probability_);
+      logSumSquaredProbability_ = SpecFunc::LogSumExp(logSumSquaredProbability_, other.logSumSquaredProbability_);
+      for (UnsignedInteger i = 0; i < d_; ++i)
+        firstMoment_[i].join(other.firstMoment_[i]);
+      for (UnsignedInteger i = 0; i < secondMoment_.getSize(); ++i)
+        secondMoment_[i].join(other.secondMoment_[i]);
+    }
+  };
+
+  MomentsReduce body(sobolPoints, a0, b0, shift, L, d);
+  TBBImplementation::ParallelReduce(0, n, body);
+
+  const Scalar sumProbability = body.probability_.getValue();
+  // The truncated moments are undefined when the box has a zero probability
+  if (!(sumProbability > 0.0))
+    throw InvalidArgumentException(HERE) << "Error: the rectangular probability is zero, the moments are undefined; increase Genz-DefaultSampleSize";
+  moments.probability = SpecFunc::Clip01(sumProbability / n);
+  // (sum p)^2 / sum p^2, computed in logarithmic space: the squared weights
+  // of a deep tail box underflow when they are summed as numbers
+  moments.effectiveSampleSize = std::exp(2.0 * std::log(sumProbability) - body.logSumSquaredProbability_);
+  Point centeredMean(d);
+  for (UnsignedInteger i = 0; i < d; ++i)
+    centeredMean[i] = body.firstMoment_[i].getValue() / sumProbability;
+  moments.mean = Point(d);
+  for (UnsignedInteger i = 0; i < d; ++i)
+    moments.mean[i] = center[i] + centeredMean[i];
+  SymmetricMatrix covariance(d);
+  for (UnsignedInteger i = 0; i < d; ++i)
+  {
+    for (UnsignedInteger j = 0; j <= i; ++j)
+    {
+      Scalar value = body.secondMoment_[i * (i + 1) / 2 + j].getValue() / sumProbability
+                     - centeredMean[i] * centeredMean[j];
+      // A round-off negative variance is meaningless
+      if (i == j) value = std::max(0.0, value);
+      covariance(i, j) = value;
+    }
+  }
+  moments.covariance = CovarianceMatrix(covariance);
+  return moments;
+}
+
 Scalar mvt_rectangular_probability(
   const Point & a,
   const Point & b,
@@ -200,20 +548,9 @@ Scalar mvt_rectangular_probability(
 {
   const UnsignedInteger d = L.getDimension();
 
-  if (d == 0) throw InvalidDimensionException(HERE) << "Error: the dimension must be at least 1, here d=" << d;
-  if (a.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the lower bound a must have dimension=" << d << ", here dimension=" << a.getDimension();
-  if (b.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the upper bound b must have dimension=" << d << ", here dimension=" << b.getDimension();
-  if (mu.getDimension() != d) throw InvalidDimensionException(HERE) << "Error: the mean mu must have dimension=" << d << ", here dimension=" << mu.getDimension();
-  for (UnsignedInteger i = 0; i < d; ++i)
-  {
-    if (a[i] > b[i]) throw InvalidArgumentException(HERE) << "Error: the lower bound a must be less or equal to the upper bound b, here a[" << i << "]=" << a[i] << " > b[" << i << "]=" << b[i];
-  }
+  checkGenzArguments(a, b, mu, L);
   if (n < 1) throw InvalidArgumentException(HERE) << "Error: the sample size n must be positive, here n=" << n;
   if (!(nu > 0.0)) throw InvalidArgumentException(HERE) << "Error: the degrees of freedom nu must be positive, here nu=" << nu;
-  for (UnsignedInteger i = 0; i < d; ++i)
-  {
-    if (L(i, i) <= 0.0) throw InvalidArgumentException(HERE) << "Error: the diagonal of the Cholesky factor must be strictly positive, here L(" << i << "," << i << ")=" << L(i, i);
-  }
 
   const Point a0(a - mu);
   const Point b0(b - mu);
@@ -230,7 +567,8 @@ Scalar mvt_rectangular_probability(
     const UnsignedInteger d_;
     const Scalar nu_;
     const Scalar isqrtnu_;
-    Scalar sum_;
+    Point unusedPoint_;
+    Scalar logSum_;
 
     Reduce(const Sample & sp,
            const Point & a0,
@@ -245,7 +583,7 @@ Scalar mvt_rectangular_probability(
       , d_(d)
       , nu_(nu)
       , isqrtnu_(1.0 / std::sqrt(nu))
-      , sum_(0.0)
+      , logSum_(SpecFunc::LowestScalar)
     {
       // Nothing to do
     }
@@ -259,27 +597,30 @@ Scalar mvt_rectangular_probability(
       , d_(other.d_)
       , nu_(other.nu_)
       , isqrtnu_(other.isqrtnu_)
-      , sum_(0.0)
-    {}
+      , logSum_(SpecFunc::LowestScalar)
+    {
+      // Nothing to do
+    }
 
     void operator()(const TBBImplementation::BlockedRange<UnsignedInteger> & r)
     {
       for (UnsignedInteger k = r.begin(); k != r.end(); ++k)
       {
         const Scalar s = DistFunc::qChi(nu_, sobolPoints_(k, 0)) * isqrtnu_;
-        sum_ += mvn_genz(a0_ * s, b0_ * s, L_, sobolPoints_, k, 1, d_);
+        logSum_ = SpecFunc::LogSumExp(logSum_,
+                                      mvn_genz<false>(a0_ * s, b0_ * s, L_, sobolPoints_, k, 1, d_, unusedPoint_));
       }
     }
 
     void join(const Reduce& other)
     {
-      sum_ += other.sum_;
+      logSum_ = SpecFunc::LogSumExp(logSum_, other.logSum_);
     }
   };
 
   Reduce body(sobolPoints, a0, b0, L, d, nu);
   TBBImplementation::ParallelReduce(0, n, body);
-  return SpecFunc::Clip01(body.sum_ / n);
+  return SpecFunc::Clip01(std::exp(body.logSum_ - std::log(static_cast<Scalar>(n))));
 }
 
 Scalar mvt_rectangular_probability(
