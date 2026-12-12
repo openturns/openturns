@@ -195,6 +195,52 @@ private:
   /** Check if the distribution has independent copula */
   void checkIndependentCopula();
 
+  /** Threshold of the smallest eigenvalue of the correlation matrix above
+      which the tensor quadrature is trusted in the given dimension */
+  Scalar getQuadratureMinimumEigenvalue(const UnsignedInteger dimension) const;
+
+  /** Bounds of the box in the standardized coordinates of the standard
+      representative, once restricted to the numerical range of the distribution
+      and to the support where its density is not negligible. Returns false when
+      the restrictions leave an empty box. */
+  Bool getStandardizedQuadratureBox(const Point & lowerBound,
+                                    const Point & upperBound,
+                                    Point & lower,
+                                    Point & upper) const;
+
+  /** Number of nodes of the tensor quadrature in the given dimension, or zero
+      when the count does not fit in the index type */
+  UnsignedInteger getQuadratureNodeNumber(const UnsignedInteger dimension) const;
+
+  /** Whether the tensor quadrature is affordable in the given dimension,
+      independently of the conditioning of the correlation matrix and of the
+      width of the box */
+  Bool hasAffordableQuadrature(const UnsignedInteger dimension) const;
+
+  /** Whether the tensor quadrature can be trusted for this correlation matrix
+      and this integration domain. The thresholds are ResourceMap values which
+      may be NaN, so that the comparisons are written in their affirmative
+      form. */
+  Bool useQuadrature(const Point & lowerBound,
+                     const Point & upperBound) const;
+
+  /** Mass of the event which the restrictions of the quadrature on the box
+      discard, bounded by the sum over the coordinates of the marginal tails
+      beyond the effective bounds */
+  Scalar getTruncatedSupportMass(const Interval & interval,
+                                 const Point & lower,
+                                 const Point & upper) const;
+
+  /** Largest probability an event contained in the box can carry: the smallest
+      of the marginal probabilities of the box */
+  Scalar getMarginalProbabilityBound(const Point & lower,
+                                     const Point & upper) const;
+
+  /** Probability content of a finite box by tensor Gauss-Kronrod quadrature,
+      evaluated in the standardized coordinates of the standard representative */
+  Scalar computeProbabilityByQuadrature(const Point & lowerBound,
+                                        const Point & upperBound) const;
+
   /** The log normalization factor of the Normal distribution */
   Scalar logNormalizationFactor_ = 0.0;
 

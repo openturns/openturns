@@ -1404,6 +1404,10 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("Normal-MarginalIntegrationNodesNumber", 16);
   addAsUnsignedInteger("Normal-MaximumNumberOfPoints", 10000000);
   addAsUnsignedInteger("Normal-MinimumNumberOfPoints", 100000);
+  addAsUnsignedInteger("Normal-QuadratureMaximumNodeNumber", 20000000);
+  addAsScalar("Normal-QuadratureMaximumWidth", 9.0);
+  addAsScalar("Normal-QuadratureMinimumEigenvalue", 0.1);
+  addAsScalar("Normal-QuadratureMinimumEigenvalueDimension6", 0.3);
   addAsString("Normal-RectangularProbabilityAlgorithm", "Genz", {"Genz", "Ridgway"});
   addAsUnsignedInteger("Normal-SmallDimension", 6);
 

@@ -24,6 +24,8 @@
 
 === Miscellaneous ===
 
+ * Student: perfectly correlated coordinates are merged exactly in computeCDF and computeProbability
+ * Normal: perfectly correlated coordinates are merged exactly on the standardized marginal, the tensor quadrature is guarded by the conditioning of the correlation matrix, the width of the box and the mass that the restriction to the significant support would discard, its node count is checked against a budget, and a non-finite value returned by the Genz or Ridgway estimator falls back to the quadrature only where that quadrature is affordable and reliable (Normal-QuadratureMinimumEigenvalue, Normal-QuadratureMinimumEigenvalueDimension6, Normal-QuadratureMaximumWidth, Normal-QuadratureMaximumNodeNumber)
 
 
 == 1.28 release (2026-11-18) == #release-1.28

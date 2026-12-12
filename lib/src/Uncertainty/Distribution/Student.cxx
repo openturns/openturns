@@ -238,22 +238,76 @@ Sample Student::getSample(const UnsignedInteger size) const
 }
 
 
+/* Probability content of a one-dimensional interval of the standardized
+   Student distribution. The generic one-dimensional routine clips the interval
+   at the numerical range of the distribution, which is about 31.82 for one
+   degree of freedom at a CDF epsilon of 0.01: a tail interval such as [40, 50],
+   which still carries a mass of 1.6e-3, would answer zero. The CDF or
+   the survival function is evaluated directly instead, the survival one for an
+   upper-tail interval so that two values close to one are not subtracted */
+Scalar Student::computeStandardizedIntervalProbability(const Interval & interval) const
+{
+  const Bool finiteLower = interval.getFiniteLowerBound()[0];
+  const Bool finiteUpper = interval.getFiniteUpperBound()[0];
+  const Scalar lower = interval.getLowerBound()[0];
+  const Scalar upper = interval.getUpperBound()[0];
+  if (!(upper > lower)) return 0.0;
+  if (finiteLower && (lower > 0.0))
+  {
+    const Scalar lowerSurvival = DistFunc::pStudent(nu_, lower, true);
+    const Scalar upperSurvival = finiteUpper ? DistFunc::pStudent(nu_, upper, true) : 0.0;
+    return lowerSurvival - upperSurvival;
+  }
+  const Scalar lowerCDF = finiteLower ? DistFunc::pStudent(nu_, lower) : 0.0;
+  const Scalar upperCDF = finiteUpper ? DistFunc::pStudent(nu_, upper) : 1.0;
+  return upperCDF - lowerCDF;
+}
+
 /* Get the CDF of the distribution */
 Scalar Student::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point has a dimension incompatible with the distribution.";
-  // Check support for degenerate dimensions
-  Bool allDegenerate = true;
+  // A coordinate at negative infinity gives an empty event
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isinf(point[i]) && point[i] < 0.0) return 0.0;
+  // A zero-scale coordinate is a Dirac factor at its location: the event
+  // contains it as soon as the point is at or above the location and is empty
+  // otherwise. The satisfied ones are marginalized out before the reduction,
+  // which needs a scale for every coordinate, and before the estimators, whose
+  // Cholesky factor has a zero entry for such a coordinate
+  Indices nonDegenerate(0);
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     if (sigma_[i] == 0.0)
     {
       if (point[i] < mean_[i]) return 0.0;
     }
-    else allDegenerate = false;
+    else nonDegenerate.add(i);
   }
-  if (allDegenerate) return 1.0;
+  if (nonDegenerate.getSize() == 0) return 1.0;
+  if (nonDegenerate.getSize() < dimension)
+  {
+    Point marginalPoint(nonDegenerate.getSize());
+    for (UnsignedInteger j = 0; j < nonDegenerate.getSize(); ++j)
+      marginalPoint[j] = point[nonDegenerate[j]];
+    return getMarginal(nonDegenerate).computeCDF(marginalPoint);
+  }
+
+  // Merge the coordinates that are perfectly correlated: this is an identity
+  // which reduces the dimension of an exactly singular correlation matrix, on
+  // which the estimators are not reliable. The reduced interval is evaluated on
+  // the standardized marginal: the map back to the raw scale would round its
+  // bound away when the mean is large
+  Interval reducedInterval;
+  Indices keptIndices;
+  if (reducePerfectlyCorrelatedCoordinates(Interval(Point(dimension, SpecFunc::LowestScalar), point, Interval::BoolCollection(dimension, false), Interval::BoolCollection(dimension, true)), keptIndices, reducedInterval))
+  {
+    const UnsignedInteger reducedDimension = keptIndices.getSize();
+    if (reducedDimension == 1) return computeStandardizedIntervalProbability(reducedInterval);
+    const Student standardizedMarginal(nu_, Point(reducedDimension, 0.0), Point(reducedDimension, 1.0), getMarginalCorrelation(keptIndices));
+    return standardizedMarginal.computeProbability(reducedInterval);
+  }
 
   // Special case for dimension 1
   if (dimension == 1) return DistFunc::pStudent(nu_, (point[0] - mean_[0]) / sigma_[0]);
@@ -291,7 +345,10 @@ Scalar Student::computeCDF(const Point & point) const
 
 Sample Student::computeCDF(const Sample & sample) const
 {
-  if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Student-SmallDimension"))
+  // The Ridgway estimator draws from the global random generator, which is not
+  // thread-safe: keep the evaluation sequential when it may be reached
+  if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Student-SmallDimension")
+      && ResourceMap::GetAsString("Student-RectangularProbabilityAlgorithm") != "Ridgway")
     return DistributionImplementation::computeCDFParallel(sample);
   return DistributionImplementation::computeCDFSequential(sample);
 }
@@ -305,6 +362,66 @@ Scalar Student::computeProbability(const Interval & interval) const
   if (interval.isEmpty()) return 0.0;
   // The generic implementation provided by the DistributionImplementation upper class is more accurate than the generic implementation provided by the DistributionImplementation upper class for dimension = 1
   if (dimension == 1) return DistributionImplementation::computeProbability(interval);
+  // A zero-scale coordinate is a Dirac factor at its location: the event
+  // contains it as soon as the interval contains the location and is empty
+  // otherwise. The satisfied ones are marginalized out before the reduction,
+  // which needs a scale for every coordinate, and before the estimators, whose
+  // Cholesky factor has a zero entry for such a coordinate
+  const Interval::BoolCollection finiteEventLower(interval.getFiniteLowerBound());
+  const Interval::BoolCollection finiteEventUpper(interval.getFiniteUpperBound());
+  const Point eventLower(interval.getLowerBound());
+  const Point eventUpper(interval.getUpperBound());
+  Indices nonDegenerate(0);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    if (sigma_[i] == 0.0)
+    {
+      if ((finiteEventLower[i] && eventLower[i] > mean_[i])
+          || (finiteEventUpper[i] && eventUpper[i] < mean_[i])) return 0.0;
+    }
+    else nonDegenerate.add(i);
+  }
+  if (nonDegenerate.getSize() == 0) return 1.0;
+  if (nonDegenerate.getSize() < dimension)
+  {
+    // One continuous coordinate left: the probability routine of its marginal
+    // clips the interval at the numerical range of the distribution, about 31.82
+    // for one degree of freedom at a CDF epsilon of 0.01, and would answer zero
+    // for a tail interval entirely beyond it. Standardize the bounds and use the
+    // direct CDF or survival function difference instead. Two or more
+    // coordinates left: the marginal of the distribution carries them and has
+    // the algorithms of its own dimension
+    if (nonDegenerate.getSize() == 1)
+    {
+      const UnsignedInteger index = nonDegenerate[0];
+      const Bool hasFiniteLower = finiteEventLower[index];
+      const Bool hasFiniteUpper = finiteEventUpper[index];
+      const Scalar lower = hasFiniteLower ? (eventLower[index] - mean_[index]) / sigma_[index] : -SpecFunc::MaxScalar;
+      const Scalar upper = hasFiniteUpper ? (eventUpper[index] - mean_[index]) / sigma_[index] : SpecFunc::MaxScalar;
+      // A finite bound which overflowed to the wrong infinity while being
+      // standardized empties the event
+      if ((hasFiniteLower && std::isinf(lower) && (lower > 0.0))
+          || (hasFiniteUpper && std::isinf(upper) && (upper < 0.0))) return 0.0;
+      return computeStandardizedIntervalProbability(Interval(Point(1, lower),
+                                                              Point(1, upper),
+                                                              Interval::BoolCollection(1, hasFiniteLower),
+                                                              Interval::BoolCollection(1, hasFiniteUpper)));
+    }
+    return getMarginal(nonDegenerate).computeProbability(interval.getMarginal(nonDegenerate));
+  }
+  // Merge the coordinates that are perfectly correlated: this is an identity
+  // which reduces the dimension of an exactly singular correlation matrix, on
+  // which the estimators are not reliable. The reduced interval is evaluated on
+  // the standardized marginal, see computeCDF
+  Interval reducedInterval;
+  Indices keptIndices;
+  if (reducePerfectlyCorrelatedCoordinates(interval, keptIndices, reducedInterval))
+  {
+    const UnsignedInteger reducedDimension = keptIndices.getSize();
+    if (reducedDimension == 1) return computeStandardizedIntervalProbability(reducedInterval);
+    const Student standardizedMarginal(nu_, Point(reducedDimension, 0.0), Point(reducedDimension, 1.0), getMarginalCorrelation(keptIndices));
+    return standardizedMarginal.computeProbability(reducedInterval);
+  }
   // Special case for dimension 2
   if (dimension == 2)
   {

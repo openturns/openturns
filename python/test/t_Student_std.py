@@ -408,3 +408,179 @@ with ott.assert_raises(Exception):
     ot.Student(5.0, [0.0, 0.0], [1.0, 1.0]).setParametersCollection(
         ot.PointCollection([ot.Point(3), ot.Point(1), ot.Point(2)])
     )
+
+# ---------------------------------------------------------------------
+# Exactly singular correlation matrix (#3475): in the latent normal variable
+# X0 = X1 almost surely. The 4D call must therefore reduce to its 3D marginal,
+# and the references are the chi-square mixing of the 3D normal CDF, obtained
+# from scipy.stats.multivariate_normal at 1e-11 (agreement 5e-9).
+R4 = ot.CorrelationMatrix(4)
+R4[1, 0] = 1.0
+R4[2, 0] = 0.5
+R4[2, 1] = 0.5
+R4[3, 2] = 0.3
+point4 = [-0.3, -0.3, -0.2, -0.1]
+for nu, reference in [(5.0, 0.13288614830310108), (50.0, 0.12990474791960771)]:
+    singular = ot.Student(nu, [0.0] * 4, [1.0] * 4, R4)
+    ott.assert_almost_equal(singular.computeCDF(point4), reference, 1e-7, 0.0)
+
+# Perfectly anticorrelated coordinates, the other two independent: Z1 = -Z0
+# almost surely, so the CDF bounds Z0 in [-0.7, -0.3] and the rectangular
+# probability bounds it in [-0.6, -0.2]. The reduced shape matrix is the
+# identity, which makes the conditional normal probability a product of three
+# univariate ones, so the reference is the chi-square mixing of that product,
+# integrated with scipy.integrate.quad at 1e-15 (agreement 1e-15). This is the
+# negative sign and the intersection of the two pairs of bounds.
+R = ot.CorrelationMatrix(4)
+R[1, 0] = -1.0
+antipoint = [-0.3, 0.7, -0.2, -0.1]
+antibox = ot.Interval([-0.6, 0.2, -0.9, 1.1], [0.4, 1.5, 0.3, 2.0])
+for nu, reference_cdf, reference_box in [
+    (5.0, 0.025149662790079425, 0.0057663896915195424),
+    (50.0, 0.026923792252325267, 0.0069967511544213852),
+]:
+    anticorrelated = ot.Student(nu, [0.0] * 4, [1.0] * 4, R)
+    ott.assert_almost_equal(
+        anticorrelated.computeCDF(antipoint), reference_cdf, 1e-10, 0.0
+    )
+    ott.assert_almost_equal(
+        anticorrelated.computeProbability(antibox), reference_box, 1e-10, 0.0
+    )
+
+# A coordinate at negative infinity leaves an empty event: the reduction of the
+# perfectly correlated pair must not drop the infinite bound and return the
+# probability of the surviving coordinate (0.5), nor the whole mass (1.0)
+R = ot.CorrelationMatrix(2)
+R[1, 0] = 1.0
+singular = ot.Student(5.0, [0.0] * 2, [1.0] * 2, R)
+inf = float("inf")
+for point in ([-inf, 0.0], [0.0, -inf], [-inf, -inf]):
+    ott.assert_almost_equal(singular.computeCDF(point), 0.0, 0.0, 0.0)
+
+# same guard on a regular correlation matrix, where no reduction takes place
+R[1, 0] = 0.5
+regular = ot.Student(5.0, [0.0] * 2, [1.0] * 2, R)
+for point in ([-inf, 0.0], [0.0, -inf]):
+    ott.assert_almost_equal(regular.computeCDF(point), 0.0, 0.0, 0.0)
+
+# a positive infinite coordinate leaves the event unchanged: the bound on the
+# merged pair is vacuous and the reduced distribution keeps its median
+ott.assert_almost_equal(singular.computeCDF([inf, 0.0]), 0.5, 1e-6, 0.0)
+
+# A large location and an exactly singular pair: the merged bound was mapped
+# back to the raw scale, where the offset -0.5 of the second coordinate rounds
+# away, so the CDF returned the probability of the median. The reduced event is
+# now evaluated on the standardized marginal, which keeps the bound. References:
+# the Student(5) CDF at -0.5 and its increment between 0.25 and 0.75, computed
+# with mpmath at 40 digits
+R = ot.CorrelationMatrix(2)
+R[1, 0] = 1.0
+shiftedSingular = ot.Student(5.0, [1e16, 0.0], [1.0, 1.0], R)
+ott.assert_almost_equal(
+    shiftedSingular.computeCDF([1e16, -0.5]), 0.31914943582046450335, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    shiftedSingular.computeProbability(
+        ot.Interval([1e16 - 2.0, 0.25], [1e16 + 2.0, 0.75])
+    ),
+    0.16275494134240704358,
+    1e-12,
+    0.0,
+)
+
+# A zero-scale coordinate is a Dirac factor: the satisfied ones are dropped
+# before the reduction, which requires a scale for every coordinate, and before
+# the estimators, whose Cholesky factor has a zero entry for such a coordinate.
+# The event [-1, 1]^3 of scales [1, 1, 0] with an exactly correlated pair reduces
+# to one standardized Student(5) coordinate on [-1, 1], whose probability is
+# 2 F_5(1) - 1 evaluated from the CDF itself. References from mpmath at 40
+# digits.
+R = ot.CorrelationMatrix(3)
+R[1, 0] = 1.0
+dirac = ot.Student(5.0, [0.0] * 3, [1.0, 1.0, 0.0], R)
+ott.assert_almost_equal(dirac.computeCDF([0.0] * 3), 0.5, 1e-12, 0.0)
+ott.assert_almost_equal(
+    dirac.computeProbability(ot.Interval([-1.0] * 3, [1.0] * 3)),
+    0.6367825323508773744,
+    1e-12,
+    0.0,
+)
+# the same coordinate empties the event when the constraint excludes its
+# location
+ott.assert_almost_equal(dirac.computeCDF([0.0, 0.0, -1.0]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(
+    dirac.computeProbability(ot.Interval([-1.0, -1.0, 1.0], [1.0] * 3)),
+    0.0,
+    0.0,
+    0.0,
+)
+
+# The reduced one-dimensional event is evaluated from the CDF or from the
+# survival function directly: the generic one-dimensional routine clips the
+# interval at the numerical range, about 31.82 for a CDF epsilon of 0.01, and
+# answered zero for an interval entirely beyond it. The exact correlation -1
+# merges [50, -40] into 40 <= Z <= 50, a Cauchy mass of 1.59e-3. Reference from
+# mpmath at 40 digits.
+previous_epsilon = ot.ResourceMap.GetAsScalar("Distribution-DefaultCDFEpsilon")
+ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", 0.01)
+try:
+    R = ot.CorrelationMatrix(2)
+    R[1, 0] = -1.0
+    tail_pair = ot.Student(1.0, [0.0, 0.0], [1.0, 1.0], R)
+    ott.assert_almost_equal(
+        tail_pair.computeCDF([50.0, -40.0]), 0.001590740811053016639, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        tail_pair.computeProbability(ot.Interval([40.0, -50.0], [50.0, -40.0])),
+        0.001590740811053016639,
+        1e-12,
+        0.0,
+    )
+    # A Dirac coordinate which the interval contains leaves one continuous
+    # coordinate: the probability routine of its marginal clips the interval at
+    # the numerical range of the distribution and answered zero for a tail
+    # rectangle entirely beyond it
+    dirac = ot.Student(1.0, [0.0, 0.0], [1.0, 0.0], ot.CorrelationMatrix(2))
+    ott.assert_almost_equal(
+        dirac.computeProbability(ot.Interval([40.0, -1.0], [50.0, 1.0])),
+        0.001590740811053016639,
+        1e-12,
+        0.0,
+    )
+finally:
+    ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", previous_epsilon)
+
+# A finite bound which overflows to the wrong infinity while being standardized
+# empties the event: the Interval constructor turns an infinite bound into an
+# unbounded side, which used to return 1 instead of 0
+R = ot.CorrelationMatrix(2)
+R[1, 0] = 1.0
+tiny = ot.Student(5.0, [0.0, 0.0], [1e-100, 1e-100], R)
+ott.assert_almost_equal(tiny.computeCDF([-1e300, 0.0]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(
+    tiny.computeProbability(ot.Interval([-1e300, -1e300], [-1e300, 0.0])),
+    0.0,
+    0.0,
+    0.0,
+)
+# a bound which overflows in the vacuous direction keeps its event
+ott.assert_almost_equal(
+    tiny.computeProbability(ot.Interval([-1e300, -1.0], [0.0, 1.0])),
+    0.5,
+    1e-12,
+    0.0,
+)
+
+# An overflowing bound empties the event, but the reduction must still report
+# every coordinate it kept: a truncated representative list duplicates one
+# coordinate, whose marginal correlation is singular, and its regularized
+# factorization threw instead of returning zero for the empty event
+R = ot.CorrelationMatrix(3)
+R[1, 0] = 1.0
+overflow = ot.Student(5.0, [0.0] * 3, [1e-100] * 3, R)
+previous_scaling = ot.ResourceMap.GetAsScalar("Matrix-MaximalScaling")
+ot.ResourceMap.SetAsScalar("Matrix-MaximalScaling", 1e-30)
+try:
+    ott.assert_almost_equal(overflow.computeCDF([-1e300, 0.0, 0.0]), 0.0, 0.0, 0.0)
+finally:
+    ot.ResourceMap.SetAsScalar("Matrix-MaximalScaling", previous_scaling)

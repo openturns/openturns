@@ -123,6 +123,168 @@ Point EllipticalDistribution::denormalize(const Point & u) const
   return x;
 }
 
+/* Correlation matrix of the given coordinates, in the given order */
+CorrelationMatrix EllipticalDistribution::getMarginalCorrelation(const Indices & indices) const
+{
+  const UnsignedInteger size = indices.getSize();
+  CorrelationMatrix correlation(size);
+  for (UnsignedInteger i = 0; i < size; ++i)
+    for (UnsignedInteger j = 0; j < i; ++j)
+      correlation(i, j) = R_(indices[i], indices[j]);
+  return correlation;
+}
+
+/* Whether a finite bound which overflowed to an infinity while being
+   standardized empties the event: a finite upper bound at -infinity or a finite
+   lower bound at +infinity is an empty constraint, whereas a finite lower bound
+   at -infinity or a finite upper bound at +infinity is a vacuous one. The
+   distinction matters because the Interval constructor turns an infinite bound
+   into an unbounded side, which would erase the emptiness: the constraint has to
+   be recognized here, before the interval is built */
+static Bool isOverflowedConstraintEmpty(const Scalar lower,
+                                        const Bool hasFiniteLower,
+                                        const Scalar upper,
+                                        const Bool hasFiniteUpper)
+{
+  return (hasFiniteLower && std::isinf(lower) && (lower > 0.0))
+         || (hasFiniteUpper && std::isinf(upper) && (upper < 0.0));
+}
+
+/* Rewrite the box of an event on the coordinates that are not perfectly correlated */
+Bool EllipticalDistribution::reducePerfectlyCorrelatedCoordinates(const Interval & interval,
+    Indices & keptIndices,
+    Interval & standardizedInterval) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (dimension < 2) return false;
+  if (interval.getDimension() != dimension)
+    throw InvalidArgumentException(HERE) << "Error: the given interval must have dimension=" << dimension << ", here dimension=" << interval.getDimension();
+  // A zero-variance coordinate is a Dirac factor: it has no correlation with
+  // the other coordinates and the reduction, which divides by the scale, cannot
+  // represent it. Both callers check the constraint it carries and marginalize
+  // the satisfied ones out before calling this helper, so leave the event
+  // untouched as soon as one is present
+  for (UnsignedInteger k = 0; k < dimension; ++k)
+    if (sigma_[k] <= 0.0) return false;
+  // Group the coordinates: the first member of a group is its representative
+  // and a member is related to the representative by a correlation of +1 or -1
+  Collection<Indices> groups;
+  for (UnsignedInteger k = 0; k < dimension; ++k)
+  {
+    Bool attached = false;
+    for (UnsignedInteger g = 0; g < groups.getSize() && !attached; ++g)
+    {
+      const UnsignedInteger representative = groups[g][0];
+      // The candidate is consistent with the group if its correlation with
+      // every member is the same sign times the correlation of the member
+      // with the representative. The equality must be exact: a correlation of
+      // 1 - epsilon describes two distinct coordinates, not two copies of the
+      // same one.
+      for (UnsignedInteger side = 0; side < 2 && !attached; ++side)
+      {
+        const Scalar sign = (side == 0 ? 1.0 : -1.0);
+        Bool consistent = true;
+        for (UnsignedInteger m = 0; m < groups[g].getSize() && consistent; ++m)
+          consistent = (R_(k, groups[g][m]) == sign * R_(groups[g][m], representative));
+        if (consistent)
+        {
+          groups[g].add(k);
+          attached = true;
+        }
+      }
+    }
+    if (!attached)
+    {
+      Indices group(1, k);
+      groups.add(group);
+    }
+  }
+  // Nothing to do if every coordinate is alone in its group
+  Bool hasReduction = false;
+  for (UnsignedInteger g = 0; g < groups.getSize() && !hasReduction; ++g)
+    hasReduction = groups[g].getSize() > 1;
+  if (!hasReduction) return false;
+  // Merge the bounds of the members of each group on its representative
+  const UnsignedInteger reducedDimension = groups.getSize();
+  const Interval::BoolCollection finiteLower(interval.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpper(interval.getFiniteUpperBound());
+  const Point lowerBound(interval.getLowerBound());
+  const Point upperBound(interval.getUpperBound());
+  keptIndices = Indices(reducedDimension);
+  // Write the representatives before the bound loop: an overflowing bound
+  // returns an empty event, and the caller still reads the complete list of the
+  // coordinates on which the reduced interval is expressed
+  for (UnsignedInteger g = 0; g < reducedDimension; ++g)
+    keptIndices[g] = groups[g][0];
+  Point reducedLower(reducedDimension);
+  Point reducedUpper(reducedDimension);
+  Interval::BoolCollection reducedFiniteLower(reducedDimension);
+  Interval::BoolCollection reducedFiniteUpper(reducedDimension);
+  for (UnsignedInteger g = 0; g < reducedDimension; ++g)
+  {
+    const Indices & group(groups[g]);
+    const UnsignedInteger representative = group[0];
+    if (group.getSize() == 1)
+    {
+      reducedLower[g] = finiteLower[representative] ? (lowerBound[representative] - mean_[representative]) / sigma_[representative] : -SpecFunc::MaxScalar;
+      reducedUpper[g] = finiteUpper[representative] ? (upperBound[representative] - mean_[representative]) / sigma_[representative] : SpecFunc::MaxScalar;
+      reducedFiniteLower[g] = finiteLower[representative];
+      reducedFiniteUpper[g] = finiteUpper[representative];
+      if (isOverflowedConstraintEmpty(reducedLower[g], reducedFiniteLower[g],
+                                      reducedUpper[g], reducedFiniteUpper[g]))
+      {
+        standardizedInterval = Interval(Point(reducedDimension, SpecFunc::MaxScalar),
+                                        Point(reducedDimension, -SpecFunc::MaxScalar));
+        return true;
+      }
+      continue;
+    }
+    // Every member m writes Z_m = sign * Z_representative, so its constraint
+    // lower_m <= Z_m <= upper_m becomes a constraint on Z_representative
+    Scalar lower = -SpecFunc::MaxScalar;
+    Scalar upper = SpecFunc::MaxScalar;
+    Bool hasFiniteLower = false;
+    Bool hasFiniteUpper = false;
+    for (UnsignedInteger m = 0; m < group.getSize(); ++m)
+    {
+      const UnsignedInteger index = group[m];
+      const Scalar sign = R_(index, representative);
+      const Scalar memberLower = finiteLower[index] ? (lowerBound[index] - mean_[index]) / sigma_[index] : -SpecFunc::MaxScalar;
+      const Scalar memberUpper = finiteUpper[index] ? (upperBound[index] - mean_[index]) / sigma_[index] : SpecFunc::MaxScalar;
+      const Scalar standardizedLower = (sign > 0.0 ? memberLower : -memberUpper);
+      const Scalar standardizedUpper = (sign > 0.0 ? memberUpper : -memberLower);
+      const Bool memberFiniteLower = (sign > 0.0 ? finiteLower[index] : finiteUpper[index]);
+      const Bool memberFiniteUpper = (sign > 0.0 ? finiteUpper[index] : finiteLower[index]);
+      if (memberFiniteLower && (!hasFiniteLower || standardizedLower > lower))
+      {
+        lower = standardizedLower;
+        hasFiniteLower = true;
+      }
+      if (memberFiniteUpper && (!hasFiniteUpper || standardizedUpper < upper))
+      {
+        upper = standardizedUpper;
+        hasFiniteUpper = true;
+      }
+    }
+    reducedFiniteLower[g] = hasFiniteLower;
+    reducedFiniteUpper[g] = hasFiniteUpper;
+    reducedLower[g] = hasFiniteLower ? lower : -SpecFunc::MaxScalar;
+    reducedUpper[g] = hasFiniteUpper ? upper : SpecFunc::MaxScalar;
+    // A finite bound which overflows to the wrong infinity empties the event:
+    // the interval built below would turn it into an unbounded side and return
+    // the probability of the remaining coordinates instead of zero
+    if (isOverflowedConstraintEmpty(reducedLower[g], reducedFiniteLower[g],
+                                    reducedUpper[g], reducedFiniteUpper[g]))
+    {
+      standardizedInterval = Interval(Point(reducedDimension, SpecFunc::MaxScalar),
+                                      Point(reducedDimension, -SpecFunc::MaxScalar));
+      return true;
+    }
+  }
+  standardizedInterval = Interval(reducedLower, reducedUpper, reducedFiniteLower, reducedFiniteUpper);
+  return true;
+}
+
 /* String converter */
 String EllipticalDistribution::__repr__() const
 {

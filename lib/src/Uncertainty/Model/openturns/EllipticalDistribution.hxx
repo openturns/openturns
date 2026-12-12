@@ -130,6 +130,24 @@ protected:
   /** Denormalize the given point x_i = mu_i + sigma_i * x_i */
   Point denormalize(const Point & u) const;
 
+  /** Rewrite the box of an event on the coordinates that are not perfectly
+      correlated. Two coordinates whose correlation is exactly +1 or -1 are
+      equal or opposite in the standardized space, so their constraints merge
+      into a single constraint on one of them. This is an identity, not an
+      approximation. Return false when there is no such pair. The returned
+      interval is expressed in the standardized coordinates of the
+      representative and not in the raw coordinates of the distribution: the
+      map back to the raw scale, mean + sigma * standardized, rounds away a
+      bound which lies less than one unit in the last place of a large mean
+      from it, so the callers evaluate the interval on the standardized
+      marginal, whose correlation matrix is getMarginalCorrelation(). */
+  Bool reducePerfectlyCorrelatedCoordinates(const Interval & interval,
+      Indices & keptIndices,
+      Interval & standardizedInterval) const;
+
+  /** Correlation matrix of the given coordinates, in the given order */
+  CorrelationMatrix getMarginalCorrelation(const Indices & indices) const;
+
 public:
   /** Cholesky factor of the correlation matrix accessor */
   TriangularMatrix getCholesky() const;

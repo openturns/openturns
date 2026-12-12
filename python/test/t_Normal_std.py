@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -378,3 +380,444 @@ with ott.assert_raises(Exception):
     )
 with ott.assert_raises(Exception):
     ot.Normal(1).setParametersCollection(ot.PointCollection(2, ot.Point(2)))
+
+# ---------------------------------------------------------------------
+# CDF and rectangular probability in dimension 4 with an ill-conditioned
+# correlation matrix (#3475). The matrix is the one of the issue:
+# R[1, 0] = 1 - eps, R[2, 0] = R[2, 1] = 0.5, R[3, 2] = 0.3, so
+# conditioning on (X2, X3) leaves the bivariate normal law of (X0, X1)
+# with an explicit conditional mean and correlation. The reference values
+# below are that two-dimensional integral, evaluated with
+# scipy.integrate.quad at 1e-14 and cross-checked against
+# scipy.stats.multivariate_normal at 1e-11.
+
+
+def issue_correlation(eps):
+    R = ot.CorrelationMatrix(4)
+    R[1, 0] = 1.0 - eps
+    R[2, 0] = 0.5
+    R[2, 1] = 0.5
+    R[3, 2] = 0.3
+    return R
+
+
+issue_point = [-0.3, -0.3, -0.2, -0.1]
+issue_box = ot.Interval([-1.0, -1.2, -0.5, -0.6], [0.5, 0.3, 0.8, 0.4])
+
+# exactly singular matrix: coordinates 0 and 1 are equal almost surely, the
+# exact reduction gives the reference to rounding, whereas the tensor rule
+# returned 1.5e4 for the CDF and 0 for the rectangular probability
+singular = ot.Normal([0.0] * 4, [1.0] * 4, issue_correlation(0.0))
+ott.assert_almost_equal(
+    singular.computeCDF(issue_point), 0.12956245353117987, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    singular.computeProbability(issue_box), 0.092480852980374312, 1e-12, 0.0
+)
+
+# perfectly negatively correlated coordinates: Z0 = -Z1 almost surely, so the
+# event merges into -x1 <= Z0 <= x0. References from the same reduction with
+# (Z0, Z2) correlation 0.5, computed with mpmath at 30 digits
+R = ot.CorrelationMatrix(3)
+R[1, 0] = -1.0
+R[2, 0] = 0.5
+R[2, 1] = -0.5
+negative = ot.Normal([0.0] * 3, [1.0] * 3, R)
+ott.assert_almost_equal(
+    negative.computeCDF([0.3, 0.4, 0.1]), 0.15212296859916553, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    negative.computeProbability(
+        ot.Interval([0.0, -1.0, -0.5], [0.6, 0.5, 0.2])
+    ),
+    0.066782374687013573,
+    1e-12,
+    0.0,
+)
+
+# well-conditioned one-factor matrix: the smallest eigenvalue is 0.43, above
+# Normal-QuadratureMinimumEigenvalue, so the tensor rule is used. It integrates
+# the box restricted to six marginal standard deviations, so the rectangular
+# probability, which lies inside that support, is exact to rounding, whereas
+# the one-sided CDF pays the 6e-9 tail truncation. References from the
+# one-factor reduction, validated against mpmath at 30 digits
+factor = [0.8, 0.7, 0.6, 0.5]
+R = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        R[i, j] = factor[i] * factor[j]
+well = ot.Normal([0.0] * 4, [1.0] * 4, R)
+well_point = [-0.5, -0.3, 0.1, 0.2]
+ott.assert_almost_equal(
+    well.computeCDF(well_point), 0.13177338275514802, 1e-7, 0.0
+)
+ott.assert_almost_equal(
+    well.computeProbability(issue_box), 0.066263487055298262, 1e-11, 0.0
+)
+
+# eps = 1e-6: the smallest eigenvalue is 1e-6, below the threshold, so the
+# estimator is used and agrees to 1.2e-5, whereas the tensor rule returned 7.4.
+# The assertion keeps a 1e-3 margin: the estimator has no error bound and its
+# summation order depends on the thread count
+ill = ot.Normal([0.0] * 4, [1.0] * 4, issue_correlation(1e-6))
+ott.assert_almost_equal(
+    ill.computeCDF(issue_point), 0.12950318089728569, 1e-3, 0.0
+)
+
+# the threshold is a ResourceMap key: raising it above the smallest eigenvalue
+# of the same well-conditioned matrix routes the call to the estimator, which
+# stays within 1e-5 of the reference, asserted here with a 1e-3 margin
+previous = ot.ResourceMap.GetAsScalar("Normal-QuadratureMinimumEigenvalue")
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", 0.9)
+try:
+    ott.assert_almost_equal(
+        well.computeCDF(well_point), 0.13177338275514805, 1e-3, 0.0
+    )
+    # The estimator rejects an empty sample, the quadrature ignores the key: the
+    # error is what proves that raising the threshold left the quadrature, which
+    # the agreement of the value above cannot tell from a tighter one
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+    with ott.assert_raises(TypeError):
+        well.computeCDF(well_point)
+finally:
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", previous)
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# dimension 6 has its own threshold key: with the dimension 4-5 key raised and
+# the dimension 6 key at its default, the tensor rule must still be selected
+# for a smallest eigenvalue of 0.43. Reference from the one-factor reduction,
+# validated against mpmath at 30 digits. The rule is off by 4.6e-9, the tail
+# budget of its six standard deviation support, against 6.4e-6 for the
+# estimator on the same point
+factor = [0.8, 0.7, 0.6, 0.5, 0.4, 0.3]
+R = ot.CorrelationMatrix(6)
+for i in range(6):
+    for j in range(i):
+        R[i, j] = factor[i] * factor[j]
+well6 = ot.Normal([0.0] * 6, [1.0] * 6, R)
+previous4 = ot.ResourceMap.GetAsScalar("Normal-QuadratureMinimumEigenvalue")
+previous6 = ot.ResourceMap.GetAsScalar("Normal-QuadratureMinimumEigenvalueDimension6")
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", 0.9)
+try:
+    ott.assert_almost_equal(
+        well6.computeCDF([-0.5, -0.3, 0.1, 0.2, -0.2, 0.4]),
+        0.067146328930118085,
+        1e-7,
+        0.0,
+    )
+    # raising the dimension 6 key above the smallest eigenvalue selects the
+    # estimator instead, without touching the dimension 4-5 key
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalueDimension6", 0.9)
+    ott.assert_almost_equal(
+        well6.computeCDF([-0.5, -0.3, 0.1, 0.2, -0.2, 0.4]),
+        0.067146328930118085,
+        1e-3,
+        0.0,
+    )
+    # and the empty sample error proves that the call really took the estimator
+    # route, which the loose agreement of the value alone does not settle
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+    with ott.assert_raises(TypeError):
+        well6.computeCDF([-0.5, -0.3, 0.1, 0.2, -0.2, 0.4])
+finally:
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", previous4)
+    ot.ResourceMap.SetAsScalar(
+        "Normal-QuadratureMinimumEigenvalueDimension6", previous6
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# A wide box of a well-conditioned dimension 6 standard Normal: over 15 standard
+# deviations the fifteen-point tensor rule cannot resolve the marginal densities
+# and returned 1.00198642 for the CDF and 1.00280166 for the rectangular
+# probability, which must not exceed one. The box is wider than
+# Normal-QuadratureMaximumWidth, so the estimator is selected. The references
+# use the independence of the last four coordinates and a two-dimensional normal
+# probability, computed with scipy.stats.multivariate_normal
+R = ot.CorrelationMatrix(6)
+R[1, 0] = 0.01
+wide = ot.Normal([0.0] * 6, [1.0] * 6, R)
+wide_cdf = wide.computeCDF([7.0] * 6)
+wide_box = wide.computeProbability(ot.Interval([-7.0] * 6, [7.0] * 6))
+assert wide_cdf <= 1.0
+assert wide_box <= 1.0
+ott.assert_almost_equal(wide_cdf, 0.99999999999232081, 1e-7, 0.0)
+ott.assert_almost_equal(wide_box, 0.99999999998464162, 1e-7, 0.0)
+
+# A large mean and an extreme scale are pathological for the raw quadrature: for
+# a mean of 1e16, the 31 nodes of a two-unit interval round to eight distinct
+# values only (the probability was 0.805656 instead of 0.830901), and for a
+# standard deviation of 1e100 the raw weights overflow while the density
+# normalization underflows (the probability was nan). The integration is now
+# performed in the standardized coordinates of the standard representative
+# N(0, R), where both the box and the integrand are bounded. The references use
+# the block structure of the correlation matrix: the probability factorizes into
+# a bivariate rectangular probability with rho = 0.2 and the square of a marginal
+# one, integrated in one dimension with mpmath at 30 digits
+Rho20 = ot.CorrelationMatrix(4)
+Rho20[1, 0] = 0.2
+shift = 1e16
+shifted = ot.Normal([shift] * 4, [1.0] * 4, Rho20)
+ott.assert_almost_equal(
+    shifted.computeProbability(ot.Interval([shift - 2.0] * 4, [shift + 2.0] * 4)),
+    0.83090107926361408589,
+    1e-12,
+    0.0,
+)
+# the CDF is a one-sided box, so it pays the 6e-9 tail truncation of the
+# six standard deviation support, where the standardized probability above
+# lies inside it
+ott.assert_almost_equal(
+    shifted.computeCDF([shift + 2.0] * 4), 0.91287196111317384922, 1e-7, 0.0
+)
+scaled = ot.Normal([0.0] * 4, [1e100] * 4, Rho20)
+scaled_box = scaled.computeProbability(ot.Interval([-1e100] * 4, [1e100] * 4))
+assert scaled_box == scaled_box
+ott.assert_almost_equal(scaled_box, 0.21942903198756493405, 1e-12, 0.0)
+ott.assert_almost_equal(
+    scaled.computeCDF([1e100] * 4), 0.51019675632959205619, 1e-7, 0.0
+)
+
+# A large location and an exactly singular pair: the merged bound was mapped
+# back to the raw scale, where the offset -0.5 of the second coordinate rounds
+# away (1e16 - 0.5 is 1e16 in double precision), so the CDF returned 0.5
+# instead of the probability of the merged bound. The reduced event is now
+# evaluated on the standardized marginal, which keeps the bound. References:
+# the marginal normal CDF at -0.5, and the difference of its values at 0.75 and
+# 0.25, computed with mpmath at 40 digits
+perfect = ot.CorrelationMatrix(2)
+perfect[1, 0] = 1.0
+shiftedPerfect = ot.Normal([1e16, 0.0], [1.0, 1.0], perfect)
+ott.assert_almost_equal(
+    shiftedPerfect.computeCDF([1e16, -0.5]), 0.30853753872598689636, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    shiftedPerfect.computeProbability(
+        ot.Interval([1e16 - 2.0, 0.25], [1e16 + 2.0, 0.75])
+    ),
+    0.17466632194020807643,
+    1e-12,
+    0.0,
+)
+
+# A box that lies entirely beyond the six standard deviations where the
+# quadrature truncates its integration domain: the restriction is empty, so the
+# rule returned zero instead of the tail probability. Such an event is left to
+# the estimator. The references use the independence of the last two coordinates
+# and a bivariate normal probability with rho = 0.2, integrated with mpmath at
+# 40 digits
+tail = ot.Normal([0.0] * 4, [1.0] * 4, Rho20)
+ott.assert_almost_equal(
+    tail.computeCDF([-6.1, 0.0, 0.0, 0.0]), 1.192070255519072e-10, 1e-6, 0.0
+)
+ott.assert_almost_equal(
+    tail.computeProbability(
+        ot.Interval([-6.2, -1.0, -1.0, -1.0], [-6.1, 1.0, 1.0, 1.0])
+    ),
+    4.579392790957036e-11,
+    1e-6,
+    0.0,
+)
+
+# A box which straddles the six standard deviations: its restriction is not
+# empty, but the discarded slab carries a mass comparable to the event itself.
+# The rule returned 1.19e-11 against 1.4346773580372109e-10, so the event is
+# left to the estimator. The same holds for the CDF of a point just inside the
+# support, whose mass is dominated by the tail beyond minus six: its clipped
+# value is 1.39e-11 against 2.3480326801116701e-10. References from the
+# independence of the last two coordinates and the two dimensional normal
+# probability with rho = 0.2, integrated with mpmath at 40 digits
+ott.assert_almost_equal(
+    tail.computeProbability(
+        ot.Interval([-6.2, -1.0, -1.0, -1.0], [-5.99, 1.0, 1.0, 1.0])
+    ),
+    1.4346773580372109e-10,
+    1e-6,
+    0.0,
+)
+ott.assert_almost_equal(
+    tail.computeCDF([-5.99, 0.0, 0.0, 0.0]), 2.3480326801116701e-10, 1e-6, 0.0
+)
+
+# the width threshold is a ResourceMap key: setting it to zero routes even a
+# narrow box to the estimator, which stays within 1e-3 of the reference, and the
+# empty sample error proves that the estimator is the route taken
+previous_width = ot.ResourceMap.GetAsScalar("Normal-QuadratureMaximumWidth")
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+ot.ResourceMap.SetAsScalar("Normal-QuadratureMaximumWidth", 0.0)
+try:
+    ott.assert_almost_equal(
+        well6.computeCDF([-0.5, -0.3, 0.1, 0.2, -0.2, 0.4]),
+        0.067146328930118085,
+        1e-3,
+        0.0,
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+    with ott.assert_raises(TypeError):
+        well6.computeCDF([-0.5, -0.3, 0.1, 0.2, -0.2, 0.4])
+finally:
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMaximumWidth", previous_width)
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# The two thresholds which select the tensor quadrature are ResourceMap values,
+# and SetAsScalar accepts a NaN. A comparison with a NaN is false, so a NaN
+# threshold accepted every matrix, or every box, in a guard written with the
+# non-affirmative form. Both comparisons are now written so that a NaN rejects
+# the quadrature, which the empty sample of the estimator identifies: it is an
+# error, whereas the quadrature ignores the key.
+previous_eigenvalue = ot.ResourceMap.GetAsScalar("Normal-QuadratureMinimumEigenvalue")
+previous_width = ot.ResourceMap.GetAsScalar("Normal-QuadratureMaximumWidth")
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+try:
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", float("nan"))
+    with ott.assert_raises(TypeError):
+        well.computeCDF(well_point)
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", previous_eigenvalue)
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMaximumWidth", float("nan"))
+    with ott.assert_raises(TypeError):
+        well.computeCDF(well_point)
+finally:
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", previous_eigenvalue)
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMaximumWidth", previous_width)
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# The number of nodes of the rule is the power of its marginal count: a
+# Normal-SmallDimension raised to 17 selected the rule and converted 15^17 to an
+# UnsignedInteger, which overflows the type. The node budget keeps the rule off
+# whatever the dimension limit, and the estimator, whose empty sample is an
+# error, answers instead
+previous_dimension = ot.ResourceMap.GetAsUnsignedInteger("Normal-SmallDimension")
+previous_budget = ot.ResourceMap.GetAsUnsignedInteger(
+    "Normal-QuadratureMaximumNodeNumber"
+)
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+try:
+    R = ot.CorrelationMatrix(17)
+    R[1, 0] = 0.2
+    high = ot.Normal([0.0] * 17, [1.0] * 17, R)
+    ot.ResourceMap.SetAsUnsignedInteger("Normal-SmallDimension", 17)
+    with ott.assert_raises(TypeError):
+        high.computeCDF([0.0] * 17)
+    # the budget is the ResourceMap key it claims to be: below the node count of
+    # the dimension 4 rule, which is 31^4, the rule is not selected either
+    ot.ResourceMap.SetAsUnsignedInteger("Normal-SmallDimension", previous_dimension)
+    ot.ResourceMap.SetAsUnsignedInteger("Normal-QuadratureMaximumNodeNumber", 1000)
+    with ott.assert_raises(TypeError):
+        well.computeCDF(well_point)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("Normal-SmallDimension", previous_dimension)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Normal-QuadratureMaximumNodeNumber", previous_budget
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# The tensor rule evaluates the density through the Cholesky factor of the
+# correlation matrix, which exists only when that matrix is positive definite.
+# The resource threshold is a tuning value which a user can lower below zero,
+# where it no longer rejects a positive semi-definite matrix: the rule then
+# reached the factorization and threw. Positive definiteness is now required
+# independently of the threshold. The matrix below has eigenvalues
+# [0, 1, 1, 1, 2], no exactly correlated pair, and describes
+# (Z1, Z2, Z3, Z4, (Z1 + Z2 + Z3 + Z4) / 2).
+previous_eigenvalue = ot.ResourceMap.GetAsScalar("Normal-QuadratureMinimumEigenvalue")
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+try:
+    R = ot.CorrelationMatrix(5)
+    for i in range(4):
+        R[i, 4] = 0.5
+    semidefinite = ot.Normal([0.0] * 5, [1.0] * 5, R)
+    semidefinite_box = ot.Interval([-2.0] * 5, [2.0] * 5)
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", -1.0)
+    probability = semidefinite.computeProbability(semidefinite_box)
+    assert 0.0 <= probability <= 1.0
+    # independent reference: four standard normal coordinates, the fifth being
+    # half their sum, with a fixed seed. numpy is not available on every build
+    # platform, so the sample is scanned in plain Python.
+    ot.RandomGenerator.SetSeed(1234)
+    sample = ot.Normal(4).getSample(100000)
+    inside = sum(
+        1
+        for row in sample
+        if max(abs(value) for value in row) <= 2.0 and abs(sum(row)) <= 4.0
+    )
+    ott.assert_almost_equal(probability, inside / 100000.0, 5e-3, 0.0)
+    # the estimator is the route: its empty sample is an error, whereas the rule
+    # ignores that key
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+    with ott.assert_raises(TypeError):
+        semidefinite.computeProbability(semidefinite_box)
+finally:
+    ot.ResourceMap.SetAsScalar(
+        "Normal-QuadratureMinimumEigenvalue", previous_eigenvalue
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# A deterministic rule is not a bound: at the limit of the width threshold the
+# six-dimensional rule returned 1.0000136, which is not a probability. A value
+# outside [0, 1] is now rejected and left to the estimator.
+R = ot.CorrelationMatrix(6)
+for i in range(6):
+    for j in range(i):
+        R[i, j] = 0.69
+wide = ot.Normal([0.0] * 6, [1.0] * 6, R)
+wide_box = ot.Interval([-4.5] * 6, [4.5] * 6)
+probability = wide.computeProbability(wide_box)
+assert 0.0 <= probability <= 1.0
+assert probability > 0.9999
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+try:
+    with ott.assert_raises(TypeError):
+        wide.computeProbability(wide_box)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# Same defect in the CDF: with a width threshold of 12 the six-dimensional rule
+# returned 1.00028 for the CDF at seven standard deviations
+previous_width = ot.ResourceMap.GetAsScalar("Normal-QuadratureMaximumWidth")
+try:
+    R = ot.CorrelationMatrix(6)
+    R[1, 0] = 0.01
+    nearly = ot.Normal([0.0] * 6, [1.0] * 6, R)
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMaximumWidth", 12.0)
+    cdf = nearly.computeCDF([7.0] * 6)
+    assert 0.0 <= cdf <= 1.0
+    assert cdf > 0.9999
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+    with ott.assert_raises(TypeError):
+        nearly.computeCDF([7.0] * 6)
+finally:
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMaximumWidth", previous_width)
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# An intersection cannot carry more than any of its members: the rule returned
+# 0.999996415 for this six-dimensional equicorrelated box, whose marginal events
+# carry 0.999995902, and that value was accepted. A rule answer above the
+# smallest marginal probability of the box is now left to the estimator. The
+# reference comes from the one-factor representation
+# Z_i = sqrt(r) F + sqrt(1 - r) E_i, integrated over F by the trapezoid rule on
+# a range of eight standard deviations
+R = ot.CorrelationMatrix(6)
+for i in range(6):
+    for j in range(i):
+        R[i, j] = 0.69
+correlated = ot.Normal([0.0] * 6, [1.0] * 6, R)
+bound_box = ot.Interval([-4.46] * 6, [4.46] * 6)
+marginal = ot.Normal().computeCDF(4.46)
+probability = correlated.computeProbability(bound_box)
+assert probability <= marginal
+root = math.sqrt(0.69)
+residual = math.sqrt(1.0 - 0.69)
+step = 0.004
+reference = 0.0
+for k in range(4001):
+    factor = -8.0 + k * step
+    shifted_probability = ot.Normal().computeCDF(
+        (4.46 - root * factor) / residual
+    ) - ot.Normal().computeCDF((-4.46 - root * factor) / residual)
+    density = math.exp(-0.5 * factor * factor) / math.sqrt(2.0 * math.pi)
+    reference += density * shifted_probability ** 6
+reference *= step
+ott.assert_almost_equal(probability, reference, 1e-4, 0.0)

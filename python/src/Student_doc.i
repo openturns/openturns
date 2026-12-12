@@ -149,6 +149,11 @@ Notes
 The algorithm depends on the dimension:
 
 - dim 1: direct evaluation via the regularized incomplete beta function;
+- any dim, coordinates with a correlation of exactly :math:`\pm 1`: these
+  coordinates are merged and the event is evaluated on the marginal
+  distribution. This is an identity: the reduction removes the perfectly
+  correlated coordinates exactly, and the probability of the reduced marginal is
+  then computed with the algorithm of its own dimension;
 - dim 2: specialized 2D routine (:meth:`~openturns.DistFunc.pStudent2D`);
 - dim 3: specialized 3D routine (:meth:`~openturns.DistFunc.pStudent3D`);
 - dim >= 4: rectangular probability with the algorithm selected by
@@ -180,6 +185,11 @@ Notes
 The algorithm depends on the dimension:
 
 - dim 1: generic 1D algorithm;
+- any dim, coordinates with a correlation of exactly :math:`\pm 1`: these
+  coordinates are merged and the event is evaluated on the marginal
+  distribution. This is an identity: the reduction removes the perfectly
+  correlated coordinates exactly, and the probability of the reduced marginal is
+  then computed with the algorithm of its own dimension;
 - dim 2: specialized 2D routine (:meth:`~openturns.DistFunc.pStudent2D`);
 - dim 3: specialized 3D routine (:meth:`~openturns.DistFunc.pStudent3D`);
 - dim >= 4: rectangular probability with the algorithm selected by
