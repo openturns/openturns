@@ -80,7 +80,7 @@ survival=0.857403
 Inverse survival=class=Point name=Unnamed dimension=1 values=[0.354217]
 Survival(inverse survival)=0.95
 pdf gradient     =class=Point name=Unnamed dimension=3 values=[-0.116989,-0.0454479,0.0844441]
-pdf gradient (FD)=class=Point name=Unnamed dimension=3 values=[-0.116989,-0.0454479,0.0844441]
+pdf gradient (FD)=class=Point name=Unnamed dimension=3 values=[-0.116989,-0.0454479,0.084445]
 cdf gradient     =class=Point name=Unnamed dimension=3 values=[-0.18516,0.12344,-0.0617202]
 cdf gradient (FD)=class=Point name=Unnamed dimension=3 values=[-0.18516,0.12344,-0.0617202]
 quantile=class=Point name=Unnamed dimension=1 values=[6.45529]
