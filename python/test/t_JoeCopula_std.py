@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math as m
 import openturns as ot
 import openturns.testing as ott
 
@@ -88,3 +89,19 @@ validation = ott.DistributionValidation(copula)
 validation.skipMoments()  # slow
 validation.skipCorrelation()  # slow
 validation.run()
+
+# Null-probability conditioning u=0: limit is v**(1+A'(0)), not 0
+# Joe(theta=2, symmetric psi): A'(0)=-psi2, limit sqrt(0.5)
+ott.assert_almost_equal(
+    ot.JoeCopula(2.0).computeConditionalCDF(0.5, [0.0]), 0.5**0.5, 1e-6, 0.0
+)
+
+# NaN propagates instead of collapsing to 0
+assert m.isnan(ot.JoeCopula(2.0).computePDF([float("nan"), 0.5]))
+assert m.isnan(ot.JoeCopula(2.0).computeCDF([float("nan"), 0.5]))
+
+# Infinite theta is rejected with a clean error, not a parser leak
+with ott.assert_raises(TypeError):
+    ot.JoeCopula(float("inf"))
+with ott.assert_raises(TypeError):
+    ot.JoeCopula(2.0).setTheta(float("inf"))

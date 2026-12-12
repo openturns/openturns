@@ -170,10 +170,11 @@ Point ClaytonCopula::computeDDF(const Point & point) const
     std::swap(u, v);
     exchanged = true;
   }
-  // W case (Frechet lower bound)
+  // W case (Frechet lower bound): singular on u+v=1, detected with a
+  // tolerance as 1.0-v is rarely exactly representable (eg u=0.3, v=0.7)
   if (theta_ == -1.0)
   {
-    if (u == 1.0 - v) return Point(2, SpecFunc::LowestScalar);
+    if (std::abs(u + v - 1.0) <= 1.0e-12) return Point(2, SpecFunc::LowestScalar);
     return Point(2, 0.0);
   }
   Point ddf(2);
@@ -248,10 +249,11 @@ Scalar ClaytonCopula::computePDF(const Point & point) const
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0)) return 0.0;
   // We can impose u <= v as the copula is symmetric in (u, v)
   if (u > v) std::swap(u, v);
-  // W case (Frechet lower bound)
+  // W case (Frechet lower bound): singular on u+v=1, detected with a
+  // tolerance as 1.0-v is rarely exactly representable (eg u=0.3, v=0.7)
   if (theta_ == -1.0)
   {
-    if (u == 1.0 - v) return SpecFunc::Infinity;
+    if (std::abs(u + v - 1.0) <= 1.0e-12) return SpecFunc::Infinity;
     return 0.0;
   }
   // Independent case
@@ -293,10 +295,11 @@ Scalar ClaytonCopula::computeLogPDF(const Point & point) const
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0)) return SpecFunc::LowestScalar;
   // We can impose u <= v as the copula is symmetric in (u, v)
   if (u > v) std::swap(u, v);
-  // W case (Frechet lower bound)
+  // W case (Frechet lower bound): singular on u+v=1, detected with a
+  // tolerance as 1.0-v is rarely exactly representable (eg u=0.3, v=0.7)
   if (theta_ == -1.0)
   {
-    if (u == 1.0 - v) return SpecFunc::Infinity;
+    if (std::abs(u + v - 1.0) <= 1.0e-12) return SpecFunc::Infinity;
     return SpecFunc::LowestScalar;
   }
   // Independent case
@@ -469,10 +472,13 @@ Scalar ClaytonCopula::computeConditionalCDF(const Scalar xj, const Point & xcond
   // Special case for no conditioning
   if ((conditioningDimension == 0) || (hasIndependentCopula())) return SpecFunc::Clip01(xj);
   const Scalar u = xcond[0];
-  if (!((u >= 0.0) && (u < 1.0))) return 0.0;
+  if (!((u >= 0.0) && (u <= 1.0))) return 0.0;
   const Scalar v = xj;
   if (!(v > 0.0)) return 0.0;
   if (!(v < 1.0)) return 1.0;
+  // Degenerate conditioning u=0: pow(0,-theta)=inf gives inf*0=nan below,
+  // while the limit is 1 for every v in ]0,1[
+  if (u == 0.0) return 1.0;
   // If we are in the support
   const Scalar factor = std::pow(u, -theta_) + std::pow(v, -theta_) - 1.0;
   if (!(factor > 0.0)) return 0.0;
@@ -575,7 +581,10 @@ Description ClaytonCopula::getParameterDescription() const
 /* Theta accessor */
 void ClaytonCopula::setTheta(const Scalar theta)
 {
-  if (theta < -1.0) throw InvalidArgumentException(HERE) << "Theta MUST be greater or equal to -1";
+  // Reject non-finite values: nan silently poisons PDFs, inf leaves a
+  // partially-supported M limit (CDF works, PDF/rho break); use large finite
+  if (!std::isfinite(theta)) throw InvalidArgumentException(HERE) << "Theta MUST be finite, got " << theta;
+  if (!(theta >= -1.0)) throw InvalidArgumentException(HERE) << "Theta MUST be greater or equal to -1";
   if (theta != theta_)
   {
     theta_ = theta;

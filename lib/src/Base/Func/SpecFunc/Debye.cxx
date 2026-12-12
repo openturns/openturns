@@ -59,7 +59,10 @@ double debyen(const double x, const int n)
      */
     static const int kLim[] = {0, 0, 0, 13, 10, 8, 7, 6, 5, 5, 4, 4, 4, 3} ;
 
-    const int kmax = (static_cast<int>(x) < static_cast<int>( sizeof(kLim) / sizeof(int))) ? kLim[static_cast<int>(x)] : 3 ;
+    /* Compare in double precision: casting a huge x to int is undefined
+     * behavior and indexes the table out of bounds (segfault).
+     */
+    const int kmax = (x < 14.0) ? kLim[static_cast<int>(x)] : 3 ;
     /* Abramowitz Stegun 27.1.2 */
     for(int k = 1; k <= kmax ; k++)
     {

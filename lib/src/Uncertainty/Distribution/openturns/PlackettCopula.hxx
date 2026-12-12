@@ -95,6 +95,9 @@ public:
   /** Tell if the distribution has independent copula */
   Bool hasIndependentCopula() const override;
 
+  /** Get the Kendall concordance (singular W/M limits, not the integrator) */
+  CorrelationMatrix getKendallTau() const override;
+
   /** Parameters value accessors */
   void setParameter(const Point & parameter) override;
   Point getParameter() const override;

@@ -118,8 +118,13 @@ Point Burr::computeDDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x <= 0.0) return Point(1, 0.0);
+  // Huge x: the density underflows to 0 and is flat to machine precision.
+  // The closed form below overflows (xC=pow(x,c)=inf) and evaluates
+  // inf*0/inf=nan, so return 0 early like the Frechet tiny-x case.
+  const Scalar pdf = computePDF(point);
+  if (pdf == 0.0) return Point(1, 0.0);
   const Scalar xC = std::pow(x, c_);
-  return Point(1, -(xC * (c_ * k_ + 1.0) + 1.0 - c_) * computePDF(x) / (x * (1.0 + xC)));
+  return Point(1, -(xC * (c_ * k_ + 1.0) + 1.0 - c_) * pdf / (x * (1.0 + xC)));
 }
 
 
@@ -139,6 +144,7 @@ Scalar Burr::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x < 0.0) return SpecFunc::LowestScalar;
+  if (std::isinf(x)) return SpecFunc::LowestScalar;
   const Scalar logX = std::log(x);
   const Scalar y = c_ * logX;
   // Stable evaluation of log1p(exp(y))

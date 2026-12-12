@@ -103,3 +103,11 @@ for mu, lambd in [(0.01, 100.0), (1.0, 1.0), (2.0, 0.5), (0.5, 50.0)]:
         c = distIN.computeCDF([x])
         assert 0.0 <= c <= 1.0 and m.isfinite(c)
 ott.assert_almost_equal(ot.InverseNormal(0.01, 100.0).computeCDF([1.0]), 1.0, 0.0, 0.0)
+
+# Extreme finite x underflows to 0: PDF/LogPDF must stay finite, not nan
+extremeIN = ot.InverseNormal(1.0, 1.0)
+for x in [1e308, 1e-300]:
+    assert m.isfinite(float(extremeIN.computePDF([x])))
+    ott.assert_almost_equal(float(extremeIN.computePDF([x])), 0.0)
+    assert not m.isnan(float(extremeIN.computeLogPDF([x])))
+ott.assert_almost_equal(float(extremeIN.computePDF([float("inf")])), 0.0)

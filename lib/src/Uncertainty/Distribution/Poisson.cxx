@@ -121,6 +121,8 @@ Scalar Poisson::computePDF(const Point & point) const
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
   const Scalar k = point[0];
+  if (std::isnan(k)) return k; // propagate nan
+  if (std::isinf(k)) return 0.0; // no atom at infinity
   if ((k < -supportEpsilon_) || (std::abs(k - round(k)) > supportEpsilon_)) return 0.0;
   return DistFunc::dPoisson(lambda_, static_cast<UnsignedInteger>(round(k)));
 }
@@ -131,6 +133,8 @@ Scalar Poisson::computeLogPDF(const Point & point) const
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
   const Scalar k = point[0];
+  if (std::isnan(k)) return k; // propagate nan
+  if (std::isinf(k)) return SpecFunc::LowestScalar; // no atom at infinity
   if ((k < -supportEpsilon_) || (std::abs(k - round(k)) > supportEpsilon_)) return SpecFunc::LowestScalar;
   return DistFunc::logdPoisson(lambda_, static_cast<UnsignedInteger>(round(k)));
 }
@@ -142,6 +146,8 @@ Scalar Poisson::computeCDF(const Point & point) const
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
   const Scalar k = point[0];
+  if (std::isnan(k)) return k; // propagate nan
+  if (std::isinf(k)) return (k > 0.0 ? 1.0 : 0.0); // all mass is finite
   if (k < 0.0) return 0.0;
   return DistFunc::pGamma(floor(k) + 1.0, lambda_, true);
 }
@@ -151,6 +157,8 @@ Scalar Poisson::computeComplementaryCDF(const Point & point) const
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
   const Scalar k = point[0];
+  if (std::isnan(k)) return k; // propagate nan
+  if (std::isinf(k)) return (k > 0.0 ? 0.0 : 1.0); // all mass is finite
   if (k < 0.0) return 1.0;
   return DistFunc::pGamma(floor(k) + 1.0, lambda_);
 }
@@ -277,10 +285,29 @@ void Poisson::setLambda(const Scalar lambda)
   if (!(lambda > 0.0)) throw InvalidArgumentException(HERE) << "Lambda must be positive, here lambda=" << lambda;
   if (lambda != lambda_)
   {
+    const Scalar oldLambda = lambda_;
     lambda_ = lambda;
     isAlreadyComputedMean_ = false;
     isAlreadyComputedCovariance_ = false;
-    computeRange();
+    try
+    {
+      computeRange();
+    }
+    catch (const std::exception & ex)
+    {
+      // Restore a consistent state (skipped for the placeholder value used
+      // under construction, whose object is discarded with the throw below),
+      // then report a clean error instead of leaking the raw boost failure
+      // (eg lambda=1e300 breaks the gamma series in the range computation)
+      if (oldLambda > 0.0)
+      {
+        lambda_ = oldLambda;
+        isAlreadyComputedMean_ = false;
+        isAlreadyComputedCovariance_ = false;
+        computeRange();
+      }
+      throw InvalidArgumentException(HERE) << "Lambda value " << lambda << " is too large to be supported (" << ex.what() << ")";
+    }
   }
 }
 

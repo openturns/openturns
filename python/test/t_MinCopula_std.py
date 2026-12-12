@@ -84,6 +84,12 @@ seqPDF = copula.computeSequentialConditionalPDF(point)
 for i in range(dim):
     assert copula.computeConditionalPDF(point[i], point[:i]) == seqPDF[i]
 
+# Comonotonic conditionals are degenerate at the conditioner
+ott.assert_almost_equal(ot.MinCopula(2).computeConditionalQuantile(0.5, [0.5]), 0.5)
+ott.assert_almost_equal(ot.MinCopula(2).computeConditionalCDF(0.25, [0.5]), 0.0)
+ott.assert_almost_equal(ot.MinCopula(2).computeConditionalCDF(0.5, [0.5]), 1.0)
+ott.assert_almost_equal(ot.MinCopula(2).computeConditionalCDF(0.75, [0.5]), 1.0)
+
 ot.Log.Show(ot.Log.TRACE)
 validation = ott.DistributionValidation(copula)
 # Skip conditional quantile checks: MinCopula is singular, its conditionals

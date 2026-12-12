@@ -62,6 +62,7 @@ description: 'OpenTURNS source and contribution conventions: Python code formatt
 - Avoid any SWIG warning as they will be turned into errors on the CI with `-DCMAKE_SWIG_FLAGS="-Werror"`
 - New classes land in the experimental module first: `%include` in `python/src/experimental_module.i`, docstring in `python/src/<Class>_doc.i`,
   manual entry as `experimental.<Class>`, Python access via `openturns.experimental`, ChangeLog entry tagged `(openturns.experimental)`.
+- Always prefer f-strings over old-style string formatting with `%`
 
 ## ChangeLog
 - ChangeLog contains one-liners, no free-prose.

@@ -480,6 +480,7 @@ Scalar MeixnerDistribution::computeLogPDF(const Point & point) const
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
   const Scalar z = (point[0] - gamma_) / beta_;
+  if (std::isinf(z)) return SpecFunc::LowestScalar;
   return logNormalizationFactor_ + alpha_ * z + 2.0 * SpecFunc::LogGamma(Complex(delta_, z)).real();
 }
 

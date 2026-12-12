@@ -37,6 +37,8 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    env:
+      OPENTURNS_NUM_THREADS: 2
     steps:
       - uses: actions/checkout@v7
         with:
@@ -71,7 +73,7 @@ jobs:
            -DUSE_MPFR=OFF -DUSE_MPC=OFF ^
            -DPython_FIND_STRATEGY=LOCATION -DPython_ROOT_DIR="C:/Users/runneradmin/miniconda3" || exit 1
           cmake --build . --target install --parallel 4 || exit 1
-          ctest --output-on-failure --timeout 100 -E cppcheck -j2 --repeat after-timeout:2 --schedule-random
+          ctest --output-on-failure --timeout 100 -E cppcheck -j2 --schedule-random
 
   aarch64:
     runs-on: ubuntu-24.04-arm

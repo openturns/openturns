@@ -117,3 +117,7 @@ validation.run()
 single = ot.Gumbel(1.0)
 assert single == ot.Gumbel(1.0, 0.0)
 ott.assert_almost_equal(single.getParameter(), [1.0, 0.0], 0.0, 0.0)
+
+# Far left tail is flat 0: logPDF must stay -inf, not nan
+ott.assert_almost_equal(float(ot.Gumbel(1.0, 0.0).computePDF([float("-inf")])), 0.0)
+ott.assert_almost_equal(float(ot.Gumbel(1.0, 0.0).computeLogPDF([float("-inf")])), float("-inf"))

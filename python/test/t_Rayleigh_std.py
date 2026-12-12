@@ -104,3 +104,8 @@ print("beta=", beta)
 ot.Log.Show(ot.Log.TRACE)
 validation = ott.DistributionValidation(distribution)
 validation.run()
+
+# Infinite tail is flat 0, not nan
+ott.assert_almost_equal(float(ot.Rayleigh(1.0).computePDF([float("inf")])), 0.0)
+ott.assert_almost_equal(float(ot.Rayleigh(1.0).computeLogPDF([float("inf")])), float("-inf"))
+ott.assert_almost_equal(ot.Rayleigh(1.0).computeDDF([float("inf")]), [0.0])

@@ -127,3 +127,50 @@ assert ot.PlackettCopula(1.0).hasIndependentCopula()
 
 # --- PlackettCopula: entropy at independence is zero ---
 ott.assert_almost_equal(ot.PlackettCopula(1.0).computeEntropy(), 0.0, 1e-12, 0.0)
+
+# Degenerate conditioning u=1: closed form is valid there, not 0
+# (roundtrip: quantile(CDF(0.5)) == 0.5, with CDF(0.5|1) == 1/3)
+ott.assert_almost_equal(
+    ot.PlackettCopula(2.0).computeConditionalCDF(0.5, [1.0]), 1.0 / 3.0, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.PlackettCopula(2.0).computeConditionalQuantile(1.0 / 3.0, [1.0]),
+    0.5,
+    1e-12,
+    0.0,
+)
+
+# nan theta is rejected, not silently accepted
+with ott.assert_raises(TypeError):
+    ot.PlackettCopula(float("nan"))
+with ott.assert_raises(TypeError):
+    ot.PlackettCopula(2.0).setTheta(float("nan"))
+
+# --- PlackettCopula singular limits: theta=0 is W, theta=inf is M ---
+# W limit: sampler/quantile on the anti-diagonal, singular PDF, -1 dependence
+ot.RandomGenerator.SetSeed(0)
+w0 = ot.PlackettCopula(0.0)
+r0 = w0.getRealization()
+ott.assert_almost_equal(r0[1], 1.0 - r0[0], 1e-12, 0.0)
+ott.assert_almost_equal(w0.computeQuantile(0.5), [0.75, 0.75], 1e-12, 0.0)
+assert math.isinf(w0.computePDF([0.5, 0.5]))
+ott.assert_almost_equal(w0.computePDF([0.5, 0.7]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(w0.computeCDF([0.5, 0.7]), 0.2, 1e-12, 0.0)
+ott.assert_almost_equal(w0.getKendallTau()[0, 1], -1.0, 0.0, 0.0)
+ott.assert_almost_equal(w0.getSpearmanCorrelation()[0, 1], -1.0, 1e-12, 0.0)
+ott.assert_almost_equal(
+    w0.computeConditionalCDF(0.5, ot.Point([0.5])), 1.0, 0.0, 0.0
+)
+ott.assert_almost_equal(
+    w0.computeConditionalQuantile(0.3, ot.Point([0.5])), 0.5, 0.0, 0.0
+)
+# M limit: sampler/quantile on the diagonal, singular PDF, +1 dependence
+winf = ot.PlackettCopula(float("inf"))
+ott.assert_almost_equal(winf.computeCDF([0.5, 0.7]), 0.5, 0.0, 0.0)
+assert math.isinf(winf.computePDF([0.5, 0.5]))
+ott.assert_almost_equal(winf.computePDF([0.5, 0.7]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(winf.getKendallTau()[0, 1], 1.0, 0.0, 0.0)
+ott.assert_almost_equal(winf.getSpearmanCorrelation()[0, 1], 1.0, 1e-9, 0.0)
+ott.assert_almost_equal(
+    winf.computeConditionalQuantile(0.3, ot.Point([0.5])), 0.5, 0.0, 0.0
+)

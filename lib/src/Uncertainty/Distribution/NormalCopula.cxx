@@ -19,6 +19,7 @@
  *
  */
 #include <cmath>
+#include <limits>
 #include "openturns/NormalCopula.hxx"
 #include "openturns/IdentityMatrix.hxx"
 #include "openturns/NatafEllipticalCopulaEvaluation.hxx"
@@ -221,6 +222,8 @@ Scalar NormalCopula::computeCDF(const Point & point) const
   Indices indices;
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
+    // NaN propagates instead of being swallowed (was 0.5 for [nan, 0.5])
+    if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
     // If outside of the support, in the lower part, return 0.0
     if (point[i] <= 0.0) return 0.0;
     // If the current component is in the interior of the support, its index

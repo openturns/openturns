@@ -23,6 +23,7 @@
 === Python module ===
 
 === Miscellaneous ===
+ * Added KPermutationsDistribution.getRealizationAsIndices
 
 
 

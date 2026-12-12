@@ -84,6 +84,14 @@ public:
   using DistributionImplementation::computeInverseSurvivalFunction;
   Point computeInverseSurvivalFunction(const Scalar prob) const override;
 
+  /** Compute the CDF of Xi | X1, ..., Xi-1 */
+  using DistributionImplementation::computeConditionalCDF;
+  Scalar computeConditionalCDF(const Scalar xj, const Point & xcond) const override;
+
+  /** Compute the quantile of Xi | X1, ..., Xi-1 */
+  using DistributionImplementation::computeConditionalQuantile;
+  Scalar computeConditionalQuantile(const Scalar p, const Point & xcond) const override;
+
   /** Compute the entropy of the distribution */
   Scalar computeEntropy() const override;
 

@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math as m
 import openturns as ot
 import openturns.testing as ott
 
@@ -76,3 +77,33 @@ dist = ot.Poisson(4.0)
 ott.assert_almost_equal(
     dist.getRoughness(), sum(p * p for p in dist.getProbabilities())
 )
+
+# Infinite tails carry no atom / all mass, not nan/garbage
+p1 = ot.Poisson(1.0)
+ott.assert_almost_equal(p1.computeCDF([float("inf")]), 1.0, 0.0, 0.0)
+ott.assert_almost_equal(p1.computeCDF([float("-inf")]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(p1.computePDF([float("inf")]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(p1.computePDF([float("-inf")]), 0.0, 0.0, 0.0)
+
+# Huge lambda either fails with a clean InvalidArgument (no raw boost leak)
+# or is accepted with a finite overflow-safe range; both satisfy the report.
+# Whether the gamma series converges is platform/boost dependent, so both
+# outcomes are accepted here.
+p10 = ot.Poisson(10.0)
+try:
+    pHuge = ot.Poisson(1e300)
+    huge_ok = True
+except TypeError:
+    huge_ok = False
+if huge_ok:
+    assert m.isfinite(pHuge.getRange().getLowerBound()[0])
+    assert m.isfinite(pHuge.getRange().getUpperBound()[0])
+    ott.assert_almost_equal(pHuge.computeCDF([float("inf")]), 1.0, 0.0, 0.0)
+try:
+    p10.setLambda(1e300)
+    huge_set_ok = True
+except TypeError:
+    huge_set_ok = False
+if not huge_set_ok:
+    # the live object keeps its previous value after a rejected setLambda
+    ott.assert_almost_equal(p10.getLambda(), 10.0, 0.0, 0.0)

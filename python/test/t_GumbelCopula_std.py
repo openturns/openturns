@@ -188,3 +188,40 @@ assert m.isfinite(ot.GumbelCopula(1.0).computePDFGradient([0.3, 0.4])[0])
 
 # --- GumbelCopula: entropy at independence is zero ---
 ott.assert_almost_equal(ot.GumbelCopula(1.0).computeEntropy(), 0.0, 1e-12, 0.0)
+
+# --- GumbelCopula: huge/infinite theta tends to comonotonicity ---
+ott.assert_almost_equal(
+    ot.GumbelCopula(1e10).computeCDF([0.5, 0.7]), 0.5, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.GumbelCopula(float("inf")).computeCDF([0.5, 0.7]), 0.5, 0.0, 0.0
+)
+ott.assert_almost_equal(
+    ot.GumbelCopula(float("inf")).computeCDF([0.9, 0.9]), 0.9, 0.0, 0.0
+)
+# Off-diagonal density vanishes, diagonal blows up (singular limit)
+ott.assert_almost_equal(ot.GumbelCopula(1e10).computePDF([0.5, 0.7]), 0.0, 0.0, 1e-300)
+assert m.isfinite(ot.GumbelCopula(1e10).computePDF([0.5, 0.5]))
+ott.assert_almost_equal(ot.GumbelCopula(float("inf")).computePDF([0.5, 0.7]), 0.0, 0.0, 0.0)
+assert m.isinf(ot.GumbelCopula(float("inf")).computePDF([0.5, 0.5]))
+# Conditional law degenerates at u
+ott.assert_almost_equal(
+    ot.GumbelCopula(1e10).computeConditionalCDF(0.7, [0.5]), 1.0, 1e-6, 0.0
+)
+ott.assert_almost_equal(
+    ot.GumbelCopula(1e10).computeConditionalCDF(0.3, [0.5]), 0.0, 1e-6, 0.0
+)
+ott.assert_almost_equal(
+    ot.GumbelCopula(1e10).computeConditionalQuantile(0.5, [0.5]), 0.5, 1e-6, 0.0
+)
+ott.assert_almost_equal(
+    ot.GumbelCopula(float("inf")).computeConditionalQuantile(0.5, [0.5]),
+    0.5,
+    0.0,
+    0.0,
+)
+
+# Numerical quadrature overshoot is clipped to [-1, 1]
+for theta in [1e10, float("inf")]:
+    rho = ot.GumbelCopula(theta).getSpearmanCorrelation()[0, 1]
+    assert rho <= 1.0 and rho >= -1.0, rho

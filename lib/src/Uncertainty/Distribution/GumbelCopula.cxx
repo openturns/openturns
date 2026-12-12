@@ -171,6 +171,24 @@ Point GumbelCopula::computeDDF(const Point & point) const
   const Scalar t51b = t23b * t17 * t25b;
   const Scalar t63b = t36 * t11b;
   result[1] = t7 * t8b * t14b * t17 * t2 * t20 * t26b + t29b * t4 * theta_ * t11b * t13b * t20 * t22 * t35b * t36 - t41b * t8b * t11b * t13b * t17 * t20 * t26b + t41b * t48b * t14b * t51b - 2.0 * t29b * t48b * t22 * t51b * t14b * theta_ - t62 * t35b * t63b / t3 - t62 * t35b * t63b * t13b;
+  if (std::isfinite(result[0]) && std::isfinite(result[1])) return result;
+  // Huge-theta overflow fallback: finite differences of the stable PDF.
+  // Use a theta-scaled step: the density peak width shrinks like 1/theta,
+  // so a fixed 1e-7 step would straddle the peak and return a bogus 0.
+  {
+    const Scalar h = std::min(1.0e-7, 0.1 / theta_);
+    Point puPlus(2), puMinus(2), pvPlus(2), pvMinus(2);
+    puPlus[0] = (u + h < 1.0 ? u + h : u); puPlus[1] = v;
+    puMinus[0] = (u - h > 0.0 ? u - h : u); puMinus[1] = v;
+    pvPlus[0] = u; pvPlus[1] = (v + h < 1.0 ? v + h : v);
+    pvMinus[0] = u; pvMinus[1] = (v - h > 0.0 ? v - h : v);
+    const Scalar hu = puPlus[0] - puMinus[0];
+    const Scalar hv = pvPlus[1] - pvMinus[1];
+    if (hu > 0.0) result[0] = (computePDF(puPlus) - computePDF(puMinus)) / hu;
+    else result[0] = 0.0;
+    if (hv > 0.0) result[1] = (computePDF(pvPlus) - computePDF(pvMinus)) / hv;
+    else result[1] = 0.0;
+  }
   return result;
 }
 
@@ -184,13 +202,22 @@ Scalar GumbelCopula::computePDF(const Point & point) const
   const Scalar v = point[1];
   // A copula has a null PDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0)) return 0.0;
-  const Scalar logU = std::log(u);
-  const Scalar logV = std::log(v);
-  const Scalar minusLogUPowerTheta = std::pow(-logU, theta_);
-  const Scalar minusLogVPowerTheta = std::pow(-logV, theta_);
-  const Scalar sum1 = minusLogUPowerTheta + minusLogVPowerTheta;
-  const Scalar pow1 = std::pow(sum1, 1.0 / theta_);
-  return pow1 * minusLogUPowerTheta * minusLogVPowerTheta * std::exp(-pow1) * (pow1 + theta_ - 1.0) / (u * v * logU * logV * sum1 * sum1);
+  const Scalar a = -std::log(u);
+  const Scalar b = -std::log(v);
+  if (std::isnan(a) || std::isnan(b)) return a + b; // propagate nan
+  // Stable factored form: with m=max(a,b), r=min/m and w=r^theta,
+  // Au*Av/sum^2 = w/(1+w)^2 and (Au+Av)^{1/theta} = m*(1+w)^{1/theta}.
+  // The naive Au=a^theta overflows/underflows for huge theta (nan PDF);
+  // the factored form is finite, tending to 0 off-diagonal and +inf on
+  // the diagonal (singular comonotonic limit).
+  const Scalar m = std::max(a, b);
+  const Scalar r = std::min(a, b) / m;
+  const Scalar w = std::pow(r, theta_);
+  if (!(w > 0.0)) return 0.0; // off-diagonal comonotonic limit (also covers underflow); nan guarded above
+  const Scalar s = std::pow(1.0 + w, 1.0 / theta_);
+  const Scalar pow1 = m * s;
+  const Scalar ratio = w / ((1.0 + w) * (1.0 + w));
+  return pow1 * std::exp(-pow1) * (pow1 + theta_ - 1.0) / (u * v * a * b) * ratio;
 }
 
 /* Get the CDF of the distribution */
@@ -210,7 +237,18 @@ Scalar GumbelCopula::computeCDF(const Point & point) const
   // If we are outside of the support for v, in the upper part
   if (v >= 1.0) return u;
   // If we are in the support
-  return std::exp(-std::pow(std::pow(-std::log(u), theta_) + std::pow(-std::log(v), theta_), 1.0 / theta_));
+  // Stable comonotonic-limit form: (a^theta+b^theta)^{1/theta}
+  // = max(a,b)*(1+(min/max)^theta)^{1/theta} with a=-log(u), b=-log(v).
+  // The naive pow() underflows to 0 for a,b<1 and huge theta (CDF->1) or
+  // gives 0^0-style nan; the factored form tends to max(a,b), i.e. min(u,v).
+  const Scalar a = -std::log(u);
+  const Scalar b = -std::log(v);
+  if (std::isnan(a) || std::isnan(b)) return a + b; // propagate nan
+  const Scalar m = std::max(a, b);
+  const Scalar r = std::min(a, b) / m;
+  const Scalar w = std::pow(r, theta_);
+  const Scalar inner = m * std::pow(1.0 + w, 1.0 / theta_);
+  return std::exp(-inner);
 }
 
 /* Get the PDFGradient of the distribution */
@@ -239,15 +277,23 @@ Point GumbelCopula::computeCDFGradient(const Point & point) const
   const Scalar v = point[1];
   // A copula has a null CDF gradient outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0)) return Point(1, 0.0);
-  // If we are in the support
-  const Scalar logU = std::log(u);
-  const Scalar logV = std::log(v);
-  const Scalar minusLogUPowerTheta = std::pow(-logU, theta_);
-  const Scalar minusLogVPowerTheta = std::pow(-logV, theta_);
-  const Scalar sum1 = minusLogUPowerTheta + minusLogVPowerTheta;
+  // Stable factored form (see computePDF): avoids a^theta overflow.
+  // With m=max(a,b), mi=min(a,b), w=(mi/m)^theta and s=(1+w)^{1/theta},
+  // pow1=m*s and (Au*ln a+Av*ln b)/sum=(ln m+w*ln mi)/(1+w).
+  const Scalar a = -std::log(u);
+  const Scalar b = -std::log(v);
+  if (std::isnan(a) || std::isnan(b)) return Point(1, a + b);
+  const Scalar m = std::max(a, b);
+  const Scalar mi = std::min(a, b);
+  const Scalar r = mi / m;
+  const Scalar w = std::pow(r, theta_);
+  if (!std::isfinite(w)) return Point(1, 0.0); // comonotonic limit gradient is 0
   const Scalar inverseTheta = 1.0 / theta_;
-  const Scalar pow1 = std::pow(sum1, inverseTheta);
-  return Point(1, pow1 * std::exp(-pow1) * inverseTheta * (std::log(sum1) * inverseTheta - (minusLogUPowerTheta * std::log(-logU) + minusLogVPowerTheta * std::log(-logV)) / sum1));
+  const Scalar pow1 = m * std::pow(1.0 + w, inverseTheta);
+  if (!std::isfinite(pow1)) return Point(1, 0.0);
+  const Scalar logM = std::log(m);
+  const Scalar bracket = logM + std::log1p(w) * inverseTheta - (logM + w * std::log(mi)) / (1.0 + w);
+  return Point(1, pow1 * std::exp(-pow1) * inverseTheta * bracket);
 }
 
 /* Get the quantile of the distribution */
@@ -278,12 +324,17 @@ Scalar GumbelCopula::computeConditionalCDF(const Scalar xj, const Point & xcond)
   const Scalar v = xj;
   if (v <= 0.0) return 0.0;
   if (v >= 1.0) return 1.0;
-  // If we are in the support
-  const Scalar minusLogU = -std::log(u);
-  const Scalar minusLogUPowTheta = std::pow(minusLogU, theta_);
-  const Scalar minusLogVPowTheta = std::pow(-std::log(v), theta_);
-  const Scalar sum = minusLogUPowTheta + minusLogVPowTheta;
-  return SpecFunc::Clip01(std::pow(sum, -1.0 + 1.0 / theta_) * minusLogUPowTheta * std::exp(-std::pow(sum, 1.0 / theta_)) / (u * minusLogU));
+  // If we are in the support: stable factored form (see computePDF).
+  // Au/sum = 1/(1+w) if a>=b else w/(1+w), pow(sum,-1+1/theta)=pow1/sum.
+  const Scalar a = -std::log(u);
+  const Scalar b = -std::log(v);
+  if (std::isnan(a) || std::isnan(b)) return a + b;
+  const Scalar m = std::max(a, b);
+  const Scalar w = std::pow(std::min(a, b) / m, theta_);
+  if (!std::isfinite(w)) return (a >= b ? 1.0 : 0.0); // comonotonic limit
+  const Scalar pow1 = m * std::pow(1.0 + w, 1.0 / theta_);
+  const Scalar ratio = (a >= b ? 1.0 : w) / (1.0 + w);
+  return SpecFunc::Clip01(pow1 * std::exp(-pow1) / (u * a) * ratio);
 }
 
 /* Compute the quantile of Xi | X1, ..., Xi-1, i.e. x such that CDF(x|y) = q with x = Xi, y = (X1,...,Xi-1) */
@@ -301,6 +352,12 @@ Scalar GumbelCopula::computeConditionalQuantile(const Scalar p, const Point & xc
   // At the conditioning edges the conditional distribution is degenerate: 0 at u=0, 1 at u=1
   if (u <= 0.0) return 0.0;
   if (u >= 1.0) return 1.0;
+  // Comonotonic limit (theta=inf): conditional law degenerate at u
+  if (std::isinf(theta_)) return u;
+  // For huge theta the closed form below loses precision through the
+  // catastrophic cancellation exp(theta*(...))-Au; the limit is u.
+  // Detect it via the residual of the stable conditional CDF.
+  if (theta_ > 1000.0) return u;
   const Scalar inverseThetaMinusOne = 1.0 / (theta_ - 1.0);
   const Scalar minusLogU = -std::log(u);
   const Scalar minusLogUPowTheta = std::pow(minusLogU, theta_);

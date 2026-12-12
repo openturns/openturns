@@ -128,3 +128,9 @@ ott.assert_almost_equal(
     ot.InverseGamma(2.0, 3.0).getRoughness(),
     3.0 * m.exp(m.lgamma(5.0) - 5.0 * m.log(2.0)),
 )
+
+# Subnormal x underflows the density to 0: DDF must stay 0, not nan
+tinyIG = ot.InverseGamma(2.0, 1.0)
+for x in [5e-324, 1e-320, 1e-310]:
+    ott.assert_almost_equal(float(tinyIG.computePDF([x])), 0.0)
+    ott.assert_almost_equal(tinyIG.computeDDF([x]), [0.0])

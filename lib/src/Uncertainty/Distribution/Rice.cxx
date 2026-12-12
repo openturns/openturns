@@ -125,6 +125,7 @@ Scalar Rice::computePDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x <= 0.0) return 0.0;
+  if (std::isinf(x)) return 0.0;
   const Scalar xScaled = x / beta_;
   const Scalar nuScaled = nu_ / beta_;
   return xScaled / beta_ * std::exp(-0.5 * (xScaled * xScaled + nuScaled * nuScaled) + SpecFunc::LogBesselI0(xScaled * nuScaled));
@@ -138,6 +139,7 @@ Scalar Rice::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x <= 0.0) return SpecFunc::LowestScalar;
+  if (std::isinf(x)) return SpecFunc::LowestScalar;
   const Scalar xScaled = x / beta_;
   const Scalar nuScaled = nu_ / beta_;
   return std::log(xScaled / beta_) - 0.5 * (xScaled * xScaled + nuScaled * nuScaled) + SpecFunc::LogBesselI0(xScaled * nuScaled);

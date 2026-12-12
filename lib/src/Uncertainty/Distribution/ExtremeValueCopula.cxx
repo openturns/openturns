@@ -19,6 +19,7 @@
  *
  */
 #include <cmath>
+#include <limits>
 #include "openturns/ExtremeValueCopula.hxx"
 #include "openturns/RandomGenerator.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
@@ -119,6 +120,7 @@ Scalar ExtremeValueCopula::computePDF(const Point & point) const
 
   const Scalar u = point[0];
   const Scalar v = point[1];
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
   // A copula has a null PDF outside of ]0, 1[^2
   if (!((u > 0.0) && (u < 1.0) && (v > 0.0) && (v < 1.0)))
   {
@@ -145,6 +147,7 @@ Scalar ExtremeValueCopula::computeLogPDF(const Point & point) const
 
   const Scalar u = point[0];
   const Scalar v = point[1];
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
   // A copula has a null PDF outside of ]0, 1[^2
   if (!((u > 0.0) && (u < 1.0) && (v > 0.0) && (v < 1.0)))
   {
@@ -173,6 +176,7 @@ Scalar ExtremeValueCopula::computeCDF(const Point & point) const
 
   const Scalar u = point[0];
   const Scalar v = point[1];
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
   // If we are outside of the support, in the lower parts
   if (!((u > 0.0) && (v > 0.0)))
   {
@@ -202,6 +206,21 @@ Scalar ExtremeValueCopula::computeCDF(const Point & point) const
 }
 
 // Conditional CDF for CDF inversion
+// One-sided Richardson-extrapolated Pickands slope at a boundary t0.
+// The truncation error order is 1/2 for the usual singular power-law
+// Pickands shapes, hence the weights 10/9 and -1/9 for a step ratio of 100.
+static Scalar pickandsBoundarySlope(const Function & pickandFunction, const Scalar t0, const Scalar direction)
+{
+  const Scalar h = 1.0e-8;
+  const Scalar A0 = pickandFunction(Point(1, t0))[0];
+  const Scalar A1 = pickandFunction(Point(1, t0 + direction * h))[0];
+  const Scalar A2 = pickandFunction(Point(1, t0 + direction * 0.01 * h))[0];
+  if (!(std::isfinite(A0) && std::isfinite(A1) && std::isfinite(A2))) return std::numeric_limits<Scalar>::quiet_NaN();
+  const Scalar D1 = (A1 - A0) / (direction * h);
+  const Scalar D2 = (A2 - A0) / (direction * 0.01 * h);
+  return (10.0 * D2 - D1) / 9.0;
+}
+
 class ConditionalCDF: public FunctionImplementation
 {
 public:
@@ -221,10 +240,30 @@ public:
 
   Point operator() (const Point & point) const override
   {
-    if (!((u_ > 0.0) && (u_ < 1.0))) return Point(1, 0.0);
     const Scalar v = point[0];
+    if (std::isnan(v) || std::isnan(u_)) return Point(1, std::numeric_limits<Scalar>::quiet_NaN());
     if (!(v > 0.0)) return Point(1, 0.0);
     if (!(v < 1.0)) return Point(1, 1.0);
+    if (u_ == 0.0)
+    {
+      // Null-probability conditioning: the closed form below degenerates into
+      // 0/0. The limit as u->0+ is v^(1+A'(0)) with A'(0) the right slope of
+      // the Pickands dependence function at 0 (Richardson-extrapolated, error
+      // order 1/2 for the usual singular power-law Pickands shapes; the
+      // symbolic gradient at exactly 0 gives 0*inf=nan for those shapes).
+      const Scalar dA0 = pickandsBoundarySlope(pickandFunction_, 0.0, 1.0);
+      if (!std::isfinite(dA0)) return Point(1, 1.0);
+      return Point(1, SpecFunc::Clip01(std::pow(v, 1.0 + dA0)));
+    }
+    if (u_ == 1.0)
+    {
+      // Symmetric case u->1-: the conditional law concentrates at 1 and the
+      // closed form degenerates as well; the limit is (1-A'(1))*v capped at 1.
+      const Scalar dA1 = pickandsBoundarySlope(pickandFunction_, 1.0, -1.0);
+      if (!std::isfinite(dA1)) return Point(1, 0.0);
+      return Point(1, SpecFunc::Clip01((1.0 - dA1) * v));
+    }
+    if (!((u_ > 0.0) && (u_ < 1.0))) return Point(1, 0.0);
     const Scalar logV = std::log(v);
     const Scalar logUV = std::log(u_ * v);
     const Point ratio(1, logV / logUV);
@@ -294,7 +333,27 @@ Scalar ExtremeValueCopula::computeConditionalQuantile(const Scalar p, const Poin
   // Initialize the conditional quantile with the quantile of the i-th marginal distribution
   // Special case when no conditioning or independent copula
   if ((conditioningDimension == 0) || hasIndependentCopula()) return p;
-  if (xcond[0] <= 0.0) return p;
+  const Scalar u = xcond[0];
+  if (std::isnan(u)) return std::numeric_limits<Scalar>::quiet_NaN();
+  if (u == 0.0)
+  {
+    // Inverse of the u->0+ limit v^(1+A'(0)): degenerate at 0 when A'(0)=-1.
+    const Scalar dA0 = pickandsBoundarySlope(pickandFunction_, 0.0, 1.0);
+    if (!std::isfinite(dA0)) return 0.0;
+    const Scalar exponent = 1.0 + dA0;
+    if (!(exponent > 0.0)) return 0.0;
+    return SpecFunc::Clip01(std::pow(p, 1.0 / exponent));
+  }
+  if (u == 1.0)
+  {
+    // Inverse of the u->1- limit (1-A'(1))*v capped at 1.
+    const Scalar dA1 = pickandsBoundarySlope(pickandFunction_, 1.0, -1.0);
+    if (!std::isfinite(dA1)) return 1.0;
+    const Scalar slope = 1.0 - dA1;
+    if (!(slope > 0.0)) return 1.0;
+    return SpecFunc::Clip01(p / slope);
+  }
+  if (u <= 0.0) return p;
   const Scalar res = Brent(SpecFunc::ScalarEpsilon, SpecFunc::ScalarEpsilon, SpecFunc::ScalarEpsilon, 53).solve(ConditionalCDF(pickandFunction_, xcond[0]), p, SpecFunc::ScalarEpsilon, 1.0 - SpecFunc::ScalarEpsilon);
   return res;
 }

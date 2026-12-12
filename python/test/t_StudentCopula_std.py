@@ -94,3 +94,20 @@ with ott.assert_raises(TypeError):
     copula.setParameter([1.0, 2.0, 3.0])
 with ott.assert_raises(TypeError):
     copula.setR(ot.CorrelationMatrix(2))
+
+# nu=inf is the Normal limit, not nan
+R = ot.CorrelationMatrix(2)
+ott.assert_almost_equal(
+    float(ot.StudentCopula(float("inf"), R).computePDF([0.5, 0.5])),
+    float(ot.NormalCopula(R).computePDF([0.5, 0.5])),
+    1e-12,
+    0.0,
+)
+
+# Boundary quantiles hit the range bounds exactly, not ~1e-14
+ott.assert_almost_equal(
+    ot.StudentCopula(3.0, R).computeQuantile(0.0), [0.0, 0.0], 0.0, 0.0
+)
+ott.assert_almost_equal(
+    ot.StudentCopula(3.0, R).computeQuantile(1.0), [1.0, 1.0], 0.0, 0.0
+)

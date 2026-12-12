@@ -160,3 +160,6 @@ for native in ([0.0, 1.0, 0.0], [-1.0, 0.5, -0.5], [-1.0, 0.246, -2.0]):
         ).evaluate(),
         native,
     )
+
+# Infinite tail DDF is flat 0, not nan
+ott.assert_almost_equal(ot.LogNormal().computeDDF([float("inf")]), [0.0])

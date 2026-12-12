@@ -140,7 +140,9 @@ Point ChiSquare::computeDDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x <= 0.0) return Point(1, 0.0);
-  return Point(1, ((0.5 * nu_ - 1.0) / x - 0.5) * computePDF(point));
+  const Scalar pdf = computePDF(point);
+  if (pdf == 0.0) return Point(1, 0.0);
+  return Point(1, ((0.5 * nu_ - 1.0) / x - 0.5) * pdf);
 }
 
 
@@ -160,6 +162,7 @@ Scalar ChiSquare::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x < 0.0) return SpecFunc::LowestScalar;
+  if (std::isinf(x)) return SpecFunc::LowestScalar;
   // At x == 0, 0 * log(0) is NaN while the continuous extension is 0 for nu_ == 2
   return normalizationFactor_ + ((nu_ == 2.0) ? 0.0 : (0.5 * nu_ - 1.0) * std::log(x)) - 0.5 * x;
 }

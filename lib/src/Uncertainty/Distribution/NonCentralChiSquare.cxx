@@ -93,7 +93,14 @@ Scalar NonCentralChiSquare::computePDF(const Point & point) const
 {
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
-  return DistFunc::dNonCentralChiSquare(nu_, lambda_, point[0], pdfEpsilon_, maximumIteration_);
+  const Scalar x = point[0];
+  // Upper tail is 0; NaN input stays NaN like the central ChiSquare.
+  if (std::isnan(x)) return std::numeric_limits<Scalar>::quiet_NaN();
+  if (!std::isfinite(x)) return 0.0;
+  const Scalar pdf = DistFunc::dNonCentralChiSquare(nu_, lambda_, x, pdfEpsilon_, maximumIteration_);
+  // Huge finite x: guard a far-tail overflow to nan, the density is 0 there.
+  if (!(pdf >= 0.0)) return 0.0;
+  return pdf;
 }
 
 /* Get the CDF of the distribution */

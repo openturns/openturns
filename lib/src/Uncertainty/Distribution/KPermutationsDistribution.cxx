@@ -123,10 +123,10 @@ void KPermutationsDistribution::computeRange()
   setRange(Interval(lowerBound, upperBound, finiteLowerBound, finiteUpperBound));
 }
 
-/* Get one realization of the distribution */
-Point KPermutationsDistribution::getRealization() const
+/* Get one realization of the distribution as indices */
+Indices KPermutationsDistribution::getRealizationAsIndices() const
 {
-  Point realization(k_);
+  Indices realization(k_);
   Indices buffer(n_);
   buffer.fill();
   for (UnsignedInteger i = 0; i < k_; ++i)
@@ -135,6 +135,15 @@ Point KPermutationsDistribution::getRealization() const
     realization[i] = buffer[index];
     buffer[index] = buffer[i];
   }
+  return realization;
+}
+
+/* Get one realization of the distribution */
+Point KPermutationsDistribution::getRealization() const
+{
+  const Indices realizationAsIndices(getRealizationAsIndices());
+  Point realization(k_);
+  std::copy(realizationAsIndices.begin(), realizationAsIndices.end(), realization.begin());
   return realization;
 }
 

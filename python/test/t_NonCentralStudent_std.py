@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math
 import openturns as ot
 import openturns.testing as ott
 
@@ -111,3 +112,10 @@ with ott.assert_raises(Exception):
 d.setNu(3.5)
 with ott.assert_raises(Exception):
     d.getKurtosis()
+
+# Huge finite x underflows to 0: PDF must stay 0, not nan
+hugeNCT = ot.NonCentralStudent(5.0, 1.0)
+for x in [1e308, -1e308]:
+    assert math.isfinite(float(hugeNCT.computePDF([x])))
+    ott.assert_almost_equal(float(hugeNCT.computePDF([x])), 0.0)
+    assert math.isinf(float(hugeNCT.computeLogPDF([x])))

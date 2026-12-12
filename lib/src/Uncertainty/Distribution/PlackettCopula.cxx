@@ -101,8 +101,14 @@ Point PlackettCopula::getRealization() const
   // We use the general algorithm based on conditional CDF inversion
   const Scalar u = RandomGenerator::Generate();
   realization[0] = u;
-  // If this is the Min copula
+  // W limit (countermonotonic): V = 1-U a.s.
   if (theta_ == 0.0)
+  {
+    realization[1] = 1.0 - u;
+    return realization;
+  }
+  // M limit (comonotonic): V = U a.s.
+  if (std::isinf(theta_))
   {
     realization[1] = u;
     return realization;
@@ -135,6 +141,19 @@ Scalar PlackettCopula::computePDF(const Point & point) const
   // A copula has a null PDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
   {
+    return 0.0;
+  }
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
+  // W limit (theta=0): singular on u+v=1 (tolerance as in ClaytonCopula)
+  if (theta_ == 0.0)
+  {
+    if (std::abs(u + v - 1.0) <= 1.0e-12) return SpecFunc::Infinity;
+    return 0.0;
+  }
+  // M limit (theta=inf): singular on u=v
+  if (std::isinf(theta_))
+  {
+    if (std::abs(u - v) <= 1.0e-12 * std::max(1.0, std::max(u, v))) return SpecFunc::Infinity;
     return 0.0;
   }
   // Independent or nearly independent case
@@ -173,6 +192,9 @@ Scalar PlackettCopula::computeCDF(const Point & point) const
   {
     return u;
   }
+  if (std::isnan(u) || std::isnan(v)) return u + v; // propagate nan
+  // M limit (theta=inf): comonotonic min(u,v)
+  if (std::isinf(theta_)) return std::min(u, v);
   // If we are in the support
   // Independent or nearly independent case
   if (std::abs(thetaMinus1_) < std::sqrt(SpecFunc::Precision))
@@ -186,6 +208,9 @@ Point PlackettCopula::computePDFGradient(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
+
+  // Singular W/M limits: no finite parameter gradient
+  if (theta_ == 0.0 || std::isinf(theta_)) return {0.0};
 
   const Scalar u = point[0];
   const Scalar v = point[1];
@@ -203,6 +228,9 @@ Point PlackettCopula::computeCDFGradient(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
+
+  // Singular W/M limits: no finite parameter gradient
+  if (theta_ == 0.0 || std::isinf(theta_)) return {0.0};
 
   const Scalar u = point[0];
   const Scalar v = point[1];
@@ -230,8 +258,11 @@ Point PlackettCopula::computeQuantile(const Scalar prob,
     const Scalar sqrtQ = std::sqrt(q);
     return Point(2, sqrtQ * (1.0 + thetaMinus1_ * (-0.5 + sqrtQ - 0.5 * q)));
   }
-  // Min copula case
+  // W limit (theta=0): diagonal section max(2t-1,0)=q gives t=(1+q)/2
   if (theta_ == 0.0)
+    return Point(2, 0.5 * (1.0 + q));
+  // M limit (theta=inf): diagonal section min(t,t)=t=q
+  if (std::isinf(theta_))
     return Point(2, q);
   // General case
   return Point(2, (thetaMinus1_ * q + std::sqrt(q * (theta_ - q * thetaMinus1_))) / theta_);
@@ -245,6 +276,23 @@ Scalar PlackettCopula::computeConditionalCDF(const Scalar xj, const Point & xcon
   // Special case for no conditioning or independent copula
   if ((conditioningDimension == 0) || (hasIndependentCopula())) return xj;
   const Scalar u = xcond[0];
+  if (std::isnan(u) || std::isnan(xj)) return u + xj; // propagate nan
+  // W limit (theta=0): V=1-U a.s., degenerate at 1-u
+  if (theta_ == 0.0)
+  {
+    if (!(xj > 0.0)) return 0.0;
+    if (!(xj < 1.0)) return 1.0;
+    if (!(u > 0.0) || !(u < 1.0)) return xj;
+    return (xj >= 1.0 - u ? 1.0 : 0.0);
+  }
+  // M limit (theta=inf): V=U a.s., degenerate at u
+  if (std::isinf(theta_))
+  {
+    if (!(xj > 0.0)) return 0.0;
+    if (!(xj < 1.0)) return 1.0;
+    if (!(u > 0.0) || !(u < 1.0)) return xj;
+    return (xj >= u ? 1.0 : 0.0);
+  }
   const Scalar v = xj;
   return SpecFunc::Clip01(0.5 * (1.0 + (2.0 * v + thetaMinus1_ * (v - u) - 1.0) / std::sqrt(1.0 + std::pow(thetaMinus1_ * (u - v), 2.0) + thetaMinus1_ * (2.0 * v + u * (2.0 - 4.0 * v)))));
 }
@@ -260,7 +308,19 @@ Scalar PlackettCopula::computeConditionalQuantile(const Scalar p, const Point & 
   // Special case when no contitioning or independent copula
   if ((conditioningDimension == 0) || hasIndependentCopula()) return p;
   const Scalar u = xcond[0];
-  if (!((u >= 0.0) && (u < 1.0))) return 0.0;
+  if (std::isnan(u) || std::isnan(p)) return u + p; // propagate nan
+  // W limit (theta=0): degenerate at 1-u; M limit (theta=inf): at u
+  if (theta_ == 0.0)
+  {
+    if (!((u >= 0.0) && (u <= 1.0))) return 0.0;
+    return 1.0 - u;
+  }
+  if (std::isinf(theta_))
+  {
+    if (!((u >= 0.0) && (u <= 1.0))) return 0.0;
+    return u;
+  }
+  if (!((u >= 0.0) && (u <= 1.0))) return 0.0;
   const Scalar a = thetaMinus1_;
   const Scalar t1 = a * a;
   const Scalar t2 = p * p;
@@ -319,6 +379,8 @@ void PlackettCopula::computeCovariance() const
   covariance_(1, 1) = 1.0 / 12.0;
   if (theta_ == 0.0)
     covariance_(1, 0) = -1.0 / 12.0;
+  else if (std::isinf(theta_))
+    covariance_(1, 0) = 1.0 / 12.0;
   else if (std::abs(thetaMinus1_) < 1.0e-7)
     covariance_(1, 0) = thetaMinus1_ * (1.0 - 0.5 * thetaMinus1_) / 3.0;
   else
@@ -332,10 +394,30 @@ Bool PlackettCopula::hasIndependentCopula() const
   return (theta_ == 1.0);
 }
 
+/* Get the Kendall concordance: singular limits, generic integrator otherwise */
+CorrelationMatrix PlackettCopula::getKendallTau() const
+{
+  // W limit (theta=0) and M limit (theta=inf): the generic integrator
+  // throws on the singular density
+  if (theta_ == 0.0)
+  {
+    CorrelationMatrix tau(2);
+    tau(1, 0) = -1.0;
+    return tau;
+  }
+  if (std::isinf(theta_))
+  {
+    CorrelationMatrix tau(2);
+    tau(1, 0) = 1.0;
+    return tau;
+  }
+  return DistributionImplementation::getKendallTau();
+}
+
 /* Theta accessor */
 void PlackettCopula::setTheta(const Scalar theta)
 {
-  if (theta < 0.0) throw InvalidArgumentException(HERE) << "Error: expected theta>=0, got theta=" << theta;
+  if (!(theta >= 0.0)) throw InvalidArgumentException(HERE) << "Error: expected theta>=0, got theta=" << theta;
   if (theta != theta_)
   {
     theta_ = theta;

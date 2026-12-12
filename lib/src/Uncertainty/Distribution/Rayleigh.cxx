@@ -118,6 +118,7 @@ Point Rayleigh::computeDDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x <= 0.0) return Point(1, 0.0);
+  if (std::isinf(x)) return Point(1, 0.0);
   const Scalar y = x / beta_;
   const Scalar beta2 = beta_ * beta_;
   return Point(1, -std::exp(-0.5 * y * y) * (x - beta_) * (x + beta_) / (beta2 * beta2));
@@ -131,6 +132,7 @@ Scalar Rayleigh::computePDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x <= 0.0) return 0.0;
+  if (std::isinf(x)) return 0.0;
   const Scalar y = x / (beta_ * beta_);
   return y * std::exp(-0.5 * x * y);
 }
@@ -141,6 +143,7 @@ Scalar Rayleigh::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x <= 0.0) return SpecFunc::LowestScalar;
+  if (std::isinf(x)) return SpecFunc::LowestScalar;
   const Scalar y = x / (beta_ * beta_);
   return std::log(y) - 0.5 * x * y;
 }

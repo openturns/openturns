@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math as m
 import openturns as ot
 import openturns.testing as ott
 
@@ -135,3 +136,28 @@ validation.run()
 
 # --- GalambosCopula has no independent case ---
 assert not ot.GalambosCopula(0.5).hasIndependentCopula()
+
+# Null-probability conditioning u=0: symmetric Pickands has A'(0)=-1,
+# limit is 1, not 0
+ott.assert_almost_equal(
+    ot.GalambosCopula(2.0).computeConditionalCDF(0.5, [0.0]), 1.0, 1e-6, 0.0
+)
+
+# --- GalambosCopula: huge theta tends to comonotonicity, not independence ---
+ott.assert_almost_equal(
+    ot.GalambosCopula(1e10).computeCDF([0.5, 0.7]), 0.5, 1e-9, 0.0
+)
+ott.assert_almost_equal(
+    ot.GalambosCopula(1e10).computeCDF([0.9, 0.9]), 0.9, 1e-9, 0.0
+)
+assert m.isfinite(ot.GalambosCopula(1e10).computePDF([0.5, 0.5]))
+ott.assert_almost_equal(ot.GalambosCopula(1e10).computePDF([0.5, 0.7]), 0.0, 0.0, 1e-300)
+
+# NaN propagates instead of being swallowed to 0
+assert m.isnan(ot.GalambosCopula(2.0).computeCDF([float("nan"), 0.5]))
+
+# Infinite theta is rejected with a clean error, not a parser leak
+with ott.assert_raises(TypeError):
+    ot.GalambosCopula(float("inf"))
+with ott.assert_raises(TypeError):
+    ot.GalambosCopula(2.0).setTheta(float("inf"))

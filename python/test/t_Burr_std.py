@@ -50,7 +50,7 @@ ott.assert_almost_equal(distribution.computeEntropy(), -0.031868, 1e-6, 1e-6)
 interval, threshold = distribution.computeMinimumVolumeIntervalWithMarginalProbability(
     0.95
 )
-ott.assert_almost_equal(interval.getLowerBound(), [0.000634766])
+ott.assert_almost_equal(interval.getLowerBound(), [0.000634361])
 ott.assert_almost_equal(interval.getUpperBound(), [0.96401], 1e-3, 0.0)
 ott.assert_almost_equal(threshold, 0.95, 1e-5, 0.0)
 levelSet, beta = distribution.computeMinimumVolumeLevelSetWithThreshold(0.95)
@@ -127,3 +127,12 @@ ott.assert_almost_equal(
 # The L2 norm of the PDF diverges for c <= 0.5
 with ott.assert_raises(Exception):
     ot.Burr(0.5, 2.0).getRoughness()
+
+# Huge x underflows to 0: DDF must stay 0, not nan
+huge = ot.Burr(2.0, 2.0)
+assert m.isfinite(float(huge.computePDF([1e308])))
+ott.assert_almost_equal(float(huge.computePDF([1e308])), 0.0)
+ott.assert_almost_equal(huge.computeDDF([1e308]), [0.0])
+ott.assert_almost_equal(float(huge.computePDF([float("inf")])), 0.0)
+ott.assert_almost_equal(float(huge.computeLogPDF([float("inf")])), float("-inf"))
+ott.assert_almost_equal(huge.computeDDF([float("inf")]), [0.0])

@@ -141,3 +141,31 @@ assert frankNeg.getCovariance()[0, 1] < 0.0
 meanMC = sampleMC.computeMean()
 covMC = (sampleMC - meanMC).computeCovariance()[0, 1]
 ott.assert_almost_equal(frankNeg.getCovariance()[0, 1], covMC, 1e-2, 1e-3)
+
+# Large |theta|: CDF/PDF must stay finite, not inf/nan (comonotonic limits)
+for theta, expected in [(700.0, 0.5), (1e10, 0.5)]:
+    hugePos = ot.FrankCopula(theta)
+    ott.assert_almost_equal(float(hugePos.computeCDF([0.5, 0.5])), expected, 1e-2, 0.0)
+    ott.assert_almost_equal(float(hugePos.computeCDF([0.5, 0.7])), 0.5, 1e-2, 0.0)
+    assert m.isfinite(float(hugePos.computePDF([0.5, 0.5])))
+for theta in [-700.0, -1e10]:
+    hugeNeg = ot.FrankCopula(theta)
+    ott.assert_almost_equal(float(hugeNeg.computeCDF([0.5, 0.7])), 0.2, 1e-2, 0.0)
+    assert m.isfinite(float(hugeNeg.computePDF([0.5, 0.5])))
+
+# Huge/infinite theta: tau/rho tend to +/-1 instead of segfaulting
+for theta, expected in [(1e10, 1.0), (-1e10, -1.0)]:
+    ott.assert_almost_equal(ot.FrankCopula(theta).getKendallTau()[0, 1], expected, 1e-6, 0.0)
+    ott.assert_almost_equal(
+        ot.FrankCopula(theta).getSpearmanCorrelation()[0, 1], expected, 1e-6, 0.0
+    )
+ott.assert_almost_equal(ot.FrankCopula(float("inf")).getKendallTau()[0, 1], 1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("-inf")).getKendallTau()[0, 1], -1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("inf")).getSpearmanCorrelation()[0, 1], 1.0)
+ott.assert_almost_equal(ot.FrankCopula(float("-inf")).getSpearmanCorrelation()[0, 1], -1.0)
+
+# nan theta is rejected, not silently accepted
+with ott.assert_raises(TypeError):
+    ot.FrankCopula(float("nan"))
+with ott.assert_raises(TypeError):
+    ot.FrankCopula(5.0).setTheta(float("nan"))

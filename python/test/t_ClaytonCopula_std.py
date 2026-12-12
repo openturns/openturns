@@ -179,3 +179,30 @@ for thetaClayton in [0.0, 2.0, 50.0, 200.0]:
         ott.assert_almost_equal(
             clayton.computeLogPDF(pt), m.log(clayton.computePDF(pt)), 1e-12, 0.0
         )
+
+# Degenerate conditioning: u=0 gives 1, u=1 computes v**(theta+1), never nan/0
+ott.assert_almost_equal(ot.ClaytonCopula(2.0).computeConditionalCDF(0.5, [0.0]), 1.0)
+ott.assert_almost_equal(
+    ot.ClaytonCopula(2.0).computeConditionalCDF(0.5, [1.0]), 0.125, 1e-12, 0.0
+)
+
+# Numerical quadrature overshoot is clipped to [-1, 1]
+rho = ot.ClaytonCopula(1e10).getSpearmanCorrelation()[0, 1]
+assert rho <= 1.0 and rho >= -1.0, rho
+ott.assert_almost_equal(rho, 1.0, 1e-4, 0.0)
+
+# nan theta is rejected, not silently accepted
+with ott.assert_raises(TypeError):
+    ot.ClaytonCopula(float("nan"))
+with ott.assert_raises(TypeError):
+    ot.ClaytonCopula(2.0).setTheta(float("nan"))
+# inf theta is rejected (partial M limit); use large finite instead
+with ott.assert_raises(TypeError):
+    ot.ClaytonCopula(float("inf"))
+with ott.assert_raises(TypeError):
+    ot.ClaytonCopula(2.0).setTheta(float("inf"))
+
+# W bound (theta=-1) singular on u+v=1 detected with FP tolerance
+assert m.isinf(ot.ClaytonCopula(-1.0).computePDF([0.5, 0.5]))
+assert m.isinf(ot.ClaytonCopula(-1.0).computePDF([0.3, 0.7]))
+assert m.isinf(ot.ClaytonCopula(-1.0).computeLogPDF([0.3, 0.7]))

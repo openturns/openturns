@@ -70,6 +70,18 @@ public:
   /** Tell if the distribution has independent copula */
   Bool hasIndependentCopula() const override;
 
+  /** Get the PDF of the distribution */
+  using ExtremeValueCopula::computePDF;
+  Scalar computePDF(const Point & point) const override;
+
+  /** Get the log-PDF of the distribution */
+  using ExtremeValueCopula::computeLogPDF;
+  Scalar computeLogPDF(const Point & point) const override;
+
+  /** Get the CDF of the distribution */
+  using ExtremeValueCopula::computeCDF;
+  Scalar computeCDF(const Point & point) const override;
+
   /** Method save() stores the object through the StorageManager */
   void save(Advocate & adv) const override;
 

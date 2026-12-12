@@ -138,6 +138,7 @@ Scalar Gumbel::computeLogPDF(const Point & point) const
 Scalar Gumbel::computeLogPDF(const Scalar u) const
 {
   const Scalar X = -(1.0 / beta_) * (u - gamma_);
+  if (X > SpecFunc::LogMaxScalar) return SpecFunc::LowestScalar;
   return std::log((1.0 / beta_)) + X - std::exp(X);
 }
 

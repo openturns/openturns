@@ -141,6 +141,7 @@ Scalar FisherSnedecor::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0];
   if (x < 0.0) return SpecFunc::LowestScalar;
+  if (std::isinf(x)) return SpecFunc::LowestScalar;
   // At x == 0, 0 * log(0) is NaN while the continuous extension is 0 for d1_ == 2
   return normalizationFactor_ + ((d1_ == 2.0) ? 0.0 : (0.5 * d1_ - 1.0) * std::log(x)) - 0.5 * (d1_ + d2_) * log1p(d1_ * x / d2_);
 }
