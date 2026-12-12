@@ -6,6 +6,8 @@
 
 ==== New classes ====
 
+ * MixtureFactory, MixtureFactoryResult (openturns.experimental)
+
 ==== API changes ====
 
  * HiGHS moved out of experimental
@@ -17,6 +19,8 @@
  * Deprecated OptimizationResult.drawErrorHistory/getAbsoluteErrorHistory/getRelativeErrorHistory/getResidualErrorHistory/getConstraintErrorHistory
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
  * Deprecated IteratedQuadrature for NestedQuadrature
+ * Added MaximumLikelihoodFactory::build(Sample, Point), MaximumLikelihoodFactory::buildParameter(Sample, Point) and MaximumLikelihoodFactory::buildParameter(Sample, Point, Interval) for weighted maximum likelihood, the last one on an explicit box
+ * Added a fallback to MaximumLikelihoodFactory when the optimization of the log likelihood yields an empty or fully penalized optimum, with a MultiStart of the configured solver over low discrepancy starting points in the optimization bounds when MaximumLikelihoodFactory::setUseMultiStart() is set, and with a derivative free Cobyla retry otherwise
 
 === Documentation ===
 

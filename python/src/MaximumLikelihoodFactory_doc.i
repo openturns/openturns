@@ -43,6 +43,8 @@ The following :class:`~openturns.ResourceMap` keys are used:
 - ``MaximumLikelihoodFactory-MaximumConstraintError`` (``Scalar``, default: ``1.0e-10``): constraint error of the optimization
 - ``MaximumLikelihoodFactory-MaximumObjectiveError`` (``Scalar``, default: ``1.0e-10``): objective error of the optimization
 - ``MaximumLikelihoodFactory-MaximumRelativeError`` (``Scalar``, default: ``1.0e-10``): relative error of the optimization
+- ``MaximumLikelihoodFactory-DefaultUseMultiStart`` (``Bool``, default: ``False``): whether a failed optimization of the log likelihood is retried with a MultiStart of the configured solver, over low discrepancy starting points sampled in the optimization bounds, instead of the derivative free Cobyla retry.
+- ``MaximumLikelihoodFactory-DefaultMultiStartNbPoints`` (``UnsignedInteger``, default: ``10``): number of starting points of the MultiStart fallback, the current parameter included.
 
 See also
 --------
@@ -71,7 +73,19 @@ with maximum likelihood estimation.
 Parameters
 ----------
 solver : :class:`~openturns.OptimizationAlgorithm`
-    The solver used for the optimization of the log-likelihood."
+    The solver used for the optimization of the log-likelihood.
+
+Notes
+-----
+A weighted estimation, and an unweighted one when the MultiStart fallback is
+enabled, rejects a fully penalized optimum and retries once with a rescue
+solver: a MultiStart of the configured solver when it is enabled and the box is
+closed, and Cobyla otherwise. The retry copies the call limit, the error
+tolerances and :meth:`~openturns.OptimizationAlgorithm.getMaximumTimeDuration`
+of the configured solver, and is skipped when the primary solver reports an
+interruption, so that a stop request is honoured. The duration bounds each
+attempt separately: the primary attempt and the rescue each get the full
+configured duration, not the remainder of a shared wall clock."
 
 // ---------------------------------------------------------------------
 
@@ -112,6 +126,129 @@ Parameters
 ----------
 inequalityConstraint : :class:`~openturns.Function`
     The inequality constraint used for the optimization of the log-likelihood."
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MaximumLikelihoodFactory::build
+R"RAW(Build the distribution.
+
+**Available usages**:
+
+    build()
+
+    build(*sample*)
+
+    build(*param*)
+
+    build(*sample*, *weights*)
+
+With no argument, returns the distribution built with the current parameters of
+the factory: this is the registration and persistence path, not an estimator.
+
+With a :class:`~openturns.Sample`, returns the maximum likelihood estimate of
+the parameters on the sample.
+
+With a :class:`~openturns.Point`, returns the distribution with the given
+parameters, the known parameters being restored first.
+
+With a :class:`~openturns.Sample` and a :class:`~openturns.Point` of weights,
+returns the weighted maximum likelihood estimate of the parameters: the
+objective is the weighted mean of the log PDF, with normalized weights, so it
+has the same scale as the unweighted one.
+
+Parameters
+----------
+sample : 2-d sequence of float
+    Data.
+param : sequence of float
+    The parameters of the distribution.
+weights : 1-d sequence of float
+    Weights of the observations of ``sample``, optional. They must be finite,
+    nonnegative, and have a strictly positive sum; they are normalized
+    internally, so a zero weight removes the observation from the objective.
+
+Returns
+-------
+dist : :class:`~openturns.Distribution`
+    The estimated distribution.
+
+Raises
+------
+TypeError :
+    If the sample dimension does not match the distribution dimension, if the
+    weights size does not match the sample size, if a weight is negative,
+    infinite or nan, if the total weight is null, or, in the unweighted case,
+    if the optimization did not yield a feasible point.
+RuntimeError :
+    If the weighted optimization did not yield a usable optimum, even with the
+    fallback.
+
+See also
+--------
+MaximumLikelihoodFactory.setUseMultiStart, MaximumLikelihoodFactory.setOptimizationBounds
+
+Notes
+-----
+The optimization of the log likelihood can yield an empty optimum or an
+inadmissible parameter, because the gradient of the objective is a zero matrix
+for an inadmissible parameter vector. The estimate is then retried in the
+weighted path, and in the unweighted path only when the MultiStart fallback is
+enabled with :meth:`setUseMultiStart`, with the configured solver wrapped in a
+MultiStart over low discrepancy starting points sampled in the optimization
+bounds when the flag is on and the bounds describe a closed box, and with a
+derivative free Cobyla from the current parameter otherwise.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MaximumLikelihoodFactory::setUseMultiStart
+"Accessor to the MultiStart fallback flag.
+
+Parameters
+----------
+useMultiStart : bool
+    Whether the fallback of a failed optimization of the log likelihood uses a
+    MultiStart of the configured solver, with low discrepancy starting points
+    sampled in the optimization bounds, instead of the derivative free Cobyla
+    retry. The MultiStart needs closed bounds whose dimension is the one of the
+    parameters in question; when they are not usable, the Cobyla retry is used.
+    The starting points of the MultiStart are deterministic: they come from a
+    scrambled Sobol sequence, whose scrambling is a congruential map driven by
+    the ``SobolSequence-MultidigitMultiplier`` ResourceMap key."
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MaximumLikelihoodFactory::getUseMultiStart
+"Accessor to the MultiStart fallback flag.
+
+Returns
+-------
+useMultiStart : bool
+    Whether the fallback of a failed optimization of the log likelihood uses a
+    MultiStart of the configured solver instead of the derivative free Cobyla
+    retry."
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MaximumLikelihoodFactory::setMultiStartNbPoints
+"Accessor to the number of starting points of the MultiStart fallback.
+
+Parameters
+----------
+multiStartNbPoints : int
+    Number of starting points, the current parameter included when it belongs
+    to the optimization bounds, so the low discrepancy sample has one point
+    less. Must be strictly greater than 1."
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MaximumLikelihoodFactory::getMultiStartNbPoints
+"Accessor to the number of starting points of the MultiStart fallback.
+
+Returns
+-------
+multiStartNbPoints : int
+    Number of starting points of the MultiStart fallback."
 
 // ---------------------------------------------------------------------
 
