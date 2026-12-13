@@ -123,6 +123,118 @@ Point EllipticalDistribution::denormalize(const Point & u) const
   return x;
 }
 
+/* Rewrite the box of an event on the coordinates that are not perfectly correlated */
+Bool EllipticalDistribution::reducePerfectlyCorrelatedCoordinates(const Interval & interval,
+    Indices & keptIndices,
+    Interval & reducedInterval) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (dimension < 2) return false;
+  if (interval.getDimension() != dimension)
+    throw InvalidArgumentException(HERE) << "Error: the given interval must have dimension=" << dimension << ", here dimension=" << interval.getDimension();
+  // A zero-variance coordinate is a Dirac factor: it has no correlation with
+  // the other coordinates and the callers handle it separately, so leave the
+  // event untouched as soon as one is present
+  for (UnsignedInteger k = 0; k < dimension; ++k)
+    if (sigma_[k] <= 0.0) return false;
+  // Group the coordinates: the first member of a group is its representative
+  // and a member is related to the representative by a correlation of +1 or -1
+  Collection<Indices> groups;
+  for (UnsignedInteger k = 0; k < dimension; ++k)
+  {
+    Bool attached = false;
+    for (UnsignedInteger g = 0; g < groups.getSize() && !attached; ++g)
+    {
+      const UnsignedInteger representative = groups[g][0];
+      // The candidate is consistent with the group if its correlation with
+      // every member is the same sign times the correlation of the member
+      // with the representative. The equality must be exact: a correlation of
+      // 1 - epsilon describes two distinct coordinates, not two copies of the
+      // same one.
+      for (UnsignedInteger side = 0; side < 2 && !attached; ++side)
+      {
+        const Scalar sign = (side == 0 ? 1.0 : -1.0);
+        Bool consistent = true;
+        for (UnsignedInteger m = 0; m < groups[g].getSize() && consistent; ++m)
+          consistent = (R_(k, groups[g][m]) == sign * R_(groups[g][m], representative));
+        if (consistent)
+        {
+          groups[g].add(k);
+          attached = true;
+        }
+      }
+    }
+    if (!attached)
+    {
+      Indices group(1, k);
+      groups.add(group);
+    }
+  }
+  // Nothing to do if every coordinate is alone in its group
+  Bool hasReduction = false;
+  for (UnsignedInteger g = 0; g < groups.getSize() && !hasReduction; ++g)
+    hasReduction = groups[g].getSize() > 1;
+  if (!hasReduction) return false;
+  // Merge the bounds of the members of each group on its representative
+  const UnsignedInteger reducedDimension = groups.getSize();
+  const Interval::BoolCollection finiteLower(interval.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpper(interval.getFiniteUpperBound());
+  const Point lowerBound(interval.getLowerBound());
+  const Point upperBound(interval.getUpperBound());
+  keptIndices = Indices(reducedDimension);
+  Point reducedLower(reducedDimension);
+  Point reducedUpper(reducedDimension);
+  Interval::BoolCollection reducedFiniteLower(reducedDimension);
+  Interval::BoolCollection reducedFiniteUpper(reducedDimension);
+  for (UnsignedInteger g = 0; g < reducedDimension; ++g)
+  {
+    const Indices & group(groups[g]);
+    const UnsignedInteger representative = group[0];
+    keptIndices[g] = representative;
+    if (group.getSize() == 1)
+    {
+      reducedLower[g] = lowerBound[representative];
+      reducedUpper[g] = upperBound[representative];
+      reducedFiniteLower[g] = finiteLower[representative];
+      reducedFiniteUpper[g] = finiteUpper[representative];
+      continue;
+    }
+    // Every member m writes Z_m = sign * Z_representative, so its constraint
+    // lower_m <= Z_m <= upper_m becomes a constraint on Z_representative
+    Scalar lower = -SpecFunc::MaxScalar;
+    Scalar upper = SpecFunc::MaxScalar;
+    Bool hasFiniteLower = false;
+    Bool hasFiniteUpper = false;
+    for (UnsignedInteger m = 0; m < group.getSize(); ++m)
+    {
+      const UnsignedInteger index = group[m];
+      const Scalar sign = R_(index, representative);
+      const Scalar memberLower = finiteLower[index] ? (lowerBound[index] - mean_[index]) / sigma_[index] : -SpecFunc::MaxScalar;
+      const Scalar memberUpper = finiteUpper[index] ? (upperBound[index] - mean_[index]) / sigma_[index] : SpecFunc::MaxScalar;
+      const Scalar standardizedLower = (sign > 0.0 ? memberLower : -memberUpper);
+      const Scalar standardizedUpper = (sign > 0.0 ? memberUpper : -memberLower);
+      const Bool memberFiniteLower = (sign > 0.0 ? finiteLower[index] : finiteUpper[index]);
+      const Bool memberFiniteUpper = (sign > 0.0 ? finiteUpper[index] : finiteLower[index]);
+      if (memberFiniteLower && (!hasFiniteLower || standardizedLower > lower))
+      {
+        lower = standardizedLower;
+        hasFiniteLower = true;
+      }
+      if (memberFiniteUpper && (!hasFiniteUpper || standardizedUpper < upper))
+      {
+        upper = standardizedUpper;
+        hasFiniteUpper = true;
+      }
+    }
+    reducedFiniteLower[g] = hasFiniteLower;
+    reducedFiniteUpper[g] = hasFiniteUpper;
+    reducedLower[g] = hasFiniteLower ? mean_[representative] + sigma_[representative] * lower : -SpecFunc::MaxScalar;
+    reducedUpper[g] = hasFiniteUpper ? mean_[representative] + sigma_[representative] * upper : SpecFunc::MaxScalar;
+  }
+  reducedInterval = Interval(reducedLower, reducedUpper, reducedFiniteLower, reducedFiniteUpper);
+  return true;
+}
+
 /* String converter */
 String EllipticalDistribution::__repr__() const
 {

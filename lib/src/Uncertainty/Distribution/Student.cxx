@@ -243,6 +243,9 @@ Scalar Student::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point has a dimension incompatible with the distribution.";
+  // A coordinate at negative infinity gives an empty event
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isinf(point[i]) && point[i] < 0.0) return 0.0;
   // Check support for degenerate dimensions
   Bool allDegenerate = true;
   for (UnsignedInteger i = 0; i < dimension; ++i)
@@ -254,6 +257,14 @@ Scalar Student::computeCDF(const Point & point) const
     else allDegenerate = false;
   }
   if (allDegenerate) return 1.0;
+
+  // Merge the coordinates that are perfectly correlated: this is an identity
+  // which reduces the dimension of an exactly singular correlation matrix, on
+  // which the estimators are not reliable
+  Interval reducedInterval;
+  Indices keptIndices;
+  if (reducePerfectlyCorrelatedCoordinates(Interval(Point(dimension, SpecFunc::LowestScalar), point, Interval::BoolCollection(dimension, false), Interval::BoolCollection(dimension, true)), keptIndices, reducedInterval))
+    return getMarginal(keptIndices).computeProbability(reducedInterval);
 
   // Special case for dimension 1
   if (dimension == 1) return DistFunc::pStudent(nu_, (point[0] - mean_[0]) / sigma_[0]);
@@ -291,7 +302,10 @@ Scalar Student::computeCDF(const Point & point) const
 
 Sample Student::computeCDF(const Sample & sample) const
 {
-  if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Student-SmallDimension"))
+  // The Ridgway estimator draws from the global random generator, which is not
+  // thread-safe: keep the evaluation sequential when it may be reached
+  if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Student-SmallDimension")
+      && ResourceMap::GetAsString("Student-RectangularProbabilityAlgorithm") != "Ridgway")
     return DistributionImplementation::computeCDFParallel(sample);
   return DistributionImplementation::computeCDFSequential(sample);
 }
@@ -305,6 +319,13 @@ Scalar Student::computeProbability(const Interval & interval) const
   if (interval.isEmpty()) return 0.0;
   // The generic implementation provided by the DistributionImplementation upper class is more accurate than the generic implementation provided by the DistributionImplementation upper class for dimension = 1
   if (dimension == 1) return DistributionImplementation::computeProbability(interval);
+  // Merge the coordinates that are perfectly correlated: this is an identity
+  // which reduces the dimension of an exactly singular correlation matrix, on
+  // which the estimators are not reliable
+  Interval reducedInterval;
+  Indices keptIndices;
+  if (reducePerfectlyCorrelatedCoordinates(interval, keptIndices, reducedInterval))
+    return getMarginal(keptIndices).computeProbability(reducedInterval);
   // Special case for dimension 2
   if (dimension == 2)
   {

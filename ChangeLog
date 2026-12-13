@@ -24,6 +24,7 @@
 
 === Miscellaneous ===
 
+ * Student: perfectly correlated coordinates are merged exactly in computeCDF and computeProbability
 
 
 == 1.28 release (2026-11-18) == #release-1.28

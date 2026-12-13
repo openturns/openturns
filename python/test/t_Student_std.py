@@ -408,3 +408,61 @@ with ott.assert_raises(Exception):
     ot.Student(5.0, [0.0, 0.0], [1.0, 1.0]).setParametersCollection(
         ot.PointCollection([ot.Point(3), ot.Point(1), ot.Point(2)])
     )
+
+# ---------------------------------------------------------------------
+# Exactly singular correlation matrix (#3475): in the latent normal variable
+# X0 = X1 almost surely. The 4D call must therefore reduce to its 3D marginal,
+# and the references are the chi-square mixing of the 3D normal CDF, obtained
+# from scipy.stats.multivariate_normal at 1e-11 (agreement 5e-9).
+R4 = ot.CorrelationMatrix(4)
+R4[1, 0] = 1.0
+R4[2, 0] = 0.5
+R4[2, 1] = 0.5
+R4[3, 2] = 0.3
+point4 = [-0.3, -0.3, -0.2, -0.1]
+for nu, reference in [(5.0, 0.13288614830310108), (50.0, 0.12990474791960771)]:
+    singular = ot.Student(nu, [0.0] * 4, [1.0] * 4, R4)
+    ott.assert_almost_equal(singular.computeCDF(point4), reference, 1e-7, 0.0)
+
+# Perfectly anticorrelated coordinates, the other two independent: Z1 = -Z0
+# almost surely, so the CDF bounds Z0 in [-0.7, -0.3] and the rectangular
+# probability bounds it in [-0.6, -0.2]. The reduced shape matrix is the
+# identity, which makes the conditional normal probability a product of three
+# univariate ones, so the reference is the chi-square mixing of that product,
+# integrated with scipy.integrate.quad at 1e-15 (agreement 1e-15). This is the
+# negative sign and the intersection of the two pairs of bounds.
+R = ot.CorrelationMatrix(4)
+R[1, 0] = -1.0
+antipoint = [-0.3, 0.7, -0.2, -0.1]
+antibox = ot.Interval([-0.6, 0.2, -0.9, 1.1], [0.4, 1.5, 0.3, 2.0])
+for nu, reference_cdf, reference_box in [
+    (5.0, 0.025149662790079425, 0.0057663896915195424),
+    (50.0, 0.026923792252325267, 0.0069967511544213852),
+]:
+    anticorrelated = ot.Student(nu, [0.0] * 4, [1.0] * 4, R)
+    ott.assert_almost_equal(
+        anticorrelated.computeCDF(antipoint), reference_cdf, 1e-10, 0.0
+    )
+    ott.assert_almost_equal(
+        anticorrelated.computeProbability(antibox), reference_box, 1e-10, 0.0
+    )
+
+# A coordinate at negative infinity leaves an empty event: the reduction of the
+# perfectly correlated pair must not drop the infinite bound and return the
+# probability of the surviving coordinate (0.5), nor the whole mass (1.0)
+R = ot.CorrelationMatrix(2)
+R[1, 0] = 1.0
+singular = ot.Student(5.0, [0.0] * 2, [1.0] * 2, R)
+inf = float("inf")
+for point in ([-inf, 0.0], [0.0, -inf], [-inf, -inf]):
+    assert singular.computeCDF(point) == 0.0
+
+# same guard on a regular correlation matrix, where no reduction takes place
+R[1, 0] = 0.5
+regular = ot.Student(5.0, [0.0] * 2, [1.0] * 2, R)
+for point in ([-inf, 0.0], [0.0, -inf]):
+    assert regular.computeCDF(point) == 0.0
+
+# a positive infinite coordinate leaves the event unchanged: the bound on the
+# merged pair is vacuous and the reduced distribution keeps its median
+ott.assert_almost_equal(singular.computeCDF([inf, 0.0]), 0.5, 1e-6, 0.0)
