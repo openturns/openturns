@@ -193,7 +193,12 @@ Scalar Student2DCDF(const Scalar nu,
   // The limits are taken here, once, for both branches
   if (std::isinf(x1) || std::isinf(x2))
   {
-    if ((x1 < 0.0) || (x2 < 0.0)) return 0.0;
+    // The sign test applies to the infinite coordinate only: a negative
+    // infinite coordinate makes the event empty whatever the finite one,
+    // whereas a positive infinite coordinate leaves the marginal CDF of the
+    // finite one, which may be negative
+    if (std::isinf(x1) && (x1 < 0.0)) return 0.0;
+    if (std::isinf(x2) && (x2 < 0.0)) return 0.0;
     if (std::isinf(x1) && std::isinf(x2)) return 1.0;
     return std::isinf(x1) ? DistFunc::pStudent(nu, x2) : DistFunc::pStudent(nu, x1);
   }

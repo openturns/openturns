@@ -663,6 +663,34 @@ try:
 finally:
     ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", previous_epsilon)
 
+# The CDF limits test the sign of the infinite coordinate only: a positive
+# infinite coordinate leaves the marginal CDF of the finite one, even when the
+# finite one is negative, which the former condition turned into zero
+student2d = ot.Student(2.5, 2)
+marginal = ot.DistFunc.pStudent(2.5, -1.0)
+for point, reference in (
+    ([inf, -1.0], marginal),
+    ([-1.0, inf], marginal),
+    ([-inf, -1.0], 0.0),
+    ([-1.0, -inf], 0.0),
+    ([inf, inf], 1.0),
+    ([-inf, inf], 0.0),
+):
+    ott.assert_almost_equal(student2d.computeCDF(point), reference, 1e-15, 0.0)
+# the direct routine carries the same limits
+ott.assert_almost_equal(
+    ot.DistFunc.pStudent2D(2.5, inf, -1.0, 0.0), marginal, 1e-15, 0.0
+)
+ott.assert_almost_equal(
+    ot.DistFunc.pStudent2D(2.5, -1.0, inf, 0.0), marginal, 1e-15, 0.0
+)
+ott.assert_almost_equal(
+    ot.DistFunc.pStudent2D(2.5, -inf, -1.0, 0.0), 0.0, 1e-15, 0.0
+)
+ott.assert_almost_equal(
+    ot.DistFunc.pStudent2D(2.5, -1.0, -inf, 0.0), 0.0, 1e-15, 0.0
+)
+
 # The numerical fallback of the rectangular routine is a probability too: on
 # the box [-1e300, 1e300]^2 of an independent pair with five degrees of
 # freedom the closed form answers zero and the integration of the density

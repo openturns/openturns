@@ -21,6 +21,8 @@
 #include "openturns/OT.hxx"
 #include "openturns/OTtestcode.hxx"
 
+#include <limits>
+
 using namespace OT;
 using namespace OT::Test;
 
@@ -445,6 +447,21 @@ int main(int, char *[])
       assert_almost_equal(-distribution.computeLogPDF(distribution.getSample(1000000)).computeMean()[0],
                           distribution.computeEntropy(), 1e-2, 0.0);
     }
+    // The sign of an infinite CDF coordinate is tested on that coordinate
+    // only: a positive infinite coordinate leaves the marginal CDF of the
+    // finite one, which may be negative, whereas a negative infinite one
+    // makes the event empty whatever the other coordinate
+    const Student student2D(2.5, 2);
+    const Scalar marginalCDF = DistFunc::pStudent(2.5, -1.0);
+    const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+    assert_almost_equal(student2D.computeCDF(Point({infinity, -1.0})), marginalCDF, 1e-15, 0.0);
+    assert_almost_equal(student2D.computeCDF(Point({-1.0, infinity})), marginalCDF, 1e-15, 0.0);
+    assert_almost_equal(student2D.computeCDF(Point({-infinity, -1.0})), 0.0, 0.0, 0.0);
+    assert_almost_equal(student2D.computeCDF(Point({-1.0, -infinity})), 0.0, 0.0, 0.0);
+    assert_almost_equal(student2D.computeCDF(Point({infinity, infinity})), 1.0, 0.0, 0.0);
+    assert_almost_equal(student2D.computeCDF(Point({-infinity, infinity})), 0.0, 0.0, 0.0);
+    assert_almost_equal(DistFunc::pStudent2D(2.5, infinity, -1.0, 0.0), marginalCDF, 1e-15, 0.0);
+    assert_almost_equal(DistFunc::pStudent2D(2.5, -infinity, -1.0, 0.0), 0.0, 0.0, 0.0);
     // An empty sample of the right dimension is an empty answer, and one of the
     // wrong dimension must be rejected: the base routine checks the dimension
     // before dispatching, but this override selects the sequential routine
