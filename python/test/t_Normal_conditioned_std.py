@@ -58,6 +58,46 @@ finally:
     )
     ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
 
+# A narrow box on independent coordinates: the conditioned leaf used to
+# subtract eight nearly equal CDF products and return 1.9e-17 instead of
+# 4.2e-23. The product of the marginal interval probabilities is exact there,
+# and the relative tolerance is the rounding of the narrow differences
+narrow_lower = [-1.0, 0.1, 0.1, 0.2]
+narrow_upper = [1.0, 0.1000001, 0.1000001, 0.2000001]
+narrow_reference = 1.0
+for a, b in zip(narrow_lower, narrow_upper):
+    narrow_reference *= ot.DistFunc.pNormal(b) - ot.DistFunc.pNormal(a)
+narrow_value = ot.DistFunc.pNormalNDConditioned(
+    narrow_lower, narrow_upper, ot.CorrelationMatrix(4)
+)
+ott.assert_almost_equal(narrow_value, narrow_reference, 1e-8, 0.0)
+
+# A coordinate whose width is below the rounding level of the conditioning
+# shift: the bounds of the kept coordinate round to the same value and the leaf
+# used to answer zero. The weakest eigenspace of an equicorrelated matrix is
+# degenerate, so the peel order depended on the eigenvector basis; it is now the
+# narrowest box, and the value is the analytic reduction
+# P = phi(0) * P(kept box | X1 = 0) * width
+rho = 0.9375
+equicorrelated = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        equicorrelated[i, j] = rho
+thin_lower = [1.0, 0.0, -1.0, -1.0]
+thin_upper = [2.0, 1e-17, 1.0, 1.0]
+thin_value = ot.DistFunc.pNormalNDConditioned(
+    thin_lower, thin_upper, equicorrelated
+)
+scale = math.sqrt(1.0 - rho * rho)
+conditional_rho = rho / (1.0 + rho)
+kept_probability = ot.DistFunc.pNormal3D(
+    1.0 / scale, -1.0 / scale, -1.0 / scale,
+    2.0 / scale, 1.0 / scale, 1.0 / scale,
+    conditional_rho, conditional_rho, conditional_rho,
+)
+thin_reference = 1.0 / math.sqrt(2.0 * math.pi) * kept_probability * 1e-17
+ott.assert_almost_equal(thin_value, thin_reference, 1e-8, 0.0)
+
 # A correlation matrix whose smallest eigenvalue is positive but below the
 # rounding level of its largest one is numerically singular: the constructor
 # regularizes the Cholesky factor the estimators use, whereas the recursion
@@ -106,6 +146,27 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# The tensor selector requires the raw matrix to be positive definite on top of
+# its eigenvalue threshold: with the threshold lowered to zero, this matrix
+# passes the eigenvalue test but the Cholesky factorization of the rule rejects
+# it, and that exception must not escape in place of the estimator. The empty
+# estimator sample identifies the fallback, and the message distinguishes it
+# from the factorization exception
+previous_minimum = ot.ResourceMap.GetAsScalar("Normal-QuadratureMinimumEigenvalue")
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+try:
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", 0.0)
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+    try:
+        singularDistribution.computeCDF([1.0] * 4)
+    except TypeError as error:
+        assert "sample size" in str(error)
+    else:
+        raise AssertionError("the estimator was not reached")
+finally:
+    ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", previous_minimum)
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
 
 # The same numerical singularity, one rounding level higher: LAPACK accepts the
 # Cholesky factorization, so the positive-definiteness gate of the dispatch

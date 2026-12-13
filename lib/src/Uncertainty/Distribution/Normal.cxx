@@ -316,6 +316,12 @@ Bool Normal::useQuadrature(const Point & lowerBound,
     LOGWARN(OSS() << "Warning, in Normal::computeCDF() and Normal::computeProbability(), the correlation matrix is too ill-conditioned for the tensor quadrature: smallest eigenvalue=" << smallestEigenvalue << " < minimum eigenvalue=" << minimumEigenvalue << ", using the fallback algorithm instead: either the conditioned quadrature or the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm.");
     return false;
   }
+  // The rule factorizes R_ itself, and the eigenvalue above is the computed
+  // one: a matrix whose smallest computed eigenvalue is positive but at the
+  // rounding level can still fail the raw Cholesky factorization. The selector
+  // must reject what the factorization rejects, otherwise the exception of the
+  // rule reaches the caller instead of the fallback algorithm
+  if (!R_.isPositiveDefinite()) return false;
   // A degenerate coordinate has no density to integrate
   for (UnsignedInteger j = 0; j < dimension; ++j)
     if (sigma_[j] == 0.0) return false;
@@ -586,19 +592,23 @@ Scalar Normal::computeCDF(const Point & point) const
       // the eps=1e-6 CDF of #3475, where it returned 7.5. A value outside
       // [0, 1] is not a probability and replaces nothing, and the value of the
       // rule is not a bounded approximation of the event either: it is used
-      // because it is finite where the estimator is not. It is the value the
-      // rule gave before the conditioning test of useQuadrature existed, not an
-      // accurate one: on the four-dimensional matrix whose smallest eigenvalue
-      // is 3.2e-16, it answers 0.0 for the CDF of [1, 1, 1, 1] where a
-      // 1e7-sample simulation of the regularized Cholesky factor gives 0.497, so
-      // the fallback restores the historical answer on such a matrix, it does
-      // not make it accurate
+      // because it is finite where the estimator is not. Its value is still
+      // subject to the bounds every probability satisfies: on the
+      // four-dimensional matrix whose smallest eigenvalue is 3.2e-16, it
+      // answers 0.0 for the CDF of [1, 1, 1, 1], where a 1e7-sample simulation
+      // of the regularized Cholesky factor gives 0.497 and the union bound
+      // proves at least 0.365. Such a value is rejected below, and the
+      // non-finite estimator value is returned instead of a plausible zero
       const Scalar quadratureProbability = NormalNDQuadrature(effectiveLower, effectiveUpper, R_);
-      if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0))
+      const Scalar unionLowerBound = NormalNDUnionLowerBound(Point(dimension, SpecFunc::LowestScalar), reducedPoint, Point(dimension, 0.0), Point(dimension, 1.0));
+      if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0)
+          && (quadratureProbability >= unionLowerBound - 2.0 * SpecFunc::Precision))
       {
         LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, using the tensor quadrature instead.");
         return quadratureProbability;
       }
+      if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0))
+        LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, and the tensor quadrature returned " << quadratureProbability << ", below the union-bound lower bound " << unionLowerBound << " of the event: the non-finite value is returned as is.");
     }
     LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, and the tensor quadrature is either not affordable, not applicable or not reliable on this event: the non-finite value is returned as is.");
   }
@@ -848,15 +858,21 @@ Scalar Normal::computeProbability(const Interval & interval) const
         && R_.isPositiveDefinite()
         && NormalNDEffectiveBox(lowerBounds, upperBounds, mean_, sigma_, rangeLower, rangeUpper, effectiveLower, effectiveUpper))
     {
-      // See the same guard in computeCDF, including the [0, 1] check: the rule
-      // returned 7.4 for the eps=1e-6 matrix of #3475, which is not a
-      // probability and must not replace the non-finite estimator value
+      // See the same guard in computeCDF, including the [0, 1] check and the
+      // union-bound lower bound: the rule returned 7.4 for the eps=1e-6 matrix
+      // of #3475, which is not a probability and must not replace the
+      // non-finite estimator value, and it can return zero on an event which a
+      // dependence-free bound proves carries mass
       const Scalar quadratureProbability = NormalNDQuadrature(effectiveLower, effectiveUpper, R_);
-      if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0))
+      const Scalar unionLowerBound = NormalNDUnionLowerBound(lowerBounds, upperBounds, mean_, sigma_);
+      if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0)
+          && (quadratureProbability >= unionLowerBound - 2.0 * SpecFunc::Precision))
       {
         LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, using the tensor quadrature instead.");
         return quadratureProbability;
       }
+      if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0))
+        LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, and the tensor quadrature returned " << quadratureProbability << ", below the union-bound lower bound " << unionLowerBound << " of the event: the non-finite value is returned as is.");
     }
     LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the " << algorithm << " algorithm returned a non-finite value on a nearly singular correlation matrix, and the tensor quadrature is either not affordable, not applicable or not reliable on this event: the non-finite value is returned as is.");
   }

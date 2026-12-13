@@ -71,24 +71,44 @@ OT_API Scalar NormalNDMaximumWidth(const Point & lower, const Point & upper);
 
 /** Probability content of a finite box by tensor Gauss-Kronrod quadrature,
     evaluated in the standardized coordinates of the standard representative
-    N(0, R). The caller checks that the box is not empty and that the rule is
-    applicable; the value is neither checked nor clipped. */
+    N(0, R).
+
+    The rule is the tensor product of one Gauss-Kronrod panel per coordinate:
+    Kronrod, A. S., Nodes and weights of quadrature formulas. Sixteen-place
+    tables, Consultants Bureau, New York, 1965. The choice of the panel by
+    dimension and the admissible width are measured properties of this
+    implementation. The caller checks that the box is not empty and that the
+    rule is applicable; the value is neither checked nor clipped. */
 OT_API Scalar NormalNDQuadrature(const Point & lower,
                                  const Point & upper,
                                  const CorrelationMatrix & correlation);
 
 /** Probability content of a finite box by recursive conditioning, evaluated in
-    the standardized coordinates of the standard representative N(0, R). The
-    coordinate carrying the largest component of the eigenvector of the smallest
-    eigenvalue of the correlation matrix is peeled, the conditional problem is
-    standardized again, and the recursion stops at dimension three, where the
-    box probability is exact. The one dimensional integral of each level is
-    split at the abscissae where a conditional coordinate reaches a bound, with
-    geometric clustering at the endpoints a layer reaches, and each panel is
-    integrated by an adaptive Gauss-Kronrod rule. Available from dimension 4 to
-    dimension 6. The caller checks that the box is not empty and that the
-    correlation matrix is positive definite; the value is neither checked nor
-    clipped. */
+    the standardized coordinates of the standard representative N(0, R).
+
+    The decomposition into iterated one-dimensional integrals is Plackett's
+    reduction formula: Plackett, R. L., A reduction formula for normal
+    multivariate integrals, Biometrika, 41(3-4), 351-360, 1954. The
+    dimension-three leaf calls the deterministic trivariate routine of Genz:
+    Genz, A., Numerical computation of multivariate normal probabilities,
+    Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+    itself the translation of the tvnl routine, whose inner quadrature is
+    Drezner's: Drezner, Z., Computation of the trivariate normal integral,
+    Mathematics of Computation, 62(205), 289-294, 1994.
+
+    The recursion peels the coordinate which the eigenspace of the smallest
+    eigenvalue of the correlation matrix couples most, standardizes the
+    conditional problem again and stops at dimension three. The one-dimensional
+    integral of each level is split at the abscissae where a conditional
+    coordinate reaches a bound, with geometric clustering at the endpoints a
+    layer reaches, and each panel is integrated by an adaptive Gauss-Kronrod
+    rule: Kronrod, A. S., Nodes and weights of quadrature formulas. Sixteen-place
+    tables, Consultants Bureau, New York, 1965. The panel placement and the
+    tie-break between equally coupled coordinates, which selects the narrowest
+    box, are heuristics of this implementation, not part of the cited methods.
+    Available from dimension 4 to dimension 6. The caller checks that the box is
+    not empty and that the correlation matrix is positive definite; the value is
+    neither checked nor clipped. */
 OT_API Scalar NormalNDConditionedQuadrature(const Point & lower,
                                             const Point & upper,
                                             const CorrelationMatrix & correlation);
@@ -106,6 +126,15 @@ OT_API Scalar NormalNDTruncatedMass(const Interval & interval,
     of the marginal probabilities of the box */
 OT_API Scalar NormalNDMarginalBound(const Point & lower,
                                     const Point & upper);
+
+/** Lower bound of the probability of the box which holds for any dependence:
+    the union bound sum_j P(a_j < X_j < b_j) - (dimension - 1), and zero when
+    that difference is negative. The bounds are given in the raw coordinates of
+    the distribution, which is the form in which the caller holds them. */
+OT_API Scalar NormalNDUnionLowerBound(const Point & lower,
+                                      const Point & upper,
+                                      const Point & mean,
+                                      const Point & scale);
 
 END_NAMESPACE_OPENTURNS
 

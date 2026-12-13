@@ -247,7 +247,35 @@ Scalar NormalNDMarginalBound(const Point & lower,
   return bound;
 }
 
-/* Probability content of a finite box by tensor Gauss-Kronrod quadrature */
+/* Lower bound of the probability of the box, valid for any dependence */
+Scalar NormalNDUnionLowerBound(const Point & lower,
+                               const Point & upper,
+                               const Point & mean,
+                               const Point & scale)
+{
+  const UnsignedInteger dimension = lower.getSize();
+  Scalar marginalSum = 0.0;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    // A degenerate coordinate is either certainly in the interval or certainly
+    // out of it, and carries no density to integrate
+    if (scale[j] == 0.0)
+    {
+      if ((mean[j] >= lower[j]) && (mean[j] <= upper[j])) marginalSum += 1.0;
+      continue;
+    }
+    const Scalar standardizedLower = (lower[j] - mean[j]) / scale[j];
+    const Scalar standardizedUpper = (upper[j] - mean[j]) / scale[j];
+    marginalSum += DistFunc::pNormal(standardizedUpper) - DistFunc::pNormal(standardizedLower);
+  }
+  return std::max(0.0, marginalSum - 1.0 * (dimension - 1));
+}
+
+/* Probability content of a finite box by tensor Gauss-Kronrod quadrature.
+   The rule is the tensor product of the Gauss-Kronrod G15K31, G11K23 or
+   G7K15 panels of Kronrod (1965), one per coordinate according to the
+   dimension: the node count per dimension and the admissible width are
+   measured, see NormalNDNodeNumber() and NormalNDMaximumWidth(). */
 Scalar NormalNDQuadrature(const Point & lower,
                           const Point & upper,
                           const CorrelationMatrix & correlation)
@@ -484,44 +512,67 @@ private:
   const CorrelationMatrix correlation_;
 };
 
-/* Index of the coordinate peeled at one level: the one carrying the largest
-   component of the eigenvector of the smallest eigenvalue of the correlation
-   matrix, i.e. the direction in which the distribution is the most squashed.
-   The direction comes from the full symmetric eigensolver (LAPACK DSYEV,
-   which returns the eigenvalues and the eigenvectors), not from a shifted power
-   iteration: the recursion reaches the dimension-three leaf after at most three
-   levels and the matrices have at most NormalNDMaximumDimension() rows, so the
-   cubic cost is negligible in front of the inner probabilities, whereas a
-   preliminary largest-eigenvalue iteration has a fixed budget which a matrix
-   with two eigenvalues of nearly equal modulus exhausts. Measured on a
-   correlation matrix with eigenvalues 1e-6, 1e-6, 1.98105 and 2.01895, that
-   preliminary iteration raised an InternalException after the default 50
-   iterations and took the probability call with it, where the eigensolver
-   returns the direction. The smallest eigenvalue is multiple for an
-   equicorrelated matrix and any vector of its eigenspace is a valid direction,
-   which is why the solver output is used as is: the largest component
-   designates a coordinate which the small eigenvalue couples, and when several
-   coordinates are coupled the peeled one changes the panels of the outer
-   integral but not the value, as each level integrates an exact conditional
-   probability. */
-static UnsignedInteger getConditionedPeelIndex(const CorrelationMatrix & correlation)
+/* Index of the coordinate peeled at one level: the coordinate which the
+   eigenspace of the smallest eigenvalue couples most, i.e. the direction in
+   which the distribution is the most squashed. The eigenspace may be multiple,
+   as for an equicorrelated matrix: the coupling of a coordinate is then the
+   diagonal of the orthogonal projector onto that eigenspace, which is
+   independent of the eigenvector basis returned by LAPACK, whereas the largest
+   component of one arbitrary basis vector is not. The direction comes from the
+   full symmetric eigensolver (LAPACK DSYEV, which returns the eigenvalues and
+   the eigenvectors), not from a shifted power iteration: the recursion reaches
+   the dimension-three leaf after at most three levels and the matrices have at
+   most NormalNDMaximumDimension() rows, so the cubic cost is negligible in
+   front of the inner probabilities, whereas a preliminary largest-eigenvalue
+   iteration has a fixed budget which a matrix with two eigenvalues of nearly
+   equal modulus exhausts. Measured on a correlation matrix with eigenvalues
+   1e-6, 1e-6, 1.98105 and 2.01895, that preliminary iteration raised an
+   InternalException after the default 50 iterations and took the probability
+   call with it, where the eigensolver returns the direction.
+   Among coordinates which the weak eigenspace couples equally, the narrowest
+   box is peeled first: a narrow coordinate which is kept is conditioned at the
+   leaf on bounds which round to the same value when the conditioning shift is
+   much larger than its width, and the leaf then answers zero, whereas peeling
+   the coordinate integrates its width directly. The peel order changes the
+   panels of the outer integral but not the mathematical value, as each level
+   integrates an exact conditional probability. */
+static UnsignedInteger getConditionedPeelIndex(const CorrelationMatrix & correlation,
+                                               const Point & lower,
+                                               const Point & upper)
 {
   const UnsignedInteger dimension = correlation.getDimension();
-  // Column smallestIndex of the eigenvector matrix spans the weak direction
   SquareMatrix eigenvectors;
   const Point eigenvalues = correlation.computeEV(eigenvectors);
-  UnsignedInteger smallestIndex = 0;
-  for (UnsignedInteger j = 1; j < dimension; ++j)
-    if (eigenvalues[j] < eigenvalues[smallestIndex]) smallestIndex = j;
+  // LAPACK returns the eigenvalues in ascending order with an absolute
+  // accuracy of a few ulps of the largest one: eigenvalues closer than that to
+  // the smallest span the same eigenspace
+  const Scalar largestEigenvalue = eigenvalues[dimension - 1];
+  const Scalar degeneracyTolerance = 10.0 * SpecFunc::Precision * std::max(1.0, std::abs(largestEigenvalue));
+  Point coupling(dimension, 0.0);
+  for (UnsignedInteger column = 0; column < dimension; ++column)
+  {
+    if (eigenvalues[column] > eigenvalues[0] + degeneracyTolerance) break;
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      coupling[j] += eigenvectors(j, column) * eigenvectors(j, column);
+  }
+  Scalar largestCoupling = 0.0;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    largestCoupling = std::max(largestCoupling, coupling[j]);
+  // The couplings are sums of squares of eigenvector components: those which
+  // differ by a few ulps are the same coupling
+  const Scalar couplingTolerance = 10.0 * SpecFunc::Precision * std::max(1.0, largestCoupling);
   UnsignedInteger peelIndex = 0;
-  Scalar largestComponent = -1.0;
+  Scalar smallestWidth = SpecFunc::MaxScalar;
+  Bool found = false;
   for (UnsignedInteger j = 0; j < dimension; ++j)
   {
-    const Scalar component = std::abs(eigenvectors(j, smallestIndex));
-    if (component > largestComponent)
+    if (coupling[j] < largestCoupling - couplingTolerance) continue;
+    const Scalar width = upper[j] - lower[j];
+    if (!found || (width < smallestWidth))
     {
-      largestComponent = component;
       peelIndex = j;
+      smallestWidth = width;
+      found = true;
     }
   }
   return peelIndex;
@@ -536,7 +587,10 @@ static UnsignedInteger getConditionedPeelIndex(const CorrelationMatrix & correla
    probability is the exact one, provided the triple is feasible: a numerically
    singular initial matrix makes the conditional scales lose their last digit,
    and the kernel then reports a NaN rather than integrating an infeasible
-   problem. */
+   problem. The level decomposition is Plackett's (1954) reduction of a
+   multivariate normal integral to iterated one-dimensional integrals, and the
+   dimension-three leaf calls the deterministic Genz (1992) routine of
+   pNormal3D. */
 static Scalar getConditionedProbability(const Point & lower,
                                         const Point & upper,
                                         const CorrelationMatrix & correlation)
@@ -569,7 +623,7 @@ static Scalar getConditionedProbability(const Point & lower,
                                upper[0], upper[1], upper[2],
                                rho01, rho02, rho12);
   }
-  const UnsignedInteger peeledIndex = getConditionedPeelIndex(correlation);
+  const UnsignedInteger peeledIndex = getConditionedPeelIndex(correlation, lower, upper);
   const UnsignedInteger conditionalDimension = dimension - 1;
   Indices keptIndices(conditionalDimension);
   Point slope(conditionalDimension);
@@ -599,6 +653,26 @@ static Scalar getConditionedProbability(const Point & lower,
   const Scalar outerLower = std::max(lower[peeledIndex], -ConditionedSupport);
   const Scalar outerUpper = std::min(upper[peeledIndex], ConditionedSupport);
   if (!(outerUpper > outerLower)) return 0.0;
+  // A kept coordinate whose width is positive but whose conditional bounds
+  // coincide at an endpoint of the outer interval has lost its width to
+  // rounding: the leaf would answer zero whenever the conditioning shift is
+  // that large, although the box carries a positive probability. The collapse
+  // is monotone in the shift, so the endpoints of the outer interval carry the
+  // largest shift and the test there covers the whole interval. The recursion
+  // declines the box rather than returning the zero, and the caller falls back
+  // to the estimator
+  for (UnsignedInteger j = 0; j < conditionalDimension; ++j)
+  {
+    if (!(keptLower[j] < keptUpper[j])) continue;
+    for (UnsignedInteger side = 0; side < 2; ++side)
+    {
+      const Scalar abscissa = (side == 0) ? outerLower : outerUpper;
+      const Scalar conditionalLower = (keptLower[j] - slope[j] * abscissa) / scale[j];
+      const Scalar conditionalUpper = (keptUpper[j] - slope[j] * abscissa) / scale[j];
+      if (!(conditionalLower < conditionalUpper))
+        return std::numeric_limits<Scalar>::quiet_NaN();
+    }
+  }
   // Panel edges: the abscissae t = a_j / c_j and t = b_j / c_j where the
   // conditional mean of a kept coordinate reaches one of its bounds, shifted by
   // the analytic layer width sigma_j / |c_j| measured in t, then a geometric

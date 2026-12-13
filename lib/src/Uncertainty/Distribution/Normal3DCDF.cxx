@@ -354,6 +354,16 @@ Scalar Normal3DRectangularProbability(const Scalar a1,
   const Scalar delta = rho12 * rho12 + rho13 * rho13 + rho23 * rho23 - 2.0 * rho12 * rho13 * rho23;
   if (!(delta <= 1.0)) throw InvalidArgumentException(HERE) << "Error: delta=rho12^2+rho13^2+rho23^2-2*rho12*rho13*rho23 must be less or equal to 1, here delta=" << delta;
   if ((a1 >= b1) || (a2 >= b2) || (a3 >= b3)) return 0.0;
+  // Independent coordinates: the inclusion-exclusion below subtracts eight
+  // products of CDFs which are nearly equal on a narrow box, and the remainder
+  // is then at the rounding level of the terms. The product of the marginal
+  // interval probabilities is exact for independent coordinates and stable,
+  // which matters in the conditioned recursion, where the leaf of an identity
+  // correlation matrix is independent
+  if ((rho12 == 0.0) && (rho13 == 0.0) && (rho23 == 0.0))
+    return (DistFunc::pNormal(b1) - DistFunc::pNormal(a1))
+           * (DistFunc::pNormal(b2) - DistFunc::pNormal(a2))
+           * (DistFunc::pNormal(b3) - DistFunc::pNormal(a3));
   // Inclusion-exclusion: 2^3 = 8 terms
   Scalar prob = 0.0;
   const Scalar x1[2] = {b1, a1};

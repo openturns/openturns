@@ -129,6 +129,48 @@ int main(int, char *[])
               << std::endl;
     assert_almost_equal(independentValue, std::pow(marginal, 4), 1.0e-12, 0.0);
 
+    // A narrow box on independent coordinates: the leaf subtracts eight CDF
+    // products which are nearly equal, and the former inclusion-exclusion
+    // returned 1.9e-17 for a probability of 4.2e-23. The product of the
+    // marginal interval probabilities is exact for independent coordinates;
+    // the relative tolerance is the rounding of the narrow differences, not a
+    // property of the recursion
+    fullprint << "Independent narrow box" << std::endl;
+    const Point narrowLower({-1.0, 0.1, 0.1, 0.2});
+    const Point narrowUpper({1.0, 0.1000001, 0.1000001, 0.2000001});
+    const Scalar narrowReference = (DistFunc::pNormal(narrowUpper[0]) - DistFunc::pNormal(narrowLower[0]))
+                                   * (DistFunc::pNormal(narrowUpper[1]) - DistFunc::pNormal(narrowLower[1]))
+                                   * (DistFunc::pNormal(narrowUpper[2]) - DistFunc::pNormal(narrowLower[2]))
+                                   * (DistFunc::pNormal(narrowUpper[3]) - DistFunc::pNormal(narrowLower[3]));
+    const Scalar narrowValue = DistFunc::pNormalNDConditioned(narrowLower, narrowUpper, CorrelationMatrix(dimension4));
+    fullprint << "independent narrow: value=" << narrowValue
+              << " reference=" << narrowReference << std::endl;
+    assert_almost_equal(narrowValue, narrowReference, 1.0e-8, 0.0);
+
+    // A coordinate whose width is below the rounding level of the conditioning
+    // shift: the conditional bounds of the kept coordinate coincide and the
+    // leaf answers zero. The weakest eigenspace of an equicorrelated matrix is
+    // degenerate, so the peel order used to depend on the eigenvector basis;
+    // it is chosen by the narrowest box now, and the value is the analytic
+    // reduction P = phi(0) * P(kept box | X1 = 0) * width
+    fullprint << "Thin box" << std::endl;
+    CorrelationMatrix equicorrelated(dimension4);
+    for (UnsignedInteger i = 0; i < dimension4; ++i)
+      for (UnsignedInteger j = 0; j < i; ++j)
+        equicorrelated(i, j) = 0.9375;
+    const Point thinLower({1.0, 0.0, -1.0, -1.0});
+    const Point thinUpper({2.0, 1.0e-17, 1.0, 1.0});
+    const Scalar thinValue = DistFunc::pNormalNDConditioned(thinLower, thinUpper, equicorrelated);
+    const Scalar thinScale = std::sqrt(1.0 - 0.9375 * 0.9375);
+    const Scalar thinCorrelation = 0.9375 / (1.0 + 0.9375);
+    const Scalar keptProbability = DistFunc::pNormal3D(1.0 / thinScale, -1.0 / thinScale, -1.0 / thinScale,
+                                                       2.0 / thinScale, 1.0 / thinScale, 1.0 / thinScale,
+                                                       thinCorrelation, thinCorrelation, thinCorrelation);
+    const Scalar thinReference = SpecFunc::ISQRT2PI * keptProbability * 1.0e-17;
+    fullprint << "thin box: value=" << thinValue
+              << " reference=" << thinReference << std::endl;
+    assert_almost_equal(thinValue, thinReference, 1.0e-8, 0.0);
+
     // The kernel is exposed unchanged by the DistFunc entry
     fullprint << "Kernel and entry" << std::endl;
     assert_almost_equal(NormalNDConditionedQuadrature(lower4, upper4, nearSingular),

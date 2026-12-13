@@ -205,10 +205,13 @@ factor by a normal quantile which saturates when two coordinates are nearly
 tied, and can then return a non-finite value on a nearly singular correlation
 matrix. Rather than returning it, :class:`~openturns.Normal` evaluates the tensor
 quadrature on the event, when its nodes are affordable, the correlation matrix is
-positive definite and the rule returns a value in :math:`[0, 1]`, and emits a
-warning. The fallback bypasses the width and conditioning thresholds: it restores
-the answer this code gave before the quadrature existed, it is not an accuracy
-claim.
+positive definite and the rule returns a value in :math:`[0, 1]` which is not
+below the union-bound lower bound
+:math:`\sum_j \mathbb{P}(a_j < X_j < b_j) - (d - 1)` of the event, and emits a
+warning. The fallback bypasses the width and conditioning thresholds: it is used
+because it is finite where the estimator is not, it is not an accuracy claim, and
+a finite value which the union bound proves impossible is rejected rather than
+returned.
 
 The sample overload
 :meth:`~openturns.Normal.computeCDF` evaluates its rows in parallel only when the
@@ -228,8 +231,8 @@ an accuracy of :math:`10^{-5}` to :math:`10^{-4}` which depends on the sample.
 The conditioned quadrature removes the ill conditioning instead of working
 around it, by integrating out the weak direction.
 
-It peels the coordinate :math:`k` which carries the largest component of the
-eigenvector of the smallest eigenvalue, and uses the identity
+It peels the coordinate :math:`k` which the eigenspace of the smallest
+eigenvalue couples most, and uses the identity
 
 .. math::
     :label: normal_peel_identity
@@ -245,7 +248,15 @@ distribution is normal with mean :math:`\vect{c}t` and covariance
 :math:`\mat{\Sigma} = \mat{R}' - \vect{c}\Tr{\vect{c}}`, where :math:`\vect{c}` is
 the column :math:`k` of :math:`\mat{R}` without its :math:`k`-th entry and
 :math:`\mat{R}'` the matrix :math:`\mat{R}` without its :math:`k`-th row and
-column. Conditioning is what makes the problem regular: for an equicorrelated
+column. The coupling of a coordinate is the diagonal entry of the orthogonal
+projector onto the weak eigenspace, which does not depend on the eigenvector
+basis the eigensolver returns; when the smallest eigenvalue is simple, it is the
+square of the coordinate's component in the eigenvector, so the coordinate
+carrying the largest component is peeled. Among coordinates coupled equally, as
+for an equicorrelated matrix whose weakest eigenspace is multiple, the narrowest
+box is peeled first: a narrow coordinate kept at the leaf is conditioned on
+bounds which round to the same value when the shift is much larger than its
+width. Conditioning is what makes the problem regular: for an equicorrelated
 matrix the conditional smallest eigenvalue is :math:`1/(1+\rho)`, between
 :math:`1/2` and :math:`1` whatever :math:`\rho`, whereas the matrix itself has
 :math:`1-\rho`. The conditional problem is standardized again with its own
@@ -373,7 +384,8 @@ following order:
    acceptance checks;
 #. otherwise: the estimator selected by
    ``Normal-RectangularProbabilityAlgorithm``, and the tensor rule as a fallback
-   only when the estimator returns a non-finite value.
+   only when the estimator returns a non-finite value and the rule passes the
+   acceptance checks of :eq:`normal_tensor_quadrature`.
 
 A non-finite ``Normal-QuadratureMinimumEigenvalue`` rejects both deterministic
 rules, so the estimator remains reachable through that key.
