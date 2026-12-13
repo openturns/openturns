@@ -203,6 +203,21 @@ int main(int, char *[])
       fullprint << "sequential conditional CDF(" << pt << ")=" << resCDF << std::endl;
       fullprint << "sequential conditional quantile(" << resCDF << ")=" << distribution.computeSequentialConditionalQuantile(resCDF) << std::endl;
     }
+    // An empty sample of the right dimension is an empty answer, and one of the
+    // wrong dimension must be rejected: the base routine checks the dimension
+    // before dispatching, but this override selects the sequential routine
+    // above Student-SmallDimension and for the Ridgway estimator, and that
+    // routine leaves the dimension unchecked, so without the guard a 0-size
+    // sample of any dimension would be silently accepted
+    const Student sequentialStudent(5.0, Point(7, 0.0), Point(7, 1.0), CorrelationMatrix(7));
+    assert_equal(sequentialStudent.computeCDF(Sample(0, 7)).getSize(), UnsignedInteger(0));
+    try
+    {
+      sequentialStudent.computeCDF(Sample(0, 3));
+      std::cerr << "An empty sample of the wrong dimension was accepted" << std::endl;
+      return ExitCode::Error;
+    }
+    catch (const InvalidArgumentException &) {}
   }
   catch (TestFailed & ex)
   {

@@ -584,3 +584,76 @@ try:
     ott.assert_almost_equal(overflow.computeCDF([-1e300, 0.0, 0.0]), 0.0, 0.0, 0.0)
 finally:
     ot.ResourceMap.SetAsScalar("Matrix-MaximalScaling", previous_scaling)
+
+# The two bounds of a tail interval are evaluated by the same closed form, so
+# their difference is a probability up to rounding only: on the
+# four-degree-of-freedom marginal, the survival functions at 16401 and 16402
+# return the same double, and their difference was -1.1e-16, outside [0, 1].
+# The mass of the interval is about 1e-17, far below the smallest representable
+# probability there, so zero is the correctly rounded answer
+R = ot.CorrelationMatrix(2)
+tail_dirac = ot.Student(4.0, [0.0, 0.0], [1.0, 0.0], R)
+tail_mass = tail_dirac.computeProbability(
+    ot.Interval([16401.0, -1.0], [16402.0, 1.0])
+)
+assert 0.0 <= tail_mass <= 1.0, "the reduced interval returned %r" % tail_mass
+ott.assert_almost_equal(tail_mass, 0.0, 0.0, 0.0)
+
+# Infinite arguments are the limits of the bivariate CDF, which the closed forms
+# do not carry: the corner (-inf, 0) returned 1.5e-12 with one degree of freedom
+# instead of zero, and the corner (+inf, 0) the same value instead of the
+# marginal 0.5, so the reduced CDF of the origin returned 1.5e-12 instead of
+# 0.25. The references below are exact: independent coordinates give the product
+# of the marginals, an exact correlation of 1 gives one marginal event, and -1
+# the empty event
+inf = float("inf")
+previous_epsilon = ot.ResourceMap.GetAsScalar("Distribution-DefaultCDFEpsilon")
+try:
+    for nu in (1.0, 2.0, 2.5):
+        # the empty event at rho = -1 is answered by the numerical fallback of the
+        # rectangular routine, which integrates a density that vanishes on the
+        # line: its value is bounded, not exactly zero, hence the absolute
+        # tolerance there
+        for rho, reference, atol in (
+            (0.0, 0.25, 0.0),
+            (1.0, 0.5, 0.0),
+            (-1.0, 0.0, 1e-15),
+        ):
+            ott.assert_almost_equal(
+                ot.DistFunc.pStudent2D(nu, -inf, -inf, 0.0, 0.0, rho),
+                reference,
+                1e-12,
+                atol,
+            )
+        # a positive infinite bound leaves the marginal event of the other one
+        ott.assert_almost_equal(
+            ot.DistFunc.pStudent2D(nu, 0.0, -inf, inf, 0.0, 0.0), 0.25, 1e-12, 0.0
+        )
+        ott.assert_almost_equal(
+            ot.DistFunc.pStudent2D(nu, -inf, -inf, inf, 0.0, 0.0), 0.5, 1e-12, 0.0
+        )
+    # The same corner through the distribution: an exactly correlated pair
+    # reduces the three-dimensional CDF to a bivariate one with two unbounded
+    # lower bounds. The reference is the product of the two independent
+    # marginals at zero, and it must not depend on the CDF epsilon
+    R = ot.CorrelationMatrix(3)
+    R[1, 0] = 1.0
+    orthant = ot.Student(1.0, [0.0] * 3, [1.0] * 3, R)
+    ott.assert_almost_equal(orthant.computeCDF([0.0] * 3), 0.25, 1e-12, 0.0)
+    ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", 0.01)
+    ott.assert_almost_equal(orthant.computeCDF([0.0] * 3), 0.25, 1e-12, 0.0)
+finally:
+    ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", previous_epsilon)
+
+# The numerical fallback of the rectangular routine is a probability too: on
+# the box [-1e300, 1e300]^2 of an independent pair with five degrees of
+# freedom the closed form answers zero and the integration of the density
+# returns 1.000000033
+wide = ot.DistFunc.pStudent2D(5.0, -1e300, -1e300, 1e300, 1e300, 0.0)
+assert 1.0 - 1e-6 <= wide <= 1.0, "the wide box returned %r" % wide
+
+# The empty sample of the wrong dimension that the sequential CDF used to
+# accept silently is not reachable from Python: the bindings convert a 0-size
+# sample to a 0-dimensional point, which the point overload rejects whatever
+# the rectangular probability algorithm, so the regression is checked in
+# lib/test/t_Student_std.cxx, where the sample overload is called directly

@@ -244,7 +244,14 @@ Sample Student::getSample(const UnsignedInteger size) const
    degree of freedom at a CDF epsilon of 0.01: a tail interval such as [40, 50],
    which still carries a mass of 1.6e-3, would answer zero. The CDF or
    the survival function is evaluated directly instead, the survival one for an
-   upper-tail interval so that two values close to one are not subtracted */
+   upper-tail interval so that two values close to one are not subtracted. The
+   two bounds of a tail interval are evaluated by the same closed form, so their
+   difference is a probability up to rounding only: on the interval
+   [16401, 16402] of the four-degree-of-freedom marginal, where both survival
+   functions are zero, their difference is -1.1e-16. The result is therefore
+   bounded to [0, 1], which keeps it a probability without discarding mass: the
+   mass lost to the rounding of the two tails is many orders of magnitude below
+   the smallest representable probability of the interval */
 Scalar Student::computeStandardizedIntervalProbability(const Interval & interval) const
 {
   const Bool finiteLower = interval.getFiniteLowerBound()[0];
@@ -256,11 +263,11 @@ Scalar Student::computeStandardizedIntervalProbability(const Interval & interval
   {
     const Scalar lowerSurvival = DistFunc::pStudent(nu_, lower, true);
     const Scalar upperSurvival = finiteUpper ? DistFunc::pStudent(nu_, upper, true) : 0.0;
-    return lowerSurvival - upperSurvival;
+    return SpecFunc::Clip01(lowerSurvival - upperSurvival);
   }
   const Scalar lowerCDF = finiteLower ? DistFunc::pStudent(nu_, lower) : 0.0;
   const Scalar upperCDF = finiteUpper ? DistFunc::pStudent(nu_, upper) : 1.0;
-  return upperCDF - lowerCDF;
+  return SpecFunc::Clip01(upperCDF - lowerCDF);
 }
 
 /* Get the CDF of the distribution */
@@ -345,6 +352,13 @@ Scalar Student::computeCDF(const Point & point) const
 
 Sample Student::computeCDF(const Sample & sample) const
 {
+  // The sequential routine leaves the dimension of the sample unchecked, while
+  // the parallel one validates it: without this test an empty sample of the
+  // wrong dimension is accepted as an empty answer whenever the sequential
+  // routine is selected, i.e. on a large dimension or with the Ridgway
+  // estimator, whereas the Genz route and the other distributions reject it
+  if (sample.getDimension() != dimension_)
+    throw InvalidArgumentException(HERE) << "Error: the given sample has an invalid dimension. Expect a dimension " << dimension_ << ", got " << sample.getDimension();
   // The Ridgway estimator draws from the global random generator, which is not
   // thread-safe: keep the evaluation sequential when it may be reached
   if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Student-SmallDimension")
