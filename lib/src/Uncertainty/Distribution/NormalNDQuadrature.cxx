@@ -429,10 +429,6 @@ static const Scalar ConditionedTolerance = 1.0e-11;
    protects the cost against an input outside the measured range. */
 static const UnsignedInteger ConditionedMaximumSubIntervals = 200;
 
-/* Iteration budget of the power iteration which computes the direction of the
-   smallest eigenvalue, see getConditionedPeelIndex */
-static const UnsignedInteger ConditionedPeelIterations = 100;
-
 static Scalar getConditionedProbability(const Point & lower,
                                         const Point & upper,
                                         const CorrelationMatrix & correlation);
@@ -491,47 +487,37 @@ private:
 /* Index of the coordinate peeled at one level: the one carrying the largest
    component of the eigenvector of the smallest eigenvalue of the correlation
    matrix, i.e. the direction in which the distribution is the most squashed.
-   SymmetricMatrix exposes the eigenvalues but not the eigenvectors, so the
-   direction is computed by a power iteration on mu I - R, where mu is the
-   largest eigenvalue module: the eigenvalues of mu I - R are mu - lambda_j, non
-   negative for a correlation matrix, and the dominant one belongs to the
-   eigenvector of the smallest eigenvalue of R. Only matrix-vector products are
-   needed, the iteration budget is fixed and the iteration stops on a relative
-   change at the floating point precision. The smallest eigenvalue is multiple
-   for an equicorrelated matrix and any vector of its eigenspace is a valid
-   direction, which is what makes the power iteration safe here: it converges to
-   one vector of that eigenspace, and the largest component of the result
-   designates a coordinate which the small eigenvalue couples. When the two
-   smallest eigenvalues are close, the budget may stop before the iteration has
-   separated them; the peeled coordinate is then another coupled coordinate,
-   which changes the panels of the outer integral but not the value, as each
-   level integrates an exact conditional probability. */
+   The direction comes from the full symmetric eigensolver (LAPACK DSYEV,
+   which returns the eigenvalues and the eigenvectors), not from a shifted power
+   iteration: the recursion reaches the dimension-three leaf after at most three
+   levels and the matrices have at most NormalNDMaximumDimension() rows, so the
+   cubic cost is negligible in front of the inner probabilities, whereas a
+   preliminary largest-eigenvalue iteration has a fixed budget which a matrix
+   with two eigenvalues of nearly equal modulus exhausts. Measured on a
+   correlation matrix with eigenvalues 1e-6, 1e-6, 1.98105 and 2.01895, that
+   preliminary iteration raised an InternalException after the default 50
+   iterations and took the probability call with it, where the eigensolver
+   returns the direction. The smallest eigenvalue is multiple for an
+   equicorrelated matrix and any vector of its eigenspace is a valid direction,
+   which is why the solver output is used as is: the largest component
+   designates a coordinate which the small eigenvalue couples, and when several
+   coordinates are coupled the peeled one changes the panels of the outer
+   integral but not the value, as each level integrates an exact conditional
+   probability. */
 static UnsignedInteger getConditionedPeelIndex(const CorrelationMatrix & correlation)
 {
   const UnsignedInteger dimension = correlation.getDimension();
-  const Scalar largestEigenvalueModule = correlation.computeLargestEigenValueModule();
-  // A strictly increasing start vector: the eigenspace of the largest
-  // eigenvalue of an equicorrelated matrix is the line spanned by the constant
-  // vector, which such a start vector does not follow
-  Point currentVector(dimension);
-  for (UnsignedInteger j = 0; j < dimension; ++j) currentVector[j] = 1.0 + 1.0 * j;
-  for (UnsignedInteger iteration = 0; iteration < ConditionedPeelIterations; ++iteration)
-  {
-    Point nextVector(largestEigenvalueModule * currentVector - correlation * currentVector);
-    const Scalar norm = nextVector.norm();
-    // An independent correlation matrix gives mu = 1 and mu I - R = 0: every
-    // coordinate carries the same information and the first one is peeled
-    if (!(norm > 0.0)) return 0;
-    nextVector = nextVector / norm;
-    const Scalar change = (nextVector - currentVector).norm();
-    currentVector = nextVector;
-    if (!(change > SpecFunc::Precision)) break;
-  }
+  // Column smallestIndex of the eigenvector matrix spans the weak direction
+  SquareMatrix eigenvectors;
+  const Point eigenvalues = correlation.computeEV(eigenvectors);
+  UnsignedInteger smallestIndex = 0;
+  for (UnsignedInteger j = 1; j < dimension; ++j)
+    if (eigenvalues[j] < eigenvalues[smallestIndex]) smallestIndex = j;
   UnsignedInteger peelIndex = 0;
   Scalar largestComponent = -1.0;
   for (UnsignedInteger j = 0; j < dimension; ++j)
   {
-    const Scalar component = std::abs(currentVector[j]);
+    const Scalar component = std::abs(eigenvectors(j, smallestIndex));
     if (component > largestComponent)
     {
       largestComponent = component;

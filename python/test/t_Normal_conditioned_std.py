@@ -173,3 +173,33 @@ except TypeError as error:
     assert "numerically singular" in str(error)
 else:
     assert 0.0 <= value <= 1.0
+
+# A positive-definite matrix whose two eigenvalues of largest modulus are nearly
+# equal (1.98105 and 2.01895, the other two being 1e-6) exhausted the
+# preliminary largest-eigenvalue iteration of the former peel selection, which
+# raised an InternalException after its default 50 iterations and took the
+# whole call with it; the peel direction is read from the full symmetric
+# eigensolver now. The estimator is made unusable (an empty sample raises) so
+# that answering proves the conditioned route ran. The value is not asserted:
+# this matrix has no independent reference here, and the defect under test is
+# the aborted call, not an accuracy claim.
+theta = (5.5292508914134881, 5.906120163899069, 4.3179774344462558, 0.81475918825291149)
+equal_module_R = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        equal_module_R[i, j] = (1.0 - 1e-6) * math.cos(theta[i] - theta[j])
+assert equal_module_R.isPositiveDefinite()
+equal_module_distribution = ot.Normal([0.0] * 4, [1.0] * 4, equal_module_R)
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+    for value in (
+        equal_module_distribution.computeProbability(
+            ot.Interval([-1.0] * 4, [1.0] * 4)
+        ),
+        equal_module_distribution.computeCDF([1.0] * 4),
+    ):
+        assert math.isfinite(value)
+        assert 0.0 <= value <= 1.0
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)

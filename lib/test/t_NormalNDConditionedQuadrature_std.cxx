@@ -117,8 +117,8 @@ int main(int, char *[])
     checkAgainstReference(lower4, upper4, nearSingular,
                           0.34876305287971815, "issue #3475, [-1,1]^4", fullprint);
 
-    // Independent coordinates: the peeling has no direction to follow (the
-    // matrix mu I - R is zero) and the product of the marginals is exact
+    // Independent coordinates: every coordinate is a valid peel direction and
+    // the product of the marginals is exact
     fullprint << "Independent coordinates" << std::endl;
     const CorrelationMatrix independent(dimension4);
     const Scalar marginal = 2.0 * DistFunc::pNormal(1.0) - 1.0;
@@ -134,6 +134,28 @@ int main(int, char *[])
     assert_almost_equal(NormalNDConditionedQuadrature(lower4, upper4, nearSingular),
                         DistFunc::pNormalNDConditioned(lower4, upper4, nearSingular),
                         0.0, 0.0);
+
+    // A positive-definite matrix with two eigenvalues of nearly equal modulus
+    // (1.98105 and 2.01895, the other two being 1e-6) exhausted the preliminary
+    // largest-eigenvalue iteration of the former peel selection, which raised an
+    // InternalException after its default 50 iterations and took the whole call
+    // with it; the direction is read from the full symmetric eigensolver now.
+    // The value is not asserted: this matrix has no independent reference in the
+    // test, and the defect under test is the aborted call, not an accuracy
+    // claim.
+    fullprint << "Equal largest eigenvalue moduli" << std::endl;
+    const Scalar theta[4] = {5.5292508914134881, 5.906120163899069,
+                             4.3179774344462558, 0.81475918825291149};
+    CorrelationMatrix equalModule(dimension4);
+    for (UnsignedInteger i = 0; i < dimension4; ++i)
+      for (UnsignedInteger j = 0; j < i; ++j)
+        equalModule(i, j) = (1.0 - 1.0e-6) * std::cos(theta[i] - theta[j]);
+    if (!equalModule.isPositiveDefinite())
+      throw TestFailed("The regression matrix must be positive definite");
+    const Scalar equalModuleValue = DistFunc::pNormalNDConditioned(lower4, upper4, equalModule);
+    fullprint << "equal module: value=" << equalModuleValue << std::endl;
+    if (!std::isfinite(equalModuleValue) || (equalModuleValue < 0.0) || (equalModuleValue > 1.0))
+      throw TestFailed("The conditioned quadrature must answer a probability on the regression matrix");
 
     // The kernel rejects the dimensions it is not measured in
     fullprint << "Exceptions" << std::endl;
