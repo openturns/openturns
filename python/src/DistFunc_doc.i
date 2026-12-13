@@ -2518,25 +2518,18 @@ p : float
 Notes
 -----
 This method integrates the density of :math:`\mathcal{N}(0, R)` with a
-tensor Gauss-Kronrod quadrature, a deterministic rule whose accuracy is
-measured rather than bounded. It is exact to rounding when the coordinates are
-independent, with a relative error of ``1e-13``. On an equicorrelated box whose
-smallest eigenvalue is just above the conditioning threshold, the relative
-error is below ``1e-9`` at a width of six marginal standard deviations, reaches
-``2e-7`` at seven, ``9e-6`` in dimension 5 and ``3e-6`` in dimension 6 at
-eight, and ``3e-5`` in dimension 6 at ``8.8``; at the width threshold of nine
-the rule returns a value above one in dimensions 5 and 6, which this function
-rejects. The error has no fixed sign. The rule is defined from dimension 4 to
-dimension 6.
+tensor-product Gauss-Kronrod rule whose accuracy is measured, not bounded. It is
+exact to rounding when the coordinates are independent, and is restricted to the
+six marginal standard deviations where the density is not negligible; the
+restriction is accepted when the mass it discards is at most ``1e-5`` of the
+computed probability. The function throws when the correlation matrix is singular
+or too ill-conditioned for the rule, when the box is wider than
+``Normal-QuadratureMaximumWidth``, or when the restriction or the acceptance
+checks invalidate the answer: :class:`~openturns.Normal` applies the same checks
+and falls back to the Genz or Ridgway estimator instead of throwing.
 
-The box is restricted to the six standard deviations where the density is not
-negligible; the restriction is accepted when the mass it discards is at most
-``1e-5`` of the computed probability. The function throws when the correlation
-matrix is singular or too ill-conditioned for the rule, when the box is wider
-than ``Normal-QuadratureMaximumWidth``, or when the restriction or the
-acceptance checks invalidate the answer:
-:class:`~openturns.Normal` applies the same checks and falls back to the
-Genz or Ridgway estimator instead of throwing.
+Refer to :any:`normal_distribution_function` for the rule, its guards and its
+measured accuracy.
 
 Examples
 --------
@@ -2589,53 +2582,27 @@ distribution and :math:`\vect{X}' \mid X_k = t` is Normal with mean
 :math:`\vect{c} t` and covariance :math:`\Sigma = R' - \vect{c}\vect{c}^\top`,
 :math:`\vect{c}` being the column :math:`k` of :math:`R` without its
 :math:`k`-th entry and :math:`R'` the matrix :math:`R` without its
-:math:`k`-th row and column. The same peel is applied to the conditional
-problem, standardized again at each level, until it is three dimensional, where
-the box probability is exact, the leaves of dimension one and two using
-:meth:`~openturns.DistFunc.pNormal` and :meth:`~openturns.DistFunc.pNormal2D`.
+:math:`k`-th row and column. The conditional problem is standardized again at
+each level and peeled in turn, down to dimension three, where the deterministic
+trivariate rule answers.
 
-The integrand saturates in a layer of width :math:`\sigma_j / |c_j|` around the
-abscissae :math:`t = a_j / c_j` and :math:`t = b_j / c_j` where the conditional
-mean of a remaining coordinate reaches a bound. The outer integral is split at
-those abscissae, at :math:`t \pm \sigma_j / |c_j|`, and geometrically clustered
-at each endpoint a layer reaches, down to the smallest layer width; each panel
-is integrated by an adaptive Gauss-Kronrod rule.
-
-The accuracy is measured rather than bounded, against references which share no
-code with the recursion: a one-factor integral evaluated with mpmath at 40
-significant digits for an equicorrelated matrix, and an independent quadrature
-conditioned on the near-singular pair for issue #3475. For an equicorrelated
-matrix the relative error is at most ``5e-16`` on ``[-1, 1]^4`` for
-:math:`1 - \rho` from ``1e-1`` down to ``1e-4`` and ``2e-15`` at ``1e-6``; at
-most ``4e-15`` on ``[-0.2, 0.2]^4`` at ``1e-4``, ``1.4e-14`` at ``1e-6``,
-``7e-14`` at ``1e-8`` and ``3.5e-16`` at ``1e-10``; at most ``2e-15`` on
-``[-1, 1]^5`` down to ``1e-4``; and at most ``3e-15`` on ``[-0.8, 0.8]^6`` for
-:math:`1 - \rho` from ``1e-2`` down to ``1e-4``. On twelve random
-asymmetric boxes of dimension 4 and six of dimension 5 the relative error is at
-most ``8e-14`` above a probability of ``1e-5`` and ``6e-12`` at ``2e-7``, where
-it corresponds to an absolute error of ``1e-18``: the absolute error stays at
-the rounding level of the panel sums, so the relative error grows as the inverse
-of the probability below that scale. The correlation matrix of issue #3475,
-whose first two coordinates are correlated at :math:`1 - 10^{-6}`, is
-reproduced to the last digit of the quoted reference, which the independent
-route confirms to ``6e-15``.
-
-The cost grows with the number of peeled levels, as each level integrates over a
-conditional problem: a call takes about ``12 ms`` in dimension 4, ``0.5 s`` in
-dimension 5 and from ``2`` to ``12`` minutes in dimension 6 on the equicorrelated
-boxes above.
+The integration is split at the abscissae where a conditional coordinate reaches
+a bound, and at the width of the correlation layer around them, and each panel is
+integrated by an adaptive Gauss-Kronrod rule. The outer integral is truncated at
+:math:`\pm 8` standard deviations of the peeled coordinate, which discards at
+most :math:`2\Phi(-8) = 1.24 \times 10^{-15}` of probability: an event which
+lies entirely beyond eight standard deviations in that coordinate returns zero.
 
 The method is defined from dimension 4 to dimension 6. It throws when the
 dimension is outside that range, when a bound is not finite, when a lower bound
 exceeds an upper bound, when the correlation matrix is not positive definite, or
-when the returned value is outside :math:`[0, 1]`. A coordinate with equal bounds
-makes the event empty and returns zero.
+when the returned value is outside :math:`[0, 1]`. It also throws when the
+recursion degenerates on a matrix which is positive definite but numerically
+singular, i.e. when a conditional correlation matrix leaves the feasible set. A
+coordinate with equal bounds makes the event empty and returns zero.
 
-The outer integral is truncated at :math:`\pm 8` standard deviations of the
-peeled coordinate, which discards at most :math:`2\Phi(-8) = 1.24 \times
-10^{-15}` of probability: an event which lies entirely beyond eight standard
-deviations in that coordinate, such as :math:`[9, 10]^4` on the matrix above,
-returns zero, with an absolute error bounded by that discarded mass.
+Refer to :any:`normal_distribution_function` for the layer splitting, the
+measured accuracy and the gates on the correlation matrix.
 
 Examples
 --------

@@ -132,7 +132,7 @@ distribution= Student(nu = 3, mu = [0,0,0,0,0], sigma = [1.5,0.4,1,2.5,1], R = 5
 %feature("docstring") OT::Student::computeCDF
 R"RAW(Compute the cumulative distribution function.
 
-See the class notes for the algorithm selection strategy.
+Refer to :any:`student_distribution_function` for the algorithm selection strategy.
 
 Parameters
 ----------
@@ -148,18 +148,16 @@ Notes
 -----
 The algorithm depends on the dimension:
 
-- dim 1: direct evaluation via the regularized incomplete beta function;
-- any dim, coordinates with a correlation of exactly :math:`\pm 1`: these
-  coordinates are merged and the event is evaluated on the marginal
-  distribution. This is an identity: the reduction removes the perfectly
-  correlated coordinates exactly, and the probability of the reduced marginal is
-  then computed with the algorithm of its own dimension;
-- dim 2: specialized 2D routine (:meth:`~openturns.DistFunc.pStudent2D`);
-- dim 3: specialized 3D routine (:meth:`~openturns.DistFunc.pStudent3D`);
-- dim >= 4: rectangular probability with the algorithm selected by
-  ``Student-RectangularProbabilityAlgorithm`` (``Genz`` quasi-Monte Carlo with ``Genz-DefaultSampleSize``
-  Sobol' realizations by default, or ``Ridgway`` sequential Monte Carlo),
-  conditioning on the Chi-square factor of the Student representation.
+- dimension 1: direct evaluation via the regularized incomplete beta function;
+- dimensions 2 and 3: the specialized routines
+  (:meth:`~openturns.DistFunc.pStudent2D`,
+  :meth:`~openturns.DistFunc.pStudent3D`);
+- dimension 4 and above: the Genz or Ridgway estimator selected by
+  ``Student-RectangularProbabilityAlgorithm``, conditioning on the chi-square
+  factor of the Student representation.
+
+Zero-scale coordinates and perfectly correlated coordinates are reduced exactly
+before any of these algorithms.
 
 )RAW"
 
@@ -168,7 +166,7 @@ The algorithm depends on the dimension:
 %feature("docstring") OT::Student::computeProbability
 R"RAW(Compute the probability content of an interval.
 
-See the class notes for the algorithm selection strategy.
+Refer to :any:`student_distribution_function` for the algorithm selection strategy.
 
 Parameters
 ----------
@@ -184,18 +182,16 @@ Notes
 -----
 The algorithm depends on the dimension:
 
-- dim 1: generic 1D algorithm;
-- any dim, coordinates with a correlation of exactly :math:`\pm 1`: these
-  coordinates are merged and the event is evaluated on the marginal
-  distribution. This is an identity: the reduction removes the perfectly
-  correlated coordinates exactly, and the probability of the reduced marginal is
-  then computed with the algorithm of its own dimension;
-- dim 2: specialized 2D routine (:meth:`~openturns.DistFunc.pStudent2D`);
-- dim 3: specialized 3D routine (:meth:`~openturns.DistFunc.pStudent3D`);
-- dim >= 4: rectangular probability with the algorithm selected by
-  ``Student-RectangularProbabilityAlgorithm`` (``Genz`` quasi-Monte Carlo with ``Genz-DefaultSampleSize``
-  Sobol' realizations by default, or ``Ridgway`` sequential Monte Carlo),
-  conditioning on the Chi-square factor of the Student representation.
+- dimension 1: generic univariate routine;
+- dimensions 2 and 3: the specialized routines
+  (:meth:`~openturns.DistFunc.pStudent2D`,
+  :meth:`~openturns.DistFunc.pStudent3D`);
+- dimension 4 and above: the Genz or Ridgway estimator selected by
+  ``Student-RectangularProbabilityAlgorithm``, conditioning on the chi-square
+  factor of the Student representation.
+
+Zero-scale coordinates and perfectly correlated coordinates are reduced exactly
+before any of these algorithms.
 
 )RAW"
 

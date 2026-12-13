@@ -17,6 +17,15 @@ Distributions
     random_mixture
     pushforward_over_mesh
 
+Distribution functions
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. toctree::
+
+    distribution_functions
+    normal_distribution_function
+    student_distribution_function
+
 Stochastic process
 ------------------
 
