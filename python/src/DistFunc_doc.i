@@ -2496,6 +2496,60 @@ Examples
 
 // ---------------------------------------------------------------------
 
+%feature("docstring") OT::DistFunc::pNormalNDQuadrature
+R"RAW(Rectangular probability of a N-dimensional Normal distribution by tensor quadrature.
+
+Parameters
+----------
+a : sequence of float
+    Lower bound, in the standardized coordinates of the standard
+    representative :math:`\mathcal{N}(0, R)`.
+b : sequence of float
+    Upper bound, in the same coordinates.
+correlation : :class:`~openturns.CorrelationMatrix`
+    Correlation matrix :math:`R` of the standard representative.
+
+Returns
+-------
+p : float
+    The probability :math:`P(a_1 \leq X_1 \leq b_1, \dots, a_d \leq X_d \leq b_d)`
+    for :math:`X \sim \mathcal{N}(0, R)`.
+
+Notes
+-----
+This method integrates the density of :math:`\mathcal{N}(0, R)` with a
+tensor Gauss-Kronrod quadrature, a deterministic rule whose accuracy is
+measured rather than bounded. It is exact to rounding when the coordinates are
+independent, with a relative error of ``1e-13``. On an equicorrelated box whose
+smallest eigenvalue is just above the conditioning threshold, the relative
+error is below ``1e-9`` at a width of six marginal standard deviations, reaches
+``2e-7`` at seven, ``9e-6`` in dimension 5 and ``3e-6`` in dimension 6 at
+eight, and ``3e-5`` in dimension 6 at ``8.8``; at the width threshold of nine
+the rule returns a value above one in dimensions 5 and 6, which this function
+rejects. The error has no fixed sign. The rule is defined from dimension 4 to
+dimension 6.
+
+The box is restricted to the six standard deviations where the density is not
+negligible; the restriction is accepted when the mass it discards is at most
+``1e-5`` of the computed probability. The function throws when the correlation
+matrix is singular or too ill-conditioned for the rule, when the box is wider
+than ``Normal-QuadratureMaximumWidth``, or when the restriction or the
+acceptance checks invalidate the answer:
+:class:`~openturns.Normal` applies the same checks and falls back to the
+Genz or Ridgway estimator instead of throwing.
+
+Examples
+--------
+>>> import openturns as ot
+>>> R = ot.CorrelationMatrix(4)
+>>> R[1, 0] = 0.5
+>>> p = ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, R)
+>>> 0.0 < p < 1.0
+True
+)RAW"
+
+// ---------------------------------------------------------------------
+
 %feature("docstring") OT::DistFunc::pStudentND
 R"RAW(Rectangular probability of a N-dimensional Student distribution.
 

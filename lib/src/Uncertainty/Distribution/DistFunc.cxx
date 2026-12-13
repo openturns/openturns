@@ -29,10 +29,12 @@
 #include "openturns/KFactorFunctions.hxx"
 #include "openturns/KolmogorovFunctions.hxx"
 #include "openturns/Normal2DCDF.hxx"
+#include "openturns/NormalNDQuadrature.hxx"
 #include "openturns/Student2DCDF.hxx"
 #include "openturns/Student3DCDF.hxx"
 #include "openturns/Normal3DCDF.hxx"
 #include "openturns/Exception.hxx"
+#include "openturns/Interval.hxx"
 #include "openturns/Genz.hxx"
 #include "openturns/Ridgway.hxx"
 
@@ -2485,6 +2487,65 @@ Scalar DistFunc::pNormalND(const Point & a, const Point & b,
                            const UnsignedInteger n)
 {
   return mvn_rectangular_probability(a, b, mu, L, n);
+}
+
+Scalar DistFunc::pNormalNDQuadrature(const Point & a, const Point & b,
+                                     const CorrelationMatrix & correlation)
+{
+  const UnsignedInteger dimension = a.getSize();
+  if ((b.getSize() != dimension) || (correlation.getDimension() != dimension))
+    throw InvalidDimensionException(HERE) << "Error: the bounds and the correlation matrix must share the same dimension, here a=" << dimension << ", b=" << b.getSize() << ", correlation=" << correlation.getDimension();
+  // The rule is measured from dimension 4 to the largest dimension where its
+  // accuracy is documented, see NormalNDQuadrature.hxx
+  if ((dimension < 4) || (dimension > NormalNDMaximumDimension()))
+    throw InvalidDimensionException(HERE) << "Error: the tensor quadrature is available from dimension 4 to " << NormalNDMaximumDimension() << ", here dimension=" << dimension;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    if (!std::isfinite(a[j]) || !std::isfinite(b[j]))
+      throw InvalidArgumentException(HERE) << "Error: the tensor quadrature requires finite bounds, here a=" << a << " and b=" << b;
+  // A point carries no probability, and a reversed box is not a domain: the
+  // reversed bounds are checked on the whole box before the zero-width test, so
+  // that the answer does not depend on the coordinate order
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    if (a[j] > b[j])
+      throw InvalidArgumentException(HERE) << "Error: the lower bound must not exceed the upper bound, here a=" << a << " and b=" << b;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    if (a[j] == b[j]) return 0.0;
+  if (!NormalNDAffordable(dimension))
+    throw InvalidArgumentException(HERE) << "Error: the tensor quadrature of dimension " << dimension << " needs " << NormalNDNodeNumber(dimension) << " nodes, above the " << ResourceMap::GetAsUnsignedInteger("Normal-QuadratureMaximumNodeNumber") << " nodes of Normal-QuadratureMaximumNodeNumber";
+  if (!correlation.isPositiveDefinite())
+    throw InvalidArgumentException(HERE) << "Error: the correlation matrix must be positive definite for the tensor quadrature";
+  // The thresholds are ResourceMap values, and a comparison with a NaN is
+  // false: the affirmative form rejects a non-finite threshold
+  const Scalar smallestEigenvalue = correlation.computeEigenValues()[0];
+  const Scalar minimumEigenvalue = NormalNDMinimumEigenvalue(dimension);
+  if (!(smallestEigenvalue >= minimumEigenvalue))
+    throw InvalidArgumentException(HERE) << "Error: the correlation matrix is too ill-conditioned for the tensor quadrature: smallest eigenvalue=" << smallestEigenvalue << " < minimum eigenvalue=" << minimumEigenvalue;
+  const Point zeros(dimension, 0.0);
+  const Point ones(dimension, 1.0);
+  Point lower;
+  Point upper;
+  if (!NormalNDEffectiveBox(a, b, zeros, ones, Point(dimension, -SpecFunc::MaxScalar), Point(dimension, SpecFunc::MaxScalar), lower, upper))
+    throw InvalidArgumentException(HERE) << "Error: the box lies entirely beyond the " << NormalNDSignificantSupport() << " standard deviations where the tensor quadrature resolves the density";
+  const Scalar maximumWidth = NormalNDMaximumWidth(lower, upper);
+  const Scalar widthThreshold = ResourceMap::GetAsScalar("Normal-QuadratureMaximumWidth");
+  if (!(maximumWidth <= widthThreshold))
+    throw InvalidArgumentException(HERE) << "Error: the integration domain is too wide for the tensor quadrature: largest width=" << maximumWidth << " marginal standard deviations > " << widthThreshold;
+  const Scalar probability = NormalNDQuadrature(lower, upper, correlation);
+  if (!((probability >= 0.0) && (probability <= 1.0)))
+    throw InvalidArgumentException(HERE) << "Error: the tensor quadrature returned " << probability << ", outside [0, 1]";
+  // The probability of an intersection cannot exceed the probability of any of
+  // its marginal events, whatever the error of the rule
+  const Scalar marginalBound = NormalNDMarginalBound(lower, upper);
+  if (probability > marginalBound + 2.0 * SpecFunc::Precision)
+    throw InvalidArgumentException(HERE) << "Error: the tensor quadrature returned " << probability << ", above the " << marginalBound << " probability of the smallest marginal event";
+  // Relative mass which the restriction to the significant support may
+  // discard: the accuracy the rule itself reaches on a strongly correlated
+  // matrix, see NormalNDRelativeTolerance
+  const Scalar relativeTolerance = NormalNDRelativeTolerance();
+  const Scalar truncatedMass = NormalNDTruncatedMass(Interval(a, b), zeros, ones, lower, upper);
+  if (truncatedMass > relativeTolerance * probability)
+    throw InvalidArgumentException(HERE) << "Error: the restriction of the box to the " << NormalNDSignificantSupport() << " standard deviations where the density is not negligible discards a mass of " << truncatedMass << ", above the " << relativeTolerance * probability << " allowed for a probability of " << probability;
+  return probability;
 }
 
 Scalar DistFunc::pStudentND(const Point & a, const Point & b,

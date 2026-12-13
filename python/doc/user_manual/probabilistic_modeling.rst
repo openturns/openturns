@@ -377,6 +377,7 @@ Low-level distribution functions
     DistFunc.pNormal2D
     DistFunc.pNormal3D
     DistFunc.pNormalND
+    DistFunc.pNormalNDQuadrature
     DistFunc.pNormalOrthantND
     DistFunc.pPearsonCorrelation
     DistFunc.pSpearmanCorrelation

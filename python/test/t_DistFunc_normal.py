@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -142,3 +144,92 @@ p = ot.DistFunc.pNormalND([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], L, 10000)
 p1 = ot.DistFunc.pNormal(1.0) - ot.DistFunc.pNormal(-1.0)
 expected = p1 * p1 * p1
 ott.assert_almost_equal(p, expected, 1e-2)
+
+# pNormalNDQuadrature: tensor Gauss-Kronrod rule, measured from dimension 4 to
+# dimension 6, exposed in the standardized coordinates of N(0, R)
+R = ot.CorrelationMatrix(4)
+p1 = ot.DistFunc.pNormal(1.0) - ot.DistFunc.pNormal(-1.0)
+p = ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, R)
+ott.assert_almost_equal(p, p1**4, 1e-12, 1e-12)
+
+R = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        R[i, j] = 0.5
+p = ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, R)
+# one-factor reference Z_i = sqrt(rho) F + sqrt(1 - rho) E_i, independent of
+# the tensor rule
+root = math.sqrt(0.5)
+residual = math.sqrt(0.5)
+step = 0.004
+reference = 0.0
+for k in range(4001):
+    factor = -8.0 + k * step
+    conditional = ot.DistFunc.pNormal(
+        (1.0 - root * factor) / residual
+    ) - ot.DistFunc.pNormal((-1.0 - root * factor) / residual)
+    reference += ot.DistFunc.dNormal(factor) * conditional**4
+reference *= step
+ott.assert_almost_equal(p, reference, 1e-10, 1e-10)
+
+for dimension in (5, 6):
+    R = ot.CorrelationMatrix(dimension)
+    p = ot.DistFunc.pNormalNDQuadrature([-1.0] * dimension, [1.0] * dimension, R)
+    ott.assert_almost_equal(p, p1**dimension, 1e-10, 1e-10)
+
+R = ot.CorrelationMatrix(4)
+p = ot.DistFunc.pNormalNDQuadrature([-8.0] * 4, [0.5] * 4, R)
+clipped = ot.DistFunc.pNormal(0.5) - ot.DistFunc.pNormal(-6.0)
+ott.assert_almost_equal(p, clipped**4, 1e-6, 1e-6)
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 3, [1.0] * 3, ot.CorrelationMatrix(3))
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 7, [1.0] * 7, ot.CorrelationMatrix(7))
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 3, ot.CorrelationMatrix(4))
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, ot.CorrelationMatrix(5))
+
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([1.0] * 4, [-1.0] * 4, ot.CorrelationMatrix(4))
+
+# The reversed bounds are checked on the whole box before the zero-width test:
+# a zero-width coordinate before a reversed one must not turn the rejection of
+# the reversed box into a zero
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature(
+        [0.0, 1.0, -1.0, -1.0], [0.0, -1.0, 1.0, 1.0], ot.CorrelationMatrix(4)
+    )
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDQuadrature(
+        [0.0, 0.0, -1.0, -1.0], [0.0, 0.0, 1.0, 1.0], ot.CorrelationMatrix(4)
+    ),
+    0.0,
+    0.0,
+    0.0,
+)
+
+R = ot.CorrelationMatrix(4)
+R[1, 0] = 1.0
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, R)
+
+R = ot.CorrelationMatrix(4)
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([-10.0] * 4, [10.0] * 4, R)
+
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([6.5] * 4, [7.0] * 4, R)
+
+# At the width threshold the rule returns 1.00015 on this dimension 5
+# equicorrelated matrix: a value outside [0, 1] is not a probability, and the
+# entry rejects it instead of returning it
+R = ot.CorrelationMatrix(5)
+for i in range(5):
+    for j in range(i):
+        R[i, j] = 0.89
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([-4.4] * 5, [4.4] * 5, R)

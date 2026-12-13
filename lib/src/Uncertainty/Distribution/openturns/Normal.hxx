@@ -195,6 +195,13 @@ private:
   /** Check if the distribution has independent copula */
   void checkIndependentCopula();
 
+  /** Whether the tensor quadrature can be trusted for this correlation matrix
+      and this integration domain. The thresholds are ResourceMap values which
+      may be NaN, so that the comparisons are written in their affirmative
+      form. The quadrature itself is in NormalNDQuadrature.hxx. */
+  Bool useQuadrature(const Point & lowerBound,
+                     const Point & upperBound) const;
+
   /** The log normalization factor of the Normal distribution */
   Scalar logNormalizationFactor_ = 0.0;
 
