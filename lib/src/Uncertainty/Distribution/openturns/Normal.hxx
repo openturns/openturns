@@ -202,6 +202,15 @@ private:
   Bool useQuadrature(const Point & lowerBound,
                      const Point & upperBound) const;
 
+  /** Whether the conditioned quadrature replaces the estimator on this
+      correlation matrix and this integration domain. The kernel peels the
+      weakest direction of the correlation matrix, so it needs a direction to
+      peel and the same domain restrictions as the tensor quadrature; its
+      dimension limit is a ResourceMap value because the cost of the recursion
+      grows with it. The kernel itself is in NormalNDQuadrature.hxx. */
+  Bool useConditionedQuadrature(const Point & lowerBound,
+                                const Point & upperBound) const;
+
   /** The log normalization factor of the Normal distribution */
   Scalar logNormalizationFactor_ = 0.0;
 

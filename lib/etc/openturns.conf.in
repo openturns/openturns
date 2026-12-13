@@ -763,6 +763,7 @@
   <PolyaFactory-MaximumIteration  value_int="50" />
 
   <!-- OT::Normal parameters -->
+  <Normal-ConditionedQuadratureMaximumDimension value_int="4"            />
   <Normal-MinimumCDFEpsilon              value_float="5.0e-2"             />
   <Normal-MarginalIntegrationNodesNumber value_int="16"       />
   <Normal-MaximumNumberOfPoints          value_int="10000000" />

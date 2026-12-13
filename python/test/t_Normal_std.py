@@ -456,20 +456,75 @@ ott.assert_almost_equal(
 )
 
 # eps = 1e-6: the smallest eigenvalue is 1e-6, below the threshold, so the
-# estimator is used and agrees to 1.2e-5, whereas the tensor rule returned 7.4.
-# The assertion keeps a 1e-3 margin: the estimator has no error bound and its
-# summation order depends on the thread count
+# tensor rule is rejected. The conditioned quadrature answers instead of the
+# estimator: the CDF is now 1.8e-9 in absolute value from the reference, 1.4e-8
+# in relative value (the six standard deviation truncation shared with the
+# tensor rule), instead of the 1.2e-5 of the estimator. The rectangular
+# probability, for which the estimator returns a non-finite value and the
+# tensor-quadrature fallback of #3480 then answers 0.0099665 instead of the
+# 0.0924809 of the exactly singular limit, is now that limit to 3e-17. The
+# reference of the CDF is the one of the earlier tests, confirmed here by an
+# independent conditioning of the pair (X0, X1) at 1e-11
 ill = ot.Normal([0.0] * 4, [1.0] * 4, issue_correlation(1e-6))
 ott.assert_almost_equal(
-    ill.computeCDF(issue_point), 0.12950318089728569, 1e-3, 0.0
+    ill.computeCDF(issue_point), 0.12950318089728569, 0.0, 1e-8
+)
+ott.assert_almost_equal(
+    ill.computeProbability(issue_box), 0.09248085298037434, 1e-12, 0.0
 )
 
+# the dimension limit of the conditioned quadrature is a ResourceMap key: set
+# below the dimension of the matrix, it routes the call back to the estimator,
+# whose empty sample is an error, whereas the conditioned quadrature succeeds
+previous_conditioned = ot.ResourceMap.GetAsUnsignedInteger(
+    "Normal-ConditionedQuadratureMaximumDimension"
+)
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+ot.ResourceMap.SetAsUnsignedInteger("Normal-ConditionedQuadratureMaximumDimension", 3)
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+try:
+    with ott.assert_raises(TypeError):
+        ill.computeCDF(issue_point)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Normal-ConditionedQuadratureMaximumDimension", previous_conditioned
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+
+# the dimension limit above the default is exercised in
+# t_Normal_conditioned_std.py: a dimension 5 call costs 0.7 s, which does not
+# fit in the budget of this test file
+
+# Nested boxes of the near-singular regime keep their nesting under the
+# conditioned quadrature, which is deterministic: the three probabilities of
+# half-width 1, 0.99 and 0.98 decrease by 4.9e-3 at each step. The reference of
+# the largest one is not pinned here: the assertion is the ordering, and the
+# value on the eps = 1e-6 box above is the one which is compared to a reference
+R = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        R[i, j] = 0.9999
+nested = ot.Normal([0.0] * 4, [1.0] * 4, R)
+nested_probabilities = [
+    nested.computeProbability(ot.Interval([-half] * 4, [half] * 4))
+    for half in (1.0, 0.99, 0.98)
+]
+assert nested_probabilities[0] > nested_probabilities[1] > nested_probabilities[2]
+assert nested_probabilities[0] - nested_probabilities[1] > 1e-6
+
 # the threshold is a ResourceMap key: raising it above the smallest eigenvalue
-# of the same well-conditioned matrix routes the call to the estimator, which
-# stays within 1e-5 of the reference, asserted here with a 1e-3 margin
+# of the same well-conditioned matrix rejects the tensor rule. In dimension 4
+# the conditioned quadrature answers instead of the estimator, so the dimension
+# limit of that kernel is set below the dimension of the matrix to reach the
+# estimator, which stays within 1e-5 of the reference, asserted here with a
+# 1e-3 margin
 previous = ot.ResourceMap.GetAsScalar("Normal-QuadratureMinimumEigenvalue")
+previous_conditioned = ot.ResourceMap.GetAsUnsignedInteger(
+    "Normal-ConditionedQuadratureMaximumDimension"
+)
 previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
 ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", 0.9)
+ot.ResourceMap.SetAsUnsignedInteger("Normal-ConditionedQuadratureMaximumDimension", 3)
 try:
     ott.assert_almost_equal(
         well.computeCDF(well_point), 0.13177338275514805, 1e-3, 0.0
@@ -482,6 +537,9 @@ try:
         well.computeCDF(well_point)
 finally:
     ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", previous)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Normal-ConditionedQuadratureMaximumDimension", previous_conditioned
+    )
     ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
 
 # dimension 6 has its own threshold key: with the dimension 4-5 key raised and
@@ -665,15 +723,24 @@ finally:
 # threshold accepted every matrix, or every box, in a guard written with the
 # non-affirmative form. Both comparisons are now written so that a NaN rejects
 # the quadrature, which the empty sample of the estimator identifies: it is an
-# error, whereas the quadrature ignores the key.
+# error, whereas the quadrature ignores the key. The conditioned quadrature is
+# disabled for the eigenvalue case, as it also rejects a matrix whose threshold
+# is NaN and would answer in place of the estimator
 previous_eigenvalue = ot.ResourceMap.GetAsScalar("Normal-QuadratureMinimumEigenvalue")
 previous_width = ot.ResourceMap.GetAsScalar("Normal-QuadratureMaximumWidth")
+previous_conditioned = ot.ResourceMap.GetAsUnsignedInteger(
+    "Normal-ConditionedQuadratureMaximumDimension"
+)
 previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
 ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
 try:
     ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", float("nan"))
+    ot.ResourceMap.SetAsUnsignedInteger("Normal-ConditionedQuadratureMaximumDimension", 3)
     with ott.assert_raises(TypeError):
         well.computeCDF(well_point)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Normal-ConditionedQuadratureMaximumDimension", previous_conditioned
+    )
     ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", previous_eigenvalue)
     ot.ResourceMap.SetAsScalar("Normal-QuadratureMaximumWidth", float("nan"))
     with ott.assert_raises(TypeError):
@@ -681,6 +748,9 @@ try:
 finally:
     ot.ResourceMap.SetAsScalar("Normal-QuadratureMinimumEigenvalue", previous_eigenvalue)
     ot.ResourceMap.SetAsScalar("Normal-QuadratureMaximumWidth", previous_width)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Normal-ConditionedQuadratureMaximumDimension", previous_conditioned
+    )
     ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
 
 # The number of nodes of the rule is the power of its marginal count: a

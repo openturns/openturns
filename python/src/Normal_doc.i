@@ -72,6 +72,10 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - Type
      - Default value
      - Description
+   * - ``Normal-ConditionedQuadratureMaximumDimension``
+     - ``UnsignedInteger``
+     - ``4``
+     - largest dimension for which the conditioned quadrature replaces the estimator when the tensor-product quadrature is rejected for the conditioning of the correlation matrix; a call costs about ``10`` ms in dimension 4 and ``0.5`` s in dimension 5, so a larger value is an opt-in.
    * - ``Normal-MarginalIntegrationNodesNumber``
      - ``UnsignedInteger``
      - ``16``
@@ -210,13 +214,34 @@ matrix, and is the same as the one used by :meth:`computeProbability`:
   box restricted to its infinite directions, evaluated in the standardized
   coordinates of the standard representative
   :math:`\cN(\vect{0}, \mat{R})`;
+- dim 4-``Normal-ConditionedQuadratureMaximumDimension`` (default ``4``) with a
+  smallest eigenvalue of the correlation matrix below the tensor-quadrature
+  threshold, a box narrower than ``Normal-QuadratureMaximumWidth``, a mass
+  discarded by the restriction to the six standard deviations where the density
+  is not negligible below ``1e-5`` of the probability of the event, and a value
+  within :math:`[0, 1]` below the smallest marginal probability of the box:
+  conditioned quadrature. It peels the coordinate which carries the largest
+  component of the eigenvector of the smallest eigenvalue, integrates it out
+  with an adaptive rule split at the width of the correlation layer and
+  geometrically clustered at both ends of that layer, and evaluates the
+  conditional probability of the remaining coordinates recursively, down to the
+  exact three-dimensional routine. This is the direction a product rule cannot
+  follow, so the answer is deterministic where the estimator is noisy: on the
+  equicorrelated boxes above, its relative error is at the rounding level for a
+  smallest eigenvalue down to ``1e-4``, at ``1e-6`` it returns the probability
+  where the estimator is wrong by a factor (``0.0924809`` against ``0.0099665``
+  for ``Genz`` on a four-dimensional box whose smallest eigenvalue is ``1e-6``,
+  the former confirmed by a ``4e6``-sample Monte Carlo to ``1.5e-4``), and
+  nested boxes of that regime are monotone instead of differing by the sampling
+  error. Beyond the dimension limit the estimator answers;
 - otherwise: rectangular probability with the algorithm selected by
   ``Normal-RectangularProbabilityAlgorithm`` (``Genz`` quasi-Monte Carlo with
   ``Genz-DefaultSampleSize`` Sobol' realizations by default, or ``Ridgway``
   sequential Monte Carlo). A fixed product rule cannot follow the direction of
   the smallest eigenvector of an ill-conditioned correlation matrix, nor resolve
   the marginal densities over a wide box, which is why the two thresholds exist;
-  the estimator is then used instead. The rule is never used above dimension 6,
+  a matrix below the first is left to the conditioned quadrature when its
+  dimension allows it, and the estimator answers for the rest. The rule is never used above dimension 6,
   the largest dimension where its accuracy is measured: a larger
   ``Normal-SmallDimension`` does not enable it. Neither algorithm has a
   deterministic error bound: the quadrature is exact to rounding for independent
@@ -294,13 +319,34 @@ matrix, and is the same as the one used by :meth:`computeCDF`:
   box restricted to its infinite directions, evaluated in the standardized
   coordinates of the standard representative
   :math:`\cN(\vect{0}, \mat{R})`;
+- dim 4-``Normal-ConditionedQuadratureMaximumDimension`` (default ``4``) with a
+  smallest eigenvalue of the correlation matrix below the tensor-quadrature
+  threshold, a box narrower than ``Normal-QuadratureMaximumWidth``, a mass
+  discarded by the restriction to the six standard deviations where the density
+  is not negligible below ``1e-5`` of the probability of the event, and a value
+  within :math:`[0, 1]` below the smallest marginal probability of the box:
+  conditioned quadrature. It peels the coordinate which carries the largest
+  component of the eigenvector of the smallest eigenvalue, integrates it out
+  with an adaptive rule split at the width of the correlation layer and
+  geometrically clustered at both ends of that layer, and evaluates the
+  conditional probability of the remaining coordinates recursively, down to the
+  exact three-dimensional routine. This is the direction a product rule cannot
+  follow, so the answer is deterministic where the estimator is noisy: on the
+  equicorrelated boxes above, its relative error is at the rounding level for a
+  smallest eigenvalue down to ``1e-4``, at ``1e-6`` it returns the probability
+  where the estimator is wrong by a factor (``0.0924809`` against ``0.0099665``
+  for ``Genz`` on a four-dimensional box whose smallest eigenvalue is ``1e-6``,
+  the former confirmed by a ``4e6``-sample Monte Carlo to ``1.5e-4``), and
+  nested boxes of that regime are monotone instead of differing by the sampling
+  error. Beyond the dimension limit the estimator answers;
 - otherwise: rectangular probability with the algorithm selected by
   ``Normal-RectangularProbabilityAlgorithm`` (``Genz`` quasi-Monte Carlo with
   ``Genz-DefaultSampleSize`` Sobol' realizations by default, or ``Ridgway``
   sequential Monte Carlo). A fixed product rule cannot follow the direction of
   the smallest eigenvector of an ill-conditioned correlation matrix, nor resolve
   the marginal densities over a wide box, which is why the two thresholds exist;
-  the estimator is then used instead. The rule is never used above dimension 6,
+  a matrix below the first is left to the conditioned quadrature when its
+  dimension allows it, and the estimator answers for the rest. The rule is never used above dimension 6,
   the largest dimension where its accuracy is measured: a larger
   ``Normal-SmallDimension`` does not enable it. Neither algorithm has a
   deterministic error bound: the quadrature is exact to rounding for independent

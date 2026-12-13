@@ -313,7 +313,7 @@ Bool Normal::useQuadrature(const Point & lowerBound,
   const Scalar minimumEigenvalue = NormalNDMinimumEigenvalue(dimension);
   if (!(smallestEigenvalue >= minimumEigenvalue))
   {
-    LOGWARN(OSS() << "Warning, in Normal::computeCDF() and Normal::computeProbability(), the correlation matrix is too ill-conditioned for the tensor quadrature: smallest eigenvalue=" << smallestEigenvalue << " < minimum eigenvalue=" << minimumEigenvalue << ", using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+    LOGWARN(OSS() << "Warning, in Normal::computeCDF() and Normal::computeProbability(), the correlation matrix is too ill-conditioned for the tensor quadrature: smallest eigenvalue=" << smallestEigenvalue << " < minimum eigenvalue=" << minimumEigenvalue << ", using the fallback algorithm instead: either the conditioned quadrature or the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm.");
     return false;
   }
   // A degenerate coordinate has no density to integrate
@@ -332,6 +332,58 @@ Bool Normal::useQuadrature(const Point & lowerBound,
     LOGWARN(OSS() << "Warning, in Normal::computeCDF() and Normal::computeProbability(), the integration domain is too wide for the tensor quadrature: largest width=" << maximumScaledWidth << " marginal standard deviations > " << maximumWidth << ", using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
     return false;
   }
+  return true;
+}
+
+/* Whether the conditioned quadrature of NormalNDQuadrature replaces the
+   estimator on this correlation matrix and this integration domain. The kernel
+   removes the ill conditioning by conditioning on the weakest direction, so it
+   is selected where the tensor quadrature was rejected for its conditioning,
+   and only there: the width and support restrictions of the tensor quadrature
+   also bound the part of the event which the kernels truncate, and the
+   estimator remains the answer beyond them. Its dimension limit is a
+   ResourceMap value: a measured call takes 12 ms in dimension 4, 0.5 s in
+   dimension 5 and minutes in dimension 6, so dimension 4 is the default and the
+   other dimensions are an explicit opt-in. */
+Bool Normal::useConditionedQuadrature(const Point & lowerBound,
+                                      const Point & upperBound) const
+{
+  const UnsignedInteger dimension = getDimension();
+  const UnsignedInteger largestDimension = std::min(ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"), std::min(ResourceMap::GetAsUnsignedInteger("Normal-ConditionedQuadratureMaximumDimension"), NormalNDMaximumDimension()));
+  if ((dimension < 4) || (dimension > largestDimension)) return false;
+  const Scalar smallestEigenvalue = R_.computeEigenValues()[0];
+  // The tensor quadrature is the cheaper answer when it applies, and a singular
+  // matrix carries no weak direction to peel: the exact merge answers there. A
+  // non-finite threshold rejects every deterministic rule, as it rejects the
+  // tensor quadrature
+  if (!(smallestEigenvalue > 0.0)) return false;
+  const Scalar minimumEigenvalue = NormalNDMinimumEigenvalue(dimension);
+  if (!std::isfinite(minimumEigenvalue)) return false;
+  if (smallestEigenvalue >= minimumEigenvalue) return false;
+  // The recursion conditions on a coordinate and divides by the conditional
+  // scale of the others, which needs the Cholesky factor of the raw correlation
+  // matrix: the evaluator requires a positive definite matrix for that reason.
+  // The constructor regularizes the factor it keeps for the estimators, so a
+  // correlation matrix whose smallest eigenvalue is positive but below the
+  // rounding level of its largest one reaches this point, and the triple of a
+  // leaf is then the rounding of a singular one: measured on a four-dimensional
+  // rank three matrix whose smallest eigenvalue is 4e-17, the leaf satisfies
+  // delta = 1 + 1 ulp and the evaluator rejects it. Such a matrix is numerically
+  // singular, the estimators are its only route, as in the non-finite fallback
+  // below, which tests the same property of the full matrix.
+  if (!R_.isPositiveDefinite()) return false;
+  // A degenerate coordinate has no density to integrate
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    if (sigma_[j] == 0.0) return false;
+  Point lower;
+  Point upper;
+  const Point rangeLower(getRange().getLowerBound());
+  const Point rangeUpper(getRange().getUpperBound());
+  if (!NormalNDEffectiveBox(lowerBound, upperBound, mean_, sigma_, rangeLower, rangeUpper, lower, upper))
+    return false;
+  const Scalar maximumScaledWidth = NormalNDMaximumWidth(lower, upper);
+  if (!(maximumScaledWidth <= ResourceMap::GetAsScalar("Normal-QuadratureMaximumWidth")))
+    return false;
   return true;
 }
 
@@ -457,6 +509,36 @@ Scalar Normal::computeCDF(const Point & point) const
     }
     else
       LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the tensor quadrature returned " << probability << ", outside [0, 1], using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+  }
+  // A correlation matrix too ill-conditioned for the tensor quadrature is
+  // exactly the regime of the conditioned quadrature: it conditions on the weak
+  // direction instead of resolving it on a fixed product rule. The same
+  // acceptance checks apply, as the kernel truncates the domain at the
+  // significant support of the density as well
+  if (useConditionedQuadrature(lowerBounds, reducedPoint))
+  {
+    Point effectiveLower;
+    Point effectiveUpper;
+    NormalNDEffectiveBox(lowerBounds, reducedPoint, mean_, sigma_, lowerBounds, upperBounds, effectiveLower, effectiveUpper);
+    const Scalar probability = NormalNDConditionedQuadrature(effectiveLower, effectiveUpper, R_);
+    const Scalar marginalBound = NormalNDMarginalBound(effectiveLower, effectiveUpper);
+    if ((probability >= 0.0) && (probability <= 1.0))
+    {
+      if (probability > marginalBound + 2.0 * SpecFunc::Precision)
+        LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the conditioned quadrature returned " << probability << ", above the " << marginalBound << " probability of the smallest marginal event, using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+      else
+      {
+        const Scalar truncatedMass = NormalNDTruncatedMass(cdfInterval, mean_, sigma_, effectiveLower, effectiveUpper);
+        if (truncatedMass <= NormalNDRelativeTolerance() * probability)
+        {
+          LOGINFO(OSS() << "In Normal::computeCDF(), using the conditioned quadrature on a correlation matrix whose smallest eigenvalue is " << R_.computeEigenValues()[0]);
+          return probability;
+        }
+        LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the conditioned quadrature returned " << probability << ", and restricting the domain to the numerical range and to the " << NormalNDSignificantSupport() << " standard deviations where the density is not negligible would discard a mass of " << truncatedMass << ": using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+      }
+    }
+    else
+      LOGWARN(OSS() << "Warning, in Normal::computeCDF(), the conditioned quadrature returned " << probability << ", which is not a probability in [0, 1], using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
   }
   // For very large dimension, use a quasi-Monte Carlo algorithm (Genz) or a sequential Monte Carlo algorithm (Ridgway)
   if (dimension > ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"))
@@ -701,6 +783,36 @@ Scalar Normal::computeProbability(const Interval & interval) const
     }
     else
       LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the tensor quadrature returned " << probability << ", outside [0, 1], using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+  }
+  // See the same block in computeCDF: the conditioned quadrature answers where
+  // the tensor quadrature was rejected for the conditioning of the correlation
+  // matrix, with the same acceptance checks
+  if (useConditionedQuadrature(lowerBounds, upperBounds))
+  {
+    Point effectiveLower;
+    Point effectiveUpper;
+    const Point rangeLower(getRange().getLowerBound());
+    const Point rangeUpper(getRange().getUpperBound());
+    NormalNDEffectiveBox(lowerBounds, upperBounds, mean_, sigma_, rangeLower, rangeUpper, effectiveLower, effectiveUpper);
+    const Scalar probability = NormalNDConditionedQuadrature(effectiveLower, effectiveUpper, R_);
+    const Scalar marginalBound = NormalNDMarginalBound(effectiveLower, effectiveUpper);
+    if ((probability >= 0.0) && (probability <= 1.0))
+    {
+      if (probability > marginalBound + 2.0 * SpecFunc::Precision)
+        LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the conditioned quadrature returned " << probability << ", above the " << marginalBound << " probability of the smallest marginal event, using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+      else
+      {
+        const Scalar truncatedMass = NormalNDTruncatedMass(interval, mean_, sigma_, effectiveLower, effectiveUpper);
+        if (truncatedMass <= NormalNDRelativeTolerance() * probability)
+        {
+          LOGINFO(OSS() << "In Normal::computeProbability(), using the conditioned quadrature on a correlation matrix whose smallest eigenvalue is " << R_.computeEigenValues()[0]);
+          return probability;
+        }
+        LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the conditioned quadrature returned " << probability << ", and restricting the domain to the numerical range and to the " << NormalNDSignificantSupport() << " standard deviations where the density is not negligible would discard a mass of " << truncatedMass << ": using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
+      }
+    }
+    else
+      LOGWARN(OSS() << "Warning, in Normal::computeProbability(), the conditioned quadrature returned " << probability << ", which is not a probability in [0, 1], using the " << ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm") << " algorithm instead.");
   }
   // For very large dimension or an ill-conditioned correlation matrix, use a
   // quasi-Monte Carlo algorithm (Genz) or a sequential Monte Carlo algorithm (Ridgway)

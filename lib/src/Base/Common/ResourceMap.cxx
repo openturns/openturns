@@ -1400,6 +1400,7 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("PolyaFactory-MaximumIteration", 50);
 
   // Normal parameters //
+  addAsUnsignedInteger("Normal-ConditionedQuadratureMaximumDimension", 4);
   addAsScalar("Normal-MinimumCDFEpsilon", 5.0e-2);
   addAsUnsignedInteger("Normal-MarginalIntegrationNodesNumber", 16);
   addAsUnsignedInteger("Normal-MaximumNumberOfPoints", 10000000);
