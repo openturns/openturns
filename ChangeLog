@@ -18,6 +18,7 @@
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
  * Deprecated IteratedQuadrature for NestedQuadrature
  * DistFunc.pNormalNDQuadrature exposes the N-dimensional Normal tensor quadrature
+ * DistFunc.pNormalNDConditioned exposes the conditioned quadrature of the N-dimensional Normal distribution in the near-singular regime
 
 === Documentation ===
 

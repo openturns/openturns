@@ -489,6 +489,10 @@ OT_API Scalar pNormalND(const Point & a, const Point & b,
 // For N-dimensional Normal rectangular probability by tensor quadrature
 OT_API Scalar pNormalNDQuadrature(const Point & a, const Point & b,
                                   const CorrelationMatrix & correlation);
+// For N-dimensional Normal rectangular probability by conditioned quadrature,
+// in the near-singular regime where the tensor quadrature is not selected
+OT_API Scalar pNormalNDConditioned(const Point & a, const Point & b,
+                                   const CorrelationMatrix & correlation);
 // For N-dimensional Student rectangular probability
 OT_API Scalar pStudentND(const Point & a, const Point & b,
                          const TriangularMatrix & L,

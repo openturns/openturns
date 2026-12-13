@@ -233,3 +233,56 @@ for i in range(5):
         R[i, j] = 0.89
 with ott.assert_raises(TypeError):
     ot.DistFunc.pNormalNDQuadrature([-4.4] * 5, [4.4] * 5, R)
+
+# Conditioned quadrature: the near-singular regime, where the tensor quadrature
+# is not selected. The references are one-factor integrals evaluated with mpmath
+# at 40 digits (coordinates independent given the common factor), and the issue
+# #3475 reference is an independent adaptive quadrature of the conditional pair.
+R = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        R[i, j] = 0.9999
+p = ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R)
+ott.assert_almost_equal(p, 0.6776945771253747637, 1e-12, 0.0)
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDConditioned([-8.0] * 4, [0.0] * 4, R),
+    0.4958933606343827077,
+    1e-12,
+    0.0,
+)
+R = ot.CorrelationMatrix(4)
+R[1, 0] = 1.0 - 1e-6
+R[2, 0] = R[2, 1] = 0.5
+R[3, 2] = 0.3
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R),
+    0.34876305287971815,
+    1e-12,
+    0.0,
+)
+# independent coordinates: the product of the marginals
+p1 = ot.DistFunc.pNormal(1.0) - ot.DistFunc.pNormal(-1.0)
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, ot.CorrelationMatrix(4)),
+    p1**4,
+    1e-12,
+    0.0,
+)
+# a point carries no probability
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDConditioned([0.0] * 4, [0.0] * 4, R), 0.0, 0.0, 0.0
+)
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 3, [1.0] * 3, ot.CorrelationMatrix(3))
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 7, [1.0] * 7, ot.CorrelationMatrix(7))
+
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDConditioned([1.0] * 4, [-1.0] * 4, ot.CorrelationMatrix(4))
+
+R = ot.CorrelationMatrix(4)
+R[1, 0] = 1.0
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R)

@@ -2548,6 +2548,44 @@ Scalar DistFunc::pNormalNDQuadrature(const Point & a, const Point & b,
   return probability;
 }
 
+Scalar DistFunc::pNormalNDConditioned(const Point & a, const Point & b,
+                                      const CorrelationMatrix & correlation)
+{
+  const UnsignedInteger dimension = a.getSize();
+  if ((b.getSize() != dimension) || (correlation.getDimension() != dimension))
+    throw InvalidDimensionException(HERE) << "Error: the bounds and the correlation matrix must share the same dimension, here a=" << dimension << ", b=" << b.getSize() << ", correlation=" << correlation.getDimension();
+  // The rule is measured from dimension 4 to the largest dimension where its
+  // accuracy is documented, see NormalNDQuadrature.hxx
+  if ((dimension < 4) || (dimension > NormalNDMaximumDimension()))
+    throw InvalidDimensionException(HERE) << "Error: the conditioned quadrature is available from dimension 4 to " << NormalNDMaximumDimension() << ", here dimension=" << dimension;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    if (!std::isfinite(a[j]) || !std::isfinite(b[j]))
+      throw InvalidArgumentException(HERE) << "Error: the conditioned quadrature requires finite bounds, here a=" << a << " and b=" << b;
+  // A point carries no probability, and a reversed box is not a domain: the
+  // reversed bounds are checked on the whole box before the zero-width test, so
+  // that the answer does not depend on the coordinate order
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    if (!(a[j] <= b[j]))
+      throw InvalidArgumentException(HERE) << "Error: the lower bound must not exceed the upper bound, here a=" << a << " and b=" << b;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+    if (a[j] == b[j]) return 0.0;
+  // The peeling conditions on a coordinate and inverts a two by two block of
+  // the correlation matrix: a singular matrix makes that block singular
+  if (!correlation.isPositiveDefinite())
+    throw InvalidArgumentException(HERE) << "Error: the correlation matrix must be positive definite for the conditioned quadrature";
+  const Scalar probability = NormalNDConditionedQuadrature(a, b, correlation);
+  // The conditioning is exact, so the answer is a probability up to rounding:
+  // a NaN reports that a conditional correlation matrix is not positive
+  // definite, which happens when the correlation matrix is positive definite but
+  // numerically singular, and a value outside [0, 1] reports a breakdown of the
+  // recursion
+  if (std::isnan(probability))
+    throw InvalidArgumentException(HERE) << "Error: the conditioned quadrature degenerated on this correlation matrix, whose conditional correlation matrices are not positive definite: the matrix is numerically singular";
+  if (!((probability >= 0.0) && (probability <= 1.0)))
+    throw InvalidArgumentException(HERE) << "Error: the conditioned quadrature returned " << probability << ", outside [0, 1]";
+  return probability;
+}
+
 Scalar DistFunc::pStudentND(const Point & a, const Point & b,
                             const TriangularMatrix & L,
                             const Scalar nu,

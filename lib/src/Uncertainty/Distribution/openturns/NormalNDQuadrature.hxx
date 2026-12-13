@@ -77,6 +77,22 @@ OT_API Scalar NormalNDQuadrature(const Point & lower,
                                  const Point & upper,
                                  const CorrelationMatrix & correlation);
 
+/** Probability content of a finite box by recursive conditioning, evaluated in
+    the standardized coordinates of the standard representative N(0, R). The
+    coordinate carrying the largest component of the eigenvector of the smallest
+    eigenvalue of the correlation matrix is peeled, the conditional problem is
+    standardized again, and the recursion stops at dimension three, where the
+    box probability is exact. The one dimensional integral of each level is
+    split at the abscissae where a conditional coordinate reaches a bound, with
+    geometric clustering at the endpoints a layer reaches, and each panel is
+    integrated by an adaptive Gauss-Kronrod rule. Available from dimension 4 to
+    dimension 6. The caller checks that the box is not empty and that the
+    correlation matrix is positive definite; the value is neither checked nor
+    clipped. */
+OT_API Scalar NormalNDConditionedQuadrature(const Point & lower,
+                                            const Point & upper,
+                                            const CorrelationMatrix & correlation);
+
 /** Mass of the event which the restrictions of the quadrature on the box
     discard, bounded by the sum over the coordinates of the marginal tails
     beyond the effective bounds */

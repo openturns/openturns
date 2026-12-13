@@ -24,11 +24,15 @@
 
 #include "openturns/NormalNDQuadrature.hxx"
 #include "openturns/DistFunc.hxx"
+#include "openturns/GaussKronrod.hxx"
 #include "openturns/GaussKronrodRule.hxx"
+#include "openturns/Indices.hxx"
 #include "openturns/Log.hxx"
 #include "openturns/OSS.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/SpecFunc.hxx"
+#include "openturns/UniVariateFunction.hxx"
+#include "openturns/UniVariateFunctionImplementation.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -395,6 +399,297 @@ Scalar NormalNDQuadrature(const Point & lower,
     }
   } // Loop over the n-D nodes
   return probability;
+}
+
+/* Distance, in marginal standard deviations, beyond which the outer integral of
+   the conditioned quadrature is not carried. The standard normal density is
+   there 5.1e-15, and both tails carry 1.3e-15 in total, i.e. 3e-15 relative on
+   a probability of 0.5: the integrand vanishes there unless
+   the conditional box reaches the support boundary, where the measured relative
+   error on [-8, 0]^4 is 6.7e-16. The tensor quadrature stops at six standard
+   deviations because it bounds the mass its restriction discards and rejects
+   the answer above a relative threshold, whereas this kernel performs no such
+   check and must keep the truncated mass below its own error. */
+static const Scalar ConditionedSupport = 8.0;
+
+/* Absolute error requested from the adaptive Gauss-Kronrod rule on each panel.
+   The panels are built so that their integrand is smooth, and the rule
+   integrates them to rounding: the request only bounds the refinement of a
+   panel which the initial rule does not resolve, and the panel cost is bounded
+   by the sub-interval budget below. The panels carry probabilities of order
+   1e-2 to 1e-1, so the request is a relative 1e-10 to 1e-9, and the measured
+   accuracy of the whole kernel on the reference boxes is 3e-15: tightening the
+   request to 1e-13 changes the value by less than 2e-16 relative and multiplies
+   the cost of dimension 6 by four, as the estimate of the rule on the smallest
+   panels is then pessimistic while their value is already converged. */
+static const Scalar ConditionedTolerance = 1.0e-11;
+
+/* Largest number of sub-intervals the adaptive rule may use on a panel. The
+   panels are split around every layer the integrand carries, so the budget only
+   protects the cost against an input outside the measured range. */
+static const UnsignedInteger ConditionedMaximumSubIntervals = 200;
+
+/* Iteration budget of the power iteration which computes the direction of the
+   smallest eigenvalue, see getConditionedPeelIndex */
+static const UnsignedInteger ConditionedPeelIterations = 100;
+
+static Scalar getConditionedProbability(const Point & lower,
+                                        const Point & upper,
+                                        const CorrelationMatrix & correlation);
+
+/* Integrand of the outer integral at one conditioning level: the standard normal
+   density of the peeled coordinate times the probability that the remaining
+   coordinates lie in their box, expressed in the standardized coordinates of
+   the conditional problem. It is a named class rather than a lambda or a
+   bindMethod wrapper so that GaussKronrod keeps a valid, cloneable
+   implementation during the whole integration. */
+class NormalNDConditionedIntegrand
+  : public UniVariateFunctionImplementation
+{
+public:
+  NormalNDConditionedIntegrand(const Point & lower,
+                               const Point & upper,
+                               const Point & slope,
+                               const Point & scale,
+                               const CorrelationMatrix & correlation)
+    : lower_(lower)
+    , upper_(upper)
+    , slope_(slope)
+    , scale_(scale)
+    , correlation_(correlation)
+  {
+    // Nothing to do
+  }
+
+  NormalNDConditionedIntegrand * clone() const override
+  {
+    return new NormalNDConditionedIntegrand(*this);
+  }
+
+  Scalar operator()(const Scalar abscissa) const override
+  {
+    const UnsignedInteger dimension = slope_.getSize();
+    Point conditionalLower(dimension);
+    Point conditionalUpper(dimension);
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+    {
+      conditionalLower[j] = (lower_[j] - slope_[j] * abscissa) / scale_[j];
+      conditionalUpper[j] = (upper_[j] - slope_[j] * abscissa) / scale_[j];
+    }
+    return SpecFunc::ISQRT2PI * std::exp(-0.5 * abscissa * abscissa)
+           * getConditionedProbability(conditionalLower, conditionalUpper, correlation_);
+  }
+
+private:
+  const Point lower_;
+  const Point upper_;
+  const Point slope_;
+  const Point scale_;
+  const CorrelationMatrix correlation_;
+};
+
+/* Index of the coordinate peeled at one level: the one carrying the largest
+   component of the eigenvector of the smallest eigenvalue of the correlation
+   matrix, i.e. the direction in which the distribution is the most squashed.
+   SymmetricMatrix exposes the eigenvalues but not the eigenvectors, so the
+   direction is computed by a power iteration on mu I - R, where mu is the
+   largest eigenvalue module: the eigenvalues of mu I - R are mu - lambda_j, non
+   negative for a correlation matrix, and the dominant one belongs to the
+   eigenvector of the smallest eigenvalue of R. Only matrix-vector products are
+   needed, the iteration budget is fixed and the iteration stops on a relative
+   change at the floating point precision. The smallest eigenvalue is multiple
+   for an equicorrelated matrix and any vector of its eigenspace is a valid
+   direction, which is what makes the power iteration safe here: it converges to
+   one vector of that eigenspace, and the largest component of the result
+   designates a coordinate which the small eigenvalue couples. When the two
+   smallest eigenvalues are close, the budget may stop before the iteration has
+   separated them; the peeled coordinate is then another coupled coordinate,
+   which changes the panels of the outer integral but not the value, as each
+   level integrates an exact conditional probability. */
+static UnsignedInteger getConditionedPeelIndex(const CorrelationMatrix & correlation)
+{
+  const UnsignedInteger dimension = correlation.getDimension();
+  const Scalar largestEigenvalueModule = correlation.computeLargestEigenValueModule();
+  // A strictly increasing start vector: the eigenspace of the largest
+  // eigenvalue of an equicorrelated matrix is the line spanned by the constant
+  // vector, which such a start vector does not follow
+  Point currentVector(dimension);
+  for (UnsignedInteger j = 0; j < dimension; ++j) currentVector[j] = 1.0 + 1.0 * j;
+  for (UnsignedInteger iteration = 0; iteration < ConditionedPeelIterations; ++iteration)
+  {
+    Point nextVector(largestEigenvalueModule * currentVector - correlation * currentVector);
+    const Scalar norm = nextVector.norm();
+    // An independent correlation matrix gives mu = 1 and mu I - R = 0: every
+    // coordinate carries the same information and the first one is peeled
+    if (!(norm > 0.0)) return 0;
+    nextVector = nextVector / norm;
+    const Scalar change = (nextVector - currentVector).norm();
+    currentVector = nextVector;
+    if (!(change > SpecFunc::Precision)) break;
+  }
+  UnsignedInteger peelIndex = 0;
+  Scalar largestComponent = -1.0;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    const Scalar component = std::abs(currentVector[j]);
+    if (component > largestComponent)
+    {
+      largestComponent = component;
+      peelIndex = j;
+    }
+  }
+  return peelIndex;
+}
+
+/* Probability that N(0, R) lies in the box [lower, upper], both expressed in the
+   standardized coordinates of the conditional problem: zero means and unit
+   variances at every level. Each level conditions on the peeled coordinate X_k,
+   distributed as N(0, 1) there, and the remaining coordinates given X_k = t are
+   c_j t + sigma_j Y_j, where Y has the correlation matrix conditionalCorrelation
+   built below. The recursion stops at dimension three, where the box
+   probability is the exact one, provided the triple is feasible: a numerically
+   singular initial matrix makes the conditional scales lose their last digit,
+   and the kernel then reports a NaN rather than integrating an infeasible
+   problem. */
+static Scalar getConditionedProbability(const Point & lower,
+                                        const Point & upper,
+                                        const CorrelationMatrix & correlation)
+{
+  const UnsignedInteger dimension = lower.getSize();
+  // Leaf: the box probability of dimension at most three is exact
+  if (dimension == 1)
+    return DistFunc::pNormal(upper[0]) - DistFunc::pNormal(lower[0]);
+  if (dimension == 2)
+    return DistFunc::pNormal2D(lower[0], lower[1], upper[0], upper[1], correlation(1, 0));
+  if (dimension == 3)
+  {
+    // The exact rule requires a feasible triple. The recursion builds the
+    // conditional correlations from a double difference divided by two
+    // conditional scales, which loses the last digit when the initial matrix is
+    // numerically singular, i.e. when its smallest eigenvalue sits at the
+    // rounding level of its largest one: the triple then leaves the feasible set
+    // by a few ulps. Measured on a four-dimensional rank three matrix whose
+    // smallest eigenvalue is 4e-17, delta=1+1 ulp, which the exact rule rejects
+    // with an exception. The degeneracy is reported as a NaN so that the callers
+    // fall back to the estimator, instead of passing an infeasible triple to the
+    // exact rule.
+    const Scalar rho01 = correlation(1, 0);
+    const Scalar rho02 = correlation(2, 0);
+    const Scalar rho12 = correlation(2, 1);
+    const Scalar delta = rho01 * rho01 + rho02 * rho02 + rho12 * rho12
+                         - 2.0 * rho01 * rho02 * rho12;
+    if (!(delta <= 1.0)) return std::numeric_limits<Scalar>::quiet_NaN();
+    return DistFunc::pNormal3D(lower[0], lower[1], lower[2],
+                               upper[0], upper[1], upper[2],
+                               rho01, rho02, rho12);
+  }
+  const UnsignedInteger peeledIndex = getConditionedPeelIndex(correlation);
+  const UnsignedInteger conditionalDimension = dimension - 1;
+  Indices keptIndices(conditionalDimension);
+  Point slope(conditionalDimension);
+  Point scale(conditionalDimension);
+  Point keptLower(conditionalDimension);
+  Point keptUpper(conditionalDimension);
+  UnsignedInteger keptPosition = 0;
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    if (j == peeledIndex) continue;
+    keptIndices[keptPosition] = j;
+    slope[keptPosition] = correlation(j, peeledIndex);
+    // Conditional variance of the kept coordinate given the peeled one, in the
+    // standardized frame where the peeled coordinate and the kept one both have
+    // unit variance
+    scale[keptPosition] = std::sqrt(1.0 - slope[keptPosition] * slope[keptPosition]);
+    keptLower[keptPosition] = lower[j];
+    keptUpper[keptPosition] = upper[j];
+    ++keptPosition;
+  }
+  CorrelationMatrix conditionalCorrelation(conditionalDimension);
+  for (UnsignedInteger a = 1; a < conditionalDimension; ++a)
+    for (UnsignedInteger b = 0; b < a; ++b)
+      conditionalCorrelation(a, b) = (correlation(keptIndices[a], keptIndices[b]) - slope[a] * slope[b]) / (scale[a] * scale[b]);
+  // The outer integral is carried over the box of the peeled coordinate cut at
+  // the range where the standard normal density is negligible
+  const Scalar outerLower = std::max(lower[peeledIndex], -ConditionedSupport);
+  const Scalar outerUpper = std::min(upper[peeledIndex], ConditionedSupport);
+  if (!(outerUpper > outerLower)) return 0.0;
+  // Panel edges: the abscissae t = a_j / c_j and t = b_j / c_j where the
+  // conditional mean of a kept coordinate reaches one of its bounds, shifted by
+  // the analytic layer width sigma_j / |c_j| measured in t, then a geometric
+  // clustering at the endpoints of the outer interval which a layer reaches,
+  // down to the smallest layer width. The integrand saturates across a layer of
+  // that width: a rule applied to a panel spanning it would see a step rather
+  // than a smooth function, and the saturation abscissa of a coordinate can sit
+  // at, or just beyond, an endpoint of the outer interval. A layer spans twice
+  // its width, so an endpoint within two widths of its abscissa is clustered;
+  // when every layer lies farther inside or outside the interval, the integrand
+  // is smooth at the endpoints at the scale of a panel and the clustering would
+  // only add panels where the density is negligible, which the recursion pays
+  // for at each deeper level.
+  Collection<Scalar> edges;
+  edges.add(outerLower);
+  edges.add(outerUpper);
+  Scalar smallestWidth = SpecFunc::MaxScalar;
+  for (UnsignedInteger j = 0; j < conditionalDimension; ++j)
+  {
+    if (slope[j] == 0.0) continue;
+    smallestWidth = std::min(smallestWidth, scale[j] / std::abs(slope[j]));
+  }
+  Bool clusterLower = false;
+  Bool clusterUpper = false;
+  for (UnsignedInteger j = 0; j < conditionalDimension; ++j)
+  {
+    if (slope[j] == 0.0) continue;
+    const Scalar width = scale[j] / std::abs(slope[j]);
+    const Scalar bounds[2] = {keptLower[j], keptUpper[j]};
+    for (UnsignedInteger side = 0; side < 2; ++side)
+    {
+      const Scalar abscissa = bounds[side] / slope[j];
+      if (std::abs(abscissa - outerLower) <= 2.0 * width) clusterLower = true;
+      if (std::abs(abscissa - outerUpper) <= 2.0 * width) clusterUpper = true;
+      for (SignedInteger shift = -1; shift <= 1; ++shift)
+      {
+        const Scalar edge = abscissa + 1.0 * shift * width;
+        if ((edge > outerLower) && (edge < outerUpper)) edges.add(edge);
+      }
+    }
+  }
+  if (smallestWidth < SpecFunc::MaxScalar)
+  {
+    // Twelve steps from 2^-6 to 2^5 times the smallest layer width
+    Scalar step = smallestWidth * std::ldexp(1.0, -6);
+    for (UnsignedInteger level = 0; level < 12; ++level)
+    {
+      if (clusterLower && (outerLower + step < outerUpper)) edges.add(outerLower + step);
+      if (clusterUpper && (outerUpper - step > outerLower)) edges.add(outerUpper - step);
+      step *= 2.0;
+    }
+  }
+  std::sort(edges.begin(), edges.end());
+  UnsignedInteger edgeNumber = 0;
+  for (UnsignedInteger j = 0; j < edges.getSize(); ++j)
+    if ((edgeNumber == 0) || (edges[j] > edges[edgeNumber - 1]))
+      edges[edgeNumber++] = edges[j];
+  const UniVariateFunction integrand(new NormalNDConditionedIntegrand(keptLower, keptUpper, slope, scale, conditionalCorrelation));
+  const GaussKronrod algorithm(ConditionedMaximumSubIntervals, ConditionedTolerance, GaussKronrodRule::G7K15);
+  Scalar probability = 0.0;
+  for (UnsignedInteger panel = 0; panel + 1 < edgeNumber; ++panel)
+    if (edges[panel] < edges[panel + 1])
+      probability += algorithm.integrate(integrand, edges[panel], edges[panel + 1]);
+  return probability;
+}
+
+/* Probability content of a finite box by recursive conditioning */
+Scalar NormalNDConditionedQuadrature(const Point & lower,
+                                     const Point & upper,
+                                     const CorrelationMatrix & correlation)
+{
+  const UnsignedInteger dimension = lower.getSize();
+  // The rule is measured from dimension 4 to the largest dimension where its
+  // accuracy is documented, see NormalNDQuadrature.hxx
+  if ((dimension < 4) || (dimension > NormalNDMaximumDimension()))
+    throw InvalidDimensionException(HERE) << "Error: the conditioned quadrature is available from dimension 4 to " << NormalNDMaximumDimension() << ", here dimension=" << dimension;
+  return getConditionedProbability(lower, upper, correlation);
 }
 
 END_NAMESPACE_OPENTURNS

@@ -2550,6 +2550,107 @@ True
 
 // ---------------------------------------------------------------------
 
+%feature("docstring") OT::DistFunc::pNormalNDConditioned
+R"RAW(Rectangular probability of a N-dimensional Normal distribution by conditioned quadrature.
+
+Parameters
+----------
+a : sequence of float
+    Lower bound, in the standardized coordinates of the standard
+    representative :math:`\mathcal{N}(0, R)`.
+b : sequence of float
+    Upper bound, in the same coordinates.
+correlation : :class:`~openturns.CorrelationMatrix`
+    Correlation matrix :math:`R` of the standard representative.
+
+Returns
+-------
+p : float
+    The probability :math:`P(a_1 \leq X_1 \leq b_1, \dots, a_d \leq X_d \leq b_d)`
+    for :math:`X \sim \mathcal{N}(0, R)`.
+
+Notes
+-----
+This method computes the rectangular probability of a multivariate Normal
+distribution in the near-singular regime, where the smallest eigenvalue of
+:math:`R` is too small for the tensor quadrature of
+:meth:`~openturns.DistFunc.pNormalNDQuadrature`. It peels the coordinate
+:math:`k` which carries the largest component of the eigenvector of the smallest
+eigenvalue of :math:`R`, and uses the identity
+
+.. math::
+
+    P(\vect{a} \leq \vect{X} \leq \vect{b})
+    = \int_{a_k}^{b_k} \varphi(t)
+      P(\vect{a}' \leq \vect{X}' \leq \vect{b}' \mid X_k = t)\mathrm{d}t,
+
+where :math:`\varphi` is the probability density function of the standard normal
+distribution and :math:`\vect{X}' \mid X_k = t` is Normal with mean
+:math:`\vect{c} t` and covariance :math:`\Sigma = R' - \vect{c}\vect{c}^\top`,
+:math:`\vect{c}` being the column :math:`k` of :math:`R` without its
+:math:`k`-th entry and :math:`R'` the matrix :math:`R` without its
+:math:`k`-th row and column. The same peel is applied to the conditional
+problem, standardized again at each level, until it is three dimensional, where
+the box probability is exact, the leaves of dimension one and two using
+:meth:`~openturns.DistFunc.pNormal` and :meth:`~openturns.DistFunc.pNormal2D`.
+
+The integrand saturates in a layer of width :math:`\sigma_j / |c_j|` around the
+abscissae :math:`t = a_j / c_j` and :math:`t = b_j / c_j` where the conditional
+mean of a remaining coordinate reaches a bound. The outer integral is split at
+those abscissae, at :math:`t \pm \sigma_j / |c_j|`, and geometrically clustered
+at each endpoint a layer reaches, down to the smallest layer width; each panel
+is integrated by an adaptive Gauss-Kronrod rule.
+
+The accuracy is measured rather than bounded, against references which share no
+code with the recursion: a one-factor integral evaluated with mpmath at 40
+significant digits for an equicorrelated matrix, and an independent quadrature
+conditioned on the near-singular pair for issue #3475. For an equicorrelated
+matrix the relative error is at most ``5e-16`` on ``[-1, 1]^4`` for
+:math:`1 - \rho` from ``1e-1`` down to ``1e-4`` and ``2e-15`` at ``1e-6``; at
+most ``4e-15`` on ``[-0.2, 0.2]^4`` at ``1e-4``, ``1.4e-14`` at ``1e-6``,
+``7e-14`` at ``1e-8`` and ``3.5e-16`` at ``1e-10``; at most ``2e-15`` on
+``[-1, 1]^5`` down to ``1e-4``; and at most ``3e-15`` on ``[-0.8, 0.8]^6`` for
+:math:`1 - \rho` from ``1e-2`` down to ``1e-4``. On twelve random
+asymmetric boxes of dimension 4 and six of dimension 5 the relative error is at
+most ``8e-14`` above a probability of ``1e-5`` and ``6e-12`` at ``2e-7``, where
+it corresponds to an absolute error of ``1e-18``: the absolute error stays at
+the rounding level of the panel sums, so the relative error grows as the inverse
+of the probability below that scale. The correlation matrix of issue #3475,
+whose first two coordinates are correlated at :math:`1 - 10^{-6}`, is
+reproduced to the last digit of the quoted reference, which the independent
+route confirms to ``6e-15``.
+
+The cost grows with the number of peeled levels, as each level integrates over a
+conditional problem: a call takes about ``12 ms`` in dimension 4, ``0.5 s`` in
+dimension 5 and from ``2`` to ``12`` minutes in dimension 6 on the equicorrelated
+boxes above.
+
+The method is defined from dimension 4 to dimension 6. It throws when the
+dimension is outside that range, when a bound is not finite, when a lower bound
+exceeds an upper bound, when the correlation matrix is not positive definite, or
+when the returned value is outside :math:`[0, 1]`. A coordinate with equal bounds
+makes the event empty and returns zero.
+
+The outer integral is truncated at :math:`\pm 8` standard deviations of the
+peeled coordinate, which discards at most :math:`2\Phi(-8) = 1.24 \times
+10^{-15}` of probability: an event which lies entirely beyond eight standard
+deviations in that coordinate, such as :math:`[9, 10]^4` on the matrix above,
+returns zero, with an absolute error bounded by that discarded mass.
+
+Examples
+--------
+>>> import openturns as ot
+>>> R = ot.CorrelationMatrix(4)
+>>> for i in range(4):
+...     for j in range(i):
+...         R[i, j] = 0.999
+>>> p = ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R)
+>>> 0.0 < p < 1.0
+True
+)RAW"
+
+// ---------------------------------------------------------------------
+
 %feature("docstring") OT::DistFunc::pStudentND
 R"RAW(Rectangular probability of a N-dimensional Student distribution.
 
