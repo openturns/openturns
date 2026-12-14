@@ -31,6 +31,8 @@
  * Normal: perfectly correlated coordinates are merged exactly on the standardized marginal
  * Normal: tensor quadrature guarded by the conditioning of the correlation matrix, the width of the box, the mass discarded by the restriction to the significant support, a node budget and a dimension cap (Normal-QuadratureMinimumEigenvalue, Normal-QuadratureMinimumEigenvalueDimension6, Normal-QuadratureMaximumWidth, Normal-QuadratureMaximumNodeNumber)
  * Dirichlet: upper-corner quadrature compared with a finer order and rejected when it does not converge, box fallback escalated within the tensor node budget (Dirichlet-CDFUpperQuadratureTolerance)
+ * Dirichlet: CDF prefactor and log-domain accumulation evaluated in double-double, so the value no longer depends on the host log Gamma
+ * Dirichlet: dedicated computeProbability integrating the box inside the simplex and summing the CDF corners across its boundary (Dirichlet-CDFMaximumTensorNodes)
  * Normal: non-finite Genz or Ridgway value replaced by the tensor quadrature only where it is affordable and reliable
 
 
