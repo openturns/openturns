@@ -92,9 +92,26 @@ back to the normal orthant approximation or to the recursive conditional
 integration. The dispatcher accepts a candidate only when the corresponding
 convergence or cancellation check passes and the value lies inside the Fréchet
 bracket of the marginals; an estimate outside that bracket is rejected and the
-next route is tried, instead of being clamped to the bracket. The routes, their
-validity domains
-and their measured accuracy are described in
+next route is tried, instead of being clamped to the bracket.
+
+Accuracy is not uniform. The positive integer series and the
+:math:`\theta_{\inputDim+1}=1` closed form are exact up to rounding. The box
+quadrature is the high-accuracy route when it certifies at dimension at most
+seven; in dimensions two and three it is measured to about :math:`10^{-10}`,
+while the dimension four to seven values are regression pins rather than
+independent references. The Exton series is accurate to about
+:math:`10^{-12}` when its cancellation guard accepts it. The upper-corner sum
+is accurate to about :math:`10^{-10}` only while its cancellation ratio is at
+most a few :math:`10^4`; above that it degrades, and the guard still accepts
+values up to :math:`10^{13}`. The normal approximation is only
+:math:`10^{-3}` at the mean and :math:`10^{-1}` in a three-sigma tail at
+:math:`T=10^5`, and the recursion degrades from :math:`10^{-6}` at small shapes
+to nearly :math:`2\times10^{-1}` at larger ones, before it underflows above
+:math:`T\approx10^3`. Above dimension ten, a value comes only from the integer
+series, from the :math:`\beta=1` closed form or from the Exton series when its
+guard accepts; otherwise, and for singular shapes in dimensions eight to ten
+when Exton is rejected, the Fréchet midpoint is returned with a warning. The
+routes, their validity domains and the measured figures are described in
 :any:`dirichlet_distribution_function`.
 
 The probability of a rectangular box is computed by the same rules while the

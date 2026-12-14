@@ -142,10 +142,14 @@ representation [lauricella1893]_
 due to Exton [exton1976]_. The series is alternating, so its truncation is
 accepted only when the measured cancellation stays below
 ``Dirichlet-CDFExtonMaximumCancellation`` (default :math:`10^4`) and the value
-does not exceed the Fréchet upper bound by more than :math:`10^{-8}`. For
-:math:`\beta=1` the first argument vanishes and the series is used without the
-cancellation guard; for :math:`\beta > 256` with :math:`\beta \neq 1` it is
-skipped because the cancellation exceeds the useful range.
+does not exceed the Fréchet upper bound by more than :math:`10^{-8}`. The
+:math:`10^{-8}` bound is an acceptance tolerance, not the measured accuracy:
+with the cancellation guarded at :math:`10^4`, the measured relative error on
+the accepted cases is between :math:`5.5\times10^{-15}` and
+:math:`6.6\times10^{-14}`. For :math:`\beta=1` the first argument vanishes and the series is used
+without the cancellation guard; for :math:`\beta > 256` with
+:math:`\beta \neq 1` it is skipped because the cancellation exceeds the useful
+range.
 
 Tensor Gauss-Jacobi quadrature
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -170,7 +174,9 @@ successive orders agree to ``Dirichlet-CDFBoxTolerance`` (default
 reached. The comparison uses the raw estimates of the two orders: on the
 log-scale path the exponential of the prefactor is taken without saturation at
 one, so that two over-estimates lying above one cannot be reduced to the same
-value, declared equal, and certified as converged. The box is attempted only up to
+value, declared equal, and certified as converged. The tolerance is an
+agreement criterion, not an error bound; the measured deviations are given in
+Accuracy regimes below. The box is attempted only up to
 ``Dirichlet-CDFMaximumBoxDimension`` (default 7), with the order capped at 28,
 16, 12 and 10 in dimensions 4, 5, 6 and 7 and above, and the tensor node count
 capped at ``Dirichlet-CDFMaximumTensorNodes`` (default
@@ -207,14 +213,18 @@ successive values agree to ``Dirichlet-CDFBoxTolerance``, and is capped by
 is measured in units of :math:`\sigma_i`, the order required hardly depends on
 the shape parameters: 16 to 32 nodes per coordinate certify every case of the
 tables below except :math:`10^6` in dimension two, which needs the 50-node cap,
-and the cost stays at a few hundredths of a second in dimension four.
+and the cost stays at a few hundredths of a second in dimension four. The
+measured deviations are given in Accuracy regimes below; in dimensions four to
+seven no independent reference is affordable, so the values there are regression
+pins and cross-route comparisons rather than certified measurements.
 
 The graded rule is attempted before the Gauss-Jacobi one whenever it applies,
 and its value is kept as the fallback candidate when the ladder does not
 certify it, provided that value lies inside the Fréchet bracket, rather than
 being replaced by the normal approximation or by the
-recursion: on the cases below those two routes are off by
-:math:`10^{-3}` to :math:`10^{-2}`, while the graded value stays within
+recursion: on the cases below the normal route is off by
+:math:`10^{-3}` to :math:`10^{-1}` and the recursion by :math:`10^{-6}` to
+:math:`10^{-1}` depending on the shapes, while the graded value stays within
 :math:`4\times10^{-9}` of the reference. A graded candidate outside the bracket
 is rejected like any other, and the normal and recursive routes then remain
 available. The Gauss-Jacobi route remains in use
@@ -273,11 +283,25 @@ node budget; a corner that still disagrees rejects the whole route. When the
 user order or the node budget forbids even one refinement, the base-order value
 is kept, since no better estimate is available at that cost.
 
+The relative error of the route is the cancellation ratio
+:math:`\kappa`, the sum of the absolute values of the terms of the alternating
+sum over the result, times the error of a corner: it stays near
+:math:`10^{-10}` for :math:`\kappa` up to a few :math:`10^4`, then degrades
+roughly in proportion, reaching :math:`4\times10^{-4}` at
+:math:`\kappa=8.7\times10^9` (Accuracy regimes). The guard accepts up to
+:math:`\kappa=10^{13}`, so a value near that limit has no useful relative
+accuracy. For singular shapes the fixed corner orders leave a floor near
+:math:`10^{-10}` even at small :math:`\kappa`.
+
 Near the upper boundary, i.e. when the Fréchet upper bound satisfies
 :math:`1-U(\inputReal) < 10^{-3}`, the route is tried before the box quadrature,
-because the complement then carries the relative accuracy. That first attempt
-checks the candidate against the Fréchet upper bound but not against the
-cancellation ratio.
+because the complement is then small and the alternating sum is mild. That
+first attempt checks the candidate against the Fréchet upper bound but not
+against the cancellation ratio. The returned CDF is a double close to one, so
+the complement :math:`1-F` is limited by the representation: at
+:math:`1-F=5.6\times10^{-13}` its relative accuracy is about
+:math:`3.5\times10^{-4}` even when :math:`F` is correctly rounded, and below
+:math:`1-F\approx10^{-15}` the dispatcher returns one.
 
 Normal orthant approximation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -309,7 +333,13 @@ dimension is at most ``Dirichlet-CDFMaximumQuadratureDimension`` (default 10),
 the total shape is at least ``Dirichlet-CDFNormalMinimumTotal`` (default
 :math:`10^5`), the smallest shape is at least
 ``Dirichlet-CDFNormalMinimumShape`` (default 100), and the result is at least
-``Dirichlet-CDFNormalMinimumProbability`` (default :math:`10^{-12}`).
+``Dirichlet-CDFNormalMinimumProbability`` (default :math:`10^{-12}`). The
+approximation is asymptotic: at :math:`T=10^5` it is off by
+:math:`1.0\times10^{-3}` at the mean, :math:`8.4\times10^{-3}` at one standard
+deviation and :math:`1.0\times10^{-1}` at three; at :math:`T=10^7` the figures
+are :math:`1.0\times10^{-4}`, :math:`8.5\times10^{-4}` and
+:math:`1.1\times10^{-2}`. It is a last resort, not a route with a
+:math:`10^{-4}` guarantee.
 
 Recursive conditional integration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -334,7 +364,13 @@ is at most 16); the interval is split at the points :math:`t = 1 - x_i` where a
 coordinate saturates. All terms are positive, so the recursion has no
 cancellation; its cost grows quickly with the dimension, and it is limited to
 five active coordinates. It is the last deterministic resort, not a competitor
-of the quadratures at small shape parameters.
+of the quadratures at small shape parameters: its measured relative error is
+:math:`3\times10^{-6}` to :math:`9\times10^{-6}` at
+:math:`\vect{\theta}=(2,3,2.5)`, :math:`1.1\times10^{-4}` to
+:math:`6.5\times10^{-4}` at :math:`\vect{\theta}=(10,10,10.5)`, and
+:math:`1.8\times10^{-1}` at :math:`\vect{\theta}=(100,100,100.5)` near the
+mean. At :math:`\vect{\theta}=(1000,1000,1000.5)`, when it is reached, it
+underflows and leaves the Fréchet midpoint with a warning.
 
 Dispatch
 ~~~~~~~~
@@ -391,9 +427,12 @@ one-dimensional integral, evaluated by tanh-sinh to 40 digits. The large shapes
 use a 45-digit panel quadrature of the box integrand, which is affordable in
 dimension two at every size measured here and in dimension three at
 :math:`10^3`. Where it is out of reach, i.e. in dimension three at
-:math:`10^4` and above and in dimensions four and five, no independent
+:math:`10^4` and above and in dimensions four to seven, no independent
 reference is affordable, and the text names each figure there as a regression
-value rather than as a reference.
+value rather than as a reference. Below :math:`\theta\approx0.1` the
+two-dimensional beta reduction itself loses accuracy, so the small-shape
+statements rest on the agreement of independent routes and on a Monte Carlo
+check, not on a :math:`10^{-10}` reference.
 
 Route cross-check at :math:`\vect{\theta}=(2,3,2)` and
 :math:`\inputReal=(0.2,0.3)`. The density is then a polynomial, so the CDF is
@@ -667,6 +706,191 @@ graded rule does not apply and the Gauss-Jacobi route is used instead; its order
 is capped at 28 in dimension four and 16 in dimension five, and the escalation
 described above takes it to four times that order, or to the largest order that
 fits the budget when four times does not.
+
+Accuracy regimes
+~~~~~~~~~~~~~~~~
+
+The CDF is computed by a dispatcher rather than by a single method, so its
+accuracy is not uniform.  The tables below separate the configurations whose
+relative error is at most about :math:`10^{-10}`, those where it degrades to
+:math:`10^{-4}` or worse, and those where no accuracy claim is possible.  Two
+kinds of evidence are distinguished.  A *proved* statement follows from the
+algorithm: the positive series of :eq:`dirichlet_integer_series`, the closed
+form at :math:`\beta=1`, and the Fréchet bracket, up to the rounding of the
+marginal beta values, are of this kind.  A *measured*
+statement is the deviation observed against a reference that shares no code with
+the dispatcher: it is not a proof, and it holds only over the shapes, dimensions
+and positions actually tested.  When a route is not the first one the dispatcher
+would take, it was forced with the :class:`~openturns.ResourceMap` keys, so a
+figure measures that route and not the value the default call would return.
+Finally, the box and corner routes stop on agreement between two successive
+orders, and the Exton series on a cancellation budget; these are heuristics, not
+proved error bounds.  Agreement of two orders does not exclude a common error,
+and a small cancellation ratio bounds the amplification of the rounding, not the
+truncation error.
+
+.. list-table:: Relative error around :math:`10^{-10}` or better
+    :header-rows: 1
+    :widths: 20 30 26 24
+
+    * - Route
+      - Domain
+      - Measured relative error
+      - Basis
+    * - Integer series
+      - :math:`\beta` integer, :math:`2\leq\beta\leq128`; any :math:`n`
+      - :math:`6.6\times10^{-16}` to :math:`2.9\times10^{-15}`
+      - positive finite series, rounding only; exact rational reference
+    * - :math:`\beta=1`
+      - :math:`\beta=1`; any :math:`n`
+      - :math:`0` to :math:`3.9\times10^{-16}`
+      - positive closed form
+    * - Layer-adapted box
+      - :math:`n=2,3`; every exponent positive and the mode bracketed; the
+        ladder agrees and the value is inside the bracket
+      - at most :math:`10^{-12}` at the mean for :math:`T=10^3` to
+        :math:`10^9`
+      - 45-digit panel quadrature
+    * - Gauss-Jacobi box
+      - :math:`n=2,3`; singular or moderate shapes; the ladder agrees
+      - :math:`10^{-15}` at :math:`\theta=0.5`; :math:`1.2\times10^{-11}` to
+        :math:`1.4\times10^{-10}` at fractional shapes in dimension three
+      - 45-digit panel quadrature, orders 24 to 40; its own relative drift
+        between 32 and 40 nodes is :math:`2.4\times10^{-10}` there
+    * - Exton series
+      - non-integer :math:`\beta\neq1`, :math:`\beta\leq256`; cancellation
+        ratio below :math:`10^4`
+      - :math:`5.5\times10^{-15}` to :math:`6.6\times10^{-14}`
+      - alternating series with guarded cancellation; 40-digit beta reduction
+    * - Corner sum, mild cancellation
+      - :math:`n\leq10`; :math:`\kappa\lesssim10^4`
+      - :math:`4\times10^{-16}` to :math:`1.1\times10^{-10}`
+      - 40-digit beta reduction; singular shapes have a floor near
+        :math:`10^{-10}`
+
+The box rule extends to :math:`n=4` to :math:`7`, but no independent reference
+is affordable there.  Its construction and its order logic do not depend on the
+dimension, and its :math:`n=2` and :math:`n=3` instances are the ones validated
+above; the :math:`n=4` to :math:`7` values are regression pins and cross-route
+comparisons, not certified measurements.  The same caveat applies to the
+large-shape values in dimensions four and five quoted above.
+
+.. list-table:: Relative error between :math:`10^{-10}` and :math:`10^{-1}`
+    :header-rows: 1
+    :widths: 20 26 36 18
+
+    * - Route
+      - Domain
+      - Measured relative error
+      - Basis
+    * - Corner sum, moderate cancellation
+      - :math:`10^4\lesssim\kappa\lesssim10^{10}`
+      - :math:`7.2\times10^{-8}` at :math:`\kappa=1.2\times10^5`;
+        :math:`2.1\times10^{-9}` at :math:`8.4\times10^5`;
+        :math:`5.5\times10^{-6}` at :math:`2.1\times10^8`;
+        :math:`4.0\times10^{-4}` at :math:`8.7\times10^9`
+      - 40-digit beta reduction and panel quadrature
+    * - Layer-adapted box, ladder capped
+      - the ladder reaches the 50-node cap and warns
+      - :math:`9.7\times10^{-10}` in the :math:`6\sigma` tail at
+        :math:`T=10^{13}`, :math:`3.4\times10^{-10}` at the mean at
+        :math:`T=10^{14}`
+      - 45-digit panel quadrature
+    * - Normal approximation
+      - :math:`n\leq10`, :math:`T\geq10^5`,
+        :math:`\min_i\theta_i\geq100`, result :math:`\geq10^{-12}`
+      - :math:`1.0\times10^{-3}` at the mean,
+        :math:`8.4\times10^{-3}` at :math:`1\sigma`,
+        :math:`1.0\times10^{-1}` at :math:`3\sigma` for :math:`T=10^5`;
+        :math:`1.0\times10^{-4}`, :math:`8.5\times10^{-4}`,
+        :math:`1.1\times10^{-2}` at :math:`T=10^7`
+      - asymptotic approximation; panel quadrature in dimension two
+    * - Recursive integration
+      - :math:`n\leq5`; reached only when the earlier routes decline
+      - :math:`2.7\times10^{-6}` at :math:`\vect{\theta}=(2,3,2.5)`,
+        :math:`\vect{x}=(0.2,0.3)`; :math:`9.5\times10^{-6}` at
+        :math:`(0.4,0.5)`; :math:`1.1\times10^{-4}` at
+        :math:`\vect{\theta}=(10,10,10.5)`, :math:`(0.2,0.2)`;
+        :math:`6.5\times10^{-4}` at :math:`(0.3,0.3)`;
+        :math:`1.8\times10^{-1}` at :math:`\vect{\theta}=(100,100,100.5)`,
+        at the mean
+      - 40-digit beta reduction and panel quadrature
+
+Rectangular probabilities inside the simplex follow the box rule and are at the
+rounding level.  A box that crosses the boundary uses the corner sum, so its
+relative error follows the cancellation ratio :math:`\kappa` of that box: the
+measured crossing cases above go from the rounding level to
+:math:`2.2\times10^{-12}`, and a smaller box, whose probability is a smaller
+difference of larger corner terms, can lose more.  Near the upper boundary the
+CDF is close to one, and the returned double limits the complement: at
+:math:`1-F=5.6\times10^{-13}` the complement has about
+:math:`3.5\times10^{-4}` relative accuracy even when :math:`F` is correctly
+rounded, and below :math:`1-F\approx10^{-15}` the dispatcher returns one.
+
+.. list-table:: Configurations with no useful accuracy claim
+    :header-rows: 1
+    :widths: 28 30 26 16
+
+    * - Configuration
+      - Behaviour
+      - Example
+      - Basis
+    * - No route accepted: :math:`n\geq11`, or :math:`n=8` to :math:`10` when
+        Exton is rejected and the corner sum does not apply or is rejected
+      - returns the Fréchet midpoint with a warning
+      - :math:`n=12`, :math:`\vect{\theta}=(2,\dots,2,300)`,
+        :math:`\vect{x}=(0.003,\dots,0.003)`: bracket
+        :math:`[0,0.2528]`, value :math:`0.1264`
+      - bracket check and warning
+    * - Corner sum, :math:`\kappa\gtrsim10^{10}`
+      - the guard still accepts up to :math:`10^{13}`, but the value is not
+        reliable
+      - measured :math:`4.0\times10^{-4}` at
+        :math:`\kappa=8.7\times10^9`
+      - cancellation amplification
+    * - Recursion at :math:`T\gtrsim10^3`
+      - when it is reached, the recursion underflows and the dispatcher returns
+        the midpoint with a warning
+      - :math:`\vect{\theta}=(1000,1000,1000.5)` at the mean, with the other
+        routes disabled: bracket :math:`[0.0086,0.5043]`
+      - forced-route measurement
+    * - :math:`1-F\lesssim10^{-15}`
+      - the CDF is returned as one; the complement is not representable
+      - :math:`\vect{\theta}=(2,3,2.5)`,
+        :math:`\vect{x}=(0.9999,0.9999)`
+      - double precision
+
+The high-accuracy box is limited to :math:`n\leq7`; the corner sum and the
+normal approximation to :math:`n\leq10`; the recursion to :math:`n\leq5`.
+Above :math:`n=10`, apart from the early returns at zero and one, a value other
+than the midpoint is returned only by the integer series, by :math:`\beta=1`,
+or by the Exton series when its cancellation guard accepts it.  For singular
+shapes the corner sum is further restricted to :math:`n\leq7`, so dimensions
+eight to ten have only the Exton series; otherwise the midpoint warning is the
+only answer.
+
+At large shapes the layer-adapted rule is the route the dispatcher keeps: its
+measured deviations, and the point where the ladder reaches the 50-node cap and
+warns, are in the tables.  Beyond the tested range the warning is the only
+guarantee.  At the other end, the Gauss-Jacobi weight absorbs small shape
+parameters: the
+route is at the rounding level at :math:`\theta=0.5`, and for
+:math:`\theta=0.01` the dispatcher agrees with the forced corner sum to
+:math:`1.3\times10^{-12}` and with a two-million-sample Monte Carlo within its
+standard error.  The offline beta reduction used for the exact references is
+itself under-converged below :math:`\theta\approx0.1`, so there is no
+:math:`10^{-10}` reference at that end; this is a limitation of the validation,
+not a detected failure of the library.
+
+The dispatcher warns when it returns the Fréchet midpoint, when the
+layer-adapted ladder stops without agreement, and when the uniform box order is
+below the layer diagnostic.  It does not warn when it returns the Exton, corner,
+normal or recursive value.  In those regimes the table is the only guide, and
+the caller can compute the Fréchet bracket from the marginals with
+:meth:`~openturns.DistFunc.pBeta`: a value outside the bracket is a failure, but
+a value inside is not a proof.  The positive exact routes, the integer series
+and the :math:`\beta=1` closed form, are the only ones with a proved
+rounding-level bound.
 
 Implementation and parameters
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
