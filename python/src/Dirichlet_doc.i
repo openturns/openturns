@@ -94,6 +94,18 @@ convergence or cancellation check passes. The routes, their validity domains
 and their measured accuracy are described in
 :any:`dirichlet_distribution_function`.
 
+The probability of a rectangular box is computed by the same rules while the
+box lies inside the simplex, and otherwise by the alternating sum of the CDF at
+the corners of the box, after intersection with :math:`[0,1]^{\inputDim}`. A box
+of zero content returns zero, a box anchored at the origin returns the CDF, and
+a box whose lower corner already lies beyond the simplex returns zero. The
+corner sum amplifies the error of each CDF by the cancellation of its terms, so
+a small probability in a high dimension is the least accurate configuration of
+the class: the measured relative difference against exact references is
+:math:`10^{-15}` for the boxes inside the simplex, and between
+:math:`10^{-13}` and :math:`10^{-12}` for those that cross its boundary in
+dimensions three and four.
+
 The density is evaluated on the closed simplex whenever its limit is finite.
 A zero component :math:`x_i` contributes a zero factor if :math:`\theta_i>1`
 and a unit factor if :math:`\theta_i=1`; the same convention applies to the

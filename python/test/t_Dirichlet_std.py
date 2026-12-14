@@ -397,28 +397,36 @@ assert 0.999 < upperCDF <= 1.0, "upper-corner complement returned an invalid CDF
 # Large shape parameters: the density concentrates in a layer of width
 # sigma_i = sqrt(alpha_i (D - alpha_i)) / D**1.5 around its mode, which is
 # narrower than the mean spacing of a uniform tensor rule, so the layer-adapted
-# composite rule of the box quadrature is used.  The references below are the
-# convergent values of a Clenshaw-Curtis ladder of the box integral, confirmed
-# to a few 1e-12 by the same rule applied to the panels that bracket the layer,
-# which is the only way to converge in dimension four within a reasonable node
-# count.  The tolerances are a few times the measured accuracy of the CDF, since
-# it is limited by the rounding of the log-gamma prefactor rather than by the
-# quadrature and therefore depends on the libm: 2.6e-11 at 1e4 and 5.9e-11 at
-# 2e4 in dimension two, 4.5e-11 and 8.1e-11 in dimension three, 4.2e-11 and
-# 9.9e-11 in dimension four.
+# composite rule of the box quadrature is used.  In dimension two every
+# reference below is a 45-digit panel quadrature of the box integrand: panels
+# widen away from the density peak with a doubling ladder that has no knob to
+# tune, and the rule is exact to rounding on each panel.  The measured
+# deviations are 1.5e-14 at 1e3, 5.0e-14 at 1e4, 7.4e-14 at 2e4 and 1.7e-13
+# at 1e5, so the tolerances are set a few times above them.  What remains is the
+# rounding of the double-precision node coordinates amplified by the shape
+# parameters: the integrand carries (theta - 1) log(x), so a node off by one ulp
+# moves it by 1e-12, and the effect grows with theta rather than being a fixed
+# floor.  The quadrature is evaluated on the same double-precision bound as the
+# library, 1/3 = 0.33333333333333331 and not the real 1/3: at these shapes the
+# CDF moves by 1.6e-14 between the two bounds.
+# In dimension three the same panel quadrature is affordable at 1e3 and at 1e4,
+# where it certifies the rule to 2.8e-14 and 2.0e-13.  In dimension four it is
+# not, so those rows pin the library's own value as a regression guard: they do
+# not certify accuracy, and the multiprecision Clenshaw-Curtis grid available at
+# those shapes is itself unconverged, its two finest orders differing by
+# 1.2e-5.
 for _theta, _point, _reference, _tolerance in [
-    ([1.0e3, 1.0e3, 1.0e3], [1.0 / 3.0, 1.0 / 3.0], 0.16838352828162, 1e-10),
-    ([1.0e4, 1.0e4, 1.0e4], [1.0 / 3.0, 1.0 / 3.0], 0.1672095611005, 1e-10),
-    ([2.0e4, 2.0e4, 2.0e4], [1.0 / 3.0, 1.0 / 3.0], 0.1670505500334, 2e-10),
+    ([1.0e3, 1.0e3, 1.0e3], [1.0 / 3.0] * 2, 0.16838352828131094696337814, 1e-13),
+    ([1.0e4, 1.0e4, 1.0e4], [1.0 / 3.0] * 2, 0.1672095611111403018069491, 1e-13),
+    ([2.0e4, 2.0e4, 2.0e4], [1.0 / 3.0] * 2, 0.16705055003241750527060431, 2e-13),
     # Above the normal-approximation threshold the normal route used to be the
-    # only one available, with a relative error of a few 1e-3; the layer-adapted
-    # rule now certifies the same point to 2e-12.
-    ([1.0e5, 1.0e5, 1.0e5], [1.0 / 3.0, 1.0 / 3.0], 0.1668383441763, 1e-10),
-    ([1.0e4] * 4, [0.25] * 3, 0.04425489205818, 2e-10),
-    ([2.0e4] * 4, [0.25] * 3, 0.04414190746390, 1e-9),
-    ([5.0e4] * 4, [0.25] * 3, 0.04404181040485, 1e-9),
-    ([1.0e4] * 5, [0.2] * 4, 0.009942257683195, 2e-10),
-    ([2.0e4] * 5, [0.2] * 4, 0.00989589279030, 5e-10),
+    # only one available, with a relative error of a few 1e-3.
+    ([1.0e5, 1.0e5, 1.0e5], [1.0 / 3.0] * 2, 0.16683834417720734798566619, 1e-12),
+    # Exact panel references, then regression pins.
+    ([1.0e3] * 4, [0.25] * 3, 0.0450948462918647492, 1e-13),
+    ([1.0e4] * 4, [0.25] * 3, 0.044254892061029990674433, 5e-13),
+    ([1.0e4] * 5, [0.2] * 4, 0.00994225768321555, 1e-12),
+    ([2.0e4] * 5, [0.2] * 4, 0.009895892790084609, 1e-12),
 ]:
     ott.assert_almost_equal(
         ot.Dirichlet(_theta).computeCDF(_point), _reference, _tolerance, 0.0
@@ -516,9 +524,12 @@ for _theta, _point in [
     )
 
 # Clenshaw-Curtis is a third rule family, with nested nodes and positive
-# weights.  It confirms the large-shape references above with a rule that
-# shares nothing with the CDF implementation, and it is nested, so the
-# convergence of the ladder is free.
+# weights.  It confirms the large-shape references above at the 1e-9 level with
+# a rule that shares nothing with the CDF implementation.  It does not certify
+# them more sharply than that: on the dimension-two case at 1e4 its 129- and
+# 257-node values agree to 2e-14 while both sit 1e-11 away from the panel
+# quadrature, which is the classic stagnation of a uniform rule on a layer
+# thinner than its node spacing.
 for _theta, _point in [
     ([1.0e3, 1.0e3, 1.0e3], [1.0 / 3.0, 1.0 / 3.0]),
     ([1.0e4, 1.0e4, 1.0e4], [1.0 / 3.0, 1.0 / 3.0]),
@@ -534,59 +545,103 @@ for _theta, _point in [
     )[0]
     ott.assert_almost_equal(ot.Dirichlet(_theta).computeCDF(_point), _reference, 1e-9, 0.0)
 
-# Rectangular probability: Dirichlet has no computeProbability override, so
-# the generic nested quadrature is used.  The references are the exact values
-# of the two-dimensional cases (conditional beta integrals) and the
-# inclusion-exclusion of the CDF at the box corners otherwise; the tolerances
-# reflect the measured accuracy of the generic quadrature.
-ott.assert_almost_equal(
-    ot.Dirichlet([2.0, 3.0, 2.0]).computeProbability(
-        ot.Interval([0.1, 0.1], [0.2, 0.25])
+# Rectangular probability uses the dedicated override: the positive tensor rule
+# when the box lies inside the simplex, and otherwise the alternating sum of the
+# CDF over the box corners, whose accuracy is that of the CDF amplified by the
+# cancellation of the sum.  A box that misses the simplex, or that has zero
+# width in some direction, returns zero without entering either route.
+#
+# The references are exact, not a second quadrature.  With integer shape
+# parameters the density restricted to the simplex is a polynomial and every
+# integral of it over a truncated simplex has a closed form, so the box
+# probability follows from a finite sum of factorials evaluated at 40 digits;
+# that covers dimensions two to five, inside the simplex and across its
+# boundary.  With singular shape parameters the dimension-two inner integral is
+# an incomplete beta, leaving a smooth one-dimensional integral that tanh-sinh
+# resolves to 40 digits.  Measured deviations are 6.4e-16 and 9.0e-16 on the
+# integer boxes of dimension two, 1.6e-15 and 6.7e-15 on the singular ones,
+# 5.4e-16 on the integer box of dimension three inside the simplex, and
+# 6.5e-13, 5.3e-14 and 2.2e-12 on the boxes that cross the simplex boundary in
+# dimensions three and four, where the corner sum cancels four orders of
+# magnitude and amplifies the error of each corner by as much.
+for _theta, _lower, _upper, _reference, _tolerance in [
+    ([2.0, 3.0, 2.0], [0.1, 0.1], [0.2, 0.25], 0.0170915625, 1e-13),
+    ([2.0, 3.0, 2.0], [0.4, 0.4], [0.6, 0.6], 0.04384, 1e-13),
+    ([2.0, 3.0, 4.0], [0.1, 0.2], [0.3, 0.4], 0.26851328, 1e-13),
+    ([3.0, 5.0, 4.0], [0.2, 0.1], [0.35, 0.3], 0.08016160494374997, 1e-13),
+    ([2.0, 3.0, 2.0], [0.3, 0.3], [0.9, 0.9], 0.24832, 1e-13),
+    ([0.5, 0.7, 0.6], [0.1, 0.1], [0.2, 0.3], 0.0278553947051279595, 1e-13),
+    ([0.5, 0.7, 0.6], [0.4, 0.4], [0.6, 0.6], 0.039199646398088111, 1e-12),
+    (
+        [2.0, 3.0, 2.0, 4.0],
+        [0.1, 0.1, 0.1],
+        [0.2, 0.25, 0.15],
+        0.0202847993085937465,
+        1e-13,
     ),
-    0.0170915625,
+    ([2.0, 3.0, 2.0, 4.0], [0.3, 0.3, 0.3], [0.5, 0.5, 0.5], 2.45926e-5, 1e-11),
+    ([10.0] * 4, [0.2] * 3, [0.3] * 3, 0.178516746037143161, 1e-13),
+    ([2.0] * 5, [0.2] * 4, [0.3] * 4, 0.00243263199999999748, 1e-10),
+    (
+        [2.0, 3.0, 2.0, 4.0, 1.0],
+        [0.15] * 4,
+        [0.3] * 4,
+        0.0390901140198486259,
+        1e-12,
+    ),
+]:
+    ott.assert_almost_equal(
+        ot.Dirichlet(_theta).computeProbability(ot.Interval(_lower, _upper)),
+        _reference,
+        _tolerance,
+        0.0,
+    )
+
+# Degenerate boxes carry no probability and must not reach the quadrature, and a
+# box anchored at the origin is the CDF itself.
+_probabilityDistribution = ot.Dirichlet([2.0, 3.0, 2.0])
+assert _probabilityDistribution.computeProbability(
+    ot.Interval([0.2, 0.2], [0.2, 0.2])
+) == 0.0
+assert _probabilityDistribution.computeProbability(
+    ot.Interval([0.2, 0.1], [0.2, 0.3])
+) == 0.0
+ott.assert_almost_equal(
+    _probabilityDistribution.computeProbability(ot.Interval([0.0, 0.0], [0.2, 0.3])),
+    _probabilityDistribution.computeCDF([0.2, 0.3]),
+    1e-14,
+    0.0,
+)
+ott.assert_almost_equal(
+    _probabilityDistribution.computeProbability(ot.Interval([0.0, 0.0], [1.0, 1.0])),
+    1.0,
+    1e-14,
+    0.0,
+)
+
+# Large shape parameters: inside the simplex the layer-adapted rule is the only
+# route that resolves the density in a box, so it also serves the probability.
+# The references are 45-digit panel quadratures of the box integrand whose panels
+# widen geometrically from a step finer than both decay scales of the integrand,
+# so that each panel carries a piece of a fixed exponential decay and a
+# 16-node Gauss-Legendre rule is exact on it to rounding.  Measured deviations:
+# 8.6e-15 on the box around the mode and 4.2e-13 on the two-decade tail box,
+# where the corner sum cannot compete because its terms cancel by eight orders
+# of magnitude.
+ott.assert_almost_equal(
+    ot.Dirichlet([1.0e4, 1.0e4, 1.0e4]).computeProbability(
+        ot.Interval([1.0 / 3.0 - 1e-4] * 2, [1.0 / 3.0 + 1e-4] * 2)
+    ),
+    0.00099177489092981175,
     1e-12,
     0.0,
 )
 ott.assert_almost_equal(
-    ot.Dirichlet([2.0, 3.0, 2.0]).computeProbability(
-        ot.Interval([0.4, 0.4], [0.6, 0.6])
+    ot.Dirichlet([1.0e4, 1.0e4, 1.0e4]).computeProbability(
+        ot.Interval([0.34, 0.34], [0.35, 0.35])
     ),
-    0.04384,
-    1e-5,
-    0.0,
-)
-ott.assert_almost_equal(
-    ot.Dirichlet([0.5, 0.7, 0.6]).computeProbability(
-        ot.Interval([0.1, 0.1], [0.2, 0.3])
-    ),
-    0.02785539470512788,
-    1e-12,
-    0.0,
-)
-# A singular shape parameter makes the PDF singular on the simplex boundary:
-# the generic quadrature is then off by 2.2e-3 relative.
-ott.assert_almost_equal(
-    ot.Dirichlet([0.5, 0.7, 0.6]).computeProbability(
-        ot.Interval([0.4, 0.4], [0.6, 0.6])
-    ),
-    0.03919964639808815,
-    3e-3,
-    0.0,
-)
-ott.assert_almost_equal(
-    ot.Dirichlet([2.0, 3.0, 2.0, 4.0]).computeProbability(
-        ot.Interval([0.1, 0.1, 0.1], [0.2, 0.25, 0.15])
-    ),
-    0.02028479930859382,
-    1e-10,
-    0.0,
-)
-ott.assert_almost_equal(
-    ot.Dirichlet([2.0, 3.0, 2.0, 4.0]).computeProbability(
-        ot.Interval([0.3, 0.3, 0.3], [0.5, 0.5, 0.5])
-    ),
-    2.459259999998409e-5,
-    1e-5,
+    3.38709031113704e-8,
+    1e-11,
     0.0,
 )
 # The corner tolerance key is read on every call; tightening it must not
@@ -594,8 +649,8 @@ ott.assert_almost_equal(
 ot.ResourceMap.SetAsScalar("Dirichlet-CDFUpperQuadratureTolerance", 1.0e-12)
 ott.assert_almost_equal(
     ot.Dirichlet([1.0e4, 1.0e4, 1.0e4]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
-    0.1672095611109385,
-    1e-8,
+    0.1672095611111403,
+    1e-12,
     0.0,
 )
 ot.ResourceMap.SetAsScalar("Dirichlet-CDFUpperQuadratureTolerance", 1.0e-6)
