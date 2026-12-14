@@ -603,9 +603,9 @@ ott.assert_almost_equal(tail_mass, 0.0, 0.0, 0.0)
 # do not carry: the corner (-inf, 0) returned 1.5e-12 with one degree of freedom
 # instead of zero, and the corner (+inf, 0) the same value instead of the
 # marginal 0.5, so the reduced CDF of the origin returned 1.5e-12 instead of
-# 0.25. The references below are exact: independent coordinates give the product
-# of the marginals, an exact correlation of 1 gives one marginal event, and -1
-# the empty event
+# 0.25. The references below are exact: a zero correlation gives one quarter at
+# the origin by the symmetry of the elliptical density, an exact correlation of
+# 1 gives one marginal event, and -1 the empty event
 inf = float("inf")
 previous_epsilon = ot.ResourceMap.GetAsScalar("Distribution-DefaultCDFEpsilon")
 try:
@@ -634,14 +634,32 @@ try:
         )
     # The same corner through the distribution: an exactly correlated pair
     # reduces the three-dimensional CDF to a bivariate one with two unbounded
-    # lower bounds. The reference is the product of the two independent
-    # marginals at zero, and it must not depend on the CDF epsilon
+    # lower bounds. The probability of the negative quadrant at the origin is
+    # one quarter for any correlation of an elliptical density, and it must not
+    # depend on the CDF epsilon
     R = ot.CorrelationMatrix(3)
     R[1, 0] = 1.0
     orthant = ot.Student(1.0, [0.0] * 3, [1.0] * 3, R)
     ott.assert_almost_equal(orthant.computeCDF([0.0] * 3), 0.25, 1e-12, 0.0)
     ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", 0.01)
     ott.assert_almost_equal(orthant.computeCDF([0.0] * 3), 0.25, 1e-12, 0.0)
+    # The rectangular probability with an unbounded upper side: the merged
+    # pair carries a single upper bound and the third coordinate is free, so
+    # the probability is the marginal 0.5. The unbounded side must reach the
+    # kernel as an infinity, the largest finite scalar returned 0.375
+    unbounded = ot.Interval([-inf] * 3, [0.0, 0.0, inf])
+    ott.assert_almost_equal(orthant.computeProbability(unbounded), 0.5, 1e-12, 0.0)
+    ott.assert_almost_equal(orthant.computeCDF([0.0, 0.0, inf]), 0.5, 1e-12, 0.0)
+    # The same unbounded side on a regular pair with a zero correlation, where
+    # no reduction takes place and the bivariate kernel receives the two limits
+    # directly
+    uncorrelated = ot.Student(1.0, 2)
+    ott.assert_almost_equal(
+        uncorrelated.computeProbability(ot.Interval([-inf, -inf], [0.0, inf])),
+        0.5,
+        1e-12,
+        0.0,
+    )
 finally:
     ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", previous_epsilon)
 

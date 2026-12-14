@@ -443,10 +443,17 @@ Scalar Student::computeProbability(const Interval & interval) const
     const Interval::BoolCollection finiteUpper(interval.getFiniteUpperBound());
     const Point lower(interval.getLowerBound());
     const Point upper(interval.getUpperBound());
-    Scalar lower0 = finiteLower[0] ? (lower[0] - mean_[0]) / sigma_[0] : SpecFunc::LowestScalar;
-    Scalar lower1 = finiteLower[1] ? (lower[1] - mean_[1]) / sigma_[1] : SpecFunc::LowestScalar;
-    Scalar upper0 = finiteUpper[0] ? (upper[0] - mean_[0]) / sigma_[0] : SpecFunc::MaxScalar;
-    Scalar upper1 = finiteUpper[1] ? (upper[1] - mean_[1]) / sigma_[1] : SpecFunc::MaxScalar;
+    // An unbounded upper side enters the kernel as an infinity, not as the
+    // largest finite scalar: the closed forms carry the limit exactly, whereas
+    // the finite sentinel overflows the squares of the odd-degree arithmetic
+    // and returned 0.375 instead of 0.5 for the event Z0 <= 0 of an exactly
+    // correlated pair with one degree of freedom. The lower side already read
+    // -Infinity through SpecFunc::LowestScalar, and is written the same way
+    // here so that both sides state their limit outright
+    Scalar lower0 = finiteLower[0] ? (lower[0] - mean_[0]) / sigma_[0] : -SpecFunc::Infinity;
+    Scalar lower1 = finiteLower[1] ? (lower[1] - mean_[1]) / sigma_[1] : -SpecFunc::Infinity;
+    Scalar upper0 = finiteUpper[0] ? (upper[0] - mean_[0]) / sigma_[0] : SpecFunc::Infinity;
+    Scalar upper1 = finiteUpper[1] ? (upper[1] - mean_[1]) / sigma_[1] : SpecFunc::Infinity;
     if (sigma_[0] == 0.0)
     {
       if ((finiteLower[0] && lower[0] > mean_[0]) || (finiteUpper[0] && upper[0] < mean_[0])) return 0.0;
@@ -466,12 +473,12 @@ Scalar Student::computeProbability(const Interval & interval) const
     const Interval::BoolCollection finiteUpper3(interval.getFiniteUpperBound());
     const Point lower(interval.getLowerBound());
     const Point upper(interval.getUpperBound());
-    Scalar lower0 = finiteLower3[0] ? (lower[0] - mean_[0]) / sigma_[0] : SpecFunc::LowestScalar;
-    Scalar lower1 = finiteLower3[1] ? (lower[1] - mean_[1]) / sigma_[1] : SpecFunc::LowestScalar;
-    Scalar lower2 = finiteLower3[2] ? (lower[2] - mean_[2]) / sigma_[2] : SpecFunc::LowestScalar;
-    Scalar upper0 = finiteUpper3[0] ? (upper[0] - mean_[0]) / sigma_[0] : SpecFunc::MaxScalar;
-    Scalar upper1 = finiteUpper3[1] ? (upper[1] - mean_[1]) / sigma_[1] : SpecFunc::MaxScalar;
-    Scalar upper2 = finiteUpper3[2] ? (upper[2] - mean_[2]) / sigma_[2] : SpecFunc::MaxScalar;
+    Scalar lower0 = finiteLower3[0] ? (lower[0] - mean_[0]) / sigma_[0] : -SpecFunc::Infinity;
+    Scalar lower1 = finiteLower3[1] ? (lower[1] - mean_[1]) / sigma_[1] : -SpecFunc::Infinity;
+    Scalar lower2 = finiteLower3[2] ? (lower[2] - mean_[2]) / sigma_[2] : -SpecFunc::Infinity;
+    Scalar upper0 = finiteUpper3[0] ? (upper[0] - mean_[0]) / sigma_[0] : SpecFunc::Infinity;
+    Scalar upper1 = finiteUpper3[1] ? (upper[1] - mean_[1]) / sigma_[1] : SpecFunc::Infinity;
+    Scalar upper2 = finiteUpper3[2] ? (upper[2] - mean_[2]) / sigma_[2] : SpecFunc::Infinity;
     if (sigma_[0] == 0.0)
     {
       if ((finiteLower3[0] && lower[0] > mean_[0]) || (finiteUpper3[0] && upper[0] < mean_[0])) return 0.0;
