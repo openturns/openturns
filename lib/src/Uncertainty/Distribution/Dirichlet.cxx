@@ -229,6 +229,57 @@ Bool computeExtonCDF(const Point & x,
 }
 
 
+/* Number of nodes per coordinate that a tensor rule on the box
+   [0, x_1] x ... x [0, x_n] needs to resolve the layer of the density around
+   its mode.  Inside the simplex the density is proportional to
+   prod_i u_i**(theta_i - 1) * (1 - sum_i u_i)**(beta - 1); with
+   alpha_i = theta_i - 1 and D = beta - 1 + sum_i alpha_i, its mode is at
+   mode_i = alpha_i / D with 1 - sum_i mode_i = (beta - 1) / D, and the Hessian
+   there is diag(alpha_i / mode_i**2) plus the rank-one term
+   (beta - 1) / (1 - sum_i mode_i)**2.  The variance of the equivalent
+   Gaussian in coordinate i is the diagonal of the inverse Hessian,
+     sigma_i**2 = alpha_i * (D - alpha_i) / D**3,
+   and the rule needs about x_i / sigma_i nodes in coordinate i, the smallest
+   node spacing of such a rule being of the order of x_i / order.  The
+   saturating order 1e6 lies far above the largest order the tensor node
+   budget allows (4472 in dimension two), so it cannot hide a feasible order.
+   The estimate is checked against the measured accuracy: it predicts 45 nodes
+   at theta_i = 1e3, where order 50 is accurate to 5e-12, 122 at 1e4, where
+   order 50 is off by 8e-3 and order 200 accurate to 3e-10, and 125 at 1e4 in
+   dimension four, where order 66 is off by 2e-4 and order 112 accurate to
+   4e-10.
+   A zero or negative exponent leaves no interior mode: the integrand is then
+   monotone or singular at an endpoint, the Gauss-Jacobi weight absorbs the
+   endpoint behaviour exactly, and no layer has to be resolved. */
+UnsignedInteger boxLayerOrder(const Point & x, const Point & theta, const Scalar beta)
+{
+  const UnsignedInteger n = x.getSize();
+  const Scalar betaExponent = beta - 1.0;
+  if (!(betaExponent > 0.0)) return 0;
+  Scalar sumAlpha = 0.0;
+  for (UnsignedInteger i = 0; i < n; ++i)
+  {
+    const Scalar alpha = theta[i] - 1.0;
+    if (!(alpha > 0.0)) return 0;
+    sumAlpha += alpha;
+  }
+  const Scalar denominator = betaExponent + sumAlpha;
+  Scalar requiredOrder = 0.0;
+  for (UnsignedInteger i = 0; i < n; ++i)
+  {
+    const Scalar alpha = theta[i] - 1.0;
+    /* sigma_i = sqrt(alpha * (D - alpha) / D) / D, written so that no
+       intermediate product overflows before the square root. */
+    const Scalar scaledVariance = alpha * (denominator - alpha) / denominator;
+    const Scalar layerWidth = std::sqrt(scaledVariance) / denominator;
+    if (!(layerWidth > 0.0) || !std::isfinite(layerWidth)) return 0;
+    requiredOrder = std::max(requiredOrder, x[i] / layerWidth);
+  }
+  if (!(requiredOrder < 1.0e6)) return 1000000;
+  return static_cast<UnsignedInteger>(std::ceil(requiredOrder));
+}
+
+
 /* Tensor Gauss-Jacobi quadrature of the box [0,x_1] x ... x [0,x_n]
    when x is inside the simplex. */
 Bool computeBoxCDF(const Point & x,
@@ -965,9 +1016,20 @@ Scalar computeDirichletCDF(const Point & point,
          accuracy measured on large shapes, within the tensor-node budget. */
       const UnsignedInteger escalatedOrder = boxFallbackOrder(n, boxOrder);
       Scalar escalated = 0.0;
-      if ((escalatedOrder > boxOrder)
-          && computeBoxCDF(x, activeTheta, beta, escalatedOrder, escalated)
-          && (escalated > 0.0) && std::isfinite(escalated)) return finish(escalated);
+      const Bool escalationSucceeded = (escalatedOrder > boxOrder)
+                                       && computeBoxCDF(x, activeTheta, beta, escalatedOrder, escalated)
+                                       && (escalated > 0.0) && std::isfinite(escalated);
+      /* The layer diagnostic tells whether the order actually used resolves
+         the integrand; when it does not, the value is returned anyway because
+         it improves on the Frechet midpoint, but the caller is told. */
+      const UnsignedInteger layerOrder = boxLayerOrder(x, activeTheta, beta);
+      const UnsignedInteger usedOrder = escalationSucceeded ? escalatedOrder : boxOrder;
+      if (layerOrder > usedOrder)
+        LOGWARN(OSS() << "Dirichlet::computeCDF: the box quadrature used " << usedOrder
+                << " nodes per coordinate while about " << layerOrder
+                << " are needed to resolve the layer of the density for the shape parameters "
+                << activeTheta << ", the returned CDF is not certified");
+      if (escalationSucceeded) return finish(escalated);
       return finish(boxCandidate);
     }
     warnFrechetMidpoint();
