@@ -245,15 +245,16 @@ int main(int, char *[])
     // composite rule of the box quadrature resolves.  The dimension-two
     // references are 45-digit panel quadratures of the box integrand, with
     // panels that widen away from the density peak along a doubling ladder, and
-    // the measured deviations are 1.5e-14, 5.0e-14, 7.4e-14 and 1.7e-13 at
+    // the measured deviations are 2.2e-16, 3.6e-16, 7.5e-16 and 1.2e-15 at
     // 1e3, 1e4, 2e4 and 1e5.  What limits them is the rounding of the double-precision
     // node coordinates amplified by the shape parameters: the integrand carries
-    // (theta - 1) log(x), so a node off by one ulp moves it by 1e-12, and the
-    // effect grows with theta instead of being a fixed floor.  The quadrature is
+    // (theta - 1) log(x), so a node off by one ulp moves it by theta * 1e-17, and
+    // the effect grows with theta instead of being a fixed floor.  The quadrature is
     // evaluated on the same double-precision bound as the library, 1/3 and not
     // the real 1/3, because the CDF moves by 1.6e-14 between the two here.  Dimension three
     // is the second anchor: the same panel quadrature is affordable at 1e3 and
-    // at 1e4 and certifies the rule to 2.8e-14 and 2.0e-13.  In dimension four
+    // at 1e4, where it returns the same double as the rule and differs from it
+    // by 7.8e-15.  In dimension four
     // no independent reference is affordable, so the last case pins the
     // library's own value as a regression guard; it does not certify accuracy,
     // and the multiprecision Clenshaw-Curtis grid available at those shapes is

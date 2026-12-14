@@ -625,12 +625,20 @@ Bool computeBoxProbabilityForOrder(const Point & lower,
   Indices index(n, 0);
   while (true)
   {
-    Scalar sum = 0.0;
+    /* The slack 1 - sum is raised to the power beta - 1, so the log of the
+       integrand carries (beta - 1) log(1 - sum): with the node coordinates
+       summed in double, 1 - sum would be rounded at ulp(sum) and the log
+       integrand would move by (beta - 1) * ulp(sum) / (1 - sum), i.e. 3e-12
+       at beta = 1e5, which was the measured accuracy floor of the rule.  The
+       sum of the n node doubles is exact in double-double, and so is the
+       difference 1 - sum, which is why the logarithm below takes the slack
+       itself instead of the log1p of an argument rounded to double. */
+    double_double sum(0.0);
     Scalar weight = 1.0;
     double_double logIntegrand(0.0);
     for (UnsignedInteger i = 0; i < n; ++i)
     {
-      sum += coordinateNodes[i][index[i]];
+      sum = sum + coordinateNodes[i][index[i]];
       if (useLog) logIntegrand = logIntegrand + logNodesWeighted[i][index[i]];
       else weight *= powerNodesWeighted[i][index[i]];
     }
@@ -640,7 +648,7 @@ Bool computeBoxProbabilityForOrder(const Point & lower,
     {
       if (useLog)
       {
-        if (beta != 1.0) logIntegrand = logIntegrand + (beta - 1.0) * special::cephes::detail::log1p(double_double(-sum));
+        if (beta != 1.0) logIntegrand = logIntegrand + (beta - 1.0) * special::cephes::detail::log(double_double(1.0) - sum);
         if (std::isfinite(logIntegrand.hi))
         {
           if (!hasLogTerm)
@@ -657,7 +665,7 @@ Bool computeBoxProbabilityForOrder(const Point & lower,
           else logTotal = logTotal + std::exp(static_cast<double>(logIntegrand - maxLogTerm));
         }
       }
-      else total += weight * std::pow(1.0 - sum, beta - 1.0);
+      else total += weight * std::pow(1.0 - (sum.hi + sum.lo), beta - 1.0);
     }
     UnsignedInteger position = 0;
     while (position < n)

@@ -537,23 +537,23 @@ For :math:`\vect{\theta}=(n,n,n)` at the mean :math:`\inputReal=(1/3,1/3)`:
       - Route
     * - :math:`10^3`
       - 0.168383528281311
-      - 0.168383528281308
-      - :math:`1.5\times10^{-14}`
+      - 0.168383528281311
+      - :math:`1.3\times10^{-15}`
       - layer-adapted
     * - :math:`10^4`
       - 0.167209561111140
-      - 0.167209561111149
-      - :math:`5.0\times10^{-14}`
+      - 0.167209561111141
+      - :math:`2.2\times10^{-15}`
       - layer-adapted
     * - :math:`2\times10^4`
       - 0.167050550032418
-      - 0.167050550032430
-      - :math:`7.4\times10^{-14}`
+      - 0.167050550032417
+      - :math:`4.5\times10^{-15}`
       - layer-adapted
     * - :math:`10^5`
       - 0.166838344177207
-      - 0.166838344177179
-      - :math:`1.7\times10^{-13}`
+      - 0.166838344177206
+      - :math:`7.3\times10^{-15}`
       - layer-adapted
 
 Both the library and the panel quadrature are called with the double-precision
@@ -573,12 +573,11 @@ whose nodes follow the peak, does not have that failure mode, and its panels are
 narrow enough that a 16-node rule is exact on each of them.
 
 Dimension three is the second anchor. At :math:`10^3` the panel quadrature is
-still affordable and returns :math:`0.045094846291865` against
-:math:`0.045094846291863` for the default, a relative difference of
-:math:`2.8\times10^{-14}`. At :math:`10^4` it needs about :math:`10^7`
+still affordable and returns :math:`0.04509484629186475`, the same double as
+the default. At :math:`10^4` it needs about :math:`10^7`
 45-digit integrand evaluations, some twenty minutes of one core: it returns
-:math:`0.044254892061030` against :math:`0.044254892061039` for the default, a
-relative difference of :math:`2.0\times10^{-13}`. A multiprecision
+:math:`0.044254892061029991` against :math:`0.044254892061030338` for the
+default, a relative difference of :math:`7.8\times10^{-15}`. A multiprecision
 Clenshaw-Curtis grid, which shares neither the rule nor the panel construction,
 agrees with the panel value to :math:`1.7\times10^{-14}`, so the two oracles
 support each other and the difference above is the error of the default.
@@ -601,14 +600,25 @@ on the dimension, and that its dimension-two and dimension-three instances are
 certified by the exact references above.
 
 What limits the accuracy of the rule is neither the accumulation of the terms
-nor the normalising prefactor, but the rounding of the double-precision node
-coordinates. The integrand carries
+nor the normalising prefactor, both of which are carried in double-double, but
+the rounding of the double-precision node coordinates. The integrand carries
 :math:`(\theta_i-1)\log(u_i)`, so a node off by one ulp moves its logarithm by
-:math:`10^{-12}` at :math:`\theta_i=10^4`, and the panels carry that node into
-the sum diluted by :math:`\sqrt{N}`. The measured difference therefore grows
-with the shape parameters, :math:`1.5\times10^{-14}` at :math:`10^3` and
-:math:`1.7\times10^{-13}` at :math:`10^5`, which is the signature of that
+:math:`\theta_i\times10^{-17}`, and the panels carry that node into the sum
+diluted by :math:`\sqrt{N}`. The measured difference therefore grows with the
+shape parameters, :math:`2.2\times10^{-16}` at :math:`10^3` and
+:math:`1.2\times10^{-15}` at :math:`10^5`, which is the signature of that
 mechanism rather than of a fixed floor.
+
+The slack :math:`1-\sum_iu_i` is the other amplified quantity: it enters the
+integrand as :math:`(\beta-1)\log(1-\sum_iu_i)`, so summing the node
+coordinates in double would round the slack and move the log integrand by
+:math:`3\times10^{-12}` at :math:`\theta_i=10^5`. The sum of the node doubles is
+exact in double-double; with that sum, and with the dimension-two table above as
+the witness, the deviation measured :math:`4.5\times10^{-15}` at
+:math:`2\times10^4` instead of :math:`1.8\times10^{-13}`, and
+:math:`7.3\times10^{-15}` at :math:`10^5` instead of :math:`1.8\times10^{-12}`.
+It is the sum, not the accumulation of the terms, that set the floor measured
+before this change.
 
 The log-domain prefactor :math:`\log\Gamma(T)-\log\Gamma(\beta)-\sum_i
 \log\Gamma(\theta_i)` is a different matter. It reaches :math:`10^5` for these

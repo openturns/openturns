@@ -401,16 +401,17 @@ assert 0.999 < upperCDF <= 1.0, "upper-corner complement returned an invalid CDF
 # reference below is a 45-digit panel quadrature of the box integrand: panels
 # widen away from the density peak with a doubling ladder that has no knob to
 # tune, and the rule is exact to rounding on each panel.  The measured
-# deviations are 1.5e-14 at 1e3, 5.0e-14 at 1e4, 7.4e-14 at 2e4 and 1.7e-13
-# at 1e5, so the tolerances are set a few times above them.  What remains is the
-# rounding of the double-precision node coordinates amplified by the shape
-# parameters: the integrand carries (theta - 1) log(x), so a node off by one ulp
-# moves it by 1e-12, and the effect grows with theta rather than being a fixed
+# deviations are 2.2e-16 at 1e3, 3.6e-16 at 1e4, 7.5e-16 at 2e4 and 1.2e-15
+# at 1e5, so the tolerances are set far above them and guard against a change of
+# route rather than against roundoff.  What remains is the rounding of the
+# double-precision node coordinates amplified by the shape parameters: the
+# integrand carries (theta - 1) log(x), so a node off by one ulp moves it by
+# theta * 1e-17, and the effect grows with theta rather than being a fixed
 # floor.  The quadrature is evaluated on the same double-precision bound as the
 # library, 1/3 = 0.33333333333333331 and not the real 1/3: at these shapes the
 # CDF moves by 1.6e-14 between the two bounds.
 # In dimension three the same panel quadrature is affordable at 1e3 and at 1e4,
-# where it certifies the rule to 2.8e-14 and 2.0e-13.  In dimension four it is
+# where the rule agrees with it to 7.8e-15.  In dimension four it is
 # not, so those rows pin the library's own value as a regression guard: they do
 # not certify accuracy, and the multiprecision Clenshaw-Curtis grid available at
 # those shapes is itself unconverged, its two finest orders differing by
