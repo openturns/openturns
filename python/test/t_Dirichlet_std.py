@@ -444,8 +444,18 @@ for _theta, _point, _reference, _tolerance in [
 # marginal is a beta distribution, and integrate the regularized incomplete beta
 # of the first one; that one-dimensional integral is evaluated by mpmath, whose
 # values at 40, 50, 60 and 80 digits agree to the 42 digits printed below.  The
-# measured deviations are at most 1.3e-15, dominated by the rounding of the node
-# coordinates amplified by the large shape parameters, as in the block above.
+# measured deviations are at most 1.3e-15 on x86-64, dominated by the rounding
+# of the node coordinates amplified by the large shape parameters, as in the
+# block above.  They are not a build-independent guarantee: the CI hosts on
+# macOS, Windows, aarch64, abi3, coverage and freebsd miss the same reference by
+# more than 5e-15, and the assertion message prints six digits, so the size of
+# those gaps is not known here.  The optimisation level is not the explanation:
+# an unoptimised --coverage rebuild of these sources on this machine reproduces
+# the 1.3e-15 agreement.  The quadrature nodes come from the platform linear
+# algebra, which is where the last digits can move.  The tolerance below
+# therefore states the agreement this block certifies, double precision, rather
+# than the last digits of one platform: at 1e-13 it still detects the clipped
+# route, whose error is 1.2e-4, twelve orders of magnitude above it.
 for _theta, _point, _reference in [
     ([1.1, 1.2, 25.6], [0.2, 0.3], 0.996686348196024462289297274282450877053413),
     ([1.1, 1.2, 25.6], [0.3, 0.2], 0.995850096008789717493443614024056502471083),
@@ -453,9 +463,17 @@ for _theta, _point, _reference in [
     ([1.1, 1.2, 25.6], [0.1, 0.1], 0.849332972694381161506688544237816352743839),
     ([1.1, 1.2, 25.6], [0.3, 0.3], 0.999784497465471385234579955977832101879607),
 ]:
-    ott.assert_almost_equal(
-        ot.Dirichlet(_theta).computeCDF(_point), _reference, 5e-15, 0.0
-    )
+    # An explicit check rather than assert_almost_equal, whose message prints
+    # six digits: if the tolerance below turns out to be too tight on a CI
+    # platform, the next failure has to report the computed value and the
+    # deviation at full precision
+    _value = ot.Dirichlet(_theta).computeCDF(_point)
+    _error = abs(_value - _reference)
+    if _error > 1e-13 * max(1.0, abs(_reference)):
+        raise AssertionError(
+            "Dirichlet CDF %.17g for theta=%s and point=%s differs from the exact reference %.17g by %.3e"
+            % (_value, _theta, _point, _reference, _error)
+        )
 
 # Published Dirichlet benchmarks, independent of this implementation: the
 # variance-reduction and sequential importance-sampling (SCIS) estimators of

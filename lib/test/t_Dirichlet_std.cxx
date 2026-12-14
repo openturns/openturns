@@ -300,10 +300,15 @@ int main(int, char *[])
     // references come from the beta conditional identity (condition on the
     // second coordinate, whose marginal is a beta, and integrate the
     // regularized incomplete beta of the first), evaluated by mpmath at 40, 50,
-    // 60 and 80 digits, which agree to the 42 digits printed here.
+    // 60 and 80 digits, which agree to the 42 digits printed here.  The
+    // tolerance is the one the Python test uses for the same references, with
+    // the same rationale: the printed value reaches them to 1.2e-15 on this
+    // machine, several CI hosts miss 5e-15 through the quadrature nodes of
+    // their linear algebra, and 1e-13 still rejects the clipped route, whose
+    // error is the survival probability of the second coordinate, 1.2e-4.
     const Point frechetTheta{1.1, 1.2, 25.6};
-    assert_almost_equal(Dirichlet(frechetTheta).computeCDF(Point{0.2, 0.3}), 0.996686348196024462289297274282450877053413, 5e-15, 0.0);
-    assert_almost_equal(Dirichlet(frechetTheta).computeCDF(Point{0.3, 0.2}), 0.995850096008789717493443614024056502471083, 5e-15, 0.0);
+    assert_almost_equal(Dirichlet(frechetTheta).computeCDF(Point{0.2, 0.3}), 0.996686348196024462289297274282450877053413, 1e-13, 0.0);
+    assert_almost_equal(Dirichlet(frechetTheta).computeCDF(Point{0.3, 0.2}), 0.995850096008789717493443614024056502471083, 1e-13, 0.0);
 
     // Integer shape parameters inside the simplex: the density is a
     // polynomial, so the Gauss-Legendre product rule is exact and provides an
