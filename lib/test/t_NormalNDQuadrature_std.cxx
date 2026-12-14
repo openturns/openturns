@@ -231,6 +231,20 @@ int main(int, char *[])
     }
     catch (const InvalidArgumentException &) {}
 
+    // The union-bound lower bound is expressed in the raw coordinates of the
+    // distribution, so it takes its mean and its scale: on the
+    // four-dimensional event bounded at -9 of a unit normal shifted to -10,
+    // every coordinate carries the marginal pNormal(1) and the bound is
+    // 4 pNormal(1) - 3, about 0.365. The same event written in standard
+    // coordinates, bounded at 1 with the unit parameters, gives the same
+    // number, whereas the unit parameters on the raw bound would answer zero
+    const Scalar standardBound = NormalNDUnionLowerBound(Point(4, SpecFunc::LowestScalar), Point(4, 1.0), Point(4, 0.0), Point(4, 1.0));
+    const Scalar shiftedBound = NormalNDUnionLowerBound(Point(4, SpecFunc::LowestScalar), Point(4, -9.0), Point(4, -10.0), Point(4, 1.0));
+    if (!(std::abs(shiftedBound - standardBound) < 1e-15))
+      throw TestFailed("The union bound must not depend on the location of the distribution");
+    if (!(shiftedBound > 0.3))
+      throw TestFailed("The union bound of the shifted event is not the marginal bound");
+
     fullprint << "Test succeeded" << std::endl;
   }
   catch (const TestFailed & ex)

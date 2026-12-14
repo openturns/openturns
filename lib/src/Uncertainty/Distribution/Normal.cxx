@@ -600,7 +600,10 @@ Scalar Normal::computeCDF(const Point & point) const
       // proves at least 0.365. Such a value is rejected below, and the
       // non-finite estimator value is returned instead of a plausible zero
       const Scalar quadratureProbability = NormalNDQuadrature(effectiveLower, effectiveUpper, R_);
-      const Scalar unionLowerBound = NormalNDUnionLowerBound(Point(dimension, SpecFunc::LowestScalar), reducedPoint, Point(dimension, 0.0), Point(dimension, 1.0));
+      // The bounds and the location and scale are the raw ones of the
+      // distribution: the standard-normal coordinates of this guard describe a
+      // different event as soon as the mean or the scale is not the unit one
+      const Scalar unionLowerBound = NormalNDUnionLowerBound(Point(dimension, SpecFunc::LowestScalar), reducedPoint, mean_, sigma_);
       if ((quadratureProbability >= 0.0) && (quadratureProbability <= 1.0)
           && (quadratureProbability >= unionLowerBound - 2.0 * SpecFunc::Precision))
       {
