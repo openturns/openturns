@@ -394,63 +394,36 @@ assert 0.0 < logBoxCDF < 1.0, "log-scaled box quadrature returned an invalid CDF
 upperCDF = ot.Dirichlet([1000.0, 1000.0, 1000.0]).computeCDF([0.37, 0.37])
 assert 0.999 < upperCDF <= 1.0, "upper-corner complement returned an invalid CDF"
 
-# Large shape parameters: the upper-corner quadrature refines itself and
-# rejects a corner whose two successive orders disagree.  Before the check was
-# introduced the dispatcher returned the corner value, 0.0704 at n=1e4 and
-# 0.00936 at n=1e5 instead of the values below.
-ott.assert_almost_equal(
-    ot.Dirichlet([1.0e3, 1.0e3, 1.0e3]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
-    0.1683835282812085,
-    1e-9,
-    0.0,
-)
-ott.assert_almost_equal(
-    ot.Dirichlet([1.0e4, 1.0e4, 1.0e4]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
-    0.1672095611109385,
-    1e-8,
-    0.0,
-)
-ott.assert_almost_equal(
-    ot.Dirichlet([2.0e4, 2.0e4, 2.0e4]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
-    0.1670505500318214,
-    1e-9,
-    0.0,
-)
-# Above the normal-approximation threshold the normal route takes over.  Its
-# error is the O(T**-0.5) correction of the normal limit, so these assertions
-# only require the measured few 1e-3 relative accuracy.
-ott.assert_almost_equal(
-    ot.Dirichlet([1.0e5, 1.0e5, 1.0e5]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
-    0.1668383441741987,
-    2e-3,
-    0.0,
-)
-ott.assert_almost_equal(
-    ot.Dirichlet([1.0e4] * 4).computeCDF([0.25] * 3),
-    0.04425489206103225,
-    1e-8,
-    0.0,
-)
-ott.assert_almost_equal(
-    ot.Dirichlet([2.0e4] * 4).computeCDF([0.25] * 3),
-    0.04414190746540259,
-    1e-6,
-    0.0,
-)
-ott.assert_almost_equal(
-    ot.Dirichlet([5.0e4] * 4).computeCDF([0.25] * 3),
-    0.044041810408237257,
-    1e-2,
-    0.0,
-)
-# In dimension four, four times the standard box order exceeds the tensor node
-# budget: the fallback uses the largest order that fits, 66 instead of 28.
-ott.assert_almost_equal(
-    ot.Dirichlet([1.0e4] * 5).computeCDF([0.2] * 4),
-    0.009942257683221099,
-    1e-3,
-    0.0,
-)
+# Large shape parameters: the density concentrates in a layer of width
+# sigma_i = sqrt(alpha_i (D - alpha_i)) / D**1.5 around its mode, which is
+# narrower than the mean spacing of a uniform tensor rule, so the layer-adapted
+# composite rule of the box quadrature is used.  The references below are the
+# convergent values of a Clenshaw-Curtis ladder of the box integral, confirmed
+# to a few 1e-12 by the same rule applied to the panels that bracket the layer,
+# which is the only way to converge in dimension four within a reasonable node
+# count.  The tolerances are a few times the measured accuracy of the CDF, since
+# it is limited by the rounding of the log-gamma prefactor rather than by the
+# quadrature and therefore depends on the libm: 2.6e-11 at 1e4 and 5.9e-11 at
+# 2e4 in dimension two, 4.5e-11 and 8.1e-11 in dimension three, 4.2e-11 and
+# 9.9e-11 in dimension four.
+for _theta, _point, _reference, _tolerance in [
+    ([1.0e3, 1.0e3, 1.0e3], [1.0 / 3.0, 1.0 / 3.0], 0.16838352828162, 1e-10),
+    ([1.0e4, 1.0e4, 1.0e4], [1.0 / 3.0, 1.0 / 3.0], 0.1672095611005, 1e-10),
+    ([2.0e4, 2.0e4, 2.0e4], [1.0 / 3.0, 1.0 / 3.0], 0.1670505500334, 2e-10),
+    # Above the normal-approximation threshold the normal route used to be the
+    # only one available, with a relative error of a few 1e-3; the layer-adapted
+    # rule now certifies the same point to 2e-12.
+    ([1.0e5, 1.0e5, 1.0e5], [1.0 / 3.0, 1.0 / 3.0], 0.1668383441763, 1e-10),
+    ([1.0e4] * 4, [0.25] * 3, 0.04425489205818, 2e-10),
+    ([2.0e4] * 4, [0.25] * 3, 0.04414190746390, 1e-9),
+    ([5.0e4] * 4, [0.25] * 3, 0.04404181040485, 1e-9),
+    ([1.0e4] * 5, [0.2] * 4, 0.009942257683195, 2e-10),
+    ([2.0e4] * 5, [0.2] * 4, 0.00989589279030, 5e-10),
+]:
+    ott.assert_almost_equal(
+        ot.Dirichlet(_theta).computeCDF(_point), _reference, _tolerance, 0.0
+    )
+
 # Independent oracles for the CDF of the box [0, x_1] x ... x [0, x_n].
 #
 # With integer shape parameters the density restricted to the part of the box

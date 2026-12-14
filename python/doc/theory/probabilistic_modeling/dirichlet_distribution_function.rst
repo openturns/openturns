@@ -163,19 +163,59 @@ reached. The box is attempted only up to
 ``Dirichlet-CDFMaximumBoxDimension`` (default 7), with the order capped at 28,
 16, 12 and 10 in dimensions 4, 5, 6 and 7 and above, and the tensor node count
 capped at ``Dirichlet-CDFMaximumTensorNodes`` (default
-:math:`2\times10^7`). For large shape parameters the prefactor is accumulated
+:math:`1.6\times10^8`). For large shape parameters the prefactor is accumulated
 in log scale, so the sum does not underflow.
 
-When the adaptive rule reaches the user order without certifying convergence,
-its last value is kept as a fallback candidate. If every other route is
-rejected as well, the dispatcher evaluates the box once at four times that
+Layer-adapted composite rule
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The Gauss-Jacobi weight absorbs the endpoint behaviour of
+:math:`u_i^{\theta_i-1}` exactly, but it leaves the layer of the remaining
+factors unresolved. For large shape parameters the density restricted to the
+simplex is a Gaussian layer around its mode :math:`m_i = \alpha_i/D`, with
+:math:`\alpha_i = \theta_i-1`, :math:`D = \beta-1+\sum_i\alpha_i` and
+:math:`\sigma_i^2 = \alpha_i(D-\alpha_i)/D^3`, so a tensor rule with a uniform
+order needs about :math:`x_i/\sigma_i` nodes in coordinate :math:`i`: 39 at
+:math:`10^3` and 388 at :math:`10^5` in dimension two, and 112 at
+:math:`10^4` in dimension four, where :math:`112^4 \approx 1.6\times10^8`
+tensor nodes would consume 98% of the default budget.
+
+When every exponent is positive the density has an interior mode, and a
+composite Gauss-Legendre rule is used with panel boundaries at
+:math:`m_i \pm 6\sigma_i` (kept only when they fall strictly inside
+:math:`(0,x_i)`), each panel receiving a number of nodes proportional to its
+share of the marginal integrand :math:`u^{\theta_i-1}`, with a floor of two so
+that a negligible panel still carries a rule of its own. The 6-sigma half-width
+covers all but :math:`2\times10^{-9}` of the mass of the equivalent Gaussian,
+and bracketing the layer keeps the kink of a panel boundary away from it. The
+order, counting nodes per coordinate, starts at 8, is doubled until two
+successive values agree to ``Dirichlet-CDFBoxTolerance``, and is capped by
+``Dirichlet-DefaultIntegrationSize`` and by the node budget. Because the layer
+is measured in units of :math:`\sigma_i`, the order required hardly depends on
+the shape parameters: 16 to 32 nodes per coordinate certify every case of the
+tables below except :math:`10^6` in dimension two, which needs the 50-node cap,
+and the cost stays at a few hundredths of a second in dimension four.
+
+The graded rule is attempted before the Gauss-Jacobi one whenever it applies,
+and its value is kept as the fallback candidate when the ladder does not
+certify it, rather than being replaced by the normal approximation or by the
+recursion: on the cases below those two routes are off by
+:math:`10^{-3}` to :math:`10^{-2}`, while the graded value stays within
+:math:`4\times10^{-9}` of the reference. The Gauss-Jacobi route remains in use
+when a shape parameter is below one, when the layer is truncated by the box
+boundary or when the box extends outside the simplex, where the graded panels
+carry no advantage over the exact Jacobi weight.
+
+When the Gauss-Jacobi adaptive rule reaches the user order without certifying
+convergence, its last value is kept as a fallback candidate. If every other
+route is rejected as well, the dispatcher evaluates it once at four times that
 order and returns that value; when four times the order does not fit the tensor
 node budget, the largest order that does fit is used instead, so that the
 available budget is not discarded by halving. On the large-shape cases measured
-below this single escalation brings the relative error down to between
-:math:`3\times10^{-10}` and :math:`1.1\times10^{-9}` in dimensions two and
-three, while the adaptive rule at order 50 is off by :math:`7\times10^{-3}` to
-:math:`8\times10^{-2}`.
+before the graded rule was introduced this single escalation brought the
+relative error down to between :math:`3\times10^{-10}` and
+:math:`1.1\times10^{-9}` in dimensions two and three, while the adaptive rule
+at order 50 was off by :math:`7\times10^{-3}` to :math:`8\times10^{-2}`.
 
 Upper-corner inclusion-exclusion
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -290,16 +330,18 @@ accepted candidate is returned:
 #. near the upper boundary (:math:`1-U<10^{-3}`, active dimension at most 10):
    the upper-corner inclusion-exclusion;
 #. active dimension at most 7: the adaptive box quadrature
-   :eq:`dirichlet_box_integral`;
+   :eq:`dirichlet_box_integral`, with the layer-adapted composite rule first
+   when every exponent is positive, and the Gauss-Jacobi rule otherwise;
 #. the Exton-Lauricella series with its cancellation guard;
 #. active dimension at most 10: the upper-corner inclusion-exclusion with its
    cancellation guard;
 #. the normal approximation :eq:`dirichlet_normal` when eligible;
 #. active dimension at most 5: the recursive integration
    :eq:`dirichlet_recursive`;
-#. the last box candidate, when the box was attempted and the adaptive rule
-   did not certify convergence, escalated once to four times its order, or to
-   the largest order that fits the tensor node budget;
+#. the last box candidate, when the box was attempted and did not certify
+   convergence: the finest layer-adapted value when that rule ran, otherwise
+   the Gauss-Jacobi value escalated once to four times its order, or to the
+   largest order that fits the tensor node budget;
 #. otherwise, the midpoint of the Fréchet bracket, with a warning.
 
 Outside the simplex, the order is: upper-corner inclusion-exclusion with its
@@ -441,16 +483,23 @@ exact values. The uniform Dirichlet gives :math:`0.08` on
 Large shape parameters
 ~~~~~~~~~~~~~~~~~~~~~~
 
-The fixed corner orders are only reliable while they resolve the integrand,
-which stops being the case when the shape parameters grow: the transformed
-integrand develops a boundary layer at the corner whose width shrinks as the
-shapes grow, and a fixed order chosen for small shapes stalls there. Before the
-convergence check was introduced, the route returned a corner value that could
-be off by tens of percent, and the cancellation guard did not catch it because
-the sum of the absolute terms is about one, far below :math:`10^{13}` times the
-wrong candidate. The dispatcher now rejects such a corner and falls through to
-the box fallback or to the normal approximation, as described in the dispatch
-section.
+The fixed corner orders and the uniform box order are only reliable while they
+resolve the integrand, which stops being the case when the shape parameters
+grow: the density develops a layer of width :math:`\sigma_i` whose ratio to the
+integration interval shrinks like :math:`1/T`, and an order chosen for small
+shapes stalls there. Each route concerned now measures its own convergence: the
+corner route compares two successive orders, and the box quadrature switches to
+the layer-adapted rule described above. Before the corner check was introduced,
+the route returned a corner value that could be off by tens of percent, and the
+cancellation guard did not catch it because the sum of the absolute terms is
+about one, far below :math:`10^{13}` times the wrong candidate.
+
+The references below are the convergent values of a nested Clenshaw-Curtis
+ladder of the same box integral, confirmed to :math:`10^{-12}` relative by the
+same rule applied to the panels that bracket the layer (the uniform ladder
+needs more nodes than a dimension-four case allows). The two families share no
+code with the CDF. They are quoted to twelve decimals, which is about their own
+uncertainty.
 
 For :math:`\vect{\theta}=(n,n,n)` at the mean :math:`\inputReal=(1/3,1/3)`:
 
@@ -459,40 +508,40 @@ For :math:`\vect{\theta}=(n,n,n)` at the mean :math:`\inputReal=(1/3,1/3)`:
     :widths: 10 22 22 18 28
 
     * - :math:`n`
-      - Exact
+      - Reference
       - Default
       - Relative error
       - Route
     * - :math:`10^3`
-      - 0.168383528281
       - 0.168383528282
-      - :math:`4.6\times10^{-12}`
-      - corner, accepted by the check
+      - 0.168383528281
+      - :math:`3.9\times10^{-12}`
+      - layer-adapted
     * - :math:`10^4`
-      - 0.167209561111
-      - 0.167209561066
-      - :math:`2.7\times10^{-10}`
-      - box, escalated to order 200
+      - 0.167209561101
+      - 0.167209561105
+      - :math:`2.6\times10^{-11}`
+      - layer-adapted
     * - :math:`2\times10^4`
-      - 0.167050550032
-      - 0.167050550157
-      - :math:`7.5\times10^{-10}`
-      - box, escalated to order 200
+      - 0.167050550033
+      - 0.167050550043
+      - :math:`5.9\times10^{-11}`
+      - layer-adapted
     * - :math:`5\times10^4`
-      - 0.166909455451
-      - 0.166666616884
-      - :math:`1.5\times10^{-3}`
-      - normal approximation
+      - 0.166909455398
+      - 0.166909455438
+      - :math:`2.4\times10^{-10}`
+      - layer-adapted
     * - :math:`10^5`
-      - 0.166838344174
-      - 0.166666616884
-      - :math:`1.0\times10^{-3}`
-      - normal approximation
+      - 0.166838344176
+      - 0.166838344176
+      - :math:`2.3\times10^{-12}`
+      - layer-adapted
     * - :math:`10^6`
-      - 0.166720955752
-      - 0.166666616884
-      - :math:`3.3\times10^{-4}`
-      - normal approximation
+      - 0.166720957028
+      - 0.166720957650
+      - :math:`3.7\times10^{-9}`
+      - layer-adapted
 
 For :math:`\vect{\theta}=(n,n,n,n)` at :math:`\inputReal=(1/4,1/4,1/4)`:
 
@@ -501,50 +550,94 @@ For :math:`\vect{\theta}=(n,n,n,n)` at :math:`\inputReal=(1/4,1/4,1/4)`:
     :widths: 10 22 22 18 28
 
     * - :math:`n`
-      - Exact
+      - Reference
       - Default
       - Relative error
       - Route
     * - :math:`10^3`
       - 0.045094846292
-      - 0.045094846291
-      - :math:`8.3\times10^{-12}`
-      - corner, accepted by the check
+      - 0.045094846292
+      - :math:`3.6\times10^{-12}`
+      - layer-adapted
     * - :math:`10^4`
-      - 0.044254892061
-      - 0.044254892044
-      - :math:`3.9\times10^{-10}`
-      - box, escalated to order 200
+      - 0.044254892058
+      - 0.044254892060
+      - :math:`4.5\times10^{-11}`
+      - layer-adapted
     * - :math:`2\times10^4`
-      - 0.044141907465
-      - 0.044141907513
-      - :math:`1.1\times10^{-9}`
-      - box, escalated to order 200
+      - 0.044141907464
+      - 0.044141907468
+      - :math:`8.1\times10^{-11}`
+      - layer-adapted
     * - :math:`5\times10^4`
-      - 0.044041810408
-      - 0.043858809090
-      - :math:`4.2\times10^{-3}`
-      - normal approximation
-    * - :math:`10^5`
-      - 0.043991417754
-      - 0.043858809090
-      - :math:`3.0\times10^{-3}`
-      - normal approximation
+      - 0.044041810405
+      - 0.044041810416
+      - :math:`2.4\times10^{-10}`
+      - layer-adapted
 
-Up to :math:`2\times10^4` the escalated box is accurate to between
-:math:`3\times10^{-10}` and :math:`1.1\times10^{-9}`. Above the normal threshold
-:math:`T=10^5` the normal approximation takes over; its error is the
-:math:`O(T^{-1/2})` correction of the normal limit, a few :math:`10^{-3}` near
-the threshold, decreasing as the shape grows. The one-dimensional marginals
-remain exact at every size, since they are evaluated by the incomplete beta
-function.
+Up to :math:`5\times10^4` the layer-adapted rule is accurate to between
+:math:`3.6\times10^{-12}` and :math:`2.4\times10^{-10}` relative, and the
+dispersion no longer follows the normal threshold: the normal approximation,
+which was the only route left above :math:`T=10^5` before and was then off by a
+few :math:`10^{-3}`, is not used on these points any more.
 
-In dimension four the standard box order is capped at 28, so four times the
-order exceeds the tensor node budget: the fallback then uses the largest order
-that fits, 66 instead of 28. At :math:`\vect{\theta}=(10^4)^5` and
-:math:`\inputReal=(0.2)^4` it returns 0.009940086989 against the reference
-0.009942257683, a relative error of :math:`2.2\times10^{-4}`, while the order
-that halving would have selected, 56, is off by :math:`1.9\times10^{-3}`.
+The residual error does not grow with the shape parameters either, once the
+normal threshold is passed: in dimension two it is :math:`3.7\times10^{-9}` at
+:math:`10^6`, then :math:`1.8\times10^{-10}` at :math:`2\times10^6` and
+:math:`1.9\times10^{-10}` at :math:`5\times10^6`, and the ladder certifies its
+convergence at each of those three points, so the warning that the reference
+considers below is not emitted there. What limits the accuracy is the log-domain
+prefactor:
+:math:`\log\Gamma(T)-\log\Gamma(\beta)-\sum_i\log\Gamma(\theta_i)` adds
+:math:`\log\Gamma(3\times10^6)\approx4.17\times10^7` and three terms of
+:math:`-1.28\times10^7` to produce :math:`3.3\times10^6`, and the rounding of
+that combination in double precision, measured at :math:`8.8\times10^{-9}`
+against a 50-digit evaluation, is the size of the relative error the exponential
+then transmits. The quadrature is not the cause: forcing the ladder to 64 nodes
+per coordinate instead of the order the tolerance accepts moves the value by
+:math:`6\times10^{-12}` relative in dimension four at
+:math:`2\times10^4`. The one-dimensional marginals remain exact at every size,
+since they are evaluated by the incomplete beta function.
+
+The warning that the ladder stopped is therefore a statement about the
+certification, not about the value. In dimension four at
+:math:`\vect{\theta}=(10^6)^5` the ladder stops at 50 nodes per coordinate, the
+largest order the rule allows, and warns; the value it nevertheless returns is
+within :math:`6\times10^{-9}` relative of the Clenshaw-Curtis evaluation, whose
+own two successive orders differ by :math:`3.5\times10^{-10}`. A quadrature that
+had stopped resolving the layer would be off by orders of magnitude, as the
+uniform order was before the layer-adapted rule existed, and it would be the
+ladder, not the prefactor, that limited the result.
+
+The tensor node budget matters when the ladder could not have certified at the
+rung it is allowed. The 32-node rung needs :math:`32^5=3.4\times10^7` nodes in
+dimension five, which the previous :math:`2\times10^7` budget rejected, so the
+ladder stopped at 16 nodes and warned even where 32 was the first order that met
+the tolerance; on :math:`\vect{\theta}=(10^3)^6` and
+:math:`\inputReal=(0.99/6)^5` the two rungs differ by
+:math:`3\times10^{-12}` relative. At :math:`1.6\times10^8` the 32-node rung
+fits, at the price of about 1.4 s instead of 0.14 s, and the value is certified.
+The 64-node rung needs :math:`10^9` nodes, so it never fits and the warning
+names the budget when the tolerance is not met by the 32-node rung. In dimension
+four the same budget lets the Gauss-Jacobi escalation reach the full four times
+the standard order, 112 instead of the 66 nodes per coordinate the previous
+budget allowed.
+
+When the layer is not bracketed by the box, i.e. when a shape parameter is below
+one, when a coordinate bound truncates the layer or when the box leaves the
+simplex, the graded rule does not apply and the Gauss-Jacobi route is used. Its
+order is capped at 28 in dimension four and 16 in dimension five; the
+escalation described above takes it to four times that order, or to the largest
+order that fits the node budget when four times does not, 43 instead of 64 in
+dimension five. That path kept the relative error between
+:math:`3\times10^{-10}` and :math:`1.1\times10^{-9}` in dimensions two and
+three before the graded rule existed. With the graded rule available, the
+dimension-four cases where the layer is inside the box are certified at
+:math:`4.2\times10^{-11}` relative for
+:math:`\vect{\theta}=(10^4)^5` and :math:`\inputReal=(0.2)^4`, and at
+:math:`9.9\times10^{-11}` for :math:`(2\times10^4)^5`; 32 nodes per
+coordinate, about :math:`10^6` tensor nodes, and a few hundredths of a second
+suffice.
 
 Implementation and parameters
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -579,7 +672,7 @@ computed once per call. The dispatcher reads the following
       - largest active dimension for the corner route and the recursion.
     * - ``Dirichlet-CDFMaximumTensorNodes``
       - ``UnsignedInteger``
-      - :math:`2\times10^7`
+      - :math:`1.6\times10^8`
       - node budget of the tensor box rule.
     * - ``Dirichlet-CDFBoxTolerance``
       - ``Scalar``
@@ -616,13 +709,16 @@ computed once per call. The dispatcher reads the following
     :math:`(0.2,0.3)`, the rectangular probabilities, and the large-shape
     values at :math:`10^3`, :math:`10^4`, :math:`2\times10^4` and
     :math:`10^5` in dimension two, at :math:`10^4`,
-    :math:`2\times10^4` and :math:`5\times10^4` in dimension three and in
-    dimension four; ``lib/test/t_Dirichlet_std.cxx`` asserts the
-    dimension-two values at :math:`10^4` and :math:`10^5` and the
-    dimension-three value at :math:`10^4`. The large-shape references are
-    conditional beta integrals evaluated with ``scipy.integrate.quad`` and
-    with a 4000-node Gauss-Legendre rule built from the OpenTURNS beta
-    functions.
+    :math:`2\times10^4` and :math:`5\times10^4` in dimension three, and at
+    :math:`10^4` and :math:`2\times10^4` in dimension four;
+    ``lib/test/t_Dirichlet_std.cxx`` asserts the dimension-two values at
+    :math:`10^4` and :math:`10^5`, the dimension-three value at :math:`10^4`,
+    the dimension-four value at :math:`2\times10^4` and a fractional-shape
+    case. The oracles share no code with the CDF: a nested Clenshaw-Curtis
+    ladder of the box integral for the large shapes, a product Gauss-Legendre
+    rule that integrates the polynomial density of the small integer shapes
+    exactly, and the integration of the box intersected with the simplex by
+    :class:`~openturns.SimplicialCubature`.
 
 .. topic:: API:
 

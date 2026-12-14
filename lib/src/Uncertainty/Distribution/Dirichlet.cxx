@@ -229,54 +229,329 @@ Bool computeExtonCDF(const Point & x,
 }
 
 
-/* Number of nodes per coordinate that a tensor rule on the box
-   [0, x_1] x ... x [0, x_n] needs to resolve the layer of the density around
-   its mode.  Inside the simplex the density is proportional to
+/* Mode of the density and width of the layer it concentrates in.  Inside the
+   simplex the density is proportional to
    prod_i u_i**(theta_i - 1) * (1 - sum_i u_i)**(beta - 1); with
    alpha_i = theta_i - 1 and D = beta - 1 + sum_i alpha_i, its mode is at
    mode_i = alpha_i / D with 1 - sum_i mode_i = (beta - 1) / D, and the Hessian
    there is diag(alpha_i / mode_i**2) plus the rank-one term
    (beta - 1) / (1 - sum_i mode_i)**2.  The variance of the equivalent
    Gaussian in coordinate i is the diagonal of the inverse Hessian,
-     sigma_i**2 = alpha_i * (D - alpha_i) / D**3,
-   and the rule needs about x_i / sigma_i nodes in coordinate i, the smallest
-   node spacing of such a rule being of the order of x_i / order.  The
-   saturating order 1e6 lies far above the largest order the tensor node
-   budget allows (4472 in dimension two), so it cannot hide a feasible order.
-   The estimate is checked against the measured accuracy: it predicts 45 nodes
-   at theta_i = 1e3, where order 50 is accurate to 5e-12, 122 at 1e4, where
-   order 50 is off by 8e-3 and order 200 accurate to 3e-10, and 125 at 1e4 in
-   dimension four, where order 66 is off by 2e-4 and order 112 accurate to
-   4e-10.
+     sigma_i**2 = alpha_i * (D - alpha_i) / D**3.
    A zero or negative exponent leaves no interior mode: the integrand is then
    monotone or singular at an endpoint, the Gauss-Jacobi weight absorbs the
-   endpoint behaviour exactly, and no layer has to be resolved. */
-UnsignedInteger boxLayerOrder(const Point & x, const Point & theta, const Scalar beta)
+   endpoint behaviour exactly, and no layer has to be resolved.  The function
+   then returns false and the caller keeps the Gauss-Jacobi route. */
+Bool boxLayerParameters(const Point & x,
+                        const Point & theta,
+                        const Scalar beta,
+                        Point & mode,
+                        Point & sigma)
 {
   const UnsignedInteger n = x.getSize();
   const Scalar betaExponent = beta - 1.0;
-  if (!(betaExponent > 0.0)) return 0;
+  if (!(betaExponent > 0.0)) return false;
   Scalar sumAlpha = 0.0;
   for (UnsignedInteger i = 0; i < n; ++i)
   {
     const Scalar alpha = theta[i] - 1.0;
-    if (!(alpha > 0.0)) return 0;
+    if (!(alpha > 0.0)) return false;
     sumAlpha += alpha;
   }
   const Scalar denominator = betaExponent + sumAlpha;
-  Scalar requiredOrder = 0.0;
+  mode = Point(n);
+  sigma = Point(n);
   for (UnsignedInteger i = 0; i < n; ++i)
   {
     const Scalar alpha = theta[i] - 1.0;
+    mode[i] = alpha / denominator;
     /* sigma_i = sqrt(alpha * (D - alpha) / D) / D, written so that no
        intermediate product overflows before the square root. */
     const Scalar scaledVariance = alpha * (denominator - alpha) / denominator;
-    const Scalar layerWidth = std::sqrt(scaledVariance) / denominator;
-    if (!(layerWidth > 0.0) || !std::isfinite(layerWidth)) return 0;
-    requiredOrder = std::max(requiredOrder, x[i] / layerWidth);
+    sigma[i] = std::sqrt(scaledVariance) / denominator;
+    if (!(sigma[i] > 0.0) || !std::isfinite(sigma[i])) return false;
   }
+  return true;
+}
+
+
+/* Number of nodes per coordinate that a *uniform* tensor rule on the box
+   [0, x_1] x ... x [0, x_n] needs to resolve the layer of the density, the
+   smallest node spacing of such a rule being of the order of x_i / order.  The
+   saturating order 1e6 lies far above the largest order the tensor node budget
+   allows, so it cannot hide a feasible order.
+   It has two uses.  A positive value means that every exponent is positive,
+   i.e. that the density has an interior mode and that the layer-adapted rule
+   applies; that rule needs an order which does not depend on the shape
+   parameters, and which the estimate below therefore overstates.  When the
+   Gauss-Jacobi rule is the one actually used, the same estimate measures how
+   far it resolves the layer and is reported to the user when the order used is
+   coarser.  Measured: 112 in dimension four at theta_i = 1e4, i.e. 1.6e8
+   tensor nodes, against the 32 nodes per coordinate the layer-adapted rule
+   needs there, and 388 in dimension two at 1e5. */
+UnsignedInteger boxLayerOrder(const Point & x, const Point & theta, const Scalar beta)
+{
+  Point mode;
+  Point sigma;
+  if (!boxLayerParameters(x, theta, beta, mode, sigma)) return 0;
+  Scalar requiredOrder = 0.0;
+  for (UnsignedInteger i = 0; i < x.getSize(); ++i)
+    requiredOrder = std::max(requiredOrder, x[i] / sigma[i]);
   if (!(requiredOrder < 1.0e6)) return 1000000;
   return static_cast<UnsignedInteger>(std::ceil(requiredOrder));
+}
+
+
+/* Composite Gauss-Legendre rule of coordinate i on [0, bound].  The panels
+   bracket the layer [mode - 6 * sigma, mode + 6 * sigma] intersected with the
+   integration interval, because the kink of a panel boundary across the layer
+   would be the dominant error, and each panel receives a number of nodes
+   proportional to its share of the marginal integrand
+   u**(shape - 1), so that the layer is resolved without paying for the
+   exponential tail.  The 6 sigma half-width covers all but 2e-9 of the mass of
+   the equivalent Gaussian. */
+void buildGradedRule(const Scalar bound,
+                     const Scalar shape,
+                     const Scalar mode,
+                     const Scalar sigma,
+                     const UnsignedInteger order,
+                     Point & nodes,
+                     Point & weights)
+{
+  const Scalar halfWidth = 6.0 * sigma;
+  Point cuts(1, 0.0);
+  const Scalar lowerLayerEdge = mode - halfWidth;
+  if ((lowerLayerEdge > 0.0) && (lowerLayerEdge < bound)) cuts.add(lowerLayerEdge);
+  const Scalar upperLayerEdge = mode + halfWidth;
+  if ((upperLayerEdge > 0.0) && (upperLayerEdge < bound)) cuts.add(upperLayerEdge);
+  if (cuts[cuts.getSize() - 1] < bound) cuts.add(bound);
+
+  const UnsignedInteger numberOfPanels = cuts.getSize() - 1;
+  Point logMass(numberOfPanels);
+  for (UnsignedInteger k = 0; k < numberOfPanels; ++k)
+  {
+    const Scalar middle = 0.5 * (cuts[k] + cuts[k + 1]);
+    logMass[k] = std::log(cuts[k + 1] - cuts[k]) + (shape - 1.0) * std::log(middle);
+  }
+  Scalar maxLogMass = *std::max_element(logMass.begin(), logMass.end());
+  Point mass(numberOfPanels);
+  Scalar totalMass = 0.0;
+  for (UnsignedInteger k = 0; k < numberOfPanels; ++k)
+  {
+    mass[k] = (std::isfinite(maxLogMass) ? std::exp(logMass[k] - maxLogMass) : 1.0);
+    totalMass += mass[k];
+  }
+  nodes = Point(0);
+  weights = Point(0);
+  for (UnsignedInteger k = 0; k < numberOfPanels; ++k)
+  {
+    /* At least two nodes per panel so that a negligible panel still carries a
+       Gauss-Legendre rule of its own. */
+    const UnsignedInteger panelOrder = std::max(UnsignedInteger(2), static_cast<UnsignedInteger>(std::lround(order * mass[k] / totalMass)));
+    Point panelWeights;
+    const Point panelNodes(LegendreFactory().getNodesAndWeights(panelOrder, panelWeights));
+    const Scalar lower = cuts[k];
+    const Scalar width = cuts[k + 1] - lower;
+    for (UnsignedInteger j = 0; j < panelOrder; ++j)
+    {
+      nodes.add(lower + 0.5 * width * (panelNodes[j] + 1.0));
+      weights.add(width * panelWeights[j]);
+    }
+  }
+}
+
+
+/* Tensor product of the composite rules above, evaluated with the same
+   logarithmic accumulation as the Gauss-Jacobi box rule.  Unlike that rule,
+   the weight is identically one, so the full density has to be evaluated,
+   including the factor prod_i u_i**(theta_i - 1) that the Gauss-Jacobi weight
+   carries implicitly, and the prefactor therefore loses the x_i**theta_i
+   factors. */
+Bool computeGradedBoxCDF(const Point & x,
+                         const Point & theta,
+                         const Scalar beta,
+                         const UnsignedInteger order,
+                         Scalar & value,
+                         Bool & overBudget)
+{
+  const UnsignedInteger n = x.getSize();
+  Point mode;
+  Point sigma;
+  overBudget = false;
+  if (!boxLayerParameters(x, theta, beta, mode, sigma)) return false;
+  if (!(std::accumulate(x.begin(), x.end(), 0.0) < 1.0)) return false;
+
+  Point nodes;
+  Point weights;
+  buildGradedRule(x[0], theta[0], mode[0], sigma[0], order, nodes, weights);
+  UnsignedInteger numberOfNodes = nodes.getSize();
+  Collection<Point> coordinateNodes(n);
+  Collection<Point> coordinateWeights(n);
+  coordinateNodes[0] = nodes;
+  coordinateWeights[0] = weights;
+  const UnsignedInteger maxUnsigned = SpecFunc::MaxUnsignedInteger;
+  const UnsignedInteger budget = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
+  for (UnsignedInteger i = 1; i < n; ++i)
+  {
+    buildGradedRule(x[i], theta[i], mode[i], sigma[i], order, nodes, weights);
+    if (numberOfNodes > maxUnsigned / nodes.getSize())
+    {
+      overBudget = true;
+      return false;
+    }
+    numberOfNodes *= nodes.getSize();
+    coordinateNodes[i] = nodes;
+    coordinateWeights[i] = weights;
+  }
+  /* Bound the memory and the number of terms of the tensor product. */
+  if (numberOfNodes > budget)
+  {
+    overBudget = true;
+    return false;
+  }
+
+  /* The weight is the full density normalisation, without the x_i**theta_i
+     factors that the Gauss-Jacobi box rule absorbs. */
+  Scalar logPre = SpecFunc::LogGamma(beta + std::accumulate(theta.begin(), theta.end(), 0.0))
+                - SpecFunc::LogGamma(beta);
+  for (UnsignedInteger i = 0; i < n; ++i) logPre -= SpecFunc::LogGamma(theta[i]);
+
+  /* Precompute the contribution of every node to the product of the density
+     factors, so that the tensor loop evaluates only the slack term.  The
+     coordinate cost of the loop drops from n logarithms per node to one. */
+  const Bool useLog = (logPre > 650.0);
+  Collection<Point> logNodesWeighted(n);
+  Collection<Point> powerNodesWeighted(n);
+  for (UnsignedInteger i = 0; i < n; ++i)
+  {
+    const UnsignedInteger coordinateOrder = coordinateNodes[i].getSize();
+    if (useLog)
+    {
+      logNodesWeighted[i] = Point(coordinateOrder);
+      for (UnsignedInteger j = 0; j < coordinateOrder; ++j)
+      {
+        const Scalar logWeight = (coordinateWeights[i][j] > 0.0 ? std::log(coordinateWeights[i][j]) : -std::numeric_limits<Scalar>::infinity());
+        logNodesWeighted[i][j] = logWeight + (theta[i] - 1.0) * std::log(coordinateNodes[i][j]);
+      }
+    }
+    else
+    {
+      powerNodesWeighted[i] = Point(coordinateOrder);
+      for (UnsignedInteger j = 0; j < coordinateOrder; ++j)
+        powerNodesWeighted[i][j] = coordinateWeights[i][j] * std::pow(coordinateNodes[i][j], theta[i] - 1.0);
+    }
+  }
+
+  Scalar total = 0.0;
+  Scalar maxLogTerm = -std::numeric_limits<Scalar>::infinity();
+  Scalar logTotal = 0.0;
+  Indices index(n, 0);
+  while (true)
+  {
+    Scalar sum = 0.0;
+    Scalar weight = 1.0;
+    Scalar logIntegrand = 0.0;
+    for (UnsignedInteger i = 0; i < n; ++i)
+    {
+      sum += coordinateNodes[i][index[i]];
+      if (useLog) logIntegrand += logNodesWeighted[i][index[i]];
+      else weight *= powerNodesWeighted[i][index[i]];
+    }
+    /* The nodes lie in the box [0, x], so sum < 1 holds as soon as x is inside
+       the simplex; the test keeps the rule correct on the boundary. */
+    if (sum < 1.0)
+    {
+      if (useLog)
+      {
+        if (beta != 1.0) logIntegrand += (beta - 1.0) * std::log1p(-sum);
+        if (std::isfinite(logIntegrand))
+        {
+          if (logIntegrand > maxLogTerm)
+          {
+            logTotal = logTotal * std::exp(maxLogTerm - logIntegrand) + 1.0;
+            maxLogTerm = logIntegrand;
+          }
+          else logTotal += std::exp(logIntegrand - maxLogTerm);
+        }
+      }
+      else total += weight * std::pow(1.0 - sum, beta - 1.0);
+    }
+    UnsignedInteger position = 0;
+    while (position < n)
+    {
+      ++index[position];
+      if (index[position] < coordinateNodes[position].getSize()) break;
+      index[position] = 0;
+      ++position;
+    }
+    if (position == n) break;
+  }
+
+  if (useLog)
+  {
+    if (!(logTotal > 0.0) || !std::isfinite(maxLogTerm)) value = 0.0;
+    else value = expProbability(logPre + maxLogTerm + std::log(logTotal));
+  }
+  else if (!(total > 0.0)) value = 0.0;
+  else value = expProbability(logPre + std::log(total));
+  return true;
+}
+
+
+/* Ascending orders of the graded rule until two successive values agree.
+   The order is the number of nodes per coordinate, and the rule resolves the
+   Gaussian core of the layer with an order that hardly depends on the shape
+   parameters: the layer is rescaled by sigma, and the density is a fixed
+   Gaussian in the scaled variable.  The ladder is capped at 64 nodes per
+   coordinate, where a single evaluation already costs 1.7e7 nodes in dimension
+   four, and by the tensor node budget.  The last attempted order is returned
+   even when the rule does not converge, so that the caller can report it. */
+Bool computeGradedBoxCDFAdaptive(const Point & x,
+                                 const Point & theta,
+                                 const Scalar beta,
+                                 const UnsignedInteger maximumOrder,
+                                 Scalar & value,
+                                 UnsignedInteger & usedOrder,
+                                 Bool & overBudget)
+{
+  const Scalar tolerance = ResourceMap::GetAsScalar("Dirichlet-CDFBoxTolerance");
+  const UnsignedInteger maximumGradedOrder = std::min(maximumOrder, UnsignedInteger(64));
+  UnsignedInteger order = std::min(maximumGradedOrder, UnsignedInteger(8));
+  usedOrder = 0;
+  overBudget = false;
+  Scalar previous = 0.0;
+  Bool hasPrevious = false;
+  while (true)
+  {
+    Scalar current = 0.0;
+    Bool rungOverBudget = false;
+    if (!computeGradedBoxCDF(x, theta, beta, order, current, rungOverBudget))
+    {
+      /* A rule rejected because its node count exceeds the tensor budget cannot
+         be refined any further: the caller reports the budget as the limit. */
+      overBudget = rungOverBudget;
+      break;
+    }
+    usedOrder = order;
+    if (!(current == current) || !std::isfinite(current)) return false;
+    if (hasPrevious && (std::abs(current - previous) <= tolerance * std::max(current, SpecFunc::MinScalar)))
+    {
+      value = current;
+      return true;
+    }
+    previous = current;
+    hasPrevious = true;
+    if (order >= maximumGradedOrder)
+    {
+      value = previous;
+      return false;
+    }
+    order = std::min(maximumGradedOrder, 2 * order);
+  }
+  /* The node budget rejects every order of the ladder: keep the last value
+     computed, if any, for the caller to compare with its other routes. */
+  value = previous;
+  return false;
 }
 
 
@@ -963,13 +1238,31 @@ Scalar computeDirichletCDF(const Point & point,
     else if (n == 5) boxOrder = std::min(maximumOrder, 16UL);
     else if (n == 6) boxOrder = std::min(maximumOrder, 12UL);
     else if (n >= 7) boxOrder = std::min(maximumOrder, 10UL);
+    UnsignedInteger gradedOrder = 0;
+    Bool gradedOverBudget = false;
     if (n <= maximumBoxDimension)
     {
       Scalar value = 0.0;
-      if (computeBoxCDFAdaptive(x, activeTheta, beta, boxOrder, value)) return finish(value);
-      if ((value > 0.0) && std::isfinite(value))
+      /* When the density has an interior mode, the layer-adapted composite
+         rule resolves the layer with orders that do not grow with the shape
+         parameters, where the uniform Gauss-Jacobi rule needs more nodes than
+         the tensor budget allows.  It is only an improvement in that regime:
+         for monotone or singular integrands the Gauss-Jacobi weight is exact
+         and the layer-adapted rule is not even attempted. */
+      if (boxLayerOrder(x, activeTheta, beta) > 0)
       {
-        boxCandidate = value;
+        if (computeGradedBoxCDFAdaptive(x, activeTheta, beta, std::min(maximumOrder, maximumTensorOrder(n)), value, gradedOrder, gradedOverBudget)) return finish(value);
+        if ((value > 0.0) && std::isfinite(value))
+        {
+          boxCandidate = value;
+          hasBoxCandidate = true;
+        }
+      }
+      Scalar jacobiValue = 0.0;
+      if (computeBoxCDFAdaptive(x, activeTheta, beta, boxOrder, jacobiValue)) return finish(jacobiValue);
+      if (!hasBoxCandidate && (jacobiValue > 0.0) && std::isfinite(jacobiValue))
+      {
+        boxCandidate = jacobiValue;
         hasBoxCandidate = true;
       }
     }
@@ -993,13 +1286,18 @@ Scalar computeDirichletCDF(const Point & point,
           && (absoluteSum < upperMaximumCancellation * value)) return finish(value);
     }
 
-    if (normalEligible)
+    /* The normal approximation and the recursive conditional integration are
+       last resorts, used only when no quadrature candidate exists: once the
+       layer-adapted rule has run, its finest evaluation is a converged
+       discretisation of the exact integral and both of them are far less
+       accurate (measured at 1e-2 against 1e-9 on the large-shape cases). */
+    if (normalEligible && !(gradedOrder > 0))
     {
       const Scalar value = computeNormalApproximationCDF(x, activeTheta, beta);
       if ((value > normalMinimumProbability) && std::isfinite(value)) return finish(value);
     }
 
-    if (n <= 5)
+    if ((n <= 5) && !(gradedOrder > 0))
     {
       /* The recursive conditional integration is the last resort.  Its cost
          grows quickly with the order, so cap the order at 48 in dimension 3
@@ -1011,6 +1309,21 @@ Scalar computeDirichletCDF(const Point & point,
     }
     if (hasBoxCandidate)
     {
+      /* When the layer-adapted rule ran, its finest evaluation is the best
+         available estimate, and the uniform diagnostic does not apply to it:
+         it resolves the layer with a fraction of the nodes a uniform rule
+         needs.  The callers are told that the agreement was not reached. */
+      if (gradedOrder > 0)
+      {
+        String limit;
+        if (gradedOverBudget) limit = OSS() << "the next order exceeds the tensor node budget Dirichlet-CDFMaximumTensorNodes=" << ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
+        else limit = "the largest order the rule allows";
+        LOGWARN(OSS() << "Dirichlet::computeCDF: the layer-adapted quadrature stopped at " << gradedOrder
+                << " nodes per coordinate, " << limit
+                << ", without reaching the requested agreement for the shape parameters "
+                << activeTheta << ", the returned CDF is not certified");
+        return finish(boxCandidate);
+      }
       /* The adaptive box stopped at the user order without certifying
          convergence: one evaluation at the fallback order recovers the
          accuracy measured on large shapes, within the tensor-node budget. */

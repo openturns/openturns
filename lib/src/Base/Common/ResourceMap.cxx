@@ -1257,7 +1257,7 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("Dirichlet-CDFMaximumBoxDimension", 7);
   addAsUnsignedInteger("Dirichlet-CDFMaximumQuadratureDimension", 10);
   addAsUnsignedInteger("Dirichlet-CDFMaximumIntegerBeta", 128);
-  addAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 20000000);
+  addAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 160000000);
   addAsScalar("Dirichlet-CDFBoxTolerance", 1.0e-10);
   addAsScalar("Dirichlet-CDFExtonMaximumCancellation", 1.0e4);
   addAsScalar("Dirichlet-CDFUpperMaximumCancellation", 1.0e13);

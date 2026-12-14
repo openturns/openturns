@@ -240,20 +240,41 @@ int main(int, char *[])
       } // dim >= 2
     } // dim
 
-    // Large shape parameters: the upper-corner quadrature is self-validating,
-    // and the box fallback restores the CDF accuracy at the mean.
+    // Large shape parameters: the density concentrates in a layer narrower than
+    // the mean spacing of a uniform tensor rule, which the layer-adapted
+    // composite rule of the box quadrature resolves.  The references below are
+    // the convergent values of an independent Clenshaw-Curtis ladder, and the
+    // tolerances are a few times the measured accuracy of the CDF, which is
+    // limited by the rounding of the log-gamma prefactor rather than by the
+    // quadrature.
     Point largeTheta(3, 1.0e4);
     Point largePoint(2);
     largePoint[0] = 1.0 / 3.0;
     largePoint[1] = 1.0 / 3.0;
-    assert_almost_equal(Dirichlet(largeTheta).computeCDF(largePoint), 0.1672095611109385, 1e-8, 0.0);
+    assert_almost_equal(Dirichlet(largeTheta).computeCDF(largePoint), 0.16720956110051, 1e-10, 0.0);
     Point largeTheta3(4, 1.0e4);
     Point largePoint3(3, 0.25);
-    assert_almost_equal(Dirichlet(largeTheta3).computeCDF(largePoint3), 0.04425489206103225, 1e-8, 0.0);
-    // Above the normal threshold the normal approximation is used, with its
-    // measured few 1e-3 relative accuracy.
+    assert_almost_equal(Dirichlet(largeTheta3).computeCDF(largePoint3), 0.04425489205818, 2e-10, 0.0);
+    // Above the normal-approximation threshold the normal route used to be the
+    // only one available, with a relative error of a few 1e-3.
     Point hugeTheta(3, 1.0e5);
-    assert_almost_equal(Dirichlet(hugeTheta).computeCDF(largePoint), 0.1668383441741987, 2e-3, 0.0);
+    assert_almost_equal(Dirichlet(hugeTheta).computeCDF(largePoint), 0.16683834417654, 1e-10, 0.0);
+    // Dimension four, where the layer is the tightest constraint: the largest
+    // order the uniform rule can afford within the node budget is 112, below
+    // the 159 nodes the layer needs at this size.
+    Point largeTheta4(5, 2.0e4);
+    Point largePoint4(4, 0.2);
+    assert_almost_equal(Dirichlet(largeTheta4).computeCDF(largePoint4), 0.00989589279030, 5e-10, 0.0);
+    // A non-integer shape parameter skips the finite series, so this point goes
+    // through the layer-adapted rule, and the Gaussian product rule of order 30
+    // resolves the layer well enough to serve as an independent reference.
+    Point fractionalTheta(3, 100.5);
+    Point fractionalPoint(2);
+    fractionalPoint[0] = 1.0 / 3.0;
+    fractionalPoint[1] = 1.0 / 3.0;
+    const Scalar fractionalReference = boxCDFLegendre(fractionalTheta, fractionalPoint, 30);
+    assert_almost_equal(boxCDFLegendre(fractionalTheta, fractionalPoint, 60), fractionalReference, 1e-13, 0.0);
+    assert_almost_equal(Dirichlet(fractionalTheta).computeCDF(fractionalPoint), fractionalReference, 1e-10, 0.0);
 
     // Integer shape parameters inside the simplex: the density is a
     // polynomial, so the Gauss-Legendre product rule is exact and provides an

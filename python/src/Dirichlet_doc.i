@@ -79,14 +79,19 @@ representation [exton1976]_:
 
 When :math:`\theta_{\inputDim+1}` is an integer, expanding
 :math:`\left(1-\sum_{i=1}^{\inputDim} x_i\right)^{\theta_{\inputDim+1}-1}`
-gives an exact finite series of incomplete beta functions. Outside the
-simplex, the primary route is inclusion-exclusion over the upper corners
-:math:`\{X_i > x_i, i \in S\}`, each term being integrated by Gauss-Jacobi
-quadrature; when that sum is rejected as inaccurate, the CDF falls back to the
-normal orthant approximation or to the recursive conditional integration. The
-dispatcher accepts a candidate only when the corresponding convergence or
-cancellation check passes. The routes, their validity domains and their
-measured accuracy are described in
+gives an exact finite series of incomplete beta functions. Inside the simplex,
+when neither series applies, the CDF is written as an integral on the box
+:math:`\prod_i[0,x_i]` and evaluated by a tensor quadrature; for large shape
+parameters the density concentrates in a layer narrower than the spacing of a
+uniform rule, and a composite Gauss-Legendre rule whose panels bracket that
+layer resolves it at a cost that does not grow with the shape parameters.
+Outside the simplex, the primary route is inclusion-exclusion over the upper
+corners :math:`\{X_i > x_i, i \in S\}`, each term being integrated by
+Gauss-Jacobi quadrature; when that sum is rejected as inaccurate, the CDF falls
+back to the normal orthant approximation or to the recursive conditional
+integration. The dispatcher accepts a candidate only when the corresponding
+convergence or cancellation check passes. The routes, their validity domains
+and their measured accuracy are described in
 :any:`dirichlet_distribution_function`.
 
 The density is evaluated on the closed simplex whenever its limit is finite.
@@ -142,7 +147,7 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - Maximum dimension for the upper-corner inclusion-exclusion and the recursive integration.
    * - ``Dirichlet-CDFMaximumTensorNodes``
      - ``UnsignedInteger``
-     - ``20000000``
+     - ``160000000``
      - Maximum number of tensor-product nodes in the box quadrature.
    * - ``Dirichlet-CDFNormalMinimumProbability``
      - ``Scalar``
