@@ -24,6 +24,44 @@
 using namespace OT;
 using namespace OT::Test;
 
+namespace
+{
+
+// Log-density of the Student distribution, written from its definition in
+// terms of the mean, the scale and the correlation matrix of the distribution:
+//
+//   p(x) = Gamma((nu + d) / 2) / (Gamma(nu / 2) (nu pi)^(d / 2) sqrt(|Sigma|))
+//          (1 + q / nu)^(-(nu + d) / 2),   q = (x - mu)^T Sigma^-1 (x - mu)
+//
+// with Sigma = diag(sigma) R diag(sigma).  This expression shares no code with
+// the elliptical machinery of the library, so it is an independent reference
+// for the PDF, the log-PDF and the density generator.
+Scalar studentLogDensity(const Student & distribution, const Point & point)
+{
+  const UnsignedInteger dimension = distribution.getDimension();
+  const Scalar nu = distribution.getNu();
+  const Point mean(distribution.getMu());
+  const Point scale(distribution.getSigma());
+  const Matrix correlation(distribution.getR());
+  SquareMatrix covariance(dimension);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      covariance(i, j) = correlation(i, j) * scale[i] * scale[j];
+  const Point delta(point - mean);
+  const Scalar quadraticForm = delta.dot(covariance.solveLinearSystem(delta));
+  return SpecFunc::LogGamma(0.5 * (nu + dimension)) - SpecFunc::LogGamma(0.5 * nu)
+         - 0.5 * dimension * std::log(nu * M_PI)
+         - 0.5 * std::log(covariance.computeDeterminant())
+         - 0.5 * (nu + dimension) * std::log1p(quadraticForm / nu);
+}
+
+// The assertions of OTtestcode compare two numbers; the Frechet bound below is
+// an inequality, which they cannot express
+void assertLessOrEqual(const Scalar value, const Scalar bound, const String & message)
+{
+  if (!(value <= bound)) throw TestFailed(OSS() << message << ": " << value << " > " << bound);
+}
+
 class TestObject : public Student
 {
 public:
@@ -31,18 +69,21 @@ public:
   virtual ~TestObject() {}
 };
 
+}
 
 int main(int, char *[])
 {
   TESTPREAMBLE;
-  OStream fullprint(std::cout);
 
   try
   {
-    // Test basic functionnalities
+    // Basic functionalities
     checkClassWithClassName<TestObject>();
 
-    Collection< Student > allDistributions;
+    // A univariate distribution, whose density, CDF and gradients are
+    // closed-form, and a correlated bivariate one, whose CDF goes through the
+    // probability computation
+    Collection<Student> allDistributions;
     allDistributions.add(Student(6.5, -0.5, 5.0));
     {
       const UnsignedInteger dim = 2;
@@ -58,150 +99,351 @@ int main(int, char *[])
       }
       allDistributions.add(Student(4.5, mu, sigma, R));
     }
+
     for (UnsignedInteger iDist = 0; iDist < allDistributions.getSize(); ++iDist)
     {
-      Student distribution(allDistributions[iDist]);
-      const UnsignedInteger dim = distribution.getDimension();
-      // Instantiate one distribution object
-      fullprint << "Distribution " << distribution << std::endl;
-      std::cout << "Distribution " << distribution << std::endl;
+      const Student distribution(allDistributions[iDist]);
+      const UnsignedInteger dimension = distribution.getDimension();
+      const Scalar nu = distribution.getNu();
+      const Point mean(distribution.getMu());
+      const Point scale(distribution.getSigma());
+      const CorrelationMatrix correlation(distribution.getR());
 
-      // Is this distribution elliptical ?
-      fullprint << "Elliptical = " << (distribution.isElliptical() ? "true" : "false") << std::endl;
+      assert_equal(dimension, 1 + iDist);
+      assert_equal(distribution.getClassName(), String("Student"));
+      assert_equal(distribution.isContinuous(), true);
+      assert_equal(distribution.isElliptical(), true);
 
-      // Is this distribution continuous ?
-      fullprint << "Continuous = " << (distribution.isContinuous() ? "true" : "false") << std::endl;
-
-      // Test for realization of distribution
-      Point oneRealization = distribution.getRealization();
-      fullprint << "oneRealization=" << oneRealization << std::endl;
-
-      // Test for sampling
-      UnsignedInteger size = 10000;
-      Sample oneSample = distribution.getSample( size );
-      fullprint << "oneSample first=" << oneSample[0] << " last=" << oneSample[size - 1] << std::endl;
-      fullprint << "mean=" << oneSample.computeMean() << std::endl;
-      fullprint << "covariance=" << oneSample.computeCovariance() << std::endl;
-      if (distribution.getDimension() == 1)
+      // Moments, all closed-form: E[X] = mu, the variance is nu / (nu - 2)
+      // times the square of the scale, the skewness is zero, the kurtosis is
+      // 3 + 6 / (nu - 4), and the Kendall tau of an elliptical copula is
+      // (2 / pi) asin(rho)
+      const Scalar covarianceScaling = nu / (nu - 2.0);
+      Point expectedStandardDeviation(dimension);
+      CovarianceMatrix expectedCovariance(dimension);
+      CovarianceMatrix expectedKendall(dimension);
+      for (UnsignedInteger i = 0; i < dimension; ++i)
       {
-        size = 100;
-        for (UnsignedInteger i = 0; i < 2; ++i)
+        expectedStandardDeviation[i] = scale[i] * std::sqrt(covarianceScaling);
+        for (UnsignedInteger j = 0; j < dimension; ++j)
         {
-          fullprint << "Kolmogorov test for the generator, sample size=" << size << " is " << (FittingTest::Kolmogorov(distribution.getSample(size), distribution).getBinaryQualityMeasure() ? "accepted" : "rejected") << std::endl;
-          size *= 10;
+          expectedCovariance(i, j) = correlation(i, j) * expectedStandardDeviation[i] * expectedStandardDeviation[j];
+          expectedKendall(i, j) = (i == j) ? 1.0 : 2.0 / M_PI * std::asin(correlation(i, j));
         }
       }
-      // Define a point
-      Point point( dim, 1.0 );
-      fullprint << "Point= " << point << std::endl;
+      assert_almost_equal(distribution.getMean(), mean, 1e-12, 0.0);
+      assert_almost_equal(distribution.getStandardDeviation(), expectedStandardDeviation, 1e-12, 0.0);
+      assert_almost_equal(distribution.getSkewness(), Point(dimension, 0.0), 0.0, 0.0);
+      assert_almost_equal(distribution.getKurtosis(), Point(dimension, 3.0 + 6.0 / (nu - 4.0)), 1e-12, 0.0);
+      assert_almost_equal(distribution.getCovariance(), expectedCovariance, 1e-12, 0.0);
+      assert_almost_equal(distribution.getR(), correlation, 1e-12, 0.0);
+      assert_almost_equal(distribution.getKendallTau(), expectedKendall, 1e-12, 0.0);
 
-      // Show PDF and CDF of point
-      Scalar eps = 1e-5;
-      Point DDF = distribution.computeDDF( point );
-      fullprint << "ddf     =" << DDF << std::endl;
-      if (dim == 1)
-        fullprint << "ddf (FD)=" << Point(1, (distribution.computePDF( point + Point(1, eps) ) - distribution.computePDF( point  + Point(1, -eps) )) / (2.0 * eps)) << std::endl;
-      Scalar LPDF = distribution.computeLogPDF( point );
-      fullprint << "log pdf=" << LPDF << std::endl;
-      Scalar PDF = distribution.computePDF( point );
-      fullprint << "pdf     =" << PDF << std::endl;
-      if (dim == 1)
-        fullprint << "pdf (FD)=" << (distribution.computeCDF( point + Point(1, eps) ) - distribution.computeCDF( point  + Point(1, -eps) )) / (2.0 * eps) << std::endl;
-      Scalar CDF = distribution.computeCDF( point );
-      fullprint << "cdf=" << CDF << std::endl;
-      Scalar CCDF = distribution.computeComplementaryCDF( point );
-      fullprint << "ccdf=" << CCDF << std::endl;
-      Scalar Survival = distribution.computeSurvivalFunction( point );
-      fullprint << "survival=" << Survival << std::endl;
-      Point InverseSurvival = distribution.computeInverseSurvivalFunction(0.95);
-      fullprint << "Inverse survival=" << InverseSurvival << std::endl;
-      fullprint << "Survival(inverse survival)=" << distribution.computeSurvivalFunction(InverseSurvival) << std::endl;
-      if (dim == 1)
+      // Sampling: the sample mean is checked against five standard errors and
+      // the sample variance against five standard deviations of the sample
+      // variance, sqrt((kappa - 1) / n) relative with kappa the kurtosis of the
+      // distribution.  Both bounds are loose on purpose, a Student sample has
+      // heavy tails, and they still reject a wrong random generator
+      const UnsignedInteger sampleSize = 10000;
+      const Sample sample(distribution.getSample(sampleSize));
+      assert_equal(sample.getSize(), sampleSize);
+      assert_equal(sample.getDimension(), dimension);
+      const Point sampleMean(sample.computeMean());
+      const CovarianceMatrix sampleCovariance(sample.computeCovariance());
+      const Point kurtosis(distribution.getKurtosis());
+      for (UnsignedInteger i = 0; i < dimension; ++i)
       {
-        Point PDFgr = distribution.computePDFGradient( point );
-        fullprint << "pdf gradient     =" << PDFgr << std::endl;
-        Point PDFgrFD(3);
-        PDFgrFD[0] = (Student(distribution.getNu() + eps, distribution.getMu(), distribution.getSigma(), distribution.getR()).computePDF(point) -
-                      Student(distribution.getNu() - eps, distribution.getMu(), distribution.getSigma(), distribution.getR()).computePDF(point)) / (2.0 * eps);
-        PDFgrFD[1] = (Student(distribution.getNu(), distribution.getMu() + Point(1, eps), distribution.getSigma(), distribution.getR()).computePDF(point) -
-                      Student(distribution.getNu(), distribution.getMu() - Point(1, eps), distribution.getSigma(), distribution.getR()).computePDF(point)) / (2.0 * eps);
-        PDFgrFD[2] = (Student(distribution.getNu(), distribution.getMu(), distribution.getSigma() + Point(1, eps), distribution.getR()).computePDF(point) -
-                      Student(distribution.getNu(), distribution.getMu(), distribution.getSigma() - Point(1, eps), distribution.getR()).computePDF(point)) / (2.0 * eps);
-        fullprint << "pdf gradient (FD)=" << PDFgrFD << std::endl;
-        Point CDFgr = distribution.computeCDFGradient( point );
-        fullprint << "cdf gradient     =" << CDFgr << std::endl;
-        Point CDFgrFD(3);
-        CDFgrFD[0] = (Student(distribution.getNu() + eps, distribution.getMu(), distribution.getSigma(), distribution.getR()).computeCDF(point) -
-                      Student(distribution.getNu() - eps, distribution.getMu(), distribution.getSigma(), distribution.getR()).computeCDF(point)) / (2.0 * eps);
-        CDFgrFD[1] = (Student(distribution.getNu(), distribution.getMu() + Point(1, eps), distribution.getSigma(), distribution.getR()).computeCDF(point) -
-                      Student(distribution.getNu(), distribution.getMu() - Point(1, eps), distribution.getSigma(), distribution.getR()).computeCDF(point)) / (2.0 * eps);
-        CDFgrFD[2] = (Student(distribution.getNu(), distribution.getMu(), distribution.getSigma() + Point(1, eps), distribution.getR()).computeCDF(point) -
-                      Student(distribution.getNu(), distribution.getMu(), distribution.getSigma() - Point(1, eps), distribution.getR()).computeCDF(point)) / (2.0 * eps);
-        fullprint << "cdf gradient (FD)=" << CDFgrFD << std::endl;
+        assert_almost_equal(sampleMean[i], mean[i], 0.0,
+                            5.0 * expectedStandardDeviation[i] / std::sqrt(1.0 * sampleSize));
+        assert_almost_equal(sampleCovariance(i, i), expectedCovariance(i, i), 0.0,
+                            5.0 * expectedCovariance(i, i) * std::sqrt((kurtosis[i] - 1.0) / sampleSize));
       }
-      Point quantile = distribution.computeQuantile( 0.95 );
-      fullprint << "quantile=" << quantile << std::endl;
-      fullprint << "cdf(quantile)=" << distribution.computeCDF(quantile) << std::endl;
-      // Confidence regions
-      Scalar threshold;
-      fullprint << "Minimum volume interval=" << distribution.computeMinimumVolumeIntervalWithMarginalProbability(0.95, threshold) << std::endl;
-      fullprint << "threshold=" << threshold << std::endl;
-      Scalar beta;
-      LevelSet levelSet(distribution.computeMinimumVolumeLevelSetWithThreshold(0.95, beta));
-      fullprint << "Minimum volume level set=" << levelSet << std::endl;
-      fullprint << "beta=" << beta << std::endl;
-      fullprint << "Bilateral confidence interval=" << distribution.computeBilateralConfidenceIntervalWithMarginalProbability(0.95, beta) << std::endl;
-      fullprint << "beta=" << beta << std::endl;
-      fullprint << "Unilateral confidence interval (lower tail)=" << distribution.computeUnilateralConfidenceIntervalWithMarginalProbability(0.95, false, beta) << std::endl;
-      fullprint << "beta=" << beta << std::endl;
-      fullprint << "Unilateral confidence interval (upper tail)=" << distribution.computeUnilateralConfidenceIntervalWithMarginalProbability(0.95, true, beta) << std::endl;
-      fullprint << "beta=" << beta << std::endl;
-      fullprint << "entropy=" << distribution.computeEntropy() << std::endl;
-      fullprint << "entropy (MC)=" << -distribution.computeLogPDF(distribution.getSample(1000000)).computeMean()[0] << std::endl;
-      Point mean = distribution.getMean();
-      fullprint << "mean=" << mean << std::endl;
-      Point standardDeviation = distribution.getStandardDeviation();
-      fullprint << "standard deviation=" << standardDeviation << std::endl;
-      Point skewness = distribution.getSkewness();
-      fullprint << "skewness=" << skewness << std::endl;
-      Point kurtosis = distribution.getKurtosis();
-      fullprint << "kurtosis=" << kurtosis << std::endl;
-      CovarianceMatrix covariance = distribution.getCovariance();
-      fullprint << "covariance=" << covariance << std::endl;
-      CovarianceMatrix correlation = distribution.getR();
-      fullprint << "correlation=" << correlation << std::endl;
-      // Useless if dim==1 and too costly for dim>1
-      // CovarianceMatrix spearman = distribution.getSpearmanCorrelation();
-      // fullprint << "spearman=" << spearman << std::endl;
-      CovarianceMatrix kendall = distribution.getKendallTau();
-      fullprint << "kendall=" << kendall << std::endl;
-      Student::PointWithDescriptionCollection parameters = distribution.getParametersCollection();
-      fullprint << "parameters=" << parameters << std::endl;
-      distribution.setParametersCollection(parameters);
-      fullprint << "Standard representative=" << distribution.getStandardRepresentative().__str__() << std::endl;
+      if (dimension > 1)
+      {
+        // The sample correlation has standard deviation (1 - rho^2) / sqrt(n)
+        const Scalar sampleCorrelation = sampleCovariance(0, 1) / std::sqrt(sampleCovariance(0, 0) * sampleCovariance(1, 1));
+        assert_almost_equal(sampleCorrelation, correlation(0, 1), 0.0,
+                            5.0 * (1.0 - correlation(0, 1) * correlation(0, 1)) / std::sqrt(1.0 * sampleSize));
+      }
+      const Point realization(distribution.getRealization());
+      assert_equal(realization.getDimension(), dimension);
+      for (UnsignedInteger i = 0; i < dimension; ++i)
+        assert_equal(std::isfinite(realization[i]), true);
+      if (dimension == 1)
+        for (const UnsignedInteger testSize : {UnsignedInteger(100), UnsignedInteger(1000)})
+          assert_equal(FittingTest::Kolmogorov(distribution.getSample(testSize), distribution).getBinaryQualityMeasure(), true);
 
-      // Specific to this distribution
-      beta = point.normSquare();
-      Scalar densityGenerator = distribution.computeDensityGenerator(beta);
-      fullprint << "density generator=" << densityGenerator << std::endl;
-      fullprint << "pdf via density generator=" << distribution.EllipticalDistribution::computePDF(point) << std::endl;
-      Scalar densityGeneratorDerivative = distribution.computeDensityGeneratorDerivative(beta);
-      fullprint << "density generator derivative     =" << densityGeneratorDerivative << std::endl;
-      fullprint << "density generator derivative (FD)=" << (distribution.computeDensityGenerator(beta + eps) - distribution.computeDensityGenerator(beta - eps)) / (2.0 * eps) << std::endl;
-      Scalar densityGeneratorSecondDerivative = distribution.computeDensityGeneratorSecondDerivative(beta);
-      fullprint << "density generator second derivative     =" << densityGeneratorSecondDerivative << std::endl;
-      fullprint << "density generator second derivative (FD)=" << (distribution.computeDensityGeneratorDerivative(beta + eps) - distribution.computeDensityGeneratorDerivative(beta - eps)) / (2.0 * eps) << std::endl;
-      Scalar x = 0.6;
-      Point y(dim - 1, 0.2);
-      fullprint << "conditional PDF=" << distribution.computeConditionalPDF(x, y) << std::endl;
-      fullprint << "conditional CDF=" << distribution.computeConditionalCDF(x, y) << std::endl;
-      fullprint << "conditional quantile=" << distribution.computeConditionalQuantile(x, y) << std::endl;
-      Point pt(dim);
-      for (UnsignedInteger i = 0; i < dim; ++i) pt[i] = 1.0 * i + 1.5;
-      fullprint << "sequential conditional PDF=" << distribution.computeSequentialConditionalPDF(pt) << std::endl;
-      Point resCDF(distribution.computeSequentialConditionalCDF(pt));
-      fullprint << "sequential conditional CDF(" << pt << ")=" << resCDF << std::endl;
-      fullprint << "sequential conditional quantile(" << resCDF << ")=" << distribution.computeSequentialConditionalQuantile(resCDF) << std::endl;
+      // PDF and log-PDF against the closed-form reference, and the density
+      // generator with its two derivatives against the same expression and
+      // its central differences
+      const Point point(dimension, 1.0);
+      const Scalar referenceLogDensity = studentLogDensity(distribution, point);
+      const Scalar referenceDensity = std::exp(referenceLogDensity);
+      assert_almost_equal(distribution.computePDF(point), referenceDensity, 1e-12, 0.0);
+      assert_almost_equal(distribution.computeLogPDF(point), referenceLogDensity, 1e-12, 0.0);
+      // The elliptical implementation is the base class of this distribution,
+      // and it must return the same density
+      assert_almost_equal(distribution.EllipticalDistribution::computePDF(point), referenceDensity, 1e-12, 0.0);
+      const Scalar generatorArgument = point.normSquare();
+      const Scalar generator = distribution.computeDensityGenerator(generatorArgument);
+      assert_almost_equal(generator,
+                          std::exp(SpecFunc::LogGamma(0.5 * (nu + dimension)) - SpecFunc::LogGamma(0.5 * nu)
+                                   - 0.5 * dimension * std::log(nu * M_PI)
+                                   - 0.5 * (nu + dimension) * std::log1p(generatorArgument / nu)), 1e-12, 0.0);
+      const Scalar eps = 1e-5;
+      assert_almost_equal(distribution.computeDensityGeneratorDerivative(generatorArgument),
+                          (distribution.computeDensityGenerator(generatorArgument + eps) - distribution.computeDensityGenerator(generatorArgument - eps)) / (2.0 * eps),
+                          1e-7, 1e-10);
+      assert_almost_equal(distribution.computeDensityGeneratorSecondDerivative(generatorArgument),
+                          (distribution.computeDensityGeneratorDerivative(generatorArgument + eps) - distribution.computeDensityGeneratorDerivative(generatorArgument - eps)) / (2.0 * eps),
+                          1e-7, 1e-10);
+
+      // The gradient of the density, against the central differences of the
+      // closed-form reference
+      Point referenceDDF(dimension);
+      for (UnsignedInteger i = 0; i < dimension; ++i)
+      {
+        Point upper(point);
+        upper[i] += eps;
+        Point lower(point);
+        lower[i] -= eps;
+        referenceDDF[i] = (std::exp(studentLogDensity(distribution, upper)) - std::exp(studentLogDensity(distribution, lower))) / (2.0 * eps);
+      }
+      assert_almost_equal(distribution.computeDDF(point), referenceDDF, 1e-7, 1e-10);
+
+      // In dimension one the density and the CDF depend on the three
+      // parameters nu, mu and sigma, and their gradients are checked against
+      // central differences of the density and of the CDF
+      if (dimension == 1)
+      {
+        const Point spread(1, eps);
+        const Point pdfGradient(distribution.computePDFGradient(point));
+        const Point cdfGradient(distribution.computeCDFGradient(point));
+        const Student nuAbove(nu + eps, mean, scale, correlation);
+        const Student nuBelow(nu - eps, mean, scale, correlation);
+        const Student meanAbove(nu, mean + spread, scale, correlation);
+        const Student meanBelow(nu, mean - spread, scale, correlation);
+        const Student scaleAbove(nu, mean, scale + spread, correlation);
+        const Student scaleBelow(nu, mean, scale - spread, correlation);
+        const Point pdfGradientFD{(nuAbove.computePDF(point) - nuBelow.computePDF(point)) / (2.0 * eps),
+                                  (meanAbove.computePDF(point) - meanBelow.computePDF(point)) / (2.0 * eps),
+                                  (scaleAbove.computePDF(point) - scaleBelow.computePDF(point)) / (2.0 * eps)};
+        const Point cdfGradientFD{(nuAbove.computeCDF(point) - nuBelow.computeCDF(point)) / (2.0 * eps),
+                                  (meanAbove.computeCDF(point) - meanBelow.computeCDF(point)) / (2.0 * eps),
+                                  (scaleAbove.computeCDF(point) - scaleBelow.computeCDF(point)) / (2.0 * eps)};
+        assert_almost_equal(pdfGradient, pdfGradientFD, 1e-5, 1e-9);
+        assert_almost_equal(cdfGradient, cdfGradientFD, 1e-5, 1e-9);
+      }
+
+      // The CDF is bounded above by every marginal CDF (Frechet), the
+      // complementary CDF is one minus the CDF, and the survival function is
+      // the probability of the complementary box: 1 - F in dimension one,
+      // 1 - F_1 - F_2 + F in dimension two
+      const Scalar cdf = distribution.computeCDF(point);
+      Point marginalCDF(dimension);
+      for (UnsignedInteger i = 0; i < dimension; ++i)
+      {
+        marginalCDF[i] = distribution.getMarginal(i).computeCDF(Point(1, point[i]));
+        assertLessOrEqual(cdf, marginalCDF[i], "the CDF exceeds the marginal CDF of a coordinate");
+      }
+      assert_almost_equal(distribution.computeComplementaryCDF(point), 1.0 - cdf, 1e-12, 0.0);
+      if (dimension == 1)
+        assert_almost_equal(distribution.computeSurvivalFunction(point), 1.0 - cdf, 1e-12, 0.0);
+      else
+        assert_almost_equal(distribution.computeSurvivalFunction(point), 1.0 - marginalCDF[0] - marginalCDF[1] + cdf, 1e-12, 0.0);
+
+      // A quantile is mapped back to its level by the CDF, and so is an
+      // inverse survival value by the survival function
+      const Scalar level = 0.95;
+      const Point quantile(distribution.computeQuantile(level));
+      assert_almost_equal(distribution.computeCDF(quantile), level, 1e-10, 0.0);
+      const Point inverseSurvival(distribution.computeInverseSurvivalFunction(level));
+      assert_almost_equal(distribution.computeSurvivalFunction(inverseSurvival), level, 1e-10, 0.0);
+      if (dimension == 1)
+      {
+        // A symmetric distribution reads the same distance from the mean in
+        // both tails
+        assert_almost_equal(quantile[0] - mean[0], mean[0] - inverseSurvival[0], 1e-10, 0.0);
+        assert_almost_equal(distribution.computeCDF(inverseSurvival), 1.0 - level, 1e-10, 0.0);
+      }
+
+      // The level set of a minimum volume region is the set where the density
+      // exceeds the value it reports, and the marginal probability reported
+      // with a confidence interval is the common marginal probability of its
+      // box
+      Scalar levelSetValue = 0.0;
+      const LevelSet levelSet(distribution.computeMinimumVolumeLevelSetWithThreshold(level, levelSetValue));
+      assert_equal(levelSet.getDimension(), dimension);
+      assert_almost_equal(levelSet.getLevel(), -std::log(levelSetValue), 1e-12, 0.0);
+      assert_equal(levelSet.contains(mean), true);
+      Scalar minimumVolumeThreshold = 0.0;
+      const Interval minimumVolumeInterval(distribution.computeMinimumVolumeIntervalWithMarginalProbability(level, minimumVolumeThreshold));
+      assert_equal(minimumVolumeInterval.getDimension(), dimension);
+      Scalar bilateralThreshold = 0.0;
+      const Interval bilateralInterval(distribution.computeBilateralConfidenceIntervalWithMarginalProbability(level, bilateralThreshold));
+      Scalar lowerTailThreshold = 0.0;
+      const Interval lowerTailInterval(distribution.computeUnilateralConfidenceIntervalWithMarginalProbability(level, false, lowerTailThreshold));
+      Scalar upperTailThreshold = 0.0;
+      const Interval upperTailInterval(distribution.computeUnilateralConfidenceIntervalWithMarginalProbability(level, true, upperTailThreshold));
+      assert_almost_equal(bilateralInterval.getLowerBound(), minimumVolumeInterval.getLowerBound(), 1e-10, 0.0);
+      assert_almost_equal(bilateralInterval.getUpperBound(), minimumVolumeInterval.getUpperBound(), 1e-10, 0.0);
+      for (const Interval & interval : {minimumVolumeInterval, bilateralInterval, lowerTailInterval, upperTailInterval})
+      {
+        const Point lowerBound(interval.getLowerBound());
+        const Point upperBound(interval.getUpperBound());
+        for (UnsignedInteger i = 0; i < dimension; ++i)
+          assertLessOrEqual(lowerBound[i], upperBound[i], "the lower bound of a confidence interval exceeds its upper bound");
+      }
+
+      // The conditional law of the last coordinate given the first ones, so
+      // the conditional density is the joint density divided by the marginal
+      // density of the conditioning coordinates, and the conditional quantile
+      // inverts the conditional CDF
+      const Scalar conditionalPoint = 0.6;
+      const Point givenPoint(dimension - 1, 0.2);
+      const Scalar conditionalPDF = distribution.computeConditionalPDF(conditionalPoint, givenPoint);
+      const Scalar conditionalCDF = distribution.computeConditionalCDF(conditionalPoint, givenPoint);
+      assert_almost_equal(distribution.computeConditionalQuantile(conditionalCDF, givenPoint), conditionalPoint, 1e-12, 0.0);
+      if (dimension == 1)
+        assert_almost_equal(conditionalPDF, distribution.computePDF(Point(1, conditionalPoint)), 1e-12, 0.0);
+      else
+      {
+        Point fullPoint(dimension);
+        Indices conditioningIndices(dimension - 1);
+        for (UnsignedInteger i = 0; i + 1 < dimension; ++i)
+        {
+          fullPoint[i] = givenPoint[i];
+          conditioningIndices[i] = i;
+        }
+        fullPoint[dimension - 1] = conditionalPoint;
+        assert_almost_equal(conditionalPDF, distribution.computePDF(fullPoint) / distribution.getMarginal(conditioningIndices).computePDF(givenPoint), 1e-12, 0.0);
+      }
+
+      // The sequential conditional decomposition starts with the marginal law
+      // of the first coordinate, and the sequential conditional quantile
+      // inverts the sequential conditional CDF
+      Point sequentialPoint(dimension);
+      for (UnsignedInteger i = 0; i < dimension; ++i) sequentialPoint[i] = 1.0 * i + 1.5;
+      const Point sequentialPDF(distribution.computeSequentialConditionalPDF(sequentialPoint));
+      const Point sequentialCDF(distribution.computeSequentialConditionalCDF(sequentialPoint));
+      assert_almost_equal(distribution.computeSequentialConditionalQuantile(sequentialCDF), sequentialPoint, 1e-12, 0.0);
+      assert_almost_equal(sequentialPDF[0], distribution.getMarginal(0).computePDF(Point(1, sequentialPoint[0])), 1e-12, 0.0);
+
+      // The parameter collection describes the distribution in terms of its
+      // natural parameters, and setting it back leaves the distribution
+      // unchanged
+      // One block per coordinate for the scale and the location, plus the
+      // off-diagonal entries of the correlation matrix when there are any
+      const Student::PointWithDescriptionCollection parameters(distribution.getParametersCollection());
+      assert_equal(parameters.getSize(), dimension + (dimension > 1 ? 1 : 0));
+      for (UnsignedInteger i = 0; i < dimension; ++i)
+      {
+        assert_equal(parameters[i].getDescription()[0], String("nu"));
+        OSS meanName;
+        meanName << "mu_" << i;
+        assert_equal(parameters[i].getDescription()[1], meanName.str());
+        OSS scaleName;
+        scaleName << "sigma_" << i;
+        assert_equal(parameters[i].getDescription()[2], scaleName.str());
+      }
+      Student roundTrip(distribution);
+      roundTrip.setParametersCollection(parameters);
+      assert_almost_equal(roundTrip.getNu(), nu, 0.0, 0.0);
+      assert_almost_equal(roundTrip.getMu(), mean, 0.0, 0.0);
+      assert_almost_equal(roundTrip.getSigma(), scale, 0.0, 0.0);
+      assert_almost_equal(roundTrip.getR(), correlation, 0.0, 0.0);
+
+      // The standard representative has a zero mean and a unit scale
+      const Distribution standardRepresentative(distribution.getStandardRepresentative());
+      assert_equal(standardRepresentative.getDimension(), dimension);
+      assert_almost_equal(standardRepresentative.getMean(), Point(dimension, 0.0), 1e-12, 0.0);
+      assert_almost_equal(standardRepresentative.getStandardDeviation(), Point(dimension, std::sqrt(covarianceScaling)), 1e-12, 0.0);
+
+      // Regression pins, read from this implementation: the checks above
+      // establish the mathematical content, the pins detect a change of route
+      // or of accuracy.  The tolerance is the reproducibility of the evaluation
+      // in double precision, closed-form quantities to 1e-12 and root-found
+      // limits to 1e-10, far below the six digits of the expected-output
+      // comparison this test used before
+      Scalar expectedCDF = 0.0;
+      Scalar expectedEntropy = 0.0;
+      Point expectedSequentialCDF;
+      Scalar expectedIntervalThreshold = level;
+      Scalar expectedTailThreshold = level;
+      Point expectedMinimumVolumeLower;
+      Point expectedMinimumVolumeUpper;
+      Point expectedBilateralLower;
+      Point expectedBilateralUpper;
+      Point expectedLowerTailLower;
+      Point expectedLowerTailUpper;
+      Point expectedUpperTailLower;
+      Point expectedUpperTailUpper;
+      if (dimension == 1)
+      {
+        expectedCDF = 0.61322894717422283;
+        expectedEntropy = 3.1874895871134683;
+        expectedSequentialCDF = Point{0.64901340113241412};
+        expectedMinimumVolumeLower = Point{-12.510010039551382};
+        expectedMinimumVolumeUpper = Point{11.510010039551382};
+        // The minimum volume interval of a symmetric distribution is the pair
+        // of level / 2 and 1 - level / 2 quantiles
+        assert_almost_equal(expectedMinimumVolumeLower[0], distribution.computeQuantile(0.5 * (1.0 - level))[0], 1e-10, 0.0);
+        assert_almost_equal(expectedMinimumVolumeUpper[0], distribution.computeQuantile(0.5 * (1.0 + level))[0], 1e-10, 0.0);
+        expectedBilateralLower = expectedMinimumVolumeLower;
+        expectedBilateralUpper = expectedMinimumVolumeUpper;
+        expectedLowerTailLower = Point{-1358.0810699106019};
+        expectedLowerTailUpper = Point{9.083679457624632};
+        expectedUpperTailLower = Point{-10.083679457624632};
+        expectedUpperTailUpper = Point{1357.0810699106019};
+      }
+      else
+      {
+        expectedCDF = 0.48233423736675141;
+        expectedEntropy = 2.556905069725059;
+        expectedSequentialCDF = Point{0.9828095660556202, 0.67993320957026959};
+        expectedMinimumVolumeLower = Point{-1.6000725007219367, -2.2001450014438735};
+        expectedMinimumVolumeUpper = Point{1.6000725007219367, 4.2001450014438735};
+        expectedIntervalThreshold = 0.97215951141595358;
+        expectedTailThreshold = 0.97249792505107235;
+        expectedBilateralLower = expectedMinimumVolumeLower;
+        expectedBilateralUpper = expectedMinimumVolumeUpper;
+        expectedLowerTailLower = Point{-933.4724005576369, -1865.9448011152738};
+        expectedLowerTailUpper = Point{1.2873137632596119, 3.5746275265192238};
+        expectedUpperTailLower = Point{-1.2873137632596119, -1.5746275265192238};
+        expectedUpperTailUpper = Point{933.4724005576369, 1867.9448011152738};
+      }
+      assert_almost_equal(cdf, expectedCDF, 1e-12, 0.0);
+      assert_almost_equal(distribution.computeEntropy(), expectedEntropy, 1e-12, 0.0);
+      assert_almost_equal(sequentialCDF, expectedSequentialCDF, 1e-12, 0.0);
+      assert_almost_equal(minimumVolumeThreshold, expectedIntervalThreshold, 1e-12, 0.0);
+      assert_almost_equal(bilateralThreshold, expectedIntervalThreshold, 1e-12, 0.0);
+      assert_almost_equal(lowerTailThreshold, expectedTailThreshold, 1e-12, 0.0);
+      assert_almost_equal(upperTailThreshold, expectedTailThreshold, 1e-12, 0.0);
+      assert_almost_equal(minimumVolumeInterval.getLowerBound(), expectedMinimumVolumeLower, 1e-10, 0.0);
+      assert_almost_equal(minimumVolumeInterval.getUpperBound(), expectedMinimumVolumeUpper, 1e-10, 0.0);
+      assert_almost_equal(bilateralInterval.getLowerBound(), expectedBilateralLower, 1e-10, 0.0);
+      assert_almost_equal(bilateralInterval.getUpperBound(), expectedBilateralUpper, 1e-10, 0.0);
+      assert_almost_equal(lowerTailInterval.getLowerBound(), expectedLowerTailLower, 1e-10, 0.0);
+      assert_almost_equal(lowerTailInterval.getUpperBound(), expectedLowerTailUpper, 1e-10, 0.0);
+      assert_almost_equal(upperTailInterval.getLowerBound(), expectedUpperTailLower, 1e-10, 0.0);
+      assert_almost_equal(upperTailInterval.getUpperBound(), expectedUpperTailUpper, 1e-10, 0.0);
+
+      // The probability of a confidence interval along one of its coordinates
+      // is the marginal probability it reports
+      const Point intervalThresholds{minimumVolumeThreshold, bilateralThreshold, lowerTailThreshold, upperTailThreshold};
+      UnsignedInteger iInterval = 0;
+      for (const Interval & interval : {minimumVolumeInterval, bilateralInterval, lowerTailInterval, upperTailInterval})
+      {
+        for (UnsignedInteger i = 0; i < dimension; ++i)
+          assert_almost_equal(distribution.getMarginal(i).computeCDF(Point(1, interval.getUpperBound()[i]))
+                              - distribution.getMarginal(i).computeCDF(Point(1, interval.getLowerBound()[i])),
+                              intervalThresholds[iInterval], 1e-10, 0.0);
+        ++iInterval;
+      }
+
+      // The entropy is minus the mean log-density
+      assert_almost_equal(-distribution.computeLogPDF(distribution.getSample(1000000)).computeMean()[0],
+                          distribution.computeEntropy(), 1e-2, 0.0);
     }
     // An empty sample of the right dimension is an empty answer, and one of the
     // wrong dimension must be rejected: the base routine checks the dimension
@@ -219,12 +461,16 @@ int main(int, char *[])
     }
     catch (const InvalidArgumentException &) {}
   }
-  catch (TestFailed & ex)
+  catch (const TestFailed & ex)
   {
     std::cerr << ex << std::endl;
     return ExitCode::Error;
   }
-
+  catch (const Exception & ex)
+  {
+    std::cerr << ex << std::endl;
+    return ExitCode::Error;
+  }
 
   return ExitCode::Success;
 }
