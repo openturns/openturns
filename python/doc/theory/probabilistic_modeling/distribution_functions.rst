@@ -153,10 +153,17 @@ Organisation
       - the univariate incomplete beta function and the bivariate and trivariate
         routines up to dimension 3, chi-square-conditioned Genz estimator,
         Ridgway estimator
+    * - :ref:`dirichlet_distribution_function`
+      - :class:`~openturns.Dirichlet`
+      - the finite integer-beta series, the Exton-Lauricella representation,
+        tensor Gauss-Jacobi box quadrature, upper-corner inclusion-exclusion
+        with self-validating Gauss-Jacobi corners, normal orthant approximation,
+        recursive conditional integration
 
 .. topic:: API:
 
-    - See :class:`~openturns.Normal` and :class:`~openturns.Student`.
+    - See :class:`~openturns.Normal`, :class:`~openturns.Student` and
+      :class:`~openturns.Dirichlet`.
 
 .. topic:: References:
 

@@ -25,6 +25,7 @@ Distribution functions
     distribution_functions
     normal_distribution_function
     student_distribution_function
+    dirichlet_distribution_function
 
 Stochastic process
 ------------------

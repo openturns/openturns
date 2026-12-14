@@ -63,10 +63,9 @@ otherwise.
 
 The cumulative distribution function
 :math:`F(\inputReal) = \Prob{\inputRV \leq \inputReal}` is evaluated
-deterministically, following the recursive algorithms and bounds described
-in [gouda2005]_. Inside the simplex, the CDF is evaluated from the
-Lauricella hypergeometric function :math:`F_A` [lauricella1893]_, using the
-Exton representation [exton1976]_:
+deterministically. Inside the simplex, the CDF is evaluated from the Lauricella
+hypergeometric function :math:`F_A` [lauricella1893]_, through the Exton
+representation [exton1976]_:
 
 .. math::
 
@@ -81,14 +80,14 @@ Exton representation [exton1976]_:
 When :math:`\theta_{\inputDim+1}` is an integer, expanding
 :math:`\left(1-\sum_{i=1}^{\inputDim} x_i\right)^{\theta_{\inputDim+1}-1}`
 gives an exact finite series of incomplete beta functions. Outside the
-simplex, the CDF follows from inclusion-exclusion over the upper corners
-:math:`\{X_i > x_i, i \in S\}`; each term is integrated by Gauss-Jacobi
-quadrature. A normal orthant approximation is used when all the shape
-parameters and their sum are large. The upper-corner quadrature is used up to
-a maximum dimension that depends on the shape parameters; beyond this limit,
-the CDF is bracketed by the Frechet bounds of its beta marginals and their
-midpoint is returned with a warning. The Lauricella series is evaluated with
-the :class:`~openturns.ResourceMap` keys listed in the Notes section.
+simplex, the primary route is inclusion-exclusion over the upper corners
+:math:`\{X_i > x_i, i \in S\}`, each term being integrated by Gauss-Jacobi
+quadrature; when that sum is rejected as inaccurate, the CDF falls back to the
+normal orthant approximation or to the recursive conditional integration. The
+dispatcher accepts a candidate only when the corresponding convergence or
+cancellation check passes. The routes, their validity domains and their
+measured accuracy are described in
+:any:`dirichlet_distribution_function`.
 
 The density is evaluated on the closed simplex whenever its limit is finite.
 A zero component :math:`x_i` contributes a zero factor if :math:`\theta_i>1`
@@ -161,6 +160,10 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - ``Scalar``
      - ``1.0e13``
      - Maximum cancellation level accepted for the upper-corner inclusion-exclusion.
+   * - ``Dirichlet-CDFUpperQuadratureTolerance``
+     - ``Scalar``
+     - ``1.0e-6``
+     - Relative agreement required between two successive orders of the upper-corner quadrature.
    * - ``Dirichlet-DefaultIntegrationSize``
      - ``UnsignedInteger``
      - ``50``
