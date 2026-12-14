@@ -1261,6 +1261,7 @@ void ResourceMap::loadDefaultConfiguration()
   addAsScalar("Dirichlet-CDFBoxTolerance", 1.0e-10);
   addAsScalar("Dirichlet-CDFExtonMaximumCancellation", 1.0e4);
   addAsScalar("Dirichlet-CDFUpperMaximumCancellation", 1.0e13);
+  addAsScalar("Dirichlet-CDFUpperQuadratureTolerance", 1.0e-6);
   addAsScalar("Dirichlet-CDFNormalMinimumTotal", 1.0e5);
   addAsScalar("Dirichlet-CDFNormalMinimumShape", 100.0);
   addAsScalar("Dirichlet-CDFNormalMinimumProbability", 1.0e-12);

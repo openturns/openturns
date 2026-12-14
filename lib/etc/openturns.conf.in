@@ -599,6 +599,7 @@
   <Dirichlet-CDFBoxTolerance               value_float="1.0e-10" />
   <Dirichlet-CDFExtonMaximumCancellation   value_float="1.0e4" />
   <Dirichlet-CDFUpperMaximumCancellation   value_float="1.0e13" />
+  <Dirichlet-CDFUpperQuadratureTolerance   value_float="1.0e-6" />
   <Dirichlet-CDFNormalMinimumTotal         value_float="1.0e5" />
   <Dirichlet-CDFNormalMinimumShape         value_float="100.0" />
   <Dirichlet-CDFNormalMinimumProbability   value_float="1.0e-12" />

@@ -187,6 +187,21 @@ int main(int, char *[])
             throw TestFailed("The bivariate marginal realization must be a probability");
       } // dim >= 2
     } // dim
+
+    // Large shape parameters: the upper-corner quadrature is self-validating,
+    // and the box fallback restores the CDF accuracy at the mean.
+    Point largeTheta(3, 1.0e4);
+    Point largePoint(2);
+    largePoint[0] = 1.0 / 3.0;
+    largePoint[1] = 1.0 / 3.0;
+    assert_almost_equal(Dirichlet(largeTheta).computeCDF(largePoint), 0.1672095611109385, 1e-8, 0.0);
+    Point largeTheta3(4, 1.0e4);
+    Point largePoint3(3, 0.25);
+    assert_almost_equal(Dirichlet(largeTheta3).computeCDF(largePoint3), 0.04425489206103225, 1e-8, 0.0);
+    // Above the normal threshold the normal approximation is used, with its
+    // measured few 1e-3 relative accuracy.
+    Point hugeTheta(3, 1.0e5);
+    assert_almost_equal(Dirichlet(hugeTheta).computeCDF(largePoint), 0.1668383441741987, 2e-3, 0.0);
   }
   catch (TestFailed & ex)
   {

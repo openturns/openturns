@@ -394,6 +394,129 @@ assert 0.0 < logBoxCDF < 1.0, "log-scaled box quadrature returned an invalid CDF
 upperCDF = ot.Dirichlet([1000.0, 1000.0, 1000.0]).computeCDF([0.37, 0.37])
 assert 0.999 < upperCDF <= 1.0, "upper-corner complement returned an invalid CDF"
 
+# Large shape parameters: the upper-corner quadrature refines itself and
+# rejects a corner whose two successive orders disagree.  Before the check was
+# introduced the dispatcher returned the corner value, 0.0704 at n=1e4 and
+# 0.00936 at n=1e5 instead of the values below.
+ott.assert_almost_equal(
+    ot.Dirichlet([1.0e3, 1.0e3, 1.0e3]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
+    0.1683835282812085,
+    1e-9,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([1.0e4, 1.0e4, 1.0e4]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
+    0.1672095611109385,
+    1e-8,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([2.0e4, 2.0e4, 2.0e4]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
+    0.1670505500318214,
+    1e-9,
+    0.0,
+)
+# Above the normal-approximation threshold the normal route takes over.  Its
+# error is the O(T**-0.5) correction of the normal limit, so these assertions
+# only require the measured few 1e-3 relative accuracy.
+ott.assert_almost_equal(
+    ot.Dirichlet([1.0e5, 1.0e5, 1.0e5]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
+    0.1668383441741987,
+    2e-3,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([1.0e4] * 4).computeCDF([0.25] * 3),
+    0.04425489206103225,
+    1e-8,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([2.0e4] * 4).computeCDF([0.25] * 3),
+    0.04414190746540259,
+    1e-6,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([5.0e4] * 4).computeCDF([0.25] * 3),
+    0.044041810408237257,
+    1e-2,
+    0.0,
+)
+# In dimension four, four times the standard box order exceeds the tensor node
+# budget: the fallback uses the largest order that fits, 66 instead of 28.
+ott.assert_almost_equal(
+    ot.Dirichlet([1.0e4] * 5).computeCDF([0.2] * 4),
+    0.009942257683221099,
+    1e-3,
+    0.0,
+)
+# Rectangular probability: Dirichlet has no computeProbability override, so
+# the generic nested quadrature is used.  The references are the exact values
+# of the two-dimensional cases (conditional beta integrals) and the
+# inclusion-exclusion of the CDF at the box corners otherwise; the tolerances
+# reflect the measured accuracy of the generic quadrature.
+ott.assert_almost_equal(
+    ot.Dirichlet([2.0, 3.0, 2.0]).computeProbability(
+        ot.Interval([0.1, 0.1], [0.2, 0.25])
+    ),
+    0.0170915625,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([2.0, 3.0, 2.0]).computeProbability(
+        ot.Interval([0.4, 0.4], [0.6, 0.6])
+    ),
+    0.04384,
+    1e-5,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([0.5, 0.7, 0.6]).computeProbability(
+        ot.Interval([0.1, 0.1], [0.2, 0.3])
+    ),
+    0.02785539470512788,
+    1e-12,
+    0.0,
+)
+# A singular shape parameter makes the PDF singular on the simplex boundary:
+# the generic quadrature is then off by 2.2e-3 relative.
+ott.assert_almost_equal(
+    ot.Dirichlet([0.5, 0.7, 0.6]).computeProbability(
+        ot.Interval([0.4, 0.4], [0.6, 0.6])
+    ),
+    0.03919964639808815,
+    3e-3,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([2.0, 3.0, 2.0, 4.0]).computeProbability(
+        ot.Interval([0.1, 0.1, 0.1], [0.2, 0.25, 0.15])
+    ),
+    0.02028479930859382,
+    1e-10,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Dirichlet([2.0, 3.0, 2.0, 4.0]).computeProbability(
+        ot.Interval([0.3, 0.3, 0.3], [0.5, 0.5, 0.5])
+    ),
+    2.459259999998409e-5,
+    1e-5,
+    0.0,
+)
+# The corner tolerance key is read on every call; tightening it must not
+# change the value because the corner is then rejected and the box used.
+ot.ResourceMap.SetAsScalar("Dirichlet-CDFUpperQuadratureTolerance", 1.0e-12)
+ott.assert_almost_equal(
+    ot.Dirichlet([1.0e4, 1.0e4, 1.0e4]).computeCDF([1.0 / 3.0, 1.0 / 3.0]),
+    0.1672095611109385,
+    1e-8,
+    0.0,
+)
+ot.ResourceMap.SetAsScalar("Dirichlet-CDFUpperQuadratureTolerance", 1.0e-6)
+
 # The adaptive box quadrature reports a failure when the order limit is
 # reached, and the dispatcher then falls back to another method.
 ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-DefaultIntegrationSize", 3)

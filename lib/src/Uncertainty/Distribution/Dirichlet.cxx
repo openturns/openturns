@@ -385,6 +385,50 @@ Bool computeBoxCDFAdaptive(const Point & x,
 }
 
 
+/* Largest tensor-product order whose node count does not exceed the
+   documented node budget.  It bounds the fallback cost in every dimension. */
+UnsignedInteger maximumTensorOrder(const UnsignedInteger dimension)
+{
+  const UnsignedInteger budget = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
+  /* A tensor product of dimension zero or one has no node-count constraint
+     beyond the budget itself. */
+  if (dimension <= 1) return std::max(UnsignedInteger(1), budget);
+  UnsignedInteger maximumOrder = 1;
+  for (UnsignedInteger order = 2; ; ++order)
+  {
+    UnsignedInteger numberOfNodes = 1;
+    Bool fits = true;
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      if (numberOfNodes > budget / order)
+      {
+        fits = false;
+        break;
+      }
+      numberOfNodes *= order;
+    }
+    if (!fits) return maximumOrder;
+    maximumOrder = order;
+  }
+}
+
+
+/* Order of the single fallback evaluation of the box quadrature, used when
+   the adaptive rule stops at the user order without certifying convergence.
+   One escalation step, four times the user order, reaches the measured
+   accuracy of the large-shape cases.  When four times the user order does
+   not fit the tensor budget, the largest order that does fit is used instead
+   of halving, which would discard part of the available budget. */
+UnsignedInteger boxFallbackOrder(const UnsignedInteger dimension,
+                                 const UnsignedInteger standardOrder)
+{
+  const UnsignedInteger factor = 4;
+  UnsignedInteger escalatedOrder = standardOrder;
+  if (standardOrder <= std::numeric_limits<UnsignedInteger>::max() / factor) escalatedOrder = factor * standardOrder;
+  return std::max(standardOrder, std::min(escalatedOrder, maximumTensorOrder(dimension)));
+}
+
+
 UnsignedInteger upperQuadratureOrder(const UnsignedInteger subsetDimension,
                                      const UnsignedInteger maximumOrder,
                                      const Bool singular)
@@ -564,6 +608,8 @@ Bool computeUpperCDF(const Point & x,
 {
   const UnsignedInteger n = x.getSize();
   if (n > ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumQuadratureDimension")) return false;
+  const Scalar cornerTolerance = ResourceMap::GetAsScalar("Dirichlet-CDFUpperQuadratureTolerance");
+  const UnsignedInteger nodeBudget = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
   Bool singular = (beta < 1.0);
   for (const Scalar shape : theta) singular = singular || (shape < 1.0);
   /* High-order tensor quadrature is too expensive for singular shapes
@@ -591,6 +637,59 @@ Bool computeUpperCDF(const Point & x,
     const UnsignedInteger order = upperQuadratureOrder(k, maximumOrder, singular);
     Scalar integral = 0.0;
     if (!computeUpperCornerIntegral(x, theta, beta, subset, order, integral)) return false;
+    /* The fixed-order Gauss-Jacobi rule is only reliable while its order is
+       large enough for the shape parameters: refine it until two successive
+       orders agree, and reject the corner when they do not.  A corner that
+       cannot be refined at all, because the user order or the tensor-node
+       budget forbids a second evaluation, keeps its base-order value. */
+    if (k > 1)
+    {
+      Bool compared = false;
+      Bool converged = false;
+      UnsignedInteger currentOrder = order;
+      Scalar current = integral;
+      /* The refinement is bounded independently of the user order so that
+         the inclusion-exclusion cost stays predictable; the box fallback
+         covers the cases that need more. */
+      const UnsignedInteger maximumRefinements = 8;
+      UnsignedInteger refinements = 0;
+      while (refinements < maximumRefinements)
+      {
+        /* The usual step is four orders; a smaller step is only needed when
+           the sum would overflow an UnsignedInteger. */
+        const UnsignedInteger refinedOrder = (currentOrder > std::numeric_limits<UnsignedInteger>::max() - 4)
+                                             ? maximumOrder
+                                             : std::min(maximumOrder, currentOrder + 4);
+        if (refinedOrder <= currentOrder) break;
+        ++refinements;
+        UnsignedInteger numberOfNodes = 1;
+        Bool fits = true;
+        for (UnsignedInteger i = 0; i < k; ++i)
+        {
+          if (numberOfNodes > nodeBudget / refinedOrder)
+          {
+            fits = false;
+            break;
+          }
+          numberOfNodes *= refinedOrder;
+        }
+        if (!fits) break;
+        Scalar refined = 0.0;
+        if (!computeUpperCornerIntegral(x, theta, beta, subset, refinedOrder, refined)) return false;
+        compared = true;
+        const Scalar scale = std::max(std::max(std::abs(refined), std::abs(current)), SpecFunc::MinScalar);
+        if (std::abs(refined - current) <= cornerTolerance * scale)
+        {
+          current = refined;
+          converged = true;
+          break;
+        }
+        current = refined;
+        currentOrder = refinedOrder;
+      }
+      if (compared && !converged) return false;
+      integral = current;
+    }
     const Scalar signedIntegral = ((k % 2) == 1 ? integral : -integral);
     sum += signedIntegral;
     absoluteSum += integral;
@@ -808,13 +907,13 @@ Scalar computeDirichletCDF(const Point & point,
 
     Scalar boxCandidate = 0.0;
     Bool hasBoxCandidate = false;
+    UnsignedInteger boxOrder = maximumOrder;
+    if (n == 4) boxOrder = std::min(maximumOrder, 28UL);
+    else if (n == 5) boxOrder = std::min(maximumOrder, 16UL);
+    else if (n == 6) boxOrder = std::min(maximumOrder, 12UL);
+    else if (n >= 7) boxOrder = std::min(maximumOrder, 10UL);
     if (n <= maximumBoxDimension)
     {
-      UnsignedInteger boxOrder = maximumOrder;
-      if (n == 4) boxOrder = std::min(maximumOrder, 28UL);
-      else if (n == 5) boxOrder = std::min(maximumOrder, 16UL);
-      else if (n == 6) boxOrder = std::min(maximumOrder, 12UL);
-      else if (n >= 7) boxOrder = std::min(maximumOrder, 10UL);
       Scalar value = 0.0;
       if (computeBoxCDFAdaptive(x, activeTheta, beta, boxOrder, value)) return finish(value);
       if ((value > 0.0) && std::isfinite(value))
@@ -859,7 +958,18 @@ Scalar computeDirichletCDF(const Point & point,
       const Scalar value = computeRecursiveCDF(x, activeTheta, beta, fallbackOrder);
       if (value > 0.0) return finish(value);
     }
-    if (hasBoxCandidate) return finish(boxCandidate);
+    if (hasBoxCandidate)
+    {
+      /* The adaptive box stopped at the user order without certifying
+         convergence: one evaluation at the fallback order recovers the
+         accuracy measured on large shapes, within the tensor-node budget. */
+      const UnsignedInteger escalatedOrder = boxFallbackOrder(n, boxOrder);
+      Scalar escalated = 0.0;
+      if ((escalatedOrder > boxOrder)
+          && computeBoxCDF(x, activeTheta, beta, escalatedOrder, escalated)
+          && (escalated > 0.0) && std::isfinite(escalated)) return finish(escalated);
+      return finish(boxCandidate);
+    }
     warnFrechetMidpoint();
     return finish(0.5 * (lower + upper));
   }
