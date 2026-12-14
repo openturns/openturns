@@ -142,6 +142,13 @@ Scalar clipProbability(const Scalar value)
 }
 
 
+/* Relative slack granted above a probability bound when accepting a candidate
+   estimate: 5e5 times SpecFunc::Precision is 1e-10 with the default precision.
+   It absorbs the roundoff accumulated by the quadrature and inclusion-exclusion
+   sums while still rejecting a violation of the bound. */
+const Scalar boundTolerance = 5.0e5 * SpecFunc::Precision;
+
+
 /* Exponential of a log-probability.  Unlike std::exp, the result is
    guaranteed to lie in [0, 1]: a non-negative log-probability already means
    a probability of at least one, so it is saturated to 1 instead of
@@ -157,22 +164,39 @@ Scalar expProbability(const Scalar logValue)
 }
 
 
-/* Exponential of a log-probability known in double-double.  On the log-scale
-   path the argument reaches minus several 1e4 with the large shape parameters,
-   and rounding it to double before exponentiating shifts the result by
-   |argument| * eps, about 1e-12: this is the accuracy floor of the rule.  The
-   argument is reduced modulo log(2) in double-double, the reduced exponential
-   is evaluated in double-double and the power of two is applied by ldexp,
-   which is exact, so the only remaining rounding is the one of the returned
-   double. */
-Scalar expLogProbability(const double_double & logValue)
+/* Exponential of a log-probability without the upper saturation, single and
+   double-double arguments.  The adaptive box rules compare successive
+   quadrature orders on their raw estimate: two over-estimates that both exceed
+   one are both saturated to 1.0 by expProbability, and would then look equal and
+   converged.  The raw value keeps the difference, so an over-estimating rule is
+   rejected instead of certified.  Only the estimates of one ladder use these
+   functions; a value returned to the caller is clipped once, after acceptance
+   (see insideFrechetBounds). */
+Scalar expRawProbability(const Scalar logValue)
+{
+  if (!(logValue == logValue)) return logValue;
+  if (logValue < SpecFunc::LogMinScalar) return 0.0;
+  return std::exp(logValue);
+}
+
+
+/* On the log-scale path the double-double argument reaches minus several 1e4
+   with the large shape parameters, and rounding it to double before
+   exponentiating shifts the result by |argument| * eps, about 1e-12: this is
+   the accuracy floor of the rule.  The argument is reduced modulo log(2) in
+   double-double, the reduced exponential is evaluated in double-double and the
+   power of two is applied by ldexp on the double-double components, which is
+   exact, so the only remaining rounding is the one of the returned double. */
+Scalar expLogRawProbability(const double_double & logValue)
 {
   if (!(logValue.hi == logValue.hi)) return logValue.hi;
-  if (logValue.hi >= 0.0) return 1.0;
   if (logValue.hi < SpecFunc::LogMinScalar) return 0.0;
+  if (logValue.hi > 709.0) return std::numeric_limits<Scalar>::infinity();
   const Scalar powerOfTwo = std::floor(logValue.hi / special::cephes::detail::LOG2.hi + 0.5);
   const double_double remainder = logValue - special::cephes::detail::LOG2 * powerOfTwo;
   const double_double mantissa = special::cephes::detail::exp(remainder);
+  /* std::ldexp takes the exponent as an int; powerOfTwo is an integral value
+     far inside the int range on this branch (|logValue| <= 709). */
   return std::ldexp(mantissa.hi + mantissa.lo, static_cast<int>(powerOfTwo));
 }
 
@@ -681,10 +705,10 @@ Bool computeBoxProbabilityForOrder(const Point & lower,
   if (useLog)
   {
     if (!hasLogTerm || !(logTotal.hi > 0.0) || !std::isfinite(maxLogTerm.hi)) value = 0.0;
-    else value = expLogProbability(logPre + maxLogTerm + special::cephes::detail::log(logTotal));
+    else value = expLogRawProbability(logPre + maxLogTerm + special::cephes::detail::log(logTotal));
   }
   else if (!(total > 0.0)) value = 0.0;
-  else value = expProbability(logPre.hi + std::log(total));
+  else value = expRawProbability(logPre.hi + std::log(total));
   return true;
 }
 
@@ -854,14 +878,14 @@ Bool computeBoxCDF(const Point & x,
     else
     {
       const Scalar logValue = logPre + maxLogTerm + std::log(logTotal);
-      value = expProbability(logValue);
+      value = expRawProbability(logValue);
     }
   }
   else if (!(total > 0.0)) value = 0.0;
   else
   {
     const Scalar logValue = logPre + std::log(total);
-    value = expProbability(logValue);
+    value = expRawProbability(logValue);
   }
   return true;
 }
@@ -1385,12 +1409,17 @@ Scalar DirichletCDF(const Point & point,
   const Scalar extonMaximumCancellation = ResourceMap::GetAsScalar("Dirichlet-CDFExtonMaximumCancellation");
   const Scalar upperMaximumCancellation = ResourceMap::GetAsScalar("Dirichlet-CDFUpperMaximumCancellation");
   const Scalar normalMinimumProbability = ResourceMap::GetAsScalar("Dirichlet-CDFNormalMinimumProbability");
-  /* Relative slack granted above the Frechet upper bound when accepting a
-     candidate estimate.  Five hundred thousand times SpecFunc::Precision is
-     1e-10 with the default precision: it absorbs the roundoff accumulated by
-     the quadrature and inclusion-exclusion sums while still rejecting a
-     violation of the bound. */
-  const Scalar upperBoundTolerance = 5.0e5 * SpecFunc::Precision;
+  /* A candidate outside the rigorous Frechet interval is a failed estimate, not
+     a value to clip: clipping a saturated quadrature value of 1.0 to the upper
+     bound returned the marginal CDF in dimension two, wrong by the survival
+     probability of the other coordinate and indistinguishable from a computed
+     value.  Such a candidate is rejected and the next route is tried; the
+     clipping in finish() then only removes the roundoff of an accepted value. */
+  const auto insideFrechetBounds = [&](const Scalar candidate)
+  {
+    return (candidate >= lower - boundTolerance)
+           && (candidate <= upper * (1.0 + boundTolerance));
+  };
   Scalar minShape = beta;
   for (const Scalar value : activeTheta) minShape = std::min(minShape, value);
   const Bool normalEligible = (n <= maximumQuadratureDimension)
@@ -1423,13 +1452,14 @@ Scalar DirichletCDF(const Point & point,
       Scalar value = 0.0;
       Scalar absoluteSum = 0.0;
       /* A candidate above the marginal upper bound by more than
-         upperBoundTolerance is rejected. */
+         boundTolerance is rejected. */
       if (computeUpperCDF(x, activeTheta, beta, maximumOrder, value, absoluteSum)
-          && (value > 0.0) && (value <= upper * (1.0 + upperBoundTolerance))) return finish(value);
+          && (value > 0.0) && (value <= upper * (1.0 + boundTolerance))) return finish(value);
     }
 
     Scalar boxCandidate = 0.0;
     Bool hasBoxCandidate = false;
+    Bool hasGradedCandidate = false;
     UnsignedInteger boxOrder = maximumOrder;
     if (n == 4) boxOrder = std::min(maximumOrder, 28UL);
     else if (n == 5) boxOrder = std::min(maximumOrder, 16UL);
@@ -1450,16 +1480,20 @@ Scalar DirichletCDF(const Point & point,
       if (boxLayerOrder(x, activeTheta, beta) > 0)
       {
         const Point origin(n, 0.0);
-        if (computeBoxProbabilityAdaptive(origin, x, activeTheta, beta, std::min(maximumOrder, maximumTensorOrder(n)), value, gradedOrder, gradedOverBudget, gradedConverged)) return finish(value);
-        if ((value > 0.0) && std::isfinite(value))
+        if (computeBoxProbabilityAdaptive(origin, x, activeTheta, beta, std::min(maximumOrder, maximumTensorOrder(n)), value, gradedOrder, gradedOverBudget, gradedConverged)
+            && insideFrechetBounds(value)) return finish(value);
+        if ((value > 0.0) && std::isfinite(value) && insideFrechetBounds(value))
         {
           boxCandidate = value;
           hasBoxCandidate = true;
+          hasGradedCandidate = true;
         }
       }
       Scalar jacobiValue = 0.0;
-      if (computeBoxCDFAdaptive(x, activeTheta, beta, boxOrder, jacobiValue)) return finish(jacobiValue);
-      if (!hasBoxCandidate && (jacobiValue > 0.0) && std::isfinite(jacobiValue))
+      if (computeBoxCDFAdaptive(x, activeTheta, beta, boxOrder, jacobiValue)
+          && insideFrechetBounds(jacobiValue)) return finish(jacobiValue);
+      if (!hasBoxCandidate && (jacobiValue > 0.0) && std::isfinite(jacobiValue)
+          && insideFrechetBounds(jacobiValue))
       {
         boxCandidate = jacobiValue;
         hasBoxCandidate = true;
@@ -1481,22 +1515,24 @@ Scalar DirichletCDF(const Point & point,
       Scalar value = 0.0;
       Scalar absoluteSum = 0.0;
       if (computeUpperCDF(x, activeTheta, beta, maximumOrder, value, absoluteSum)
-          && (value > 0.0) && (value <= upper * (1.0 + upperBoundTolerance))
+          && (value > 0.0) && (value <= upper * (1.0 + boundTolerance))
           && (absoluteSum < upperMaximumCancellation * value)) return finish(value);
     }
 
     /* The normal approximation and the recursive conditional integration are
        last resorts, used only when no quadrature candidate exists: once the
-       layer-adapted rule has run, its finest evaluation is a converged
-       discretisation of the exact integral and both of them are far less
-       accurate (measured at 1e-2 against 1e-9 on the large-shape cases). */
-    if (normalEligible && !(gradedOrder > 0))
+       layer-adapted rule has produced a candidate, its finest evaluation is a
+       converged discretisation of the exact integral and both of them are far
+       less accurate (measured at 1e-2 against 1e-9 on the large-shape cases).
+       A layer-adapted ladder that was rejected by the Frechet bounds leaves no
+       candidate and does not disable them. */
+    if (normalEligible && !hasGradedCandidate)
     {
       const Scalar value = computeNormalApproximationCDF(x, activeTheta, beta);
       if ((value > normalMinimumProbability) && std::isfinite(value)) return finish(value);
     }
 
-    if ((n <= 5) && !(gradedOrder > 0))
+    if ((n <= 5) && !hasGradedCandidate)
     {
       /* The recursive conditional integration is the last resort.  Its cost
          grows quickly with the order, so cap the order at 48 in dimension 3
@@ -1512,7 +1548,7 @@ Scalar DirichletCDF(const Point & point,
          available estimate, and the uniform diagnostic does not apply to it:
          it resolves the layer with a fraction of the nodes a uniform rule
          needs.  The callers are told that the agreement was not reached. */
-      if (gradedOrder > 0)
+      if (hasGradedCandidate)
       {
         String limit;
         if (gradedOverBudget) limit = OSS() << "the next order exceeds the tensor node budget Dirichlet-CDFMaximumTensorNodes=" << ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
@@ -1530,7 +1566,8 @@ Scalar DirichletCDF(const Point & point,
       Scalar escalated = 0.0;
       const Bool escalationSucceeded = (escalatedOrder > boxOrder)
                                        && computeBoxCDF(x, activeTheta, beta, escalatedOrder, escalated)
-                                       && (escalated > 0.0) && std::isfinite(escalated);
+                                       && (escalated > 0.0) && std::isfinite(escalated)
+                                       && insideFrechetBounds(escalated);
       /* The layer diagnostic tells whether the order actually used resolves
          the integrand; when it does not, the value is returned anyway because
          it improves on the Frechet midpoint, but the caller is told. */
@@ -1556,7 +1593,7 @@ Scalar DirichletCDF(const Point & point,
     Scalar value = 0.0;
     Scalar absoluteSum = 0.0;
     if (computeUpperCDF(x, activeTheta, beta, maximumOrder, value, absoluteSum)
-        && (value > 0.0) && (value <= upper * (1.0 + upperBoundTolerance))
+        && (value > 0.0) && (value <= upper * (1.0 + boundTolerance))
         && (absoluteSum < upperMaximumCancellation * value)) return finish(value);
   }
 
@@ -1680,8 +1717,10 @@ Bool DirichletProbability(const Interval & interval,
     Bool overBudget = false;
     Bool converged = false;
     const UnsignedInteger maximumDirectOrder = std::min(maximumOrder, maximumTensorOrder(n));
+    /* A value above one is an over-estimate by definition: the raw exponentials
+       of the ladder are not saturated, so the bound is still available here. */
     if (computeBoxProbabilityAdaptive(lower, upper, theta, beta, maximumDirectOrder, value, usedOrder, overBudget, converged)
-        && (value > 0.0) && std::isfinite(value))
+        && (value > 0.0) && std::isfinite(value) && (value <= 1.0 + boundTolerance))
     {
       /* The finest rung is the best estimate available even when the ladder
          stopped before reaching the requested agreement: on a narrow box the

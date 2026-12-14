@@ -64,10 +64,18 @@ bounds of its marginals:
 The upper bound is the monotonicity of the CDF with respect to each coordinate;
 the lower bound is the union bound applied to the complementary events. Both are
 exact inequalities, but neither is an error bound: the bracket can be wide, and
-its midpoint is not an approximation of the CDF. Every candidate of the
-algorithms below is clipped to :math:`[L(\inputReal), U(\inputReal)]` and to
-:math:`[0,1]`; a non-finite candidate is replaced by the midpoint of the
-bracket.
+its midpoint is not an approximation of the CDF. So the bracket is also used as
+an acceptance test: a candidate estimate of the algorithms below is accepted only
+when it lies inside :math:`[L(\inputReal), U(\inputReal)]`, up to the roundoff of
+the quadrature and inclusion-exclusion sums, and is rejected otherwise. An
+estimate outside the bracket is a failed estimate, not a value to clamp: a
+quadrature that saturates or fails to resolve the density returns a value above
+:math:`U(\inputReal)`, and clamping it would return the marginal
+:math:`F_i(x_i)`, indistinguishable from a computed value. When a route is
+rejected the next one is tried; only an accepted value is clamped to
+:math:`[L(\inputReal), U(\inputReal)]` and to :math:`[0,1]`, which then only
+removes roundoff. A non-finite candidate is a failure as well, and a bracket
+midpoint is returned, with a warning, only when every route fails.
 
 Reductions
 ~~~~~~~~~~
@@ -159,7 +167,10 @@ starts at 8 (6 from dimension six) and grows by steps of 4 while it is below
 16, by steps of 8 above, and by steps of 2 from dimension six, until two
 successive orders agree to ``Dirichlet-CDFBoxTolerance`` (default
 :math:`10^{-10}`) or ``Dirichlet-DefaultIntegrationSize`` (default 50) is
-reached. The box is attempted only up to
+reached. The comparison uses the raw estimates of the two orders: on the
+log-scale path the exponential of the prefactor is taken without saturation at
+one, so that two over-estimates lying above one cannot be reduced to the same
+value, declared equal, and certified as converged. The box is attempted only up to
 ``Dirichlet-CDFMaximumBoxDimension`` (default 7), with the order capped at 28,
 16, 12 and 10 in dimensions 4, 5, 6 and 7 and above, and the tensor node count
 capped at ``Dirichlet-CDFMaximumTensorNodes`` (default
@@ -200,18 +211,23 @@ and the cost stays at a few hundredths of a second in dimension four.
 
 The graded rule is attempted before the Gauss-Jacobi one whenever it applies,
 and its value is kept as the fallback candidate when the ladder does not
-certify it, rather than being replaced by the normal approximation or by the
+certify it, provided that value lies inside the Fréchet bracket, rather than
+being replaced by the normal approximation or by the
 recursion: on the cases below those two routes are off by
 :math:`10^{-3}` to :math:`10^{-2}`, while the graded value stays within
-:math:`4\times10^{-9}` of the reference. The Gauss-Jacobi route remains in use
+:math:`4\times10^{-9}` of the reference. A graded candidate outside the bracket
+is rejected like any other, and the normal and recursive routes then remain
+available. The Gauss-Jacobi route remains in use
 when a shape parameter is below one, when the layer is truncated by the box
 boundary or when the box extends outside the simplex, where the graded panels
 carry no advantage over the exact Jacobi weight.
 
 When the Gauss-Jacobi adaptive rule reaches the user order without certifying
-convergence, its last value is kept as a fallback candidate. If every other
+convergence, its last value is kept as a fallback candidate, again only when it
+lies inside the Fréchet bracket. If every other
 route is rejected as well, the dispatcher evaluates it once at four times that
-order and returns that value; when four times the order does not fit the tensor
+order and returns that value if the bracket accepts it; when four times the
+order does not fit the tensor
 node budget, the largest order that does fit is used instead, so that the
 available budget is not discarded by halving. On the large-shape cases measured
 before the graded rule was introduced this single escalation brought the
@@ -340,11 +356,17 @@ accepted candidate is returned:
 #. the normal approximation :eq:`dirichlet_normal` when eligible;
 #. active dimension at most 5: the recursive integration
    :eq:`dirichlet_recursive`;
-#. the last box candidate, when the box was attempted and did not certify
-   convergence: the finest layer-adapted value when that rule ran, otherwise
+#. the last box candidate, when the box was attempted, did not certify
+   convergence and its value lies inside the Fréchet bracket: the finest
+   layer-adapted value when that rule ran, otherwise
    the Gauss-Jacobi value escalated once to four times its order, or to the
    largest order that fits the tensor node budget;
 #. otherwise, the midpoint of the Fréchet bracket, with a warning.
+
+The normal approximation and the recursion are skipped when the layer-adapted
+rule produced an accepted candidate without certifying convergence, because that
+value is far more accurate than both; a layer-adapted candidate rejected by the
+bracket does not skip them.
 
 Outside the simplex, the order is: upper-corner inclusion-exclusion with its
 cancellation guard (dimension at most 10), normal approximation, recursive

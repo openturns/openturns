@@ -291,6 +291,20 @@ int main(int, char *[])
     assert_almost_equal(boxCDFLegendre(fractionalTheta, fractionalPoint, 60), fractionalReference, 1e-13, 0.0);
     assert_almost_equal(Dirichlet(fractionalTheta).computeCDF(fractionalPoint), fractionalReference, 1e-10, 0.0);
 
+    // The Frechet acceptance bounds are rigorous: a route whose value exceeds
+    // the smallest marginal CDF must be rejected, never clipped to it.  The
+    // layer-adapted rule saturates its estimate at one, so two consecutive
+    // orders used to look equal at 1.0, the adaptive test declared agreement,
+    // and the dispatcher returned the marginal P(X_1 <= 0.2) =
+    // 0.9968095525840766, wrong by the survival probability of X_2.  The
+    // references come from the beta conditional identity (condition on the
+    // second coordinate, whose marginal is a beta, and integrate the
+    // regularized incomplete beta of the first), evaluated by mpmath at 40, 50,
+    // 60 and 80 digits, which agree to the 42 digits printed here.
+    const Point frechetTheta{1.1, 1.2, 25.6};
+    assert_almost_equal(Dirichlet(frechetTheta).computeCDF(Point{0.2, 0.3}), 0.996686348196024462289297274282450877053413, 5e-15, 0.0);
+    assert_almost_equal(Dirichlet(frechetTheta).computeCDF(Point{0.3, 0.2}), 0.995850096008789717493443614024056502471083, 5e-15, 0.0);
+
     // Integer shape parameters inside the simplex: the density is a
     // polynomial, so the Gauss-Legendre product rule is exact and provides an
     // independent reference.  Two orders are compared to certify it.

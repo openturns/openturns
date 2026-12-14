@@ -90,7 +90,10 @@ corners :math:`\{X_i > x_i, i \in S\}`, each term being integrated by
 Gauss-Jacobi quadrature; when that sum is rejected as inaccurate, the CDF falls
 back to the normal orthant approximation or to the recursive conditional
 integration. The dispatcher accepts a candidate only when the corresponding
-convergence or cancellation check passes. The routes, their validity domains
+convergence or cancellation check passes and the value lies inside the Fréchet
+bracket of the marginals; an estimate outside that bracket is rejected and the
+next route is tried, instead of being clamped to the bracket. The routes, their
+validity domains
 and their measured accuracy are described in
 :any:`dirichlet_distribution_function`.
 

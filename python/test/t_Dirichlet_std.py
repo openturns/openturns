@@ -433,6 +433,59 @@ for _theta, _point, _reference, _tolerance in [
         ot.Dirichlet(_theta).computeCDF(_point), _reference, _tolerance, 0.0
     )
 
+# Frechet bounds must bound every route, not be enforced by clipping.  The
+# layer-adapted rule saturates its estimate at one, so two consecutive orders
+# both returned exactly 1.0, the adaptive test read that as agreement, and the
+# dispatcher clipped the over-estimate to the acceptance bound: in dimension
+# two the upper bound is a marginal CDF, so computeCDF([0.2, 0.3]) returned
+# P(X_1 <= 0.2) = 0.9968095525840766 instead of 0.9966863481960245, losing the
+# survival probability 1.232250954e-4 of the second coordinate.  The references
+# below are independent of every route: condition on the last coordinate, whose
+# marginal is a beta distribution, and integrate the regularized incomplete beta
+# of the first one; that one-dimensional integral is evaluated by mpmath, whose
+# values at 40, 50, 60 and 80 digits agree to the 42 digits printed below.  The
+# measured deviations are at most 1.3e-15, dominated by the rounding of the node
+# coordinates amplified by the large shape parameters, as in the block above.
+for _theta, _point, _reference in [
+    ([1.1, 1.2, 25.6], [0.2, 0.3], 0.996686348196024462289297274282450877053413),
+    ([1.1, 1.2, 25.6], [0.3, 0.2], 0.995850096008789717493443614024056502471083),
+    ([1.1, 1.2, 25.6], [0.2, 0.2], 0.992754369243439684993237373949754329790567),
+    ([1.1, 1.2, 25.6], [0.1, 0.1], 0.849332972694381161506688544237816352743839),
+    ([1.1, 1.2, 25.6], [0.3, 0.3], 0.999784497465471385234579955977832101879607),
+]:
+    ott.assert_almost_equal(
+        ot.Dirichlet(_theta).computeCDF(_point), _reference, 5e-15, 0.0
+    )
+
+# Published Dirichlet benchmarks, independent of this implementation: the
+# variance-reduction and sequential importance-sampling (SCIS) estimators of
+# Gouda's thesis.  Examples 2.4 and 2.5 are the five-dimensional reductions of
+# Example 2.2 (first five coordinates, the remaining shape mass 2.1); Tables 8
+# to 11 are ten-dimensional cases with shapes (1.1, ..., 1.5) twice and 4.1.
+# Between them they cover a box of shape 0.3 far outside the simplex, a point
+# exactly on its boundary (x = 0.1 sums to one), and two rare events inside it.
+# Each reference is the best published estimator and the tolerance is five
+# times its standard deviation, so these rows guard the route selection in
+# configurations the exact references above cannot reach; they cannot certify
+# more than the published precision.
+for _theta, _point, _reference, _tolerance in [
+    # Example 2.4, variance reduction: 0.134502 +- 0.000102.
+    ([1.5, 1.4, 1.3, 1.2, 1.1, 2.1], [0.3, 0.2, 0.2, 0.2, 0.2], 0.134502, 4e-3),
+    # Example 2.5, SCIS: 0.034971 +- 0.000031.
+    ([1.5, 1.4, 1.3, 1.2, 1.1, 2.1], [0.1, 0.2, 0.2, 0.2, 0.2], 0.034971, 5e-3),
+    # Table 8, SCISB: 0.93067 +- 0.000118.
+    ([1.1, 1.2, 1.3, 1.4, 1.5] * 2 + [4.1], [0.3] * 10, 0.93067, 1e-3),
+    # Table 9 (shapes 1.1, 1.2, 1.2, 1.4, 1.5 twice), SCISB: 0.53610 +- 0.000466.
+    ([1.1, 1.2, 1.2, 1.4, 1.5] * 2 + [4.1], [0.2] * 10, 0.53610, 5e-3),
+    # Table 10, SCIS: 0.00712 +- 0.0000135.
+    ([1.1, 1.2, 1.3, 1.4, 1.5] * 2 + [4.1], [0.1] * 10, 0.00712, 1e-2),
+    # Table 11, SCIS: 0.000371 +- 0.00000056.
+    ([1.1, 1.2, 1.3, 1.4, 1.5] * 2 + [4.1], [0.075] * 10, 0.000371, 1e-2),
+]:
+    ott.assert_almost_equal(
+        ot.Dirichlet(_theta).computeCDF(_point), _reference, _tolerance, 0.0
+    )
+
 # Independent oracles for the CDF of the box [0, x_1] x ... x [0, x_n].
 #
 # With integer shape parameters the density restricted to the part of the box
