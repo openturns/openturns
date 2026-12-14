@@ -81,6 +81,7 @@ def discont_model(x):
     else:
         return [sin(x[0]) + 1]
 
+
 g = ot.PythonFunction(1, 1, discont_model)
 
 
@@ -90,7 +91,7 @@ g = ot.PythonFunction(1, 1, discont_model)
 # the data from a mixture distribution whose components are two
 # :class:`~openturns.Triangular` distributions centered on :math:`-\pi/2` and
 # :math:`\pi/2`, with equal weights.
-distObs = ot.Mixture([ot.Triangular(-pi, -pi/2, 0), ot.Triangular(0, pi/2, pi)])
+distObs = ot.Mixture([ot.Triangular(-pi, -pi / 2, 0), ot.Triangular(0, pi / 2, pi)])
 n = 100
 sampleX = distObs.getSample(n)
 sampleY = g(sampleX)
@@ -102,7 +103,7 @@ sampleY = g(sampleX)
 # the points. In practice, this mixture is estimated from the data. Here, we
 # propose to use a mixture of two :class:`~openturns.Normal` distributions
 # centered on :math:`-\pi/2` and :math:`\pi/2`, with standard deviation 0.6.
-mixtDist = ot.Mixture([ot.Normal(-pi/2, 0.6), ot.Normal(pi/2, 0.6)])
+mixtDist = ot.Mixture([ot.Normal(-pi / 2, 0.6), ot.Normal(pi / 2, 0.6)])
 mixtClassifier = ot.MixtureClassifier(mixtDist)
 
 # %%
@@ -118,10 +119,10 @@ classes = mixtClassifier.classify(sampleX)
 # %%
 # Then we separate the observations according to their class and compute the
 # associated output values.
-sampleXclasse0 = ot.Sample([sampleX[k] for k in range(n) if  classes[k] == 0])
-sampleYclasse0 = ot.Sample([sampleY[k] for k in range(n) if  classes[k] == 0])
-sampleXclasse1 = ot.Sample([sampleX[k] for k in range(n) if  classes[k] == 1])
-sampleYclasse1 = ot.Sample([sampleY[k] for k in range(n) if  classes[k] == 1])
+sampleXclasse0 = ot.Sample([sampleX[k] for k in range(n) if classes[k] == 0])
+sampleYclasse0 = ot.Sample([sampleY[k] for k in range(n) if classes[k] == 0])
+sampleXclasse1 = ot.Sample([sampleX[k] for k in range(n) if classes[k] == 1])
+sampleYclasse1 = ot.Sample([sampleY[k] for k in range(n) if classes[k] == 1])
 
 # %%
 # We now build two experts, one for each cluster, using a quadratic least
@@ -146,9 +147,9 @@ expertMixtureMetaModel = ot.ExpertMixture([expertClasse0, expertClasse1], mixtCl
 # polynomials provides an accurate approximation.
 graph = g.draw(-pi, pi, 1001)
 graph.add(ot.Function(expertMixtureMetaModel).draw(-pi, pi, 1001))
-cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(),[0.0]))
+cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(), [0.0]))
 cloudClasse0.setColor('red')
-cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(),[0.0]))
+cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(), [0.0]))
 cloudClasse1.setColor('blue')
 graph.add(cloudClasse0)
 graph.add(cloudClasse1)
@@ -190,7 +191,7 @@ expertMixtureMetaModel = algo.getResult().getMetaModel()
 # :math:`[-\pi, \pi]` is inadequate.
 graph = g.draw(-pi, pi, 1001)
 graph.add(ot.Function(expertMixtureMetaModel).draw(-pi, pi, 1001))
-cloud = ot.Cloud(sampleX, ot.Sample(n,[0.0]))
+cloud = ot.Cloud(sampleX, ot.Sample(n, [0.0]))
 cloud.setColor('red')
 graph.add(cloud)
 graph.setLegends([r'$g$', r'$\hat{g}$ (deg 2)', 'data class 0'])
@@ -233,7 +234,7 @@ view = otv.View(graph)
 # :math:`(x_i, \model(x_i))_{1 \leq i \leq \sampleSize}` would lead to
 # identifying two bivariate components. Instead, we directly prescribe a mixture of two
 # :class:`~openturns.Normal` distributions.
-mixtDist = ot.Mixture([ot.Normal([-0.6, -1.5], [ 0.5, 0.3]), ot.Normal([0.6, 1.5], [ 0.5, 0.3])])
+mixtDist = ot.Mixture([ot.Normal([-0.6, -1.5], [0.5, 0.3]), ot.Normal([0.6, 1.5], [0.5, 0.3])])
 mixtClassifier = ot.MixtureClassifier(mixtDist)
 
 # %%
@@ -247,10 +248,10 @@ classes = mixtClassifier.classify(sampleXY)
 # %%
 # Then we separate the observations according to their class and compute the
 # associated output values.
-sampleXclasse0 = ot.Sample([sampleX[k] for k in range(n) if  classes[k] == 0])
-sampleYclasse0 = ot.Sample([sampleY[k] for k in range(n) if  classes[k] == 0])
-sampleXclasse1 = ot.Sample([sampleX[k] for k in range(n) if  classes[k] == 1])
-sampleYclasse1 = ot.Sample([sampleY[k] for k in range(n) if  classes[k] == 1])
+sampleXclasse0 = ot.Sample([sampleX[k] for k in range(n) if classes[k] == 0])
+sampleYclasse0 = ot.Sample([sampleY[k] for k in range(n) if classes[k] == 0])
+sampleXclasse1 = ot.Sample([sampleX[k] for k in range(n) if classes[k] == 1])
+sampleYclasse1 = ot.Sample([sampleY[k] for k in range(n) if classes[k] == 1])
 
 
 # %%
@@ -275,9 +276,9 @@ expertMixtureMetaModel = ot.ExpertMixture([expertClasse0, expertClasse1], mixtCl
 # experts.
 graph = g.draw(-pi, pi, 1001)
 graph.add(ot.Function(expertMixtureMetaModel).draw(-pi, pi, 1001))
-cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(),[0.0]))
+cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(), [0.0]))
 cloudClasse0.setColor('red')
-cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(),[0.0]))
+cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(), [0.0]))
 cloudClasse1.setColor('blue')
 graph.add(cloudClasse0)
 graph.add(cloudClasse1)
@@ -335,7 +336,7 @@ expertMixtureMetaModel = algo.getResult().getMetaModel()
 # The resulting metamodel is plotted below. Its quality is again very low.
 graph = g.draw(-pi, pi, 1001)
 graph.add(ot.Function(expertMixtureMetaModel).draw(-pi, pi, 1001))
-cloud = ot.Cloud(sampleX, ot.Sample(n,[0.0]))
+cloud = ot.Cloud(sampleX, ot.Sample(n, [0.0]))
 cloud.setColor('red')
 graph.add(cloud)
 graph.setLegends([r'$g$', r'$\hat{g}$ (deg 2)', 'data class 0'])
@@ -376,7 +377,7 @@ view = otv.View(graph)
 # :math:`(x_i, \model(x_i))_{1 \leq i \leq \sampleSize}` would lead to
 # identifying two bivariate components. Instead, we directly prescribe a mixture of two
 # :class:`~openturns.Normal` distributions.
-mixtDist = ot.Mixture([ot.Normal([-0.6, -1.5], [ 0.5, 0.3]), ot.Normal([0.6, 1.5], [ 0.5, 0.3])])
+mixtDist = ot.Mixture([ot.Normal([-0.6, -1.5], [0.5, 0.3]), ot.Normal([0.6, 1.5], [0.5, 0.3])])
 mixtClassifier = ot.MixtureClassifier(mixtDist)
 
 # %%
@@ -389,10 +390,10 @@ classes = mixtClassifier.classify(sampleXY)
 # %%
 # Then we separate the observations according to their class and compute the
 # associated output values.
-sampleXclasse0 = ot.Sample([sampleX[k] for k in range(n) if  classes[k] == 0])
-sampleYclasse0 = ot.Sample([sampleY[k] for k in range(n) if  classes[k] == 0])
-sampleXclasse1 = ot.Sample([sampleX[k] for k in range(n) if  classes[k] == 1])
-sampleYclasse1 = ot.Sample([sampleY[k] for k in range(n) if  classes[k] == 1])
+sampleXclasse0 = ot.Sample([sampleX[k] for k in range(n) if classes[k] == 0])
+sampleYclasse0 = ot.Sample([sampleY[k] for k in range(n) if classes[k] == 0])
+sampleXclasse1 = ot.Sample([sampleX[k] for k in range(n) if classes[k] == 1])
+sampleYclasse1 = ot.Sample([sampleY[k] for k in range(n) if classes[k] == 1])
 
 # %%
 # We build two local experts, one for each cluster, using a quadratic least
@@ -417,9 +418,9 @@ expertMixtureMetaModel = ot.ExpertMixture([expertClasse0, expertClasse1], mixtCl
 # use of two local experts estimated independently.
 graph = g.draw(-pi, pi, 1001)
 graph.add(ot.Function(expertMixtureMetaModel).draw(-pi, pi, 10001))
-cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(),[0.0]))
+cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(), [0.0]))
 cloudClasse0.setColor('red')
-cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(),[0.0]))
+cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(), [0.0]))
 cloudClasse1.setColor('blue')
 graph.add(cloudClasse0)
 graph.add(cloudClasse1)
@@ -435,14 +436,14 @@ view = otv.View(graph)
 # We generate the data from a mixture distribution whose components are two
 # :class:`~openturns.Triangular` distributions centered on :math:`-\pi/2` and
 # :math:`\pi/2`, with equal weights.
-distObs = ot.Mixture([ot.Triangular(-pi, -pi/2, 0), ot.Triangular(0, pi/2, pi)])
+distObs = ot.Mixture([ot.Triangular(-pi, -pi / 2, 0), ot.Triangular(0, pi / 2, pi)])
 n = 100
 sampleX = distObs.getSample(n)
 sampleY = g(sampleX)
 
 # %%
 # We define a distribution used to classify the data.
-mixtDist = ot.Mixture([ot.Normal(-pi/2, 0.6), ot.Normal(pi/2, 0.6)])
+mixtDist = ot.Mixture([ot.Normal(-pi / 2, 0.6), ot.Normal(pi / 2, 0.6)])
 mixtClassifier = ot.MixtureClassifier(mixtDist)
 
 # %%
@@ -452,10 +453,10 @@ mixtClassifier = ot.MixtureClassifier(mixtDist)
 # classifier.
 classes = mixtClassifier.classify(sampleX)
 
-sampleXclasse0 = ot.Sample([sampleX[k] for k in range(n) if  classes[k] == 0])
-sampleYclasse0 = ot.Sample([sampleY[k] for k in range(n) if  classes[k] == 0])
-sampleXclasse1 = ot.Sample([sampleX[k] for k in range(n) if  classes[k] == 1])
-sampleYclasse1 = ot.Sample([sampleY[k] for k in range(n) if  classes[k] == 1])
+sampleXclasse0 = ot.Sample([sampleX[k] for k in range(n) if classes[k] == 0])
+sampleYclasse0 = ot.Sample([sampleY[k] for k in range(n) if classes[k] == 0])
+sampleXclasse1 = ot.Sample([sampleX[k] for k in range(n) if classes[k] == 1])
+sampleYclasse1 = ot.Sample([sampleY[k] for k in range(n) if classes[k] == 1])
 
 algoClasse0 = ot.QuadraticLeastSquares(sampleXclasse0, sampleYclasse0)
 algoClasse0.run()
@@ -475,9 +476,9 @@ expertMixtureMetaModel = ot.ExpertMixture([expertClasse0, expertClasse1], mixtCl
 # from two low-degree polynomial experts.
 graph = g.draw(-pi, pi, 1001)
 graph.add(ot.Function(expertMixtureMetaModel).draw(-pi, pi, 1001))
-cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(),[0.0]))
+cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(), [0.0]))
 cloudClasse0.setColor('red')
-cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(),[0.0]))
+cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(), [0.0]))
 cloudClasse1.setColor('blue')
 graph.add(cloudClasse0)
 graph.add(cloudClasse1)
