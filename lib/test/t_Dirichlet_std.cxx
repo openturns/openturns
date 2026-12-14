@@ -24,6 +24,58 @@
 using namespace OT;
 using namespace OT::Test;
 
+// Independent oracle for the CDF of the box [0, x_1] x ... x [0, x_n].
+// With integer shape parameters the density restricted to the part of the box
+// that lies inside the simplex is a polynomial, so a Gauss-Legendre product
+// rule whose order exceeds its degree integrates it exactly.  Comparing two
+// orders certifies the reference without any tolerance.
+static Scalar boxCDFLegendre(const Point & theta,
+                             const Point & point,
+                             const UnsignedInteger order)
+{
+  const UnsignedInteger dimension = point.getSize();
+  Point weights;
+  const Point nodes(LegendreFactory().getNodesAndWeights(order, weights));
+  Scalar sumTheta = 0.0;
+  Scalar logNormalization = 0.0;
+  for (const Scalar shape : theta)
+  {
+    sumTheta += shape;
+    logNormalization -= SpecFunc::LogGamma(shape);
+  }
+  logNormalization += SpecFunc::LogGamma(sumTheta);
+  Scalar total = 0.0;
+  Indices index(dimension, 0);
+  while (true)
+  {
+    // Nodes live on [-1, 1] and the weights returned by LegendreFactory sum to
+    // one, so the map u = point * (node + 1) / 2 carries a Jacobian point.
+    Scalar weight = 1.0;
+    Scalar bound = 0.0;
+    Point coordinates(dimension);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      coordinates[i] = point[i] * 0.5 * (nodes[index[i]] + 1.0);
+      weight *= weights[index[i]] * point[i];
+      bound += coordinates[i];
+    }
+    Scalar density = weight * std::pow(1.0 - bound, theta[dimension] - 1.0);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+      density *= std::pow(coordinates[i], theta[i] - 1.0);
+    total += density;
+    UnsignedInteger position = 0;
+    while (position < dimension)
+    {
+      ++index[position];
+      if (index[position] < order) break;
+      index[position] = 0;
+      ++position;
+    }
+    if (position == dimension) break;
+  }
+  return total * std::exp(logNormalization);
+}
+
 int main(int, char *[])
 {
   TESTPREAMBLE;
@@ -202,6 +254,34 @@ int main(int, char *[])
     // measured few 1e-3 relative accuracy.
     Point hugeTheta(3, 1.0e5);
     assert_almost_equal(Dirichlet(hugeTheta).computeCDF(largePoint), 0.1668383441741987, 2e-3, 0.0);
+
+    // Integer shape parameters inside the simplex: the density is a
+    // polynomial, so the Gauss-Legendre product rule is exact and provides an
+    // independent reference.  Two orders are compared to certify it.
+    Point integerTheta(3);
+    integerTheta[0] = 2.0;
+    integerTheta[1] = 3.0;
+    integerTheta[2] = 2.0;
+    Point integerPoint(2);
+    integerPoint[0] = 0.2;
+    integerPoint[1] = 0.3;
+    const Scalar exactBivariate = boxCDFLegendre(integerTheta, integerPoint, 12);
+    assert_almost_equal(boxCDFLegendre(integerTheta, integerPoint, 5), exactBivariate, 1e-14, 0.0);
+    // The exact rational value 2079 / 50000 confirms the oracle itself.
+    assert_almost_equal(exactBivariate, 2079.0 / 50000.0, 1e-14, 0.0);
+    assert_almost_equal(Dirichlet(integerTheta).computeCDF(integerPoint), exactBivariate, 1e-12, 0.0);
+    Point integerTheta3(4);
+    integerTheta3[0] = 2.0;
+    integerTheta3[1] = 3.0;
+    integerTheta3[2] = 2.0;
+    integerTheta3[3] = 4.0;
+    Point integerPoint3(3);
+    integerPoint3[0] = 0.2;
+    integerPoint3[1] = 0.25;
+    integerPoint3[2] = 0.15;
+    const Scalar exactTrivariate = boxCDFLegendre(integerTheta3, integerPoint3, 10);
+    assert_almost_equal(boxCDFLegendre(integerTheta3, integerPoint3, 5), exactTrivariate, 1e-14, 0.0);
+    assert_almost_equal(Dirichlet(integerTheta3).computeCDF(integerPoint3), exactTrivariate, 1e-12, 0.0);
   }
   catch (TestFailed & ex)
   {

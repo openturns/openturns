@@ -451,6 +451,116 @@ ott.assert_almost_equal(
     1e-3,
     0.0,
 )
+# Independent oracles for the CDF of the box [0, x_1] x ... x [0, x_n].
+#
+# With integer shape parameters the density restricted to the part of the box
+# that lies inside the simplex is a polynomial, so a Gauss-Legendre product
+# rule whose order exceeds its degree integrates it exactly.  Comparing two
+# orders therefore certifies the reference without any tolerance, and the rule
+# shares no code with the CDF routes, which makes it a genuine oracle.
+
+
+def _box_cdf_legendre(thetas, point, order):
+    # The nodes live on [-1, 1]; the weights returned by LegendreFactory sum to
+    # one, so the map u = point * (node + 1) / 2 carries a Jacobian point.
+    nodes, weights = ot.LegendreFactory().getNodesAndWeights(order)
+    nodes = [0.5 * (node + 1.0) for node in nodes]
+    dimension = len(point)
+    logNormalization = m.lgamma(sum(thetas)) - sum(m.lgamma(shape) for shape in thetas)
+    total = 0.0
+
+    def accumulate(level, weight, coordinates):
+        nonlocal total
+        if level == dimension:
+            density = weight
+            for i in range(dimension):
+                density *= coordinates[i] ** (thetas[i] - 1.0) * point[i]
+            density *= (1.0 - sum(coordinates)) ** (thetas[dimension] - 1.0)
+            total += density
+            return
+        for node, nodeWeight in zip(nodes, weights):
+            accumulate(
+                level + 1, weight * nodeWeight, coordinates + [point[level] * node]
+            )
+
+    accumulate(0, 1.0, [])
+    return total * m.exp(logNormalization)
+
+
+for _theta, _point in [
+    ([2.0, 3.0, 2.0], [0.2, 0.3]),
+    ([2.0, 3.0, 2.0], [0.1, 0.2]),
+    ([2.0, 1.0, 3.0], [0.25, 0.4]),
+    ([1.0, 1.0, 1.0], [0.2, 0.3]),
+    ([2.0, 3.0, 2.0, 4.0], [0.2, 0.25, 0.15]),
+    ([2.0, 2.0, 2.0, 2.0], [0.2, 0.2, 0.2]),
+    ([5.0, 2.0, 3.0, 2.0], [0.2, 0.3, 0.1]),
+]:
+    _coarse = _box_cdf_legendre(_theta, _point, 8)
+    _fine = _box_cdf_legendre(_theta, _point, 14)
+    # The two orders agree: both are exact on the polynomial density.
+    ott.assert_almost_equal(_coarse, _fine, 1e-14, 0.0)
+    ott.assert_almost_equal(ot.Dirichlet(_theta).computeCDF(_point), _fine, 1e-12, 0.0)
+
+# The exact rational value of the first case, an independent confirmation that
+# the oracle itself is right and not only self-consistent.
+ott.assert_almost_equal(
+    _box_cdf_legendre([2.0, 3.0, 2.0], [0.2, 0.3], 14), 2079.0 / 50000.0, 1e-14, 0.0
+)
+
+# In dimension two the intersection with the simplex can be built exactly:
+# Mesh::intersect clips the box into triangles and SimplicialCubature
+# integrates the polynomial density on each of them.  This covers the boxes
+# that cross the simplex, where the tensor oracle above does not apply.
+
+
+def _box_cdf_simplicial(thetas, point):
+    simplex = ot.Mesh(
+        [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], ot.IndicesCollection([[0, 1, 2]])
+    )
+    box = ot.Interval([0.0, 0.0], list(point))
+    intersection = ot.IntervalMesher([1, 1]).build(box).intersect(simplex)
+    algorithm = ot.SimplicialCubature()
+    algorithm.setRule(3)
+    algorithm.setMaximumRelativeError(1e-13)
+    algorithm.setMaximumAbsoluteError(1e-15)
+    algorithm.setMaximumCallsNumber(10000000)
+    return algorithm.integrate(ot.Dirichlet(thetas).getPDF(), intersection)[0]
+
+
+for _theta, _point in [
+    ([2.0, 3.0, 2.0], [0.2, 0.3]),
+    ([2.0, 3.0, 2.0], [0.6, 0.6]),
+    ([2.0, 3.0, 2.0], [0.5, 0.7]),
+    ([2.0, 2.0, 2.0], [0.5, 0.5]),
+    ([3.0, 2.0, 4.0], [0.8, 0.9]),
+]:
+    ott.assert_almost_equal(
+        ot.Dirichlet(_theta).computeCDF(_point),
+        _box_cdf_simplicial(_theta, _point),
+        1e-10,
+        0.0,
+    )
+
+# Clenshaw-Curtis is a third rule family, with nested nodes and positive
+# weights.  It confirms the large-shape references above with a rule that
+# shares nothing with the CDF implementation, and it is nested, so the
+# convergence of the ladder is free.
+for _theta, _point in [
+    ([1.0e3, 1.0e3, 1.0e3], [1.0 / 3.0, 1.0 / 3.0]),
+    ([1.0e4, 1.0e4, 1.0e4], [1.0 / 3.0, 1.0 / 3.0]),
+    ([2.0e4, 2.0e4, 2.0e4], [1.0 / 3.0, 1.0 / 3.0]),
+    ([1.0e3] * 4, [0.25] * 3),
+    ([1.0e4] * 4, [0.25] * 3),
+]:
+    _algorithm = ot.FejerAlgorithm(
+        [129] * len(_point), ot.FejerAlgorithm.CLENSHAWCURTIS
+    )
+    _reference = _algorithm.integrate(
+        ot.Dirichlet(_theta).getPDF(), ot.Interval([0.0] * len(_point), _point)
+    )[0]
+    ott.assert_almost_equal(ot.Dirichlet(_theta).computeCDF(_point), _reference, 1e-9, 0.0)
+
 # Rectangular probability: Dirichlet has no computeProbability override, so
 # the generic nested quadrature is used.  The references are the exact values
 # of the two-dimensional cases (conditional beta integrals) and the
