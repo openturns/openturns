@@ -981,6 +981,33 @@ Scalar DistFunc::dNonCentralChiSquare(const Scalar nu,
   Scalar pForward = std::exp(-halfLambda - 0.5 * x + (halfNu + k - 1.0) * std::log(x) - SpecFunc::LogGamma(k + 1.0) - SpecFunc::LogGamma(halfNu + k) - (2.0 * k + halfNu) * M_LN2 + k * std::log(lambda));
   Scalar pBackward = pForward;
   Scalar value = pForward;
+  // For tiny x the recurrence above is unstable: pForward underflows to 0
+  // while the backward factor 2*(halfNu+k-1)*k/(halfLambda*x) overflows
+  // to inf, giving 0 * inf = nan. Sum forward from k = 0 in that case.
+  const Scalar backwardFactor = 2.0 * (halfNu + k - 1.0) * k / (halfLambda * x);
+  if (!(pForward > 0.0) || !std::isfinite(backwardFactor))
+  {
+    const Scalar logX = std::log(x);
+    const Scalar logHalfLambda = std::log(halfLambda);
+    Scalar sum = 0.0;
+    UnsignedInteger kForward = 0;
+    while (kForward <= maximumIteration)
+    {
+      const Scalar kk = kForward;
+      // Poisson weight * central chi-square density, term by term
+      const Scalar logTerm = -halfLambda + kk * logHalfLambda - SpecFunc::LogGamma(kk + 1.0) + (halfNu + kk - 1.0) * logX - 0.5 * x - SpecFunc::LogGamma(halfNu + kk) - (halfNu + kk) * M_LN2;
+      const Scalar term = std::exp(logTerm);
+      sum += term;
+      // Past the Poisson mode the terms decrease (x is tiny here), stop
+      // when the term is negligible. With sum == 0 only an exactly zero
+      // term stops the loop.
+      if ((kk > halfLambda) && !(term > precision * sum)) break;
+      ++kForward;
+    }
+    if (kForward > maximumIteration) LOGWARN(OSS() << "Warning: in DistFunc::dNonCentralChiSquare(nu, lambda, x), no convergence after " << kForward << " iterations for nu=" << nu << ", lambda=" << lambda << " and x=" << x);
+    // Clip to [0,+inf[ in order to get rid of small rounding error
+    return (sum <= 0.0 ? 0.0 : sum);
+  }
   Scalar error = SpecFunc::Infinity;
   UnsignedInteger kForward = k;
   UnsignedInteger kBackward = k;
