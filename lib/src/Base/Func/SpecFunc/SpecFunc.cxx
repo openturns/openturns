@@ -828,8 +828,23 @@ Scalar SpecFunc::Gamma(const Scalar a)
 // igamma1pm1(a) = 1 / Gamma(1 + a) - 1
 Scalar SpecFunc::IGamma1pm1(const Scalar a)
 {
-  if (a < -0.5) return a + IGamma1pm1(a + 1.0);
-  if (a > 0.5) return (IGamma1pm1(a - 1.0) - a) / (1.0 + a);
+  // For large positive a, 1/Gamma(1+a) underflows to 0, and the
+  // result rounds to -1. The deep recursion below would also
+  // overflow the stack (up to a calls), so exit early.
+  if (a > 20.0) return -1.0;
+  // For large negative a, avoid the deep recursion the same way;
+  // tgamma handles the poles at negative integers (returns nan).
+  if (a < -20.0)
+  {
+    // At negative integers 1/Gamma(1+a) is 0 by continuity (pole of Gamma)
+    if (a == std::floor(a)) return -1.0;
+    return 1.0 / tgamma(1.0 + a) - 1.0;
+  }
+  // Shift identities of g(a) = 1/Gamma(1+a) - 1:
+  // g(a) = (1+a) * (g(a+1) + 1) - 1 = a + (1+a) * g(a+1)
+  if (a < -0.5) return a + (1.0 + a) * IGamma1pm1(a + 1.0);
+  // g(a-1) = a * g(a) + a - 1, i.e. g(a) = (g(a-1) + 1 - a) / a
+  if (a > 0.5) return (IGamma1pm1(a - 1.0) + 1.0 - a) / a;
   return a * (0.55840397973848040460 +    (-0.28693519326375203685 +
               (-0.28661639813928077048 +     (0.56469202267873782108e-2 +
                   (0.12419086997568707715e-1 + (-0.28455238049924868708e-2 +
