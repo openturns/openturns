@@ -68,6 +68,10 @@ double debyen(const double x, const int n)
     {
       /* do not use x(k+1)=xk+x to avoid loss of precision */
       const double xk = x * k ;
+      const double exk = exp(-xk) ;
+      /* for huge x the correction underflows to 0 while pow(x, n + 1)
+       * overflows: 0 * inf = nan, skip it, the sum is n!*zeta(n+1) */
+      if (exk == 0.) continue ;
       double ksum = 1. / xk ;
       double tmp = n * ksum / xk ;  /* n/(xk)^2 */
 
@@ -76,7 +80,7 @@ double debyen(const double x, const int n)
         ksum += tmp ;
         tmp *= (n - s) / xk ;
       }
-      sum -= exp(-xk) * ksum * pow(x, n + 1.) ;
+      sum -= exk * ksum * pow(x, n + 1.) ;
     }
     return sum ;
   }
