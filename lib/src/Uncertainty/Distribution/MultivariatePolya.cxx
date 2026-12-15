@@ -187,10 +187,11 @@ void MultivariatePolya::updateSpectral()
   U_ = q_ / c_;
   t_ = U_ / (U_ + n_);
   // Best overall performance for Poisson's formula, see reference
-  if ((eta_ > 0.0) && (n_ > 0))
+  if (n_ > 0)
   {
-    r_ = std::pow(eta_, 1.0 / (2.0 * n_));
-    normalizationCDF_ = std::exp(-(1.0 * n_) * std::log(r_) - std::log(2.0 * n_) - (SpecFunc::LogGamma(U_ + n_) - SpecFunc::LogGamma(U_) - SpecFunc::LogGamma(1.0 * n_ + 1.0) + U_ * std::log(t_) + n_ * std::log(1.0 - t_)));
+    r_ = PoissonFormula::dampingRadius(eta_, n_);
+    const Scalar logDiametralMass = SpecFunc::LogGamma(U_ + n_) - SpecFunc::LogGamma(U_) - SpecFunc::LogGamma(1.0 * n_ + 1.0) + U_ * std::log(t_) + n_ * std::log(1.0 - t_);
+    normalizationCDF_ = PoissonFormula::cdfNormalization(r_, n_, logDiametralMass);
   }
 }
 
@@ -576,14 +577,9 @@ Scalar MultivariatePolya::computeProbability(const Interval & interval) const
   if (sigmaB == n_) return computePDF(bP);
   // Here we know that 0 <= a[j] < b[j] <= n
   const UnsignedInteger nA = n_ - sigmaA;
-  Scalar r = 1.0;
-  Scalar logCoefNorm = 0.0;
   // Here r is not necessarily equal to r_ as nA can allow for a reduction
-  if (eta_ > 0.0)
-  {
-    r = std::pow(eta_, 1.0 / (2.0 * nA));
-    logCoefNorm = nA * std::log(r);
-  }
+  const Scalar r = PoissonFormula::dampingRadius(eta_, nA);
+  const Scalar logCoefNorm = (1.0 * nA) * std::log(r);
   // Diametral term
   const Scalar logBinomPDF = SpecFunc::LogGamma(U_ + n_) - SpecFunc::LogGamma(U_) - SpecFunc::LogGamma(1.0 * n_ + 1.0) + U_ * std::log(t_) + n_ * std::log(1.0 - t_);
   return PoissonFormula::computeProbability([&](const Complex & z)

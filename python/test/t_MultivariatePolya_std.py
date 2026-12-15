@@ -291,6 +291,21 @@ ott.assert_almost_equal(
     p0def.computePDF([1, 2]), m0def.computePDF([1, 2]), 1e-12, 1e-12
 )
 
+# Regression: eta = 0 turns the error control off, it must not turn the CDF
+# off. The spectral normalization used to stay at zero when the damping was
+# disabled, so the CDF was identically zero.
+ot.ResourceMap.SetAsScalar("MultivariatePolya-eta", 0.0)
+dist_eta0 = otexp.MultivariatePolya(6, [4, 5, 6], 1.0)
+ot.ResourceMap.SetAsScalar("MultivariatePolya-eta", 1.0e-9)
+dist_eta = otexp.MultivariatePolya(6, [4, 5, 6], 1.0)
+mass = [(a, pdf_formula(6, [4, 5, 6], 1.0, a)) for a in iter_atoms(6, 3)]
+for x, _ in mass:
+    rec = sum(m for y, m in mass if all(y[i] <= x[i] for i in range(3)))
+    ott.assert_almost_equal(dist_eta0.computeCDF(x), rec, 1e-9, 1e-9)
+    ott.assert_almost_equal(
+        dist_eta0.computeCDF(x), dist_eta.computeCDF(x), 1e-12, 1e-12
+    )
+
 # DistributionValidation
 ot.Log.Show(ot.Log.TRACE)
 validation = ott.DistributionValidation(distribution)

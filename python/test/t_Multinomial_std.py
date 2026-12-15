@@ -351,4 +351,38 @@ ott.assert_almost_equal(
 dist_reg2 = ot.Multinomial(40, [0.3, 0.3, 0.4])
 ott.assert_almost_equal(dist_reg2.computeCDF([11.0, 30.0, 30.0]), 0.4406, 1e-4, 1e-4)
 
+# Regression: eta = 0 turns the error control off, it must not turn the CDF
+# off. The spectral normalization used to be built from eta and stayed at
+# zero when the damping was disabled, so the CDF was identically zero.
+ot.ResourceMap.SetAsScalar("Multinomial-eta", 0.0)
+dist_eta0 = ot.Multinomial(100, [0.2, 0.3, 0.5])
+ot.ResourceMap.SetAsScalar("Multinomial-eta", 1.0e-9)
+dist_eta = ot.Multinomial(100, [0.2, 0.3, 0.5])
+for x, _ in [(a, pdf_formula(100, [0.2, 0.3, 0.5], a)) for a in iter_atoms(100, 3, False)][:40]:
+    ott.assert_almost_equal(dist_eta0.computeCDF(x), dist_eta.computeCDF(x), 1e-11, 1e-11)
+ott.assert_almost_equal(
+    dist_eta0.computeCDF([20.0, 31.0, 100.0]), 0.3040963588265413, 1e-12, 1e-12
+)
+
+# Regression: when the probabilities sum to one every atom satisfies
+# sum(x) = n, so a point whose coordinates sum to less than n contains no atom
+# and the CDF is exactly zero, not a rounding residue of the inversion.
+assert ot.Multinomial(2000, [0.2, 0.3, 0.5]).computeCDF([400.0, 600.0, 990.0]) == 0.0
+# The defective case keeps the spectral route: the remaining mass sits on the
+# rest category, and such a point then has a positive probability.
+assert ot.Multinomial(10, [0.2, 0.3]).computeCDF([2.0, 3.0]) > 0.0
+
+# Regression: a coordinate at or above the support carries no mass beyond it
+# and must be clamped before the conversion to an integer, not truncated.
+infinity = ot.SpecFunc.Infinity
+dist_inf = ot.Multinomial(10, [0.2, 0.3, 0.5])
+assert dist_inf.computeCDF([10.0, infinity, infinity]) == 1.0
+ott.assert_almost_equal(
+    dist_inf.computeCDF([10.0, 0.0, infinity]), 0.7**10, 1e-14, 1e-14
+)
+ott.assert_almost_equal(
+    dist_inf.computeCDF([9.0, 1.0, infinity]),
+    dist_inf.computeCDF([9.0, 1.0, 1.0e6]),
+)
+
 print("OK")
