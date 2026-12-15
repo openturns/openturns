@@ -350,6 +350,27 @@ Complex localPhi(const Complex & z, const Kernel & kernel, const UnsignedInteger
   return value;
 } // localPhi
 
+/* Radius of the circle on which the generating function is evaluated by the
+   root of unity filter. The damping r = eta^(1 / (2 n)) keeps the evaluation
+   away from the unit circle, where the terms of the inversion decay only as
+   the coefficients themselves; a non positive eta turns the damping off, i.e.
+   keeps the unit circle, which is what the eta accessors of the three
+   distributions document as turning the error control off. */
+inline Scalar dampingRadius(const Scalar eta, const UnsignedInteger n)
+{
+  if (eta > 0.0) return std::pow(eta, 1.0 / (2.0 * n));
+  return 1.0;
+} // dampingRadius
+
+/* Normalization of the telescoped extraction of P(W = n) from the generating
+   function: the filter divides by 2 n and by r^n, the value of the generating
+   function at the damping radius, and the coefficient it returns is that of the
+   probability generating function, hence the division by the diametral mass. */
+inline Scalar cdfNormalization(const Scalar radius, const UnsignedInteger n, const Scalar logDiametralMass)
+{
+  return std::exp(-(1.0 * n) * std::log(radius) - std::log(2.0 * n) - logDiametralMass);
+} // cdfNormalization
+
 /* Telescoped root of unity filter extracting P(W = n) from the generating
    function, used by the CDF computation. The sum is alternating and stops as
    soon as the partial sums become stable to a relative precision. */

@@ -326,12 +326,24 @@ Scalar Multinomial::computeCDF(const Point & point) const
     if (point[i] < n_ - supportEpsilon_) indices.add(i);
     allZero = allZero && (point[i] <= supportEpsilon_);
   }
-  // Now we know all components are non-negative, so conversion is safe
-  const Indices kPoint(point.begin(), point.end());
+  // Now we know all components are non-negative. A coordinate at or above the
+  // support upper bound carries no mass beyond it, and the cast to
+  // UnsignedInteger is only defined below 2**64: clamp the coordinates first, as
+  // the other classes of Poisson's formula do, so that an infinite coordinate
+  // does not convert to 0 and turn the CDF into the mass of a single atom
+  Point clampedPoint(dimension);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    clampedPoint[i] = std::min(point[i], 1.0 * n_);
+  const Indices kPoint(clampedPoint.begin(), clampedPoint.end());
   for (UnsignedInteger i = 0; i < dimension; ++i)
     sumX += kPoint[i];
   // If we are at the origin, CDF = probability of the zero vector
   if (allZero) return std::pow(1.0 - sumP_, static_cast<int>(n_));
+  // When the probabilities sum to one, every atom satisfies sum(x) = n_, so a
+  // point whose coordinates sum to less than n_ contains no atom at all. The
+  // defective case has to keep the spectral route: the remaining mass sits on
+  // the rest category, and such a point then has a positive probability.
+  if ((std::abs(sumP_ - 1.0) < supportEpsilon_) && (sumX < n_)) return 0.0;
   // If the atoms with non zero probability sum to N
   if ((std::abs(sumP_ - 1.0) < supportEpsilon_) && (sumX == n_))
   {
@@ -431,14 +443,9 @@ Scalar Multinomial::computeProbability(const Interval & interval) const
   if (sigmaB == n_) return computePDF(bP);
   // Here we know that 0 <= a[j] < b[j] <= h[j]
   const UnsignedInteger nA = n_ - sigmaA;
-  Scalar r = 1.0;
-  Scalar logCoefNorm = 0.0;
   // Here r is not necessarily equal to r_ as nA can allow for a reduction
-  if (eta_ > 0.0)
-  {
-    r = std::pow(eta_, 1.0 / (2.0 * nA));
-    logCoefNorm = nA * std::log(r);
-  }
+  const Scalar r = PoissonFormula::dampingRadius(eta_, nA);
+  const Scalar logCoefNorm = (1.0 * nA) * std::log(r);
   // Diametral term
   const Scalar poisLogPDF = DistFunc::logdPoisson(n_, n_);
   return PoissonFormula::computeProbability([&](const Complex & z)
@@ -792,8 +799,8 @@ void Multinomial::setN(const UnsignedInteger n)
   {
     n_ = n;
     // Best overall performance for Poisson's formula, see reference
-    r_ = std::pow(eta_, 1.0 / (2.0 * n));
-    normalizationCDF_ = std::exp(lgamma(n + 1.0) - n * std::log(1.0 * n) + n - std::log(2.0 * n) - 0.5 * std::log(eta_));
+    r_ = PoissonFormula::dampingRadius(eta_, n_);
+    normalizationCDF_ = PoissonFormula::cdfNormalization(r_, n_, DistFunc::logdPoisson(1.0 * n_, n_));
     isAlreadyComputedMean_ = false;
     isAlreadyComputedCovariance_ = false;
     isAlreadyCreatedGeneratingFunction_ = false;
@@ -827,8 +834,8 @@ void Multinomial::setEta(const Scalar eta)
   {
     eta_ = eta;
     // Best overall performance for Poisson's formula, see reference
-    r_ = std::pow(eta_, 1.0 / (2.0 * n_));
-    normalizationCDF_ = std::exp(lgamma(n_ + 1.0) - n_ * std::log(1.0 * n_) + n_ - std::log(2.0 * n_) - 0.5 * std::log(eta_));
+    r_ = PoissonFormula::dampingRadius(eta_, n_);
+    normalizationCDF_ = PoissonFormula::cdfNormalization(r_, n_, DistFunc::logdPoisson(1.0 * n_, n_));
   }
 }
 
