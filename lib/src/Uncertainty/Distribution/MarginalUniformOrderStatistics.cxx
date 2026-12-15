@@ -49,11 +49,15 @@ void MarginalUniformOrderStatistics_fillBinomial(Point & probabilities,
   if (minimumSuccess > trialCount) return;
   if (probability <= 0.0)
   {
+    for (UnsignedInteger k = minimumSuccess; k <= trialCount; ++k)
+      probabilities[k] = 0.0;
     if (minimumSuccess == 0) probabilities[0] = 1.0;
     return;
   }
   if (probability >= 1.0)
   {
+    for (UnsignedInteger k = minimumSuccess; k <= trialCount; ++k)
+      probabilities[k] = 0.0;
     probabilities[trialCount] = 1.0;
     return;
   }
