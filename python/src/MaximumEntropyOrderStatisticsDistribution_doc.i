@@ -24,6 +24,17 @@ Note that if the :math:`X_i \sim \beta(i, n-i+1)`, then :math:`\inputRV` is
 the joint distribution of the :math:`n` order statistics of :math:`Y \sim \cU([0,1])`.
 It is implemented by the class :class:`~openturns.UniformOrderStatistics`.
 
+The marginal distribution on a set of indices is itself a maximum entropy order
+statistics distribution when these indices are consecutive, or when they only
+select variables from different independent blocks. Otherwise it is a generic
+marginal distribution obtained by integrating the joint distribution over the
+removed coordinates, and it is not an instance of this class. Its density then
+requires one numerical integration per evaluation. As the covariance,
+correlation, Spearman and Kendall coefficients of a distribution with dependent
+blocks are obtained by integrating the densities of its two-dimensional
+marginals, these accessors become slow when the distribution has a dependent
+block of dimension larger than two.
+
 The marginals of  :math:`\inputRV` must be compatible with the order constraint
 :eq:`orderConstraint`. The library checks this compatibility by default. It requires that
 if :math:`F_i` is the CDF of :math:`X_i`, we must have:

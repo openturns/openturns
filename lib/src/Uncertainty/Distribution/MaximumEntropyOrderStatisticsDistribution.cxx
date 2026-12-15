@@ -815,6 +815,33 @@ Distribution MaximumEntropyOrderStatisticsDistribution::getMarginal(const Indice
     exactMarginal.setDescription(getDescription().select(indices));
     return exactMarginal.clone();
   }
+  // A maximum entropy order statistics distribution factorises into adjacent
+  // conditional terms, so integrating out coordinates outside a consecutive
+  // block leaves the same class, and so does a selection that only takes whole
+  // independent blocks: the marginal is the maximum entropy distribution of the
+  // selected marginals. A gap inside a dependent block breaks the chain, and
+  // the marginal is then a generic marginal of this distribution, obtained by
+  // integrating out the missing coordinates.
+  Bool isExact = true;
+  for (UnsignedInteger i = 1; i < size; ++i)
+  {
+    const UnsignedInteger previousIndex = indices[i - 1];
+    const UnsignedInteger currentIndex = indices[i];
+    if (currentIndex == previousIndex + 1) continue;
+    Bool isSeparated = false;
+    for (UnsignedInteger k = 0; k < partition_.getSize(); ++k)
+      if ((partition_[k] >= previousIndex) && (partition_[k] < currentIndex))
+      {
+        isSeparated = true;
+        break;
+      }
+    if (!isSeparated)
+    {
+      isExact = false;
+      break;
+    }
+  }
+  if (!isExact) return DistributionImplementation::getMarginal(indices);
   return getMarginalAsMaximumEntropyOrderStatisticsDistribution(indices).clone();
 }
 
