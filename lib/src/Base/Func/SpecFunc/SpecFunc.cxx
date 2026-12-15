@@ -1050,6 +1050,12 @@ Complex SpecFunc::Psi(const Complex & a)
 // Inverse of the DiGamma function
 Scalar SpecFunc::DiGammaInv(const Scalar a)
 {
+  // DiGamma(x) ~ log(x): the inverse overflows for a > log(MaxScalar)
+  if (a > LogMaxScalar) return Infinity;
+  // DiGamma(x) -> -inf as x -> 0+: the Newton iteration below divides
+  // by TriGamma which overflows to inf there, giving nan. The closed
+  // form initialization is already exact to machine precision here.
+  if (a < -1.0e308) return -1.0 / (a - EulerConstant);
   // Initialization using an asymptotic approximation of the DiGamma function
   Scalar x = a < -2.22 ? -1.0 / (a - EulerConstant) : std::exp(a) + 0.5;
   // Use a Newton scheme
