@@ -376,6 +376,13 @@ ott.assert_almost_equal(ot.SpecFunc.BesselI1(maxScalar), ot.SpecFunc.Infinity, 1
 ott.assert_almost_equal(ot.SpecFunc.BesselI1(-maxScalar), -ot.SpecFunc.Infinity, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogBesselI0(maxScalar), maxScalar, 1e-12, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogBesselI1(maxScalar), maxScalar, 1e-12, 0.0)
+# ErfInverse hits the branches at +-1 and the linear regime for tiny x
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(1.0), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(-1.0), -ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(0.0), 0.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(1.0e-300), 0.5 * math.sqrt(math.pi) * 1.0e-300, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(-1.0e-16), 0.5 * math.sqrt(math.pi) * -1.0e-16, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(0.5), 0.4769362762044699, 1e-15, 0.0)
 
 # A series stopped at its degree limit without convergence must not be
 # reported as a valid value: the caller has to use its fallback.
