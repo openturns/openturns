@@ -43,7 +43,35 @@ Scalar IncompleteBeta(const Scalar a,
 {
   if (!(a > 0.0)) throw InvalidArgumentException(HERE) << "Error: a must be positive, here a=" << a;
   if (!(b > 0.0)) throw InvalidArgumentException(HERE) << "Error: b must be positive, here b=" << b;
-  return RegularizedIncompleteBeta(a, b, x, tail) * SpecFunc::Beta(a, b);
+  const Scalar beta = SpecFunc::Beta(a, b);
+  if (x <= 0.0) return (tail ? beta : 0.0);
+  if (x >= 1.0) return (tail ? 0.0 : beta);
+  // The regularized evaluation may itself overflow inside Boost
+  // (tgamma of a denormal parameter) depending on the Boost version:
+  // skip it when beta already overflowed, and fall through to the
+  // direct evaluation below on overflow.
+  Scalar result = std::numeric_limits<Scalar>::quiet_NaN();
+  if (std::isfinite(beta))
+  {
+    try
+    {
+      result = RegularizedIncompleteBeta(a, b, x, tail) * beta;
+    }
+    catch (const std::overflow_error &)
+    {
+      // fall through to the direct evaluation
+    }
+  }
+  if (std::isfinite(result)) return result;
+  // Fallback without forming RegularizedIncompleteBeta * Beta: for tiny b
+  // the regularized value underflows to 0 while Beta overflows to inf.
+  // The Beta factors cancel analytically (see RegularizedIncompleteBetaP/Q).
+  // Evaluate the requested integral directly from its own continued
+  // fraction: forming it as beta minus the complementary integral would
+  // subtract two overflowing quantities (inf - inf = nan) here.
+  const Scalar f = std::exp(a * std::log(x) + b * std::log1p(-x));
+  if (!tail) return RegularizedIncompleteBetaContinuedFraction(a, b, x) * f / a;
+  return RegularizedIncompleteBetaContinuedFraction(b, a, 1.0 - x) * f / b;
 }
 
 Scalar IncompleteBetaInverse(const Scalar a,

@@ -383,6 +383,15 @@ ott.assert_almost_equal(ot.SpecFunc.ErfInverse(0.0), 0.0, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.ErfInverse(1.0e-300), 0.5 * math.sqrt(math.pi) * 1.0e-300, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.ErfInverse(-1.0e-16), 0.5 * math.sqrt(math.pi) * -1.0e-16, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.ErfInverse(0.5), 0.4769362762044699, 1e-15, 0.0)
+# IncompleteBeta with denormal b: Reg underflows to 0 while Beta overflows
+ott.assert_almost_equal(ot.SpecFunc.IncompleteBeta(2.0, minDenormal, 0.5), 0.1931471805599453, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteBeta(2.0, 1e-310, 0.5), 0.1931471805599453, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteBeta(2.0, minDenormal, 0.0), 0.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteBeta(2.0, minDenormal, 1.0, True), 0.0, 1e-15, 0.0)
+# IncompleteBeta with overflowing Beta at x=0.9: direct tail, not inf-inf=nan
+ott.assert_almost_equal(
+    ot.SpecFunc.IncompleteBeta(2.0, 1e-310, 0.9), 1.402585092994046, 1e-12, 0.0
+)
 
 # A series stopped at its degree limit without convergence must not be
 # reported as a valid value: the caller has to use its fallback.
