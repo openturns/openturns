@@ -26,6 +26,7 @@
 #include "openturns/Normal.hxx"
 #include "openturns/CovarianceMatrix.hxx"
 #include "openturns/Matrix.hxx"
+#include "openturns/Tuples.hxx"
 
 #include <algorithm>
 #include <cmath>
@@ -1484,6 +1485,80 @@ Scalar CumulativeDistributionNetwork::computeScalarQuantile(const Scalar prob,
     else upper = middle;
   }
   return 0.5 * (lower + upper);
+}
+
+/* Get the support of the distribution that intersects a given interval */
+Sample CumulativeDistributionNetwork::getSupport(const Interval & interval) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (interval.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given interval has dimension=" << interval.getDimension() << ", expected dimension=" << dimension;
+  if (!isDiscrete()) throw NotDefinedException(HERE) << "Error: the support is defined only for discrete distributions.";
+  if (!isIntegral()) throw NotYetImplementedException(HERE) << "Error: the support is implemented only for integral networks.";
+
+  // Collect the candidate atoms of each variable as the union of the
+  // projections of the factor supports on the variable. The support of a
+  // product of CDFs is not the intersection of the factor supports: for
+  // instance F1(x)F2(x) for two Dirac factors at 0 and 1 concentrates at 1,
+  // so the union is kept as a superset before filtering by the joint mass.
+  Collection<std::set<Scalar>> variableCandidates(dimension);
+  const UnsignedInteger factorCount = distributionCollection_.getSize();
+  for (UnsignedInteger c = 0; c < factorCount; ++c)
+  {
+    const Indices & variables = factorVariables_[c];
+    const UnsignedInteger localDimension = variables.getSize();
+    Point localLower(localDimension);
+    Point localUpper(localDimension);
+    Interval::BoolCollection localFiniteLower(localDimension);
+    Interval::BoolCollection localFiniteUpper(localDimension);
+    for (UnsignedInteger j = 0; j < localDimension; ++j)
+    {
+      const UnsignedInteger variable = variables[j];
+      localLower[j] = interval.getLowerBound()[variable];
+      localUpper[j] = interval.getUpperBound()[variable];
+      localFiniteLower[j] = interval.getFiniteLowerBound()[variable];
+      localFiniteUpper[j] = interval.getFiniteUpperBound()[variable];
+    }
+    const Interval localInterval(localLower, localUpper, localFiniteLower, localFiniteUpper);
+    const Sample localSupport(distributionCollection_[c].getSupport(localInterval));
+    for (UnsignedInteger i = 0; i < localSupport.getSize(); ++i)
+      for (UnsignedInteger j = 0; j < localDimension; ++j)
+        variableCandidates[variables[j]].insert(localSupport(i, j));
+  }
+  Collection<Point> variableAtoms(dimension);
+  Indices candidateSizes(dimension);
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    const std::set<Scalar> & candidates = variableCandidates[j];
+    if (candidates.empty()) return Sample(0, dimension);
+    variableAtoms[j] = Point(candidates.begin(), candidates.end());
+    candidateSizes[j] = candidates.size();
+  }
+
+  // Enumerate the Cartesian product of the candidate atoms and keep the
+  // points of the interval with a non-zero joint mass, evaluated in log
+  // domain so that underflowing atoms are not discarded.
+  const Point lowerBound(interval.getLowerBound());
+  const Point upperBound(interval.getUpperBound());
+  Tuples generator(candidateSizes);
+  const UnsignedInteger tuplesSize = generator.getSize();
+  Sample support(0, dimension);
+  for (UnsignedInteger i = 0; i < tuplesSize; ++i)
+  {
+    const Indices tuple(generator.generateNext());
+    Point point(dimension);
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      point[j] = variableAtoms[j][tuple[j]];
+    Bool isInside = true;
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      if ((point[j] < lowerBound[j] - supportEpsilon_) || (point[j] > upperBound[j] + supportEpsilon_))
+      {
+        isInside = false;
+        break;
+      }
+    if (isInside && (computeLogPDF(point) > -SpecFunc::Infinity))
+      support.add(point);
+  }
+  return support;
 }
 
 /* Get the quantile of Xi | X1, ..., Xi-1 */
