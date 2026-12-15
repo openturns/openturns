@@ -1314,3 +1314,31 @@ block_sample.setDescription(["normal", "exponential"])
 block_realizations = block_sample.getSample(100)
 assert block_realizations.getDescription() == ["normal", "exponential"]
 assert block_realizations.getSize() == 100
+
+# ---------------------------------------------------------------------------
+# Many connected components and long chains: the log-PDF is linear in the
+# number of factors for both discrete variable elimination and message passing
+# ---------------------------------------------------------------------------
+for size in [50, 300]:
+    independent = ot.CumulativeDistributionNetwork(
+        [ot.Bernoulli(0.5)] * size, ot.BipartiteGraph([[j] for j in range(size)])
+    )
+    ott.assert_almost_equal(
+        independent.computeLogPDF([0.0] * size),
+        -size * math.log(2.0),
+        1e-12,
+        1e-12,
+    )
+    factors = [
+        ot.JointDistribution([ot.Bernoulli(0.5), ot.Bernoulli(0.5)])
+        for _ in range(size)
+    ]
+    chain = ot.CumulativeDistributionNetwork(
+        factors, ot.BipartiteGraph([[i, i + 1] for i in range(size)])
+    )
+    ott.assert_almost_equal(
+        chain.computeLogPDF([0.0] * (size + 1)),
+        -2.0 * size * math.log(2.0),
+        1e-12,
+        1e-12,
+    )
