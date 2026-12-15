@@ -114,3 +114,12 @@ validation.run()
 for cls in [ot.Wishart, ot.InverseWishart]:
     dist = cls(ot.CovarianceMatrix(2, [1.0, 0.2, 0.2, 1.0]), 5.0)
     assert len(dist.getParameterDescription()) == len(dist.getParameter()) == 4
+
+# Scale matrix of size 3 and above: the generic CDF exploration is not
+# tractable, so computeCDF must raise instead of returning a wrong zero
+# (issue #3488).
+scale3 = ot.CovarianceMatrix([[1.0, 0.2, 0.0], [0.2, 1.0, 0.2], [0.0, 0.2, 1.0]])
+for cls in [ot.Wishart, ot.InverseWishart]:
+    dist = cls(scale3, 8.0)
+    with ott.assert_raises(RuntimeError):
+        dist.computeCDF(dist.getMean())

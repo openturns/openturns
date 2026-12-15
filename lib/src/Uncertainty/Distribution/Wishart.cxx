@@ -262,6 +262,12 @@ Scalar Wishart::computeCDF(const Point & point) const
     if (point[0] <= 0.0) return 0.0;
     return DistFunc::pGamma(0.5 * nu_, 0.5 * point[0] / (cholesky_(0, 0) * cholesky_(0, 0)));
   }
+  // The generic cell exploration performs one nested quadrature per cell and
+  // its cost grows exponentially with the dimension d = p(p + 1) / 2, which
+  // is tractable only for a scale matrix of size 2 (d = 3). For p >= 3 an
+  // explicit exception is preferable to a silent 0.
+  if (p > 2)
+    throw NotYetImplementedException(HERE) << "The CDF of a Wishart distribution is not implemented for a scale matrix of size p=" << p << ": the cell exploration is only tractable for p <= 2";
   const Scalar a = ResourceMap::GetAsScalar("Wishart-CDFScaleFactor");
   return DistributionImplementation::computeCDFUnimodal(point, getMean(), a * getStandardDeviation(), NestedQuadrature(), std::pow(cdfEpsilon_, dimension_));
 }
