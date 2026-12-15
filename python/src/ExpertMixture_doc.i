@@ -4,7 +4,7 @@ R"RAW(Expert mixture defining a piecewise function according to a classifier.
 An expert mixture is a piecewise function :math:`\model: \Rset^{\inputDim}
 \rightarrow  \Rset^{\outputDim}` defined by:
 
-- a collection of functions :math:`f_i: \Rset^{\inputDim} \rightarrow \Rset^{\outputDim}` with :math:`1 \leq i \leq n_c`,
+- a collection of functions :math:`f_i: \Rset^{\inputDim} \rightarrow \Rset^{\outputDim}` with :math:`0 \leq i < n_c`,
 - a :class:`~openturns.Classifier` that classifies points within :math:`n_c` classes.
 
 The piecewise function is defined by:
@@ -38,7 +38,7 @@ Then the classifier must be able to classify points of dimension
 Parameters
 ----------
 basis : sequence of :class:`~openturns.Function`
-    A collection of functions :math:`(f_i)_{i=1, \ldots, n_c}`.
+    A collection of functions :math:`(f_i)_{0 \leq i < n_c}`.
 classifier : :class:`~openturns.Classifier`
     A classifier.
 supervised : bool
@@ -82,7 +82,7 @@ R"RAW(Accessor the basis.
 Returns
 -------
 basis : collection of :class:`~openturns.Function`
-    The collection of functions :math:`(f_i)_{i=1, \ldots, n_c}`.)RAW"
+    The collection of functions :math:`(f_i)_{0 \leq i < n_c}`.)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -92,7 +92,7 @@ R"RAW(Accessor the basis.
 Parameters
 ----------
 basis : :class:`~openturns.Basis`
-    The collection of functions :math:`(f_i)_{i=1, \ldots, n_c}`.)RAW"
+    The collection of functions :math:`(f_i)_{0 \leq i < n_c}`.)RAW"
 
 // ---------------------------------------------------------------------
 

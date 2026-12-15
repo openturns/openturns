@@ -38,9 +38,9 @@ Parameters
 collDist : sequence of :class:`~openturns.Distribution`,
     A collection of :math:`N` distributions.
 weights : sequence of float, optional
-    A weight collection :math:`(w_1, l\dots, w_N)`, with :math:`w_i \geq 0`.
+    A weight collection :math:`(w_1, \ldots, w_N)`, with :math:`w_i \geq 0`.
     
-    Default walue is :math:`w_i = 1` for all :math:`i`.
+    Default value is :math:`w_i = 1` for all :math:`i`.
 
 Notes
 -----
@@ -88,7 +88,7 @@ R"RAW(Get the weights.
 Returns
 -------
 weights : :class:`~openturns.Point`
-    The weights :math:`(w_1, l\dots, w_N)`.
+    The weights :math:`(w_1, \ldots, w_N)`.
 
 Notes
 -----
@@ -103,7 +103,7 @@ R"RAW(Set the weights.
 Parameters
 ----------
 weights : sequence of float,
-    The weights :math:`(w_1, l\dots, w_N)`.
+    The weights :math:`(w_1, \ldots, w_N)`.
 
 Notes
 -----

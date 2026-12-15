@@ -210,7 +210,7 @@ view = otv.View(graph)
 degree = 4
 basisSize = degree + 1
 basis = ot.OrthogonalProductPolynomialFactory([ot.LegendreFactory()])
-lsqExp = ot.LeastSquaresExpansion(sampleX, sampleY, mixtDist, basis, basisSize)
+lsqExp = ot.LeastSquaresExpansion(sampleX, sampleY, distObs, basis, basisSize)
 lsqExp.run()
 lsqExpModel = lsqExp.getResult().getMetaModel()
 
@@ -354,7 +354,7 @@ view = otv.View(graph)
 degree = 4
 basisSize = degree + 1
 basis = ot.OrthogonalProductPolynomialFactory([ot.LegendreFactory()])
-lsqExp = ot.LeastSquaresExpansion(sampleX, sampleY, mixtDist, basis, basisSize)
+lsqExp = ot.LeastSquaresExpansion(sampleX, sampleY, distObs, basis, basisSize)
 lsqExp.run()
 lsqExpModel = lsqExp.getResult().getMetaModel()
 
