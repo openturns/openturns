@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -442,3 +444,46 @@ with ott.assert_raises(TypeError):
     )
 with ott.assert_raises(TypeError):
     jd2.setParametersCollection(ot.PointCollection([[0.0, 1.0], [0.0, 1.0]]))
+
+# Fix #3494: the closed box contains the atom at the lower bound of a discrete
+# coordinate, so F(a-) must be used instead of F(a) on that coordinate
+mixed = ot.JointDistribution(
+    [ot.Normal(), ot.Bernoulli(0.5)], ot.FarlieGumbelMorgensternCopula(0.7)
+)
+box = ot.Interval([-1.0, 0.0], [1.0, 1.0])
+# Y is in {0, 1}, so both atoms belong to [0, 1] and the Y constraint is
+# vacuous: the probability is P(-1 <= X <= 1).
+ott.assert_almost_equal(
+    mixed.computeProbability(box), 2.0 * ot.Normal().computeCDF(1.0) - 1.0
+)
+# The same with an infinite upper bound contains both atoms
+infiniteBox = ot.Interval(
+    [-ot.SpecFunc.Infinity, 0.0], [ot.SpecFunc.Infinity, ot.SpecFunc.Infinity]
+)
+ott.assert_almost_equal(mixed.computeProbability(infiniteBox), 1.0)
+
+# A fully discrete joint distribution has an atom at each support point: its
+# PMF is the core probability of the box delimited by the marginal left limits,
+# not the core density (which vanishes on the boundary of the unit cube) times
+# the marginal masses.
+discrete = ot.JointDistribution(
+    [ot.Bernoulli(0.5)] * 2, ot.FarlieGumbelMorgensternCopula(0.7)
+)
+atomicPoint = ot.Point(2, 0.0)
+ott.assert_almost_equal(discrete.computePDF(atomicPoint), 0.29375)
+ott.assert_almost_equal(
+    discrete.computeLogPDF(atomicPoint), math.log(0.29375)
+)
+for i in range(2):
+    for j in range(2):
+        point = ot.Point([1.0 * i, 1.0 * j])
+        mass = discrete.computePDF(point)
+        assert mass > 0.0
+        ott.assert_almost_equal(
+            mass, discrete.computeProbability(ot.Interval(point, point))
+        )
+ott.assert_almost_equal(sum(discrete.getProbabilities()), 1.0)
+ott.assert_almost_equal(
+    discrete.computeProbability(ot.Interval([0.0, 0.0], [1.0, 1.0])), 1.0
+)
+assert discrete.getSupport(ot.Interval([0.0, 0.0], [1.0, 1.0])).getSize() == 4
