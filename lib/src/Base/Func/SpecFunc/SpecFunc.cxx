@@ -95,7 +95,7 @@ static Scalar LargeCaseLogBesselI0(const Scalar x)
     value += A[k] * xRPow;
     xRPow *= xR;
   }
-  value = std::log(value) + ax - 0.5 * std::log(2.0 * M_PI * ax);
+  value = std::log(value) + ax - 0.5 * (std::log(2.0 * M_PI) + std::log(ax));
   return value;
 }
 
@@ -155,7 +155,7 @@ static Scalar LargeCaseLogBesselI1(const Scalar x)
     value += B[k] * xRPow;
     xRPow *= xR;
   }
-  value = std::log(value) + ax - 0.5 * std::log(2.0 * M_PI * ax);
+  value = std::log(value) + ax - 0.5 * (std::log(2.0 * M_PI) + std::log(ax));
   return value;
 }
 
