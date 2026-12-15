@@ -1167,6 +1167,13 @@ Complex SpecFunc::ErfCX(const Complex & z)
 // We use a rational approximation followed by one Halley's iteration (higher order Newton iteration)
 Scalar SpecFunc::ErfInverse(const Scalar x)
 {
+  if (x == 1.0) return Infinity;
+  if (x == -1.0) return -Infinity;
+  // Linear regime: the 0.5 * (x + 1) shift below rounds to 0.5 for
+  // tiny |x| and the approximation underflows to 0. The linear term
+  // erfinv(x) = sqrt(pi)/2 * x + O(x^3) is accurate to machine
+  // precision for |x| < 1e-10.
+  if (std::abs(x) < 1.0e-10) return 0.5 * std::sqrt(M_PI) * x;
   Scalar p = 0.5 * (x + 1.0);
   static const Scalar a[6] =
   {
