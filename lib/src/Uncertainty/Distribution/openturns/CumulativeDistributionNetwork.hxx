@@ -111,6 +111,10 @@ public:
   using DistributionImplementation::computeConditionalQuantile;
   Scalar computeConditionalQuantile(const Scalar p, const Point & xcond) const override;
 
+  /** Get the support of a discrete distribution that intersects a given interval */
+  using DistributionImplementation::getSupport;
+  Sample getSupport(const Interval & interval) const override;
+
   /** Get the i-th marginal distribution */
   Distribution getMarginal(const UnsignedInteger i) const override;
 
