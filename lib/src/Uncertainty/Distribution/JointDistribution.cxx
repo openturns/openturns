@@ -46,6 +46,7 @@
 #include "openturns/Exception.hxx"
 #include "openturns/OSS.hxx"
 #include "openturns/Tuples.hxx"
+#include "DistributionHelpers.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -504,6 +505,21 @@ Scalar JointDistribution::computePDF(const Point & point) const
   /* PDF = PDF_core(CDF_dist1(p1), ..., CDF_distn(pn))xPDF_dist1(p1)x...xPDF_distn(pn) */
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
+  // A discrete distribution has an atom at each support point: its PMF is the
+  // measure by the core of the box delimited by the marginal left limits, not
+  // the core density at the CDF values (a continuous core density vanishes on
+  // the boundary of the unit cube, where atoms at the upper support lie).
+  if (isDiscrete() && core_.isContinuous())
+  {
+    Point uLower(dimension);
+    Point uUpper(dimension);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      uLower[i] = DistributionHelpers::ComputeCDFLeftLimit(distributionCollection_[i], point[i]);
+      uUpper[i] = distributionCollection_[i].computeCDF(point[i]);
+    }
+    return core_.computeProbability(Interval(uLower, uUpper));
+  }
   if (!core_.isCopula() || !hasIndependentCopula())
   {
     // General case
@@ -631,6 +647,13 @@ Scalar JointDistribution::computeLogPDF(const Point & point) const
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
 
+  // See computePDF: a discrete distribution uses the core measure of the box
+  // delimited by the marginal left limits.
+  if (isDiscrete() && core_.isContinuous())
+  {
+    const Scalar pdf = computePDF(point);
+    return (pdf > 0.0) ? std::log(pdf) : -SpecFunc::Infinity;
+  }
   if (!core_.isCopula() || !hasIndependentCopula())
   {
     // General case
@@ -716,7 +739,8 @@ Scalar JointDistribution::computeProbability(const Interval & interval) const
   Point upperCore(dimension);
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
-    if (finiteLower[i]) lowerCore[i] = distributionCollection_[i].computeCDF(lower[i]);
+    if (finiteLower[i])
+      lowerCore[i] = DistributionHelpers::ComputeCDFLeftLimit(distributionCollection_[i], lower[i]);
     else lowerCore[i] = 0.0;
     if (finiteUpper[i]) upperCore[i] = distributionCollection_[i].computeCDF(upper[i]);
     else upperCore[i] = 1.0;

@@ -1314,3 +1314,35 @@ block_sample.setDescription(["normal", "exponential"])
 block_realizations = block_sample.getSample(100)
 assert block_realizations.getDescription() == ["normal", "exponential"]
 assert block_realizations.getSize() == 100
+
+# Fix #3494: a mixed network uses the closed box, including the atom at the
+# lower bound of a discrete coordinate
+mixed_factor = ot.JointDistribution(
+    [ot.Normal(), ot.Bernoulli(0.5)], ot.FarlieGumbelMorgensternCopula(0.7)
+)
+mixed_network = ot.CumulativeDistributionNetwork(
+    [mixed_factor], ot.BipartiteGraph([[0, 1]])
+)
+mixed_box = ot.Interval([-1.0, 0.0], [1.0, 1.0])
+ott.assert_almost_equal(
+    mixed_network.computeProbability(mixed_box),
+    2.0 * ot.Normal().computeCDF(1.0) - 1.0,
+)
+infinite_mixed_box = ot.Interval(
+    [-ot.SpecFunc.Infinity, 0.0], [ot.SpecFunc.Infinity, ot.SpecFunc.Infinity]
+)
+ott.assert_almost_equal(mixed_network.computeProbability(infinite_mixed_box), 1.0)
+
+# A one-dimensional mixed network has neither a density nor a discrete support
+# and goes through the generic one-dimensional probability route
+mixed_1d = ot.CumulativeDistributionNetwork(
+    [ot.Normal(), ot.Bernoulli(0.5)], ot.BipartiteGraph([[0], [0]])
+)
+assert not mixed_1d.isContinuous()
+assert not mixed_1d.isDiscrete()
+ott.assert_almost_equal(
+    mixed_1d.computeProbability(ot.Interval([0.0], [0.0])), 0.25
+)
+ott.assert_almost_equal(
+    mixed_1d.computeProbability(ot.Interval([-1.0], [0.0])), 0.25
+)
