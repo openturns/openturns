@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -138,3 +140,47 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     uos.computeSequentialConditionalPDF([2.0, 2.5, 3.0]), [0.0, 0.0, 0.0], 0.0, 0.0
 )
+
+# Fix #3497: the CDF of all order statistics uses a polynomial
+# dynamic-programming recursion instead of the exponential interval tree.
+large = ot.UniformOrderStatistics(36)
+largePoint = [0.2 + 0.6 * i / 35.0 for i in range(36)]
+ott.assert_almost_equal(
+    large.computeCDF(largePoint), 0.00017039608134070635, 1e-10, 0.0
+)
+hundred = ot.UniformOrderStatistics(100)
+hundredPoint = [0.2 + 0.6 * i / 99.0 for i in range(100)]
+ott.assert_almost_equal(
+    hundred.computeCDF(hundredPoint), 1.0750581953272406e-10, 1e-8, 0.0
+)
+
+# Monotonicity tightening, redundant constraints and NaN propagation
+ott.assert_almost_equal(
+    ot.UniformOrderStatistics(4).computeCDF([0.4, 0.2, 0.5, 0.6]),
+    0.05039999999999997,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.UniformOrderStatistics(4).computeCDF([0.3, 2.0, 2.0, 2.0]), 1.0 - 0.7**4, 1e-12, 0.0
+)
+assert math.isnan(
+    ot.UniformOrderStatistics(4).computeCDF([math.nan, 0.2, 0.3, 0.4])
+)
+
+
+# Box probability uses the same polynomial recursion instead of Poincare
+# inclusion-exclusion over 2**n corners.
+box = ot.Interval([0.1, 0.15, 0.25, 0.45], [0.5, 0.6, 0.7, 0.8])
+ott.assert_almost_equal(
+    ot.UniformOrderStatistics(4).computeProbability(box), 0.18128125, 1e-12, 0.0
+)
+largeBox = ot.Interval([0.0] * 36, largePoint)
+ott.assert_almost_equal(
+    large.computeProbability(largeBox), 0.00017039608134070635, 1e-10, 0.0
+)
+lowerBox = ot.Interval([0.5] * 36, [1.0] * 36)
+ott.assert_almost_equal(
+    large.computeProbability(lowerBox), 0.5**36, 1e-12, 0.0
+)
+assert large.computeProbability(ot.Interval([0.5] * 36, [0.5] * 36)) == 0.0
