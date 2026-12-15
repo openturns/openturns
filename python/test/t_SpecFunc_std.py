@@ -342,6 +342,33 @@ assert math.isfinite(ot.SpecFunc.LogBesselK(0.0, 1.0))
 assert math.isfinite(ot.SpecFunc.LogBesselK(1.5, 1.0))
 assert math.isfinite(ot.SpecFunc.LogGamma(100.0))
 assert math.isfinite(ot.SpecFunc.IGamma1pm1(0.2))
+# Floating-point limits used below, no hardcoded extremal literals
+maxScalar = ot.SpecFunc.MaxScalar
+minDenormal = ot.SpecFunc.MinScalar * ot.SpecFunc.ScalarEpsilon
+assert minDenormal == 5e-324
+# IGamma1pm1(a) = 1/Gamma(1+a) - 1: shift recurrences and extreme values
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(1.0), 0.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(2.0), -0.5, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(3.0), -5.0 / 6.0, 1e-15, 0.0)
+ott.assert_almost_equal(
+    ot.SpecFunc.IGamma1pm1(-0.75), 1.0 / math.gamma(0.25) - 1.0, 1e-15, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.IGamma1pm1(-1.5), 1.0 / math.gamma(-0.5) - 1.0, 1e-15, 0.0
+)
+# negative integers are poles of Gamma: 1/Gamma is 0 by continuity
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-3.0), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-21.0), -1.0, 1e-15, 0.0)
+# large positive a: 1/Gamma(1+a) underflows, no stack overflow
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(25.0), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(1.0e10), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(maxScalar), -1.0, 1e-15, 0.0)
+# large negative a: no stack overflow
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-1.0e10), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-maxScalar), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(
+    ot.SpecFunc.IGamma1pm1(-21.5), 1.0 / math.gamma(-20.5) - 1.0, 1e-12, 0.0
+)
 
 # A series stopped at its degree limit without convergence must not be
 # reported as a valid value: the caller has to use its fallback.
