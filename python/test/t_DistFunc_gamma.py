@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import openturns as ot
+import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
@@ -86,3 +87,10 @@ for i1 in range(nK):
     k = kMin + (kMax - kMin) * i1 / (nK - 1)
     for iR in range(nR):
         print("rGamma(", k, ")=%.6g" % ot.DistFunc.rGamma(k))
+
+# qGamma rejects out-of-range and nan levels instead of extrapolating
+for bad_p in [-0.5, 1.5, float("nan")]:
+    with ott.assert_raises(Exception):
+        ot.DistFunc.qGamma(2.0, bad_p)
+    with ott.assert_raises(Exception):
+        ot.DistFunc.qGamma(2.0, bad_p, True)

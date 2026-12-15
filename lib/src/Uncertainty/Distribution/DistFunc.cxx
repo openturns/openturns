@@ -82,6 +82,7 @@ Scalar DistFunc::qBeta(const Scalar p1,
                        const Scalar p,
                        const Bool tail)
 {
+  if (!((p >= 0.0) && (p <= 1.0))) throw InvalidArgumentException(HERE) << "Error: p must be in [0, 1], here p=" << p;
   return SpecFunc::RegularizedIncompleteBetaInverse(p1, p2, p, tail);
 }
 /* Random number generation
@@ -643,6 +644,7 @@ Scalar DistFunc::qGamma(const Scalar k,
                         const Scalar p,
                         const Bool tail)
 {
+  if (!((p >= 0.0) && (p <= 1.0))) throw InvalidArgumentException(HERE) << "Error: p must be in [0, 1], here p=" << p;
   if (!tail && (p >= 1.0 - SpecFunc::ScalarEpsilon)) return SpecFunc::RegularizedIncompleteGammaInverse(k, 1.0 - SpecFunc::ScalarEpsilon, tail);
   return SpecFunc::RegularizedIncompleteGammaInverse(k, p, tail);
 }
@@ -1777,6 +1779,7 @@ Scalar DistFunc::qStudent(const Scalar nu,
                           const Scalar p,
                           const Bool tail)
 {
+  if (!((p >= 0.0) && (p <= 1.0))) throw InvalidArgumentException(HERE) << "Error: p must be in [0, 1], here p=" << p;
   if (!tail && (p > 1.0 - SpecFunc::ScalarEpsilon)) return StudentFunctions::StudentQuantile(nu, 1.0 - SpecFunc::ScalarEpsilon, tail);
   return StudentFunctions::StudentQuantile(nu, p, tail);
 }
