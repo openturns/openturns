@@ -77,14 +77,11 @@ skewness = distribution.getSkewness()
 print("skewness=", repr(skewness))
 kurtosis = distribution.getKurtosis()
 print("kurtosis=", repr(kurtosis))
-ot.ResourceMap.SetAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 20)
-ot.ResourceMap.SetAsScalar("GaussKronrod-MaximumError", 1.0e-4)
-covariance = distribution.getCovariance()
-print("covariance=", repr(covariance))
-correlation = distribution.getCorrelation()
-print("correlation=", repr(correlation))
-spearman = distribution.getSpearmanCorrelation()
-print("spearman=", repr(spearman))
+# The covariance, correlation, Spearman and Kendall accessors are exercised on
+# the two-dimensional instance built at the end of this file. The density of a
+# marginal taken on non-consecutive indices is an integral over the removed
+# coordinates, and these accessors integrate such densities over a two
+# dimensional box, so they are not affordable in this dimension.
 ot.ResourceMap.SetAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 100)
 ot.ResourceMap.SetAsScalar("GaussKronrod-MaximumError", 1.0e-12)
 parameters = distribution.getParametersCollection()
@@ -179,3 +176,106 @@ m2 = ot.MaximumEntropyOrderStatisticsDistribution(coll, False)
 m3 = ot.MaximumEntropyOrderStatisticsDistribution(coll, True)
 assert m1 == m2
 assert m1 != m3
+
+# Fix #3499: a non-consecutive marginal must be the true marginal of the
+# parent, not another maximum entropy distribution with the same marginals.
+uniformDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Uniform(1.0, 2.0)]
+)
+uniformMarginal = uniformDist.getMarginal([0, 2])
+assert (
+    uniformMarginal.getImplementation().getClassName() == "MarginalDistribution"
+)
+ott.assert_almost_equal(
+    uniformMarginal.computeCDF([0.2, 1.2]),
+    uniformDist.computeCDF([0.2, 1.2, 1.2]),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    uniformMarginal.computePDF([0.2, 1.2]), 1.0900111357, 1e-8, 0.0
+)
+assert not uniformMarginal.hasIndependentCopula()
+
+normalDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0), ot.Normal(2.0, 1.0)]
+)
+normalMarginal = normalDist.getMarginal([0, 2])
+ott.assert_almost_equal(
+    normalMarginal.computeCDF([0.0, 2.0]),
+    normalDist.computeCDF([0.0, 2.0, 2.0]),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    normalMarginal.computePDF([0.0, 2.0]), 0.1646603058, 1e-8, 0.0
+)
+
+# A consecutive block remains a maximum entropy order statistics distribution
+consecutiveMarginal = normalDist.getMarginal([0, 1])
+assert (
+    consecutiveMarginal.getImplementation().getClassName()
+    == "MaximumEntropyOrderStatisticsDistribution"
+)
+
+# A selection that only crosses independent blocks keeps the exact and cheap
+# reconstruction: the marginal factorises over the blocks
+blocksDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Uniform(10.0, 14.0)]
+)
+blocksMarginal = blocksDist.getMarginal([0, 2])
+assert (
+    blocksMarginal.getImplementation().getClassName()
+    == "MaximumEntropyOrderStatisticsDistribution"
+)
+ott.assert_almost_equal(blocksMarginal.computeCDF([0.3, 12.0]), 0.15, 1e-12, 0.0)
+ott.assert_almost_equal(blocksMarginal.computePDF([0.3, 12.0]), 0.25, 1e-12, 0.0)
+
+# The covariance of the parent integrates the densities of its bivariate
+# marginals. With a gap, that density is itself an integral over the removed
+# coordinate: the quadrature settings are tightened down from the defaults so
+# that the three-dimensional case stays far below the test timeout.
+ot.ResourceMap.SetAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 20)
+ot.ResourceMap.SetAsScalar("GaussKronrod-MaximumError", 1.0e-4)
+uniformCovariance = uniformDist.getCovariance()
+# The variances are the ones of the collection
+for i in range(3):
+    ott.assert_almost_equal(uniformCovariance[i, i], 1.0 / 12.0, 1e-12, 0.0)
+ott.assert_almost_equal(uniformCovariance[0, 1], 3.0170344559e-2, 1e-4, 0.0)
+# The joint distribution only depends on the marginals through their CDFs, which
+# are translated copies of each other for the two last components, so both pairs
+# have the same covariance
+ott.assert_almost_equal(
+    uniformCovariance[0, 1], uniformCovariance[1, 2], 1e-6, 0.0
+)
+# The maximum entropy reconstruction used to return 0 here, its selected
+# marginals having disjoint ranges, whereas the parent couples the first and the
+# last component through the middle one. Monte Carlo on the parent, 10**6
+# draws, gives 8.518e-3.
+ott.assert_almost_equal(uniformCovariance[0, 2], 8.4584554001e-3, 1e-4, 0.0)
+ott.assert_almost_equal(
+    uniformDist.getCorrelation()[0, 2], 1.0150146480e-1, 1e-4, 0.0
+)
+
+# The covariance, correlation, Spearman and Kendall accessors integrate the
+# densities of the marginals, so they are exercised on a two-dimensional
+# instance, where the only pair is consecutive. Monte Carlo, 10**6 draws, gives
+# a covariance of 1.4437e-2, a Pearson correlation of 0.24495, a Spearman
+# correlation of 0.24485 and a Kendall tau of 0.16719. The tolerance covers the
+# differences between the parallel and the sequential quadrature.
+ot.ResourceMap.SetAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 100)
+ot.ResourceMap.SetAsScalar("GaussKronrod-MaximumError", 1.0e-12)
+smallDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Triangular(0.5, 1.0, 1.5)]
+)
+smallCovariance = smallDist.getCovariance()
+ott.assert_almost_equal(smallCovariance[0, 0], 1.0 / 12.0, 1e-12, 0.0)
+ott.assert_almost_equal(smallCovariance[1, 1], 1.0 / 24.0, 1e-12, 0.0)
+ott.assert_almost_equal(smallCovariance[0, 1], 1.4391175846e-2, 1e-4, 0.0)
+ott.assert_almost_equal(
+    smallDist.getCorrelation()[0, 1], 2.4422635272e-1, 1e-4, 0.0
+)
+ott.assert_almost_equal(
+    smallDist.getSpearmanCorrelation()[0, 1], 2.4402818707e-1, 1e-4, 0.0
+)
+ott.assert_almost_equal(smallDist.getKendallTau()[0, 1], 1.6629117670e-1, 1e-4, 0.0)
