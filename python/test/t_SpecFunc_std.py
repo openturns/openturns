@@ -403,6 +403,33 @@ ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.5), 1.14
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, minDenormal), 1.0, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_1(1.0, 1.0, 2.0, 0.5), 1.3862943611198906, 1e-12, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, 100.0), 2.6881171418161352e41, 1e-12, 0.0)
+# LogBeta/Beta for huge parameters: a + b and first**2 overflow
+ott.assert_almost_equal(ot.SpecFunc.LogBeta(1e308, 1e308), -1.3862943611198906e308, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.LogBeta(maxScalar, maxScalar), -ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.Beta(maxScalar, maxScalar), 0.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.LogBeta(1.0, maxScalar), -709.782712893384, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.Beta(1.0, maxScalar), 1.0 / maxScalar, 1e-12, 0.0)
+assert ot.SpecFunc.LogBeta(1e306, maxScalar) < 0.0
+assert math.isfinite(ot.SpecFunc.LogBeta(1e306, maxScalar))
+# Debye for huge x: exp(-x) underflows while x**(n+1) overflows
+ott.assert_almost_equal(ot.SpecFunc.Debye(maxScalar, 1), (math.pi**2 / 6.0) / maxScalar, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.Debye(1e10, 1), 1.6449340668482263e-10, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.Debye(maxScalar, 20), 0.0, 1e-15, 0.0)
+# IncompleteGamma for huge a: regularized value underflows, Gamma overflows
+ott.assert_almost_equal(ot.SpecFunc.IncompleteGamma(1e10, 1.0), 3.678794411714423e-11, 1e-9, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteGamma(1e10, 1.0, True), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteGamma(1e10, maxScalar, True), 0.0, 1e-15, 0.0)
+# IncompleteGamma upper tail just above a (two-term asymptotic was 69% off)
+ott.assert_almost_equal(
+    ot.SpecFunc.IncompleteGamma(172.0, 200.0, True),
+    2.479851730704798e307,
+    1e-12,
+    0.0,
+)
+# IncompleteGamma lower tail overflowing Gamma(a): +inf, not an exception
+ott.assert_almost_equal(
+    ot.SpecFunc.IncompleteGamma(172.0, 1000.0), ot.SpecFunc.Infinity, 1e-15, 0.0
+)
 
 # A series stopped at its degree limit without convergence must not be
 # reported as a valid value: the caller has to use its fallback.
