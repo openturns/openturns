@@ -3,6 +3,7 @@ R"RAW(Particular classifier based on a mixture distribution.
 
 A mixture classifier is a particular :class:`~openturns.Classifier` based on
 a :class:`~openturns.Mixture` distribution :math:`\vect{Z}` of dimension :math:`d_z` which is continuous or discrete.
+
 Thus:
 
 -  either all the atoms :math:`\vect{Z}_k` are continuous: if we denote by  :math:`(p_k, w_k)` the probability density

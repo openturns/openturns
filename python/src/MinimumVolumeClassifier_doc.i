@@ -1,12 +1,62 @@
 %feature("docstring") OT::MinimumVolumeClassifier
-R"RAW(Classifier define by a minimum volume level set.
+R"RAW(Classifier defined by a minimum volume level set.
+
+A minimum volume classifier is a particular :class:`~openturns.Classifier` based on
+the computation of the minimum volume level set of a distribution :math:`\vect{Z}` of dimension
+:math:`d_z` which is continuous.
+
+See :meth:`openturns.Distribution.computeMinimumVolumeLevelSet()` to define the minimum volume
+confidence domain :math:`A^*_{\alpha}` as the set of minimum volume and which measure is at least
+:math:`\alpha` with respect to the probability distribution function of :math:`\vect{Z}`, denoted by
+:math:`p`. We show that it is defined by:
+
+.. math::
+
+    A^*_{\alpha} = \{ \vect{z} \in \Rset^{d_Z} \, | \, p(\vect{z}) \geq p_{\alpha} \}
+
+where :math:`p_{\alpha}` is a certain constant, computed from :math:`p` and :math:`\alpha`.
+
+The classifier considers :math:`n_c` confidence levels :math:`(\alpha_i)_{0 \leq i < n_c}` in :math:`[0,1]`, with:
+
+.. math::
+   :label: increasing_alphai
+
+   \alpha_0 < \alpha_1 < \ldtos < \alpha_{n_c-1}
+
+Note that :eq:`increasing_alphai` implies that:
+
+.. math::
+   :label: decreasing_palphai
+
+   p_{\alpha_0} > \p_{\alpha_1} > \ldtos < \p_{\alpha_{n_c-1}}
+
+
+Such a classifier classifies a point :math:`\vect{z} \in \Rset^{d_z}` within
+:math:`n_c` classes. It assigns the class :math:`k(\vect{z})`
+to :math:`\vect{z}` as follows:
+
+.. math::
+   :label: classifiy_MVC
+
+   k(\vect{z}) = \argmin_{k} \left \{ k, \log p(\vect{z}) \geq p_\alpha \right \}
+
+
+The grade of :math:`\vect{z}` in the class :math:`k` is computed
+by the method :meth:`grade` as follows:
+
+.. math::
+   :label: gradeFormulaMVClassifier
+
+   \text{grade}(\vect{z}, k) & \log p(\vect{z}) \quad \text{if } k = k(\vect{z}),\\
+                             &  -\log p(\vect{z}) if not.
+
 
 Parameters
 ----------
 mixtDist : :class:`~openturns.Distribution`
     A distribution.
 alpha : sequence of float, unique and sorted
-    Confidence levels
+    Confidence levels :math:`(\alpha_i)_{0 \leq i < n_c}`.
 
 See also
 --------
@@ -14,28 +64,6 @@ Classifier
 
 Notes
 -----
-This implements a mixture classifier which is a particular classifier based on
-a minimum volume confidence domain.
-
-The minimum volume confidence domain :math:`A^*_{\alpha_i}` is the set of minimum volume and which measure is at least :math:`\alpha_i`. It is defined by:
-
-.. math::
-
-    A^*_{\alpha_i} = \argmin_{A \in \Rset^d\, | \, \mu(A) \geq \alpha_i} \lambda(A)
-
-
-where :math:`\lambda` is the Lebesgue measure on :math:`\Rset^d`. Under some general conditions on :math:`\mu` (for example, no flat regions), the set  :math:`A^*_{\alpha_i}` is unique and realises the minimum: :math:`\mu(A^*_{\alpha_i}) = \alpha`. We show that :math:`A^*_{\alpha_i}` writes:
-
-.. math::
-
-    A^*_{\alpha_i} = \{ \vect{x} \in \Rset^d \, | \, p(\vect{x}) \geq p_{\alpha_i} \}
-
-The classifier proposes 2 classes. The rule to assign a point :math:`\vect{x}`
-to a class *k* is defined as follows: :math:`k = \argmin_i \text{with} p(\vect{x}) > p_{\alpha_i}`
-
-The grade of :math:`\vect{x}` with respect to the class *k* is :math:`log p(\vect{x})`
-if :math:`\vect{x}` belongs to class *k* else :math:`- log p(\vect{x})`.
-
 
 Examples
 --------
@@ -57,12 +85,13 @@ Examples
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::MinimumVolumeClassifier::getDistribution
-"Accessor to the distribution.
+R"RAW(Accessor to the distribution.
 
 Returns
 -------
 dist : :class:`~openturns.Distribution`
-    The distribution."
+    The distribution of :math:`\vect{Z}`.
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -72,7 +101,74 @@ R"RAW(Accessor to the threshold.
 Returns
 -------
 threshold : :class:`~openturns.Point`
-    The values :math:`p_{\alpha_i}` of the density function defining the frontier of the domain.)RAW"
+    The values :math:`p_{\alpha_i}`.
+
+Notes
+-----
+The thresolds :math:`p_{\alpha_i}` are computed as detailed in
+:meth:`openturns.Distribution.computeMinimumVolumeLevelSet()`
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MinimumVolumeClassifier::classify
+R"RAW(Classify points according to the classifier.
+
+**Available usages**:
+
+    classify(*inputPoint*)
+
+    classify(*inputSample*)
+
+Parameters
+----------
+inputPoint : sequence of float
+    A point to classify.
+inputSample : 2-d a sequence of float
+    A set of point to classify.
+
+Returns
+-------
+cls : int or :class:`~openturns.Indices`
+    The class index of the input point, or indices of the classes of each point.
+
+Notes
+-----
+The class is chosen according to :eq:`classifiy_MVC`.)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MinimumVolumeClassifier::grade
+R"RAW(Grade points according to the classifier.
+
+**Available usages**:
+
+    grade(*inputPoint, k*)
+
+    grade(*inputSample, classList*)
+
+Parameters
+----------
+inputPoint : sequence of float
+    A point to grade.
+inputSample : 2-d a sequence of float
+    A set of point to grade.
+k : int
+    The class number.
+classList : sequence of integer
+    The list of class number.
+
+Notes
+-----
+The grade of the point :math:`\vect{z}` with respect to the class :math:`k` is
+defined in :eq:`gradeFormulaMVClassifier`.
+
+In the first usage, it returns a real value that grades *inputPoint* with respect to
+the class *k*.
+
+In the second usage, it returns a :class:`~openturns.Point` that collects the
+grades of the :math:`i^{th}` element of *inputSample* with respect to the
+:math:`i^{th}` class of *classList*.)RAW"
 
 // ---------------------------------------------------------------------
 

@@ -19,9 +19,9 @@ In the **supervised mode**, the assigned class :math:`k(\vect{x})` is defined by
 
 .. math::
 
-   k(\vect{x}) = \argmax_k \text{grade}(\vect{z}_k(\vect{x}), k)
+   k(\vect{x}) = \text{classify}(\vect{z}_k(\vect{x}), k)
 
-where the method :meth:`~openturns.Classifier.grade()` is defined by the classifier
+where the method :meth:`~openturns.Classifier.classify()` is defined by the classifier
 and :math:`\vect{z}_k(\vect{x}) = (\vect{x}, f_k(\vect{x})) \in \Rset^{\inputDim + \outputDim}`.
 Then the classifier must be able to classify points of dimension
 :math:`d_z = \inputDim + \outputDim`.
@@ -30,7 +30,7 @@ In the **non-supervised mode**, the assigned class :math:`k(\vect{x})` is define
 
 .. math::
 
-   k(\vect{x}) = \argmax_k \text{grade}(\vect{x}, k)
+   k(\vect{x}) = \text{classify}(\vect{x}, k)
 
 Then the classifier must be able to classify points of dimension
 :math:`d_z = \inputDim`.

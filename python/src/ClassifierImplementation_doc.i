@@ -2,20 +2,20 @@
 R"RAW(Base class for classification algorithms.
 
 A classifier assigns a point :math:`\vect{z} \in \Rset^{d_z}` to a particular
-class within :math:`n_c` classes as follows:
-
-- it calculates the grade of :math:`\vect{z}` in the class :math:`k` for :math:`0 \leq k < n_c` with the
-  method :meth:`grade`,
-- then it assigns :math:`\vect{z}` to the class :math:`k(\vect{z})` defined by:
+class within :math:`n_c` classes thanks to its method :math:`~openturns.Classifier.classify()`: 
 
 .. math::
     :label: choiceClass
 
-    k(\vect{z}) = \argmax_{k} \text{grade}(\vect{z},k).
+    k(\vect{z}) = \text{classify}(\vect{z}).
+
+It also calculates the grade of :math:`\vect{z}` in the class :math:`k` for :math:`0 \leq k < n_c` with the method :meth:`grade()`.
+
+The rules to define  :math:`k(\vect{z})` and to compute the grade are inherent to the classifier being used.
 
 See also
 --------
-MixtureClassifier, ExpertMixture
+MixtureClassifier, MinimumVolumeClassifier, ExpertMixture
 
 Notes
 -----
@@ -60,7 +60,7 @@ cls : int or :class:`~openturns.Indices`
 
 Notes
 -----
-The class is chosen according to :eq:`choiceClass`."
+The class is chosen according to a rule inherent ot the classifier being used."
 %enddef
 %feature("docstring") OT::ClassifierImplementation::classify
 OT_Classifier_classify_doc
