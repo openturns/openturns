@@ -369,6 +369,13 @@ ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-maxScalar), -1.0, 1e-15, 0.0)
 ott.assert_almost_equal(
     ot.SpecFunc.IGamma1pm1(-21.5), 1.0 / math.gamma(-20.5) - 1.0, 1e-12, 0.0
 )
+# large arguments must not silently underflow via 2*pi*x overflow
+ott.assert_almost_equal(ot.SpecFunc.BesselI0(maxScalar), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.BesselI0(-maxScalar), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.BesselI1(maxScalar), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.BesselI1(-maxScalar), -ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.LogBesselI0(maxScalar), maxScalar, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.LogBesselI1(maxScalar), maxScalar, 1e-12, 0.0)
 
 # A series stopped at its degree limit without convergence must not be
 # reported as a valid value: the caller has to use its fallback.
