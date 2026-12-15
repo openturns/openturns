@@ -800,12 +800,12 @@ R"RAW(IGamma1pm1 function.
 
 .. math::
 
-    \forall x \in \Rset, \quad
-    IGamma1pm1(a, x) = \int_0^x t^{a-1}\exp(-t)\di{t}
+    \forall a \in \Rset, \quad
+    IGamma1pm1(a) = \frac{1}{\Gamma(1 + a)} - 1
 
 Parameters
 ----------
-x : float
+a : float
 
 Returns
 -------
