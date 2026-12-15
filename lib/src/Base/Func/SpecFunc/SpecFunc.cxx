@@ -680,7 +680,7 @@ Scalar SpecFunc::IncompleteBeta(const Scalar a,
                                 const Scalar x,
                                 const Bool tail)
 {
-  return RegularizedIncompleteBeta(a, b, x, tail) * Beta(a, b);
+  return BetaFunctions::IncompleteBeta(a, b, x, tail);
 }
 
 // Incomplete Beta function inverse
