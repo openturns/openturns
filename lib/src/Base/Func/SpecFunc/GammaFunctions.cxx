@@ -41,7 +41,81 @@ Scalar IncompleteGamma(const Scalar a,
                        const Bool tail)
 {
   if (!(a > 0.0)) throw InvalidArgumentException(HERE) << "Error: a must be positive, here a=" << a;
-  return RegularizedIncompleteGamma(a, x, tail) * SpecFunc::Gamma(a);
+  if (x <= 0.0) return (tail ? SpecFunc::Gamma(a) : 0.0);
+  if (std::isinf(x)) return (tail ? 0.0 : SpecFunc::Gamma(a));
+  // The regularized evaluation may itself overflow inside Boost
+  // depending on the Boost version: fall through to the direct tail
+  // evaluation below on overflow.
+  Scalar result = std::numeric_limits<Scalar>::quiet_NaN();
+  try
+  {
+    result = RegularizedIncompleteGamma(a, x, tail) * SpecFunc::Gamma(a);
+  }
+  catch (const std::overflow_error &)
+  {
+    // fall through to the direct tail evaluation
+  }
+  if (std::isfinite(result)) return result;
+  // For huge a the regularized value underflows to 0 while Gamma(a)
+  // overflows to inf: evaluate the requested tail directly instead of
+  // the product, via the series / continued-fraction expansions of
+  // Numerical Recipes in C (Press, Teukolsky, Vetterling and Flannery,
+  // Cambridge University Press, 2nd ed., 1992, section 6.2), accumulated
+  // in the log domain so that the under/overflowing factors never
+  // materialize. Boost provides only the unregularized lower tail.
+  if (!tail)
+  {
+#ifdef OPENTURNS_HAVE_BOOST
+    try
+    {
+      return boost::math::tgamma_lower(a, x);
+    }
+    catch (const std::overflow_error &)
+    {
+      // The exact value exceeds the Scalar range.
+      return SpecFunc::Infinity;
+    }
+#else
+    // Lower tail: gamma(a, x) = exp(-x) x^a * sum_{n>=0} x^n/(a(a+1)...(a+n)),
+    // convergent for x < a+1. Beyond that the lower tail is Gamma(a)
+    // itself, which overflowed (otherwise result would be finite).
+    if (!(x < a + 1.0)) return SpecFunc::Infinity;
+    Scalar sum = 1.0 / a;
+    Scalar term = sum;
+    Scalar ap = a;
+    for (UnsignedInteger k = 0; k < SpecFunc::MaximumIteration; ++k)
+    {
+      ap += 1.0;
+      term *= x / ap;
+      sum += term;
+      if (std::abs(term) <= std::abs(sum) * SpecFunc::ScalarEpsilon) break;
+    }
+    return std::exp(-x + a * std::log(x) + std::log(sum));
+#endif
+  }
+  if (!(x > a)) return SpecFunc::Infinity;
+  // Upper tail: Gamma(a, x) = exp(-x) x^a * h, h from the modified Lentz
+  // continued fraction, convergent for x > a.
+  const Scalar tiny = SpecFunc::ScalarEpsilon;
+  Scalar b = x + 1.0 - a;
+  Scalar c = 1.0 / tiny;
+  Scalar d = 1.0 / b;
+  Scalar h = d;
+  for (UnsignedInteger k = 1; k <= SpecFunc::MaximumIteration; ++k)
+  {
+    const Scalar an = -1.0 * k * (k - a);
+    b += 2.0;
+    d = an * d + b;
+    if (std::abs(d) < tiny) d = tiny;
+    c = b + an / c;
+    if (std::abs(c) < tiny) c = tiny;
+    d = 1.0 / d;
+    const Scalar del = d * c;
+    h *= del;
+    if (std::abs(del - 1.0) <= SpecFunc::ScalarEpsilon) break;
+  }
+  if (!(h > 0.0)) return SpecFunc::Infinity;
+  return std::exp(-x + a * std::log(x) + std::log(h));
 }
 
 Scalar IncompleteGammaInverse(const Scalar a,

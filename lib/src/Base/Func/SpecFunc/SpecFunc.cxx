@@ -645,7 +645,17 @@ Scalar SpecFunc::LogBeta(const Scalar a,
   if (first >= 7.75)
   {
     // b not very large wrt a
-    if (second < 103.25 * first) return correctionSecond - correctionSum + GammaCorrection(first) - 0.5 * std::log(second) + second * std::log(second / first) + (sum - 0.5) * log1p(-second / sum) + LOGSQRT2PI;
+    if (second < 103.25 * first)
+    {
+      if (!std::isfinite(sum))
+      {
+        // sum = a + b overflows: use the ratio r = second / first,
+        // (sum - 0.5) * log(first / sum) = -(first * (1 + r) - 0.5) * log1p(r)
+        const Scalar r = second / first;
+        return correctionSecond - correctionSum + GammaCorrection(first) - 0.5 * std::log(second) + first * (r * std::log(r) - (1.0 + r) * log1p(r)) + 0.5 * log1p(r) + LOGSQRT2PI;
+      }
+      return correctionSecond - correctionSum + GammaCorrection(first) - 0.5 * std::log(second) + second * std::log(second / first) + (sum - 0.5) * log1p(-second / sum) + LOGSQRT2PI;
+    }
     else
     {
       const Scalar epsilon = 1.0 / second;
@@ -658,13 +668,28 @@ Scalar SpecFunc::LogBeta(const Scalar a,
       const Scalar c4 = -6.0 + 3.0 * first;
       const Scalar c5 = first * first;
       value += epsilon * (-0.5 * c1 + epsilon * (c2 / 12.0 + epsilon * (-(c3 * first) / 12.0 + epsilon * (((-1.0 + 3.0 * first * c1) * c2) / 120.0 + epsilon * (-(c3 * (-1.0 + 2.0 * first * c1) * first) / 60.0 + epsilon * (((1.0 + first * (3.0 + c5 * c4)) * c2) / 252.0 + epsilon * (-(c3 * (2.0 + first * (4.0 + first * (-1.0 + first * c4))) * first) / 168.0 + ((-3.0 + (-9.0 + (-1.0 + (15.0 + (5.0 + (-15.0 + 5.0 * first) * first) * first) * first) * first) * first) * epsilon * c2) / 720.0)))))));
-      value *= first;
-      value += LogGamma(first);
-      return value;
+      // Huge first makes value * first underflow to -inf while
+      // LogGamma(first) overflows to inf, and the Pade coefficients
+      // above overflow as well: use a Stirling ratio form with
+      // r = first / second, free of a + b and first**2.
+      const Scalar logGammaFirst = LogGamma(first);
+      const Scalar scaled = value * first + logGammaFirst;
+      if (!std::isfinite(scaled))
+      {
+        const Scalar r = first / second;
+        return (first - 0.5) * std::log(r) - second * ((1.0 + r) * log1p(r)) + 0.5 * log1p(r) + LOGSQRT2PI + GammaCorrection(first) + correctionSecond - correctionSum;
+      }
+      return scaled;
     }
   }
   // Case one of a,b large, the other small
-  return LogGamma(first) + correctionSecond - correctionSum + first * (1.0 - std::log(sum)) + (second - 0.5) * log1p(-first / sum);
+  if (std::isfinite(sum)) return LogGamma(first) + correctionSecond - correctionSum + first * (1.0 - std::log(sum)) + (second - 0.5) * log1p(-first / sum);
+  // sum = a + b overflows (second near MaxScalar): factor second out,
+  // log(sum) = log(second) + log1p(first / second) and
+  // log1p(-first / sum) = -log1p(first / second)
+  const Scalar e = first / second;
+  const Scalar logSum = std::log(second) + log1p(e);
+  return LogGamma(first) + correctionSecond - correctionSum + first * (1.0 - logSum) - (second - 0.5) * log1p(e);
 }
 
 // Beta function: Beta(a, b) = \int_0^1 t^{a-1}(1-t)^{b-1} dt
