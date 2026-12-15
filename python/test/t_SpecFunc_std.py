@@ -397,6 +397,12 @@ ott.assert_almost_equal(ot.SpecFunc.DiGammaInv(1.0e10), ot.SpecFunc.Infinity, 1e
 ott.assert_almost_equal(ot.SpecFunc.DiGammaInv(800.0), ot.SpecFunc.Infinity, 1e-15, 0.0)
 assert math.isfinite(ot.SpecFunc.DiGammaInv(709.0))
 ott.assert_almost_equal(ot.SpecFunc.DiGammaInv(-maxScalar), 1.0 / maxScalar, 1e-15, 0.0)
+# HyperGeom_2_2 MPFR loop used += instead of *= (wrong values, hangs)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.0), 1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.5), 1.1403028410431721, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, minDenormal), 1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_1(1.0, 1.0, 2.0, 0.5), 1.3862943611198906, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, 100.0), 2.6881171418161352e41, 1e-12, 0.0)
 
 # A series stopped at its degree limit without convergence must not be
 # reported as a valid value: the caller has to use its fallback.
