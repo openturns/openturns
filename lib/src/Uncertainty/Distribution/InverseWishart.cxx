@@ -260,8 +260,12 @@ Scalar InverseWishart::computeCDF(const Point & point) const
     if (point[0] <= 0.0) return 0.0;
     return DistFunc::pGamma(0.5 * nu_, 0.5 * cholesky_(0, 0) * cholesky_(0, 0) / point[0], true);
   }
-  // Here we compute an ad-hoc scale and location as the distribution may not have
-  // a mean or a standard deviation
+  // The generic cell exploration performs one nested quadrature per cell and
+  // its cost grows exponentially with the dimension d = p(p + 1) / 2, which
+  // is tractable only for a scale matrix of size 2 (d = 3). For p >= 3 an
+  // explicit exception is preferable to a silent 0.
+  if (p > 2)
+    throw NotYetImplementedException(HERE) << "The CDF of an InverseWishart distribution is not implemented for a scale matrix of size p=" << p << ": the cell exploration is only tractable for p <= 2";
   const Scalar a = ResourceMap::GetAsScalar("InverseWishart-CDFScaleFactor");
   const CovarianceMatrix V(getV());
   Point location(getDimension());

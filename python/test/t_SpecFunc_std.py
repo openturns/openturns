@@ -29,6 +29,20 @@ for x in [-2.0, -1.0, 0.0, 1.0, 2.0]:
     for n in [0, 1, 2]:
         ott.assert_almost_equal(ot.SpecFunc.IPow(x, n), x**n, 1e-15, 0.0)
 
+# Integer power saturates at the largest unsigned integer instead of wrapping
+# around: the result is used as an iteration budget (issue #3488).
+max_unsigned = 2**64 - 1
+assert ot.SpecFunc.IPow(10000, 4) == 10**16
+assert ot.SpecFunc.IPow(10000, 5) == max_unsigned
+assert ot.SpecFunc.IPow(10000, 6) == max_unsigned
+assert ot.SpecFunc.IPow(2, 63) == 2**63
+assert ot.SpecFunc.IPow(2, 64) == max_unsigned
+assert ot.SpecFunc.IPow(2, 65) == max_unsigned
+assert ot.SpecFunc.IPow(3, 40) == 3**40
+assert ot.SpecFunc.IPow(1, 1000) == 1
+assert ot.SpecFunc.IPow(0, 0) == 1
+assert ot.SpecFunc.IPow(0, 5) == 0
+
 for x, n, expected in [
     (-4.0, 1, -4.0),
     (4.0, 1, 4.0),

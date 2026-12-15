@@ -18,7 +18,15 @@ Wishart
 
 Notes
 -----
-The distribution is of dimension :math:`\frac{p(p+1)}{2}` (without the symmetry terms). Its CDF is computed using a generic algorithm controlled by a positive scale associated to the entry *InverseWishart-CDFScaleFactor* of :class:`~openturns.ResourceMap`.
+The distribution is of dimension :math:`\frac{p(p+1)}{2}` (without the symmetry terms).
+
+The CDF is available in closed form for :math:`p=1`. For :math:`p=2` it is
+computed by an exploration of the cells of significant probability content,
+whose location and scale are controlled by the entry
+*InverseWishart-CDFScaleFactor* of :class:`~openturns.ResourceMap`. For
+:math:`p\geq 3` this exploration is not tractable, its cost growing
+exponentially with the dimension :math:`p(p+1)/2`, and
+:meth:`computeCDF` raises a ``NotYetImplementedException``.
 
 Examples
 --------

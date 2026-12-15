@@ -1233,7 +1233,9 @@ x : float
 Returns
 -------
 result : int or float
-    The result has the same type as the first argument.
+    The result has the same type as the first argument. With two integers the
+    value saturates at the largest representable unsigned integer when the
+    exact power does not fit, instead of wrapping around.
 
 Examples
 --------
