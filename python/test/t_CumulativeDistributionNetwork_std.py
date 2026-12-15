@@ -1314,3 +1314,70 @@ block_sample.setDescription(["normal", "exponential"])
 block_realizations = block_sample.getSample(100)
 assert block_realizations.getDescription() == ["normal", "exponential"]
 assert block_realizations.getSize() == 100
+
+# ---------------------------------------------------------------------------
+# Support, box probabilities, atom probabilities and moments of integral
+# networks (issue #3492)
+# ---------------------------------------------------------------------------
+factor_0 = ot.Bernoulli(0.5)
+factor_1 = ot.Bernoulli(0.7)
+independent_integral = ot.CumulativeDistributionNetwork(
+    [factor_0, factor_1], ot.BipartiteGraph([[0], [1]])
+)
+integral_support = independent_integral.getSupport()
+assert integral_support.getSize() == 4
+integral_probabilities = independent_integral.getProbabilities()
+assert integral_probabilities.getSize() == 4
+for i in range(integral_support.getSize()):
+    expected_mass = factor_0.computePDF(
+        [integral_support[i][0]]
+    ) * factor_1.computePDF([integral_support[i][1]])
+    ott.assert_almost_equal(integral_probabilities[i], expected_mass, 1.0e-14)
+ott.assert_almost_equal(
+    independent_integral.computeProbability(ot.Interval([0.0, 0.0], [1.0, 1.0])),
+    1.0,
+    1.0e-14,
+)
+ott.assert_almost_equal(
+    independent_integral.computeProbability(ot.Interval([0.0, 0.0], [1.0, 0.0])),
+    0.3,
+    1.0e-14,
+)
+ott.assert_almost_equal(independent_integral.getMean(), [0.5, 0.7], 1.0e-14)
+integral_covariance = independent_integral.getCovariance()
+ott.assert_almost_equal(
+    [
+        integral_covariance[0, 0],
+        integral_covariance[1, 1],
+        integral_covariance[0, 1],
+    ],
+    [0.25, 0.21, 0.0],
+    1.0e-14,
+)
+ott.assert_almost_equal(
+    independent_integral.getStandardDeviation(), [0.5, math.sqrt(0.21)], 1.0e-14
+)
+restricted_support = independent_integral.getSupport(
+    ot.Interval([0.0, 1.0], [0.0, 1.0])
+)
+assert restricted_support.getSize() == 1
+ott.assert_almost_equal(restricted_support[0], [0.0, 1.0], 1.0e-14)
+
+# The support of a product of CDFs is not the intersection of the factor
+# supports: Dirac(0) * Dirac(1) concentrates at 1.
+dirac_union = ot.CumulativeDistributionNetwork(
+    [ot.Dirac(0.0), ot.Dirac(1.0)], ot.BipartiteGraph([[0], [0]])
+)
+ott.assert_almost_equal(dirac_union.getSupport(), [[1.0]], 1.0e-14)
+ott.assert_almost_equal(dirac_union.getMean(), [1.0], 1.0e-14)
+
+# Shared variables: the single atom of a box event is recovered by the
+# elimination of the other variables, and its probability is the PMF.
+restricted_atom = discrete.getSupport(ot.Interval([2.0, 2.0, 4.0], [2.0, 2.0, 4.0]))
+assert restricted_atom.getSize() == 1
+ott.assert_almost_equal(restricted_atom[0], [2.0, 2.0, 4.0], 1.0e-14)
+ott.assert_almost_equal(
+    discrete.computeProbability(ot.Interval([2.0, 2.0, 4.0], [2.0, 2.0, 4.0])),
+    discrete.computePDF(point),
+    1.0e-12,
+)
