@@ -616,6 +616,17 @@ try:
 finally:
     ot.ResourceMap.SetAsScalar("CompositeDistribution-ParanoidDelta", 1.0e-14)
 
+# A tiny resolution does not overflow the computation of the repair budget: a
+# function which needs no repair is accepted, and its values are exact
+ot.ResourceMap.SetAsScalar("CompositeDistribution-ParanoidDelta", 1.0e-310)
+try:
+    d_tiny_delta = ot.CompositeDistribution(
+        ot.SymbolicFunction("x", "x"), ot.Uniform(0.0, 1.0)
+    )
+    ott.assert_almost_equal(d_tiny_delta.computeCDF(0.5), 0.5, 1e-12, 1e-12)
+finally:
+    ot.ResourceMap.SetAsScalar("CompositeDistribution-ParanoidDelta", 1.0e-14)
+
 # The square of a distribution is built by the arithmetic method from the
 # partition it knows analytically, without the numerical search of the
 # two-argument constructor: with X ~ Uniform(-1, 2), Y = X^2 has the cumulative
@@ -674,7 +685,18 @@ guard_range = d_guard.getRange()
 with ott.assert_raises(TypeError):
     d_guard.setFunction(ot.SymbolicFunction("x", "max(x, 0)"))
 ott.assert_almost_equal(d_guard.computeCDF(0.0), guard_cdf, 0.0, 1e-15)
-ott.assert_almost_equal(guard_range.getUpperBound()[0], d_guard.getRange().getUpperBound()[0], 0.0, 1e-15)
+ott.assert_almost_equal(
+    d_guard.getRange().getLowerBound()[0],
+    guard_range.getLowerBound()[0],
+    0.0,
+    1e-15,
+)
+ott.assert_almost_equal(
+    guard_range.getUpperBound()[0],
+    d_guard.getRange().getUpperBound()[0],
+    0.0,
+    1e-15,
+)
 ott.assert_almost_equal(d_guard.getFunction()([0.5])[0], 0.5, 0.0, 1e-15)
 with ott.assert_raises(TypeError):
     d_guard.setFunction(ot.SymbolicFunction("x", "max(x, 0)"))
@@ -725,7 +747,7 @@ d_tiny = ot.CompositeDistribution(
     ot.PythonFunction(1, 1, lambda x: [tiny_scale * x[0]]),
     ot.Uniform(0.0, 1.0),
 )
-ott.assert_almost_equal(d_tiny.getRange().getUpperBound()[0], tiny_scale, 0.0, 1e-6)
+ott.assert_almost_equal(d_tiny.getRange().getUpperBound()[0], tiny_scale, 1e-6, 0.0)
 # The probabilities of such a distribution are computed with an absolute
 # support resolution which is far above its range: only the construction of the
 # partition is checked here, not the values it gives

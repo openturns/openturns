@@ -1,11 +1,17 @@
 %feature("docstring") OT::GoldenSectionSearch
 R"RAW(Golden-section search for the extremum of a scalar function.
 
+.. warning::
+    This class is experimental and likely to be modified in future releases.
+    To use it, import the ``openturns.experimental`` submodule.
+
 The algorithm brackets the extremum of a function from :math:`\Rset` to
-:math:`\Rset` on a bounded interval. It requires neither the derivative of the
-function nor its unimodality on the interval: it is the method of choice to
-refine the location of a smooth extremum already known to lie between two
-abscissas.
+:math:`\Rset` on a bounded interval. It requires no derivative of the function
+and is the method of choice to refine the location of a smooth extremum already
+known to lie between two abscissas. Discarding one side of the interval
+preserves the extremum only when the objective is unimodal on the interval; on
+a non-unimodal interval the rule is a heuristic which may discard a global
+extremum.
 
 Available constructors:
     GoldenSectionSearch(*problem*)
@@ -30,10 +36,13 @@ images of the bounds by the golden ratio conjugate
     c = b - \rho (b - a), \qquad d = a + \rho (b - a)
 
 The interior abscissa leading to the worst objective value is discarded, so
-that the interval shrinks by the factor :math:`\rho` at each iteration and
-contains the extremum at every step. Because the two interior abscissas are
-kept from one iteration to the other, each iteration requires a single new
-evaluation of the objective.
+that the interval shrinks by the factor :math:`\rho` at each iteration. When
+the objective is unimodal on the current interval, the discarded side does not
+contain the extremum, so that the retained interval contains it at every step.
+On a non-unimodal interval, this discard rule is only a heuristic and the
+retained interval need not contain a global extremum. Because the two interior
+abscissas are kept from one iteration to the other, each iteration requires a
+single new evaluation of the objective.
 
 The algorithm stops when the width of the interval :math:`b - a` is below
 :math:`\epsilon_{abs} + \epsilon_{rel} (b_0 - a_0)`, where
@@ -77,7 +86,9 @@ When a maximum time duration is set through :meth:`setMaximumTimeDuration`, it
 is measured from before the first evaluation of the objective. No evaluation is
 started once the deadline is expired, the final midpoint included: the result
 then keeps the best abscissa evaluated so far, its status is ``TIMEOUT`` and its
-time duration includes the evaluation which crossed the deadline. An evaluation
+time duration includes the evaluation which crossed the deadline. A final
+midpoint evaluation which finishes after the deadline replaces the best
+evaluation from the history only when its value is better. An evaluation
 already in progress is not interrupted.
 
 Neither
@@ -100,15 +111,17 @@ Cobyla, TNC, AbdoRackwitz, SQP
 Examples
 --------
 >>> import openturns as ot
+>>> import openturns.experimental as otexp
 >>> f = ot.SymbolicFunction(['x'], ['-(x - 3.0)^2 + 1.0'])
 >>> problem = ot.OptimizationProblem(f)
 >>> problem.setMinimization(False)
 >>> problem.setBounds(ot.Interval([0.0], [10.0]))
->>> algo = ot.GoldenSectionSearch(problem)
+>>> algo = otexp.GoldenSectionSearch(problem)
 >>> algo.run()
 >>> xMax = algo.getResult().getOptimalPoint()[0]
 >>> abs(xMax - 3.0) < 1e-3
-True)RAW"
+True
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -118,4 +131,5 @@ R"RAW(Run the algorithm.
 Notes
 -----
 The algorithm is run on the interval given by the bounds of the problem, in
-the direction given by the objective of the problem.)RAW"
+the direction given by the objective of the problem.
+)RAW"

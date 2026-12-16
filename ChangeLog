@@ -8,7 +8,7 @@
 
 ==== New classes ====
 
- * GoldenSectionSearch
+ * GoldenSectionSearch (openturns.experimental)
 
 ==== API changes ====
 

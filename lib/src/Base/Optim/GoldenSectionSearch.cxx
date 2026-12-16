@@ -154,6 +154,7 @@ void GoldenSectionSearch::run()
     else if (evaluationNumber >= getMaximumCallsNumber()) budgetReached = true;
     else upperInnerValue = evaluateObjective(upperInnerAbscissa);
   }
+  if (!deadlineReached && (evaluationNumber >= getMaximumCallsNumber())) budgetReached = true;
   if (budgetReached && !deadlineReached)
   {
     result_.setStatus(OptimizationResult::MAXIMUMCALLS);
@@ -190,8 +191,16 @@ void GoldenSectionSearch::run()
     }
     if (progressCallback_.first)
       progressCallback_.first(100.0 * (1.0 - (upperAbscissa - lowerAbscissa) / initialWidth), progressCallback_.second);
+    if (isDeadlineReached())
+    {
+      deadlineReached = true;
+      break;
+    }
     // The comparison of the two inner values is the only information telling
-    // which half of the interval does not contain the extremum. A value is
+    // which half of the interval does not contain the extremum. Discarding the
+    // other half preserves the extremum when the objective is unimodal on the
+    // current interval; on a non-unimodal interval the rule is a heuristic and
+    // the retained interval need not contain a global extremum. A value is
     // infinite for an abscissa where the objective cannot be evaluated or is
     // not finite: it always loses against a finite one, so that such an
     // abscissa can never be retained as the optimum. Two failed evaluations
@@ -257,20 +266,31 @@ void GoldenSectionSearch::run()
     ++evaluationNumber;
     try
     {
-      optimalValue = objective(Point(1, optimalAbscissa))[0];
-      isMidpointDefined = std::isfinite(optimalValue);
+      const Scalar midpointValue = objective(Point(1, optimalAbscissa))[0];
+      if (std::isfinite(midpointValue))
+      {
+        optimalValue = midpointValue;
+        isMidpointDefined = true;
+      }
+      else ++failedEvaluationNumber;
     }
     catch (...)
     {
-      isMidpointDefined = false;
+      ++failedEvaluationNumber;
     }
   }
+  const std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
+  const Scalar timeDuration = std::chrono::duration<Scalar>(t1 - t0).count();
+  const Bool timedOut = (getMaximumTimeDuration() > 0.0) && (timeDuration > getMaximumTimeDuration());
   if (inputHistory.getSize() > 0) setResultFromEvaluationHistory(inputHistory, outputHistory);
   // A deadline expired before any successful evaluation is reported through the
   // status of the result, like a budget stop, rather than as a problem which
   // cannot be evaluated anywhere
-  else if (!isMidpointDefined && !deadlineReached && !budgetReached) throw InvalidArgumentException(HERE) << "Error: the objective cannot be evaluated anywhere on the interval [" << lowerAbscissa << ", " << upperAbscissa << "]";
-  if (isMidpointDefined)
+  else if (!isMidpointDefined && !deadlineReached && !budgetReached && !timedOut) throw InvalidArgumentException(HERE) << "Error: the objective cannot be evaluated anywhere on the interval [" << lowerAbscissa << ", " << upperAbscissa << "]";
+  // A timeout keeps the best finite value from the evaluation history; the
+  // midpoint replaces it only when it is better. Ordinary convergence reports
+  // the midpoint of the final interval, which brackets the extremum.
+  if (isMidpointDefined && (!timedOut || !(result_.getOptimalPoint().getSize() > 0) || (maximize ? optimalValue > result_.getOptimalValue()[0] : optimalValue < result_.getOptimalValue()[0])))
   {
     result_.setOptimalPoint(Point(1, optimalAbscissa));
     result_.setOptimalValue(Point(1, optimalValue));
@@ -284,10 +304,8 @@ void GoldenSectionSearch::run()
   result_.setConstraintError(0.0);
 
   // check for timeout
-  const std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
-  const Scalar timeDuration = std::chrono::duration<Scalar>(t1 - t0).count();
   result_.setTimeDuration(timeDuration);
-  if ((getMaximumTimeDuration() > 0.0) && (timeDuration > getMaximumTimeDuration()))
+  if (timedOut)
   {
     result_.setStatus(OptimizationResult::TIMEOUT);
     result_.setStatusMessage(OSS() << "GoldenSectionSearch optimization timeout after " << timeDuration << "s");
