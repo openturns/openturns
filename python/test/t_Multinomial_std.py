@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import ctypes
 import math
 
 import openturns as ot
@@ -371,6 +372,22 @@ assert ot.Multinomial(2000, [0.2, 0.3, 0.5]).computeCDF([400.0, 600.0, 990.0]) =
 # The defective case keeps the spectral route: the remaining mass sits on the
 # rest category, and such a point then has a positive probability.
 assert ot.Multinomial(10, [0.2, 0.3]).computeCDF([2.0, 3.0]) > 0.0
+# The simplex classification is stored in sumP_, not measured against the
+# coordinate rounding tolerance: a defective multinomial keeps a positive CDF
+# whatever SupportEpsilon, and the value is the exact sum of its atoms up to
+# the accuracy of the inversion algorithm
+dist_defective = ot.Multinomial(2, [0.4, 0.5])
+dist_defective.setSupportEpsilon(0.2)
+ott.assert_almost_equal(
+    dist_defective.computeCDF([0.0, 1.0]), 0.1**2 + 2.0 * 0.5 * 0.1, 1e-9, 0.0
+)
+# Regression: the coordinates may sum beyond the largest UnsignedInteger, the
+# clamp bounds them by n and the sum must not wrap around to zero. UnsignedInteger
+# is a C unsigned long, four bytes on the Windows targets.
+if ctypes.sizeof(ctypes.c_ulong) == 8:
+    hugeN = 2**63
+    dist_huge = ot.Multinomial(hugeN, [0.5, 0.5])
+    assert dist_huge.computeCDF([1.0 * hugeN, 1.0 * hugeN]) == 1.0
 
 # Regression: a coordinate at or above the support carries no mass beyond it
 # and must be clamped before the conversion to an integer, not truncated.
