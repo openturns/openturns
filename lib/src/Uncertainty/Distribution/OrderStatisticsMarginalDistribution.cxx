@@ -133,6 +133,13 @@ Distribution OrderStatisticsMarginalDistribution::getMarginal(const Indices & in
   // the composition of the two index sets: returning the plain marginal of the
   // parent would lose the ordered integration of the removed coordinates
   const UnsignedInteger outputDimension = indices.getSize();
+  // Selecting all the coordinates in their current order is the identity:
+  // return a clone so that the description, the integration algorithm and the
+  // subclass are preserved.
+  Bool isIdentity = (outputDimension == dimension);
+  for (UnsignedInteger i = 0; isIdentity && (i < dimension); ++i)
+    isIdentity = (indices[i] == i);
+  if (isIdentity) return clone();
   Indices composedIndices(outputDimension);
   for (UnsignedInteger i = 0; i < outputDimension; ++i)
     composedIndices[i] = indices_[indices[i]];
