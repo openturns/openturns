@@ -69,6 +69,14 @@ tail_reference = (
 )
 ott.assert_almost_equal(tail, tail_reference, 1e-5, 0.0)
 
+# A narrow interval crossing zero has positive mass even though both marginal
+# CDF values round to one half; the other two coordinates are half-lines.
+crossing = ot.DistFunc.pNormal3D(
+    -1e-20, -math.inf, -math.inf, 1e-20, 0.0, 0.0, 0.0, 0.0, 0.0
+)
+crossing_reference = 0.25 * 2e-20 / math.sqrt(2.0 * math.pi)
+ott.assert_almost_equal(crossing, crossing_reference, 1e-12, 0.0)
+
 # pNormalND (Genz algorithm)
 print("MVN d=1 exact")
 L = ot.TriangularMatrix(1)
@@ -308,6 +316,6 @@ thin_R[1, 0] = thin_R[2, 0] = 0.7
 with ott.assert_raises(TypeError):
     ot.DistFunc.pNormalNDConditioned(
         [0.0, 0.01, -1.0, -1.0],
-        [0.125, math.nextafter(0.01, math.inf), 1.0, 1.0],
+        [0.125, float.fromhex("0x1.47ae147ae147cp-7"), 1.0, 1.0],
         thin_R,
     )

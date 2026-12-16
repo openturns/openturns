@@ -287,7 +287,10 @@ at the base order plus four. The two values must agree to
 the order is raised again, up to eight refinement steps and within the tensor
 node budget; a corner that still disagrees rejects the whole route. When the
 user order or the node budget forbids even one refinement, the base-order value
-is kept, since no better estimate is available at that cost.
+is kept only when every shape parameter of the corner is an integer and the
+total degree :math:`\sum_{i\in\cS}(\theta_i-1)` does not exceed :math:`2m-1`,
+so that the order-:math:`m` Gauss-Jacobi rule integrates the polynomial
+integrand exactly; otherwise the corner rejects the whole route.
 
 The relative error of the route is the cancellation ratio
 :math:`\kappa`, the sum of the absolute values of the terms of the alternating
@@ -410,8 +413,11 @@ rule produced an accepted candidate without certifying convergence, because that
 value is far more accurate than both; a layer-adapted candidate rejected by the
 bracket does not skip them. A value returned by the normal approximation or by
 the recursion is clipped to the Fréchet bracket by the final clipping step, not
-rejected when it lies outside it; the box and upper-corner routes reject such a
-value before returning it.
+rejected when it lies outside it. The box routes require their candidate to lie
+inside both endpoints of the bracket and reject it otherwise, while the
+upper-corner inclusion-exclusion route checks only the upper endpoint and
+rejects a candidate above it; an accepted upper-corner value below the lower
+endpoint is clipped by the final step.
 
 Outside the simplex, the order is: upper-corner inclusion-exclusion with its
 cancellation guard (dimension at most 10), normal approximation, recursive
@@ -496,15 +502,20 @@ intersection, computed by the route that fits it:
    dispatcher below and falling through to the generic fallback when no
    numerical CDF route applies;
 #. while the box lies inside the simplex, the density has no kink on it, and the
-   positive rule of :eq:`dirichlet_box_integral` applies, the
-   layer-adapted composite rule when the density has an interior mode on the
-   box and the tensor Gauss-Jacobi rule when its exponents are singular; this
+   positive rule of :eq:`dirichlet_box_integral` applies, the direct box rule
+   uses a tensor product of Gauss-Legendre rules: the layer-adapted composite
+   rule when the density has an interior mode on the box, and the ordinary
+   Gauss-Legendre rule otherwise, including when the exponents are singular and
+   the layer check declines; this
    direct box path is bounded by ``Dirichlet-DefaultIntegrationSize``, the
    per-coordinate order cap and ``Dirichlet-CDFMaximumTensorNodes``, not by
    ``Dirichlet-CDFMaximumBoxDimension`` (which gates the CDF box route);
 #. when the upper bounds do not clip the simplex above the lower corner and
-   every shape parameter is an integer, the shifted positive upper-corner
-   quadrature up to ``Dirichlet-CDFMaximumQuadratureDimension``;
+   every active shape parameter :math:`\theta_i` is an integer, the shifted
+   positive upper-corner quadrature up to
+   ``Dirichlet-CDFMaximumQuadratureDimension``; the final shape parameter
+   :math:`\beta` enters the Jacobi weight and need not be an integer, so for
+   example :math:`(2,2,0.5)` on :math:`[0.25,0.75]^2` is eligible;
 #. when the box crosses the boundary the density is not smooth on it, no weight
    absorbs a kink and a power singularity at once, and the probability is the
    alternating sum of the CDF :eq:`dirichlet_frechet` at the :math:`2^k` corners

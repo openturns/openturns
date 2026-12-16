@@ -378,23 +378,27 @@ int main(int, char *[])
 
     // The exported helpers are direct C++ entry points: orders below the
     // three-node minimum are raised to three as in the Dirichlet class, instead
-    // of reaching the tensor-product division by a zero order.
+    // of reaching the tensor-product division by a zero order.  A noninteger
+    // beta and an interior point away from the near-certainty shortcut make
+    // the low-order CDF assumptions reach a tensor rule instead of the finite
+    // integer-beta series.
     const Point helperTheta{2.0, 3.0};
     const Point helperPoint{0.2, 0.3};
     const Interval helperInterval(Point{0.1, 0.1}, Point{0.3, 0.2});
-    const Scalar helperCDF = DirichletCDF(helperPoint, helperTheta, 2.0, 3);
-    assert_almost_equal(DirichletCDF(helperPoint, helperTheta, 2.0, 0), helperCDF, 0.0, 0.0);
-    assert_almost_equal(DirichletCDF(helperPoint, helperTheta, 2.0, 2), helperCDF, 0.0, 0.0);
+    const Scalar helperBeta = 2.5;
+    const Scalar helperCDF = DirichletCDF(helperPoint, helperTheta, helperBeta, 3);
+    assert_almost_equal(DirichletCDF(helperPoint, helperTheta, helperBeta, 0), helperCDF, 0.0, 0.0);
+    assert_almost_equal(DirichletCDF(helperPoint, helperTheta, helperBeta, 2), helperCDF, 0.0, 0.0);
     Scalar helperProbability = 0.0;
-    assert_equal(DirichletProbability(helperInterval, helperTheta, 2.0, 3, helperProbability), true);
+    assert_equal(DirichletProbability(helperInterval, helperTheta, helperBeta, 3, helperProbability), true);
     Scalar lowOrderProbability = 0.0;
-    assert_equal(DirichletProbability(helperInterval, helperTheta, 2.0, 0, lowOrderProbability), true);
+    assert_equal(DirichletProbability(helperInterval, helperTheta, helperBeta, 0, lowOrderProbability), true);
     assert_almost_equal(lowOrderProbability, helperProbability, 0.0, 0.0);
 
     // A high-dimensional box anchored at the origin is the CDF, but the
     // probability helper must decline when the CDF dispatcher has no numerical
     // route: the caller then uses the generic density integration instead of
-    // accepting the Fréchet midpoint as a box probability.
+    // accepting the Frechet midpoint as a box probability.
     const Point unitTheta(11, 1.0);
     const Interval anchoredHigh(Point(11, 0.0), Point(11, 0.1));
     Scalar anchoredProbability = -1.0;

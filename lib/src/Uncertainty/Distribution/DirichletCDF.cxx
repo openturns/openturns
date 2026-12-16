@@ -1162,6 +1162,31 @@ Bool tensorNodeCount(const UnsignedInteger dimension,
 }
 
 
+/* Whether the base Gauss-Jacobi rule of an upper corner integrates its
+   integrand exactly.  The shifted powers (x_i + slack z_i)**(theta_i - 1) are
+   polynomials of total degree sum_{i in subset}(theta_i - 1) when every shape
+   theta_i of the subset is an integer at least one; the Gauss-Jacobi weight
+   absorbs the remaining betaSubset factor for any betaSubset > 0 and an order
+   m rule is exact up to degree 2 m - 1. */
+Bool upperCornerBaseRuleIsExact(const Point & theta,
+                                const Indices & subset,
+                                const UnsignedInteger order)
+{
+  const UnsignedInteger k = subset.getSize();
+  if (k <= 1) return true;
+  const Scalar maximumDegree = 2.0 * (1.0 * order) - 1.0;
+  Scalar degree = 0.0;
+  for (const UnsignedInteger i : subset)
+  {
+    const Scalar roundedShape = std::round(theta[i]);
+    if ((roundedShape < 1.0) || !isIntegerShapeParameter(theta[i], roundedShape)) return false;
+    degree += roundedShape - 1.0;
+    if (degree > maximumDegree) return false;
+  }
+  return true;
+}
+
+
 /* Integrate an upper corner with the order chosen for its dimension, then
    refine until two successive orders agree.  A corner whose quadrature
    cannot be refined, because the user order or the tensor-node budget
@@ -1225,6 +1250,9 @@ Bool computeUpperCornerAdaptive(const Point & x,
       currentOrder = refinedOrder;
     }
     if (compared && !converged) return false;
+    /* Without a second evaluation, the base rule is certified only when it
+       integrates the polynomial integrand exactly. */
+    if (!compared && !upperCornerBaseRuleIsExact(theta, subset, order)) return false;
     integral = current;
   }
   value = integral;
@@ -1289,16 +1317,21 @@ Bool computeUpperCDF(const Point & x,
    It is slower than the other methods but remains positive and is used
    for very small probabilities or when inclusion-exclusion suffers from
    cancellation. */
-Scalar computeRecursiveCDF(Point x,
-                           Point theta,
-                           Scalar beta,
-                           const UnsignedInteger order)
+Bool computeRecursiveCDF(Point x,
+                         Point theta,
+                         Scalar beta,
+                         const UnsignedInteger order,
+                         Scalar & value)
 {
   Point activeX;
   Point activeTheta;
   for (UnsignedInteger i = 0; i < x.getSize(); ++i)
   {
-    if (x[i] <= 0.0) return 0.0;
+    if (x[i] <= 0.0)
+    {
+      value = 0.0;
+      return true;
+    }
     if (x[i] < 1.0)
     {
       activeX.add(x[i]);
@@ -1307,8 +1340,18 @@ Scalar computeRecursiveCDF(Point x,
     else beta += theta[i];
   }
   const UnsignedInteger n = activeX.getSize();
-  if (n == 0) return 1.0;
-  if (n == 1) return DistFunc::pBeta(activeTheta[0], beta, activeX[0]);
+  if (n == 0)
+  {
+    value = 1.0;
+    return true;
+  }
+  if (n == 1)
+  {
+    value = DistFunc::pBeta(activeTheta[0], beta, activeX[0]);
+    /* A positive beta CDF at a positive point is positive; a zero or NaN
+       value means its evaluation underflowed or failed. */
+    return value > 0.0;
+  }
 
   UnsignedInteger pivot = 0;
   for (UnsignedInteger i = 1; i < n; ++i)
@@ -1316,7 +1359,7 @@ Scalar computeRecursiveCDF(Point x,
   const Scalar x0 = activeX[pivot];
   const Scalar theta0 = activeTheta[pivot];
   Scalar sumTheta = beta;
-  for (const Scalar value : activeTheta) sumTheta += value;
+  for (const Scalar activeShape : activeTheta) sumTheta += activeShape;
   const Scalar s = sumTheta - theta0;
   const Scalar logPre = -SpecFunc::LogBeta(theta0, s)
                         + std::log(x0 / theta0) + (theta0 - 1.0) * std::log(x0);
@@ -1367,13 +1410,21 @@ Scalar computeRecursiveCDF(Point x,
       Point z(otherX.getSize());
       for (UnsignedInteger i = 0; i < otherX.getSize(); ++i)
         z[i] = std::min(otherX[i] / oneMinusT, 1.0);
-      const Scalar inner = computeRecursiveCDF(z, otherTheta, beta, subOrder);
+      Scalar inner = 0.0;
+      if (!computeRecursiveCDF(z, otherTheta, beta, subOrder, inner)) return false;
       total += (upper - lower) * legendreWeights[q] * std::pow(oneMinusT, s - 1.0) * inner;
     }
   }
-  if (!(total > 0.0)) return 0.0;
+  if (!(total > 0.0) || !std::isfinite(total)) return false;
   const Scalar logValue = logPre + std::log(total);
-  return clipProbability(expProbability(logValue));
+  if (!(logValue == logValue)) return false;
+  const Scalar result = expProbability(logValue);
+  /* A positive integral whose probability underflows to zero is not a
+     resolved zero mass: the caller must try its fallback instead of clamping
+     the zero into a positive Frechet lower bound. */
+  if (!(result > 0.0)) return false;
+  value = result;
+  return true;
 }
 
 } /* anonymous namespace */
@@ -1389,7 +1440,7 @@ namespace
    Exton-Lauricella representation and the box quadrature when they
    apply.
    Returns true and stores the CDF value when at least one numerical route
-   produced an accepted value.  Returns false and stores the Fréchet midpoint
+   produced an accepted value.  Returns false and stores the Frechet midpoint
    when every route failed; the warning is emitted only when warnMidpoint is
    set, so that a probability caller can fall back without reporting a CDF
    warning. */
@@ -1607,8 +1658,9 @@ Bool computeDirichletCDF(const Point & point,
          and below and at 32 in dimensions 4 and 5, unless the user maximum
          order is smaller. */
       const UnsignedInteger fallbackOrder = std::min(maximumOrder, (n <= 3 ? 48UL : 32UL));
-      const Scalar value = computeRecursiveCDF(x, activeTheta, beta, fallbackOrder);
-      if (value > 0.0) return accept(value);
+      Scalar value = 0.0;
+      if (computeRecursiveCDF(x, activeTheta, beta, fallbackOrder, value) && (value > 0.0))
+        return accept(value);
     }
     if (hasBoxCandidate)
     {
@@ -1677,8 +1729,9 @@ Bool computeDirichletCDF(const Point & point,
   {
     /* Same last-resort recursive order as in the inside-simplex branch. */
     const UnsignedInteger fallbackOrder = std::min(maximumOrder, (n <= 3 ? 48UL : 32UL));
-    const Scalar value = computeRecursiveCDF(x, activeTheta, beta, fallbackOrder);
-    return accept(value);
+    Scalar value = 0.0;
+    if (computeRecursiveCDF(x, activeTheta, beta, fallbackOrder, value) && (value > 0.0))
+      return accept(value);
   }
   if (warnMidpoint)
     LOGWARN(OSS() << "Dirichlet::computeCDF: only Frechet bounds are available in dimension " << n << ", returning their midpoint [" << lower << ", " << upper << "]");
@@ -1811,7 +1864,9 @@ Bool DirichletProbability(const Interval & interval,
     UnsignedInteger usedOrder = 0;
     Bool overBudget = false;
     Bool converged = false;
-    const UnsignedInteger maximumDirectOrder = std::min(quadratureOrder, maximumTensorOrder(n));
+    const UnsignedInteger tensorMaximumOrder = maximumTensorOrder(n);
+    const UnsignedInteger maximumDirectOrder = std::min(quadratureOrder, tensorMaximumOrder);
+    const Bool budgetCappedDirectOrder = (maximumDirectOrder < quadratureOrder);
     /* A value above one is an over-estimate by definition: the raw exponentials
        of the ladder are not saturated, so the bound is still available here. */
     if (computeBoxProbabilityAdaptive(lower, upper, theta, beta, maximumDirectOrder, value, usedOrder, overBudget, converged)
@@ -1825,7 +1880,7 @@ Bool DirichletProbability(const Interval & interval,
       if (!converged)
       {
         String limit;
-        if (overBudget) limit = OSS() << "the next order exceeds the tensor node budget Dirichlet-CDFMaximumTensorNodes=" << ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
+        if (overBudget || budgetCappedDirectOrder) limit = OSS() << "the next order exceeds the tensor node budget Dirichlet-CDFMaximumTensorNodes=" << ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
         else limit = "the largest order Dirichlet-DefaultIntegrationSize allows";
         LOGWARN(OSS() << "Dirichlet::computeProbability: the box quadrature stopped at " << usedOrder
                 << " nodes per coordinate, " << limit

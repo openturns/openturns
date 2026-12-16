@@ -742,6 +742,61 @@ ott.assert_almost_equal(
     0.0,
 )
 
+# An underflowed recursive CDF is not a resolved estimate: the origin-anchored
+# box must decline the dedicated probability route and let the generic density
+# integration answer instead of clamping the Frechet lower bound.  The
+# reference is the CDF evaluated with the default settings.
+_referenceUnderflowCDF = ot.Dirichlet([1000.0] * 4).computeCDF([0.25, 0.25, 0.51])
+_previousIntegrationSize = ot.ResourceMap.GetAsUnsignedInteger(
+    "Dirichlet-DefaultIntegrationSize"
+)
+_previousQuadratureDimension = ot.ResourceMap.GetAsUnsignedInteger(
+    "Dirichlet-CDFMaximumQuadratureDimension"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-DefaultIntegrationSize", 3)
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumQuadratureDimension", 0)
+    _underflowProbability = ot.Dirichlet([1000.0] * 4).computeProbability(
+        ot.Interval([0.0, 0.0, 0.0], [0.25, 0.25, 0.51])
+    )
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Dirichlet-DefaultIntegrationSize", _previousIntegrationSize
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Dirichlet-CDFMaximumQuadratureDimension", _previousQuadratureDimension
+    )
+ott.assert_almost_equal(
+    _underflowProbability, _referenceUnderflowCDF, 1e-6, 0.0
+)
+
+# The shifted upper-corner rule is accepted without a comparison only when the
+# active shapes make the integrand polynomial of a degree the rule integrates
+# exactly; the shape 100 case must continue to the fallback and recover the
+# exact mass.
+_previousIntegrationSize = ot.ResourceMap.GetAsUnsignedInteger(
+    "Dirichlet-DefaultIntegrationSize"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-DefaultIntegrationSize", 3)
+    _cornerBox = ot.Interval([0.0, 0.5], [0.5, 1.0])
+    ott.assert_almost_equal(
+        ot.Dirichlet([6.0, 1.0, 1.0]).computeProbability(_cornerBox),
+        0.5**7,
+        1e-12,
+        0.0,
+    )
+    ott.assert_almost_equal(
+        ot.Dirichlet([100.0, 1.0, 1.0]).computeProbability(_cornerBox),
+        0.5**101,
+        1e-10,
+        0.0,
+    )
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Dirichlet-DefaultIntegrationSize", _previousIntegrationSize
+    )
+
 # The corner tolerance key is read on every call; tightening it must not
 # change the value because the corner is then rejected and the box used.
 ot.ResourceMap.SetAsScalar("Dirichlet-CDFUpperQuadratureTolerance", 1.0e-12)
@@ -774,8 +829,9 @@ ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 20000000)
 # The tensor-node budget is shared by every upper-corner subset and every
 # refinement of the inclusion-exclusion sum: with the integration size capped
 # at 8, the base rules of the four charged corners need 3*8**2 + 8**3 = 704
-# nodes, and a budget one node short rejects the route instead of evaluating
-# each corner on its own allowance.
+# nodes.  Integer active shapes make these base rules exact, so a budget one
+# node short rejects the route instead of evaluating each corner on its own
+# allowance, while the full budget accepts the upper-corner value.
 _previousIntegrationSize = ot.ResourceMap.GetAsUnsignedInteger(
     "Dirichlet-DefaultIntegrationSize"
 )
@@ -783,20 +839,20 @@ _previousBudget = ot.ResourceMap.GetAsUnsignedInteger("Dirichlet-CDFMaximumTenso
 try:
     ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-DefaultIntegrationSize", 8)
     ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 0)
-    _fallbackTensorBudget = ot.Dirichlet([1.01, 1.02, 1.03, 100.1]).computeCDF(
-        [0.08, 0.08, 0.08]
+    _fallbackTensorBudget = ot.Dirichlet([2.0, 2.0, 2.0, 1000.1]).computeCDF(
+        [0.01, 0.01, 0.01]
     )
     ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 703)
-    _shortTensorBudget = ot.Dirichlet([1.01, 1.02, 1.03, 100.1]).computeCDF(
-        [0.08, 0.08, 0.08]
+    _shortTensorBudget = ot.Dirichlet([2.0, 2.0, 2.0, 1000.1]).computeCDF(
+        [0.01, 0.01, 0.01]
     )
     ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 704)
-    _exactTensorBudget = ot.Dirichlet([1.01, 1.02, 1.03, 100.1]).computeCDF(
-        [0.08, 0.08, 0.08]
+    _exactTensorBudget = ot.Dirichlet([2.0, 2.0, 2.0, 1000.1]).computeCDF(
+        [0.01, 0.01, 0.01]
     )
     ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 160000000)
-    _fullTensorBudget = ot.Dirichlet([1.01, 1.02, 1.03, 100.1]).computeCDF(
-        [0.08, 0.08, 0.08]
+    _fullTensorBudget = ot.Dirichlet([2.0, 2.0, 2.0, 1000.1]).computeCDF(
+        [0.01, 0.01, 0.01]
     )
 finally:
     ot.ResourceMap.SetAsUnsignedInteger(
@@ -805,9 +861,15 @@ finally:
     ot.ResourceMap.SetAsUnsignedInteger(
         "Dirichlet-CDFMaximumTensorNodes", _previousBudget
     )
+assert m.isfinite(_fullTensorBudget)
+assert m.isfinite(_fallbackTensorBudget)
+assert m.isfinite(_shortTensorBudget)
+ott.assert_almost_equal(_fullTensorBudget, 0.9986283413037285, 1e-9, 0.0)
+ott.assert_almost_equal(_fallbackTensorBudget, 0.9986277647856964, 1e-9, 0.0)
+ott.assert_almost_equal(_shortTensorBudget, 0.9986289023563588, 1e-9, 0.0)
+ott.assert_almost_equal(_exactTensorBudget, _fullTensorBudget, 0.0, 0.0)
 assert abs(_fullTensorBudget - _fallbackTensorBudget) > 1e-8
 assert abs(_shortTensorBudget - _fullTensorBudget) > 1e-8
-ott.assert_almost_equal(_exactTensorBudget, _fullTensorBudget, 0.0, 0.0)
 
 # The finite beta-integer series is skipped above its exponent limit.
 ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumIntegerBeta", 2)

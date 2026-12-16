@@ -346,7 +346,13 @@ static Scalar Normal3DRectangularMarginal(const Scalar lower,
 {
   if (lower >= 0.0)
     return DistFunc::pNormal(lower, true) - DistFunc::pNormal(upper, true);
-  return DistFunc::pNormal(upper) - DistFunc::pNormal(lower);
+  if (upper < 0.0)
+    return DistFunc::pNormal(upper) - DistFunc::pNormal(lower);
+  /* The interval crosses zero or ends at it: both CDF values round to one
+     half for a narrow interval, while the centered erf difference is odd
+     around zero and keeps the two small values distinct. */
+  const Scalar root2 = std::sqrt(2.0);
+  return 0.5 * (std::erf(upper / root2) - std::erf(lower / root2));
 }
 
 Scalar Normal3DRectangularProbability(const Scalar a1,
