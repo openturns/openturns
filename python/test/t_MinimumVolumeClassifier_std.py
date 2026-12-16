@@ -115,3 +115,28 @@ if 0:
     View(graph6).show()
     View(graph7).show()
     view.ShowAll()
+
+# Check that grade is consistent with classify
+algo = ot.MinimumVolumeClassifier(ot.Uniform(0.0, 1.0), [0.5])
+# finite log-density on the flat density
+z = ot.Point([0.5])
+cls = algo.classify(z)
+grades = [algo.grade(z, k) for k in range(algo.getNumberOfClasses())]
+assert cls == 1, "wrong class"
+assert grades[cls] == max(grades), "grade does not match the class"
+assert grades[0] == -ot.SpecFunc.MaxScalar, "wrong grade"
+# zero-density point outside the support
+z = ot.Point([2.0])
+cls = algo.classify(z)
+grades = [algo.grade(z, k) for k in range(algo.getNumberOfClasses())]
+assert cls == 1, "wrong class"
+assert grades[cls] == max(grades), "grade does not match the class"
+assert all(g == ot.SpecFunc.LowestScalar for g in grades), "wrong grade"
+# finite negative log-density
+normal = ot.Normal()
+algo = ot.MinimumVolumeClassifier(normal, [0.5])
+z = ot.Point([0.0])
+cls = algo.classify(z)
+grades = [algo.grade(z, k) for k in range(algo.getNumberOfClasses())]
+assert grades[cls] == max(grades), "grade does not match the class"
+assert m.isfinite(grades[cls]) and grades[cls] < 0.0, "wrong grade"

@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import openturns as ot
+import openturns.testing as ott
 
 R = ot.CorrelationMatrix(2)
 R[0, 1] = -0.99
@@ -43,3 +44,18 @@ for i in range(2):
 # and on a sample
 x = [[-1.0, 1.0], [1.0, 1.0]]
 print("x=", ot.Sample(x), "moeNMF(x)=", moeNMF(x))
+
+# Points outside the classifier support have no grade and raise an exception
+for supervised in [True, False]:
+    if supervised:
+        dist = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 2)
+    else:
+        dist = ot.Uniform(0.0, 1.0)
+    classifier = ot.MixtureClassifier(ot.Mixture([dist]))
+    expert = ot.SymbolicFunction(["x"], ["x"])
+    moe = ot.ExpertMixture([expert], classifier, supervised)
+    assert moe(ot.Point([0.5])) == ot.Point([0.5])
+    with ott.assert_raises(TypeError):
+        moe(ot.Point([2.0]))
+    with ott.assert_raises(TypeError):
+        moe(ot.Sample([[2.0]]))

@@ -125,6 +125,9 @@ Scalar MinimumVolumeClassifier::grade(const Point& inP,
     throw InvalidDimensionException(HERE) << "Class number (=" << outC << ") must be lower than number of classes (" << getNumberOfClasses() << ")";
   (void) getLevelSet();
   const Scalar logPDF = distribution_.computeLogPDF(inP);
+  // A zero-density point has the same grade for all the classes
+  if (!(logPDF > SpecFunc::LowestScalar))
+    return SpecFunc::LowestScalar;
   UnsignedInteger k = 0;
   for (; k < threshold_.getSize(); ++ k)
     if (logPDF > std::log(threshold_[k]))

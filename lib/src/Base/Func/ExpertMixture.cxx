@@ -138,15 +138,17 @@ Point ExpertMixture::evaluateSupervised(const Point & inP) const
   const UnsignedInteger inputDimension = getInputDimension();
   if (inP.getDimension() != inputDimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << inputDimension << " and got a point of dimension=" << inP.getDimension();
   const UnsignedInteger size = experts_.getSize();
+  // size is a guard to check if the given point belongs to one of the classes
   UnsignedInteger bestClass = size;
-  // Build the point z for the first class and grade it according to the classifier
+  // Build the point z with correct dimension
   Point mixedPoint(inP);
   Point bestValue(getOutputDimension());
-  mixedPoint.add(bestValue);// z=(x, f(x))
+  mixedPoint.add(bestValue);// z=(x, 0..0)
+  // SpecFunc::LowestScalar is -inf
   Scalar bestGrade = SpecFunc::LowestScalar;
   for (UnsignedInteger classIndex = 0; classIndex < size; ++ classIndex)
   {
-    // Build the point z for each other class and grade it according to the classifier
+    // Fill the point z for each other class and grade it according to the classifier
     const Point localValue(experts_[classIndex](inP));
     std::copy(localValue.begin(), localValue.end(), mixedPoint.begin() + inputDimension);// z=(x, f(x))
     const Scalar grade = classifier_.grade(mixedPoint, classIndex);
@@ -159,8 +161,10 @@ Point ExpertMixture::evaluateSupervised(const Point & inP) const
       bestValue = localValue;
     }
   }
+  // No class has been found?
+  if (bestClass == size) throw InvalidArgumentException(HERE) << "The given point = " << inP << " does not belong to any class of the classifier";
+  // One class has been found
   LOGDEBUG(OSS() << "Best class index=" << bestClass << ", best grade=" << bestGrade << ", best value=" << bestValue);
-  if (bestClass == size) throw InvalidArgumentException(HERE) << "The given point = " << inP << "does not belong to any class of the classifier"
   return bestValue;
 }
 
@@ -169,8 +173,9 @@ Point ExpertMixture::evaluateNonSupervised(const Point & inP) const
   const UnsignedInteger inputDimension = getInputDimension();
   if (inP.getDimension() != inputDimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << inputDimension << " and got a point of dimension=" << inP.getDimension();
   const UnsignedInteger size = experts_.getSize();
-  UnsignedInteger bestClass = 0;
-  // Build the point z for the first class and grade it according to the classifier
+  // size is a guard to check if the given point belongs to one of the classes
+  UnsignedInteger bestClass = size;
+  // SpecFunc::LowestScalar is -inf
   Scalar bestGrade = SpecFunc::LowestScalar;
   for (UnsignedInteger classIndex = 0; classIndex < size; ++ classIndex)
   {
@@ -184,6 +189,9 @@ Point ExpertMixture::evaluateNonSupervised(const Point & inP) const
       bestClass = classIndex;
     }
   }
+  // No class has been found?
+  if (bestClass == size) throw InvalidArgumentException(HERE) << "The given point = " << inP << " does not belong to any class of the classifier";
+  // One class has been found
   const Point bestValue(experts_[bestClass](inP));
   LOGDEBUG(OSS() << "Best class index=" << bestClass << ", best grade=" << bestGrade << ", best value=" << bestValue);
   return bestValue;
@@ -222,6 +230,9 @@ Sample ExpertMixture::evaluateSupervised(const Sample & inS) const
         bestValues[i] = localValues[i];
       }
   } // classIndex
+  for (UnsignedInteger i = 0; i < size; ++ i)
+    if (!(bestGrades[i] > SpecFunc::LowestScalar))
+      throw InvalidArgumentException(HERE) << "The point at index " << i << " = " << inS[i] << " does not belong to any class of the classifier";
   return bestValues;
 }
 
@@ -250,6 +261,8 @@ Sample ExpertMixture::evaluateNonSupervised(const Sample & inS) const
   Sample bestValues(size, outputDimension);
   for (UnsignedInteger i = 0; i < size; ++ i)
   {
+    if (!(bestGrades[i] > SpecFunc::LowestScalar))
+      throw InvalidArgumentException(HERE) << "The point at index " << i << " = " << inS[i] << " does not belong to any class of the classifier";
     const UnsignedInteger bestClass_i = bestClasses[i];
     bestValues[i] = experts_[bestClass_i](inS[i]);
   }

@@ -4,7 +4,7 @@ R"RAW(Base class for classification algorithms.
 A classifier assigns a point :math:`\vect{z} \in \Rset^{d_z}` to a particular
 class within :math:`n_c` classes as follows:
 
-- it calculates the grade of :math:`\vect{z}` in the class :math:`k` for :math:`1 \leq k \leq n_c` with the
+- it calculates the grade of :math:`\vect{z}` in the class :math:`k` for :math:`0 \leq k < n_c` with the
   method :meth:`grade`,
 - then it assigns :math:`\vect{z}` to the class :math:`k(\vect{z})` defined by:
 

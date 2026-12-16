@@ -8,7 +8,7 @@ the computation of the minimum volume level set of a distribution :math:`\vect{Z
 See :meth:`~openturns.Distribution.computeMinimumVolumeLevelSet()` to define the minimum volume
 confidence domain :math:`A^*_{\alpha}` as the set of minimum volume and which measure is at least
 :math:`\alpha` with respect to the probability distribution function of :math:`\vect{Z}`, denoted by
-:math:`p`. We show that it is defined by:
+:math:`p`. Under some general conditions on :math:`p` (for example, no flat regions), it is defined by:
 
 .. math::
 
@@ -30,8 +30,7 @@ Note that :eq:`increasing_alphai` implies that:
 
    p_{\alpha_0} \geq p_{\alpha_1} \geq \ldots \geq p_{\alpha_{n_c-1}}
 
-Under some general conditions on :math:`p`,
-(for example, no flat regions), :eq:`decreasing_palphai` is strict.
+Under the same conditions on :math:`p`, :eq:`decreasing_palphai` is strict.
 
 Such a classifier classifies a point :math:`\vect{z} \in \Rset^{d_z}` within
 :math:`(n_c+1)` classes. Method :meth:`classify` assigns the point :math:`\vect{z}` to the class
@@ -42,7 +41,7 @@ Such a classifier classifies a point :math:`\vect{z} \in \Rset^{d_z}` within
 
    k(\vect{z}) =
    \begin{cases}
-       \argmin_{k =0, \ldots, n_c-1} \left \{ k, \log p(\vect{z}) \geq  \log p_{\alpha_k} \right \} &  \textrm{if } \log p(\vect{z}) \geq \log p_{\alpha_{n_c-1}}, \\
+       \argmin_{k =0, \ldots, n_c-1} \left \{ k, \log p(\vect{z}) > \log p_{\alpha_k} \right \} &  \textrm{if } \log p(\vect{z}) > \log p_{\alpha_{n_c-1}}, \\
         n_c & \textrm{otherwise.}
    \end{cases}
 
@@ -58,12 +57,15 @@ by the method :meth:`grade` as follows:
       -\infty & \textrm{otherwise}.
     \end{cases}
 
-The :math:`-\infty` is implemented as the opposite of the  maximum real number that can be represented by
-a computer. We note that :eq:`gradeFormulaMVC` leads to:
+The :math:`-\infty` of the second branch is implemented as the opposite of the maximum real number
+that can be represented by a computer. When :math:`p(\vect{z}) = 0`, :math:`\log p(\vect{z}) = -\infty`
+and all the grades are equal to :math:`-\infty`: the maximum-grade rule is then degenerate and
+:meth:`classify` returns the exterior class :math:`n_c`.
+For a point with positive density, :eq:`gradeFormulaMVC` leads to:
 
 .. math::
 
-    k(\vect{z}) = \argmax_{k = 0,\ldots, n_c-1} \textrm{grade}(\vect{z},k).
+    k(\vect{z}) = \argmax_{k = 0,\ldots, n_c} \textrm{grade}(\vect{z},k).
 
 
 Parameters

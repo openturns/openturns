@@ -50,6 +50,10 @@ Notes
 -----
 The number of experts must match the number of classes of the classifier.
 
+When all the grades returned by the classifier are equal to :math:`-\infty`
+(for example when the point lies outside the support of the classifier
+distribution), evaluation raises an ``InvalidArgumentException``.
+
 See also
 --------
 Classifier, MixtureClassifier
