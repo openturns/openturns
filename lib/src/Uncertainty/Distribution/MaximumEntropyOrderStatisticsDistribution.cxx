@@ -26,6 +26,7 @@
 #include "openturns/SpecFunc.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/OrderStatisticsMarginalChecker.hxx"
+#include "openturns/OrderStatisticsMarginalDistribution.hxx"
 #include "openturns/Uniform.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/Brent.hxx"
@@ -841,7 +842,14 @@ Distribution MaximumEntropyOrderStatisticsDistribution::getMarginal(const Indice
       break;
     }
   }
-  if (!isExact) return DistributionImplementation::getMarginal(indices);
+  if (!isExact)
+  {
+    // The removed coordinates are integrated out over the interval allowed by
+    // the ordering rather than over their whole range: see
+    // OrderStatisticsMarginalDistribution
+    OrderStatisticsMarginalDistribution marginal(*this, indices);
+    return marginal.clone();
+  }
   return getMarginalAsMaximumEntropyOrderStatisticsDistribution(indices).clone();
 }
 
