@@ -706,3 +706,16 @@ ott.assert_almost_equal(d_tiny.getRange().getUpperBound()[0], tiny_scale, 0.0, 1
 # support resolution which is far above its range: only the construction of the
 # partition is checked here, not the values it gives
 assert d_tiny.isContinuous()
+
+# The symbolic differentiator reports a slope below its resolution as null, so
+# the derivative of 1e-15 * x vanishes everywhere for it: the function is not
+# taken for a piecewise constant one, because the sampled values increase at
+# every sample, where a piecewise constant function takes the same value on two
+# of them
+d_symbolic_tiny = ot.CompositeDistribution(
+    ot.SymbolicFunction("x", "1e-15 * x"), ot.Uniform(0.0, 1.0)
+)
+ott.assert_almost_equal(
+    d_symbolic_tiny.getRange().getUpperBound()[0], 1.0e-15, 0.0, 1e-26
+)
+assert d_symbolic_tiny.getRange().getLowerBound()[0] >= 0.0
