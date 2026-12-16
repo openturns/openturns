@@ -11,7 +11,13 @@ ot.TESTPREAMBLE()
 
 
 def wrapped_moments_1d(mu, variance, period=2.0 * math.pi):
-    """Exact mean and variance on the fundamental domain from the Fourier series."""
+    """Mean and variance on the fundamental domain from the Fourier series.
+
+    The series converges like 1/k^2 once its coefficients decay, so the function
+    is only used for a wrapping which is not degenerate: for a peak much narrower
+    than the period the decay is absent, the truncation error is O(1/k), and the
+    analytic limits of a point mass have to be used instead.
+    """
     omega = 2.0 * math.pi / period
     mu = math.remainder(mu, period)
     if mu >= 0.5 * period:
@@ -20,7 +26,7 @@ def wrapped_moments_1d(mu, variance, period=2.0 * math.pi):
         mu += period
     mean_terms = []
     second_terms = []
-    for k in range(1, 1000):
+    for k in range(1, 2000):
         decay = math.exp(-0.5 * omega * omega * k * k * variance)
         if decay == 0.0:
             break
@@ -30,8 +36,6 @@ def wrapped_moments_1d(mu, variance, period=2.0 * math.pi):
         second_terms.append(
             4.0 * decay * sign * math.cos(phase) / (omega * k) ** 2
         )
-        if decay < 1e-17 and k > 20:
-            break
     mean = math.fsum(mean_terms)
     second = period**2 / 12.0 + math.fsum(second_terms)
     return mean, second - mean * mean
@@ -218,12 +222,86 @@ with ott.assert_raises(RuntimeError):
 with ott.assert_raises(RuntimeError):
     big.computeEntropy()
 
-# The quadrature budget is a genuine resource limit
+# The first order of the rule leaves room for its double, so that a convergence
+# comparison is always performed when the budget admits two successive orders.
+# With the default budget of 2^20 nodes the moments are available up to
+# dimension 3, where they converge at the order 64 (64^3 = 262144 nodes): the
+# coordinates of a standard wrapped normal on the torus are independent, so the
+# diagonal entries are the exact 1D variances and the entropy is the 1D entropy
+# three times
+three_dim = otexp.WrappedNormal([0.0] * 3, ot.CovarianceMatrix(3))
+mean_0, variance_0 = wrapped_moments_1d(0.0, 1.0)
+three_cov = three_dim.getCovariance()
+ott.assert_almost_equal(three_dim.getMean(), [mean_0] * 3, 1e-12, 1e-14)
+for i in range(3):
+    ott.assert_almost_equal(three_cov[i, i], variance_0, 1e-10, 0.0)
+    for j in range(3):
+        if i != j:
+            ott.assert_almost_equal(three_cov[i, j], 0.0, 0.0, 1e-10)
+one_dim_entropy = otexp.WrappedNormal(
+    [0.0], ot.CovarianceMatrix([[1.0]])
+).computeEntropy()
+ott.assert_almost_equal(three_dim.computeEntropy(), 3.0 * one_dim_entropy, 1e-10, 0.0)
+
+# Dimension 4 needs the same order 64, i.e. 64^4 = 16777216 nodes, above the
+# default budget: the failure names the dimension and the key instead of
+# returning an unconverged value
+four_dim = otexp.WrappedNormal([0.0] * 4, ot.CovarianceMatrix(4))
+with ott.assert_raises(RuntimeError):
+    try:
+        four_dim.getCovariance()
+    except RuntimeError as exc:
+        assert "WrappedNormal-QuadratureMaximumPoints" in str(exc), str(exc)
+        assert "dimension 4" in str(exc), str(exc)
+        raise
+
+# A density concentrated in a peak much narrower than the period is integrated
+# over the peak: refining the whole period would put every node where the
+# density is below the precision, and the mass would be found to be zero
+narrow = otexp.WrappedNormal([0.0], ot.CovarianceMatrix([[1.0e-10]]))
+# The Fourier series of the moments converges like 1/k^2 only where its
+# coefficients decay, which a peak of variance 1e-10 does not do; the limits of
+# the point mass are the reference here: the peak is centred on zero, so the mean
+# vanishes by symmetry, and the variance is the variance itself up to a wrapping
+# tail below exp(-period^2 / (8 variance)) = exp(-1.6e10)
+ott.assert_almost_equal(narrow.getMean(), [0.0], 0.0, 1e-12)
+ott.assert_almost_equal(narrow.getCovariance()[0, 0], 1.0e-10, 1e-6, 1e-16)
+assert math.isfinite(narrow.computeEntropy()), narrow.computeEntropy()
+
+# A peak window which crosses a bound of the fundamental domain is cut at the
+# bound, the part beyond it being integrated one period below: moving the whole
+# window inside the domain would drop the part of the peak beyond the bound and
+# bias the mean of this part by a full period. The case is chosen so that one
+# sixth of the mass crosses the bound
+straddling_mu = 0.5 * 2.0 * math.pi - 0.1
+straddling = otexp.WrappedNormal(
+    [straddling_mu], ot.CovarianceMatrix([[1.0e-2]])
+)
+mean_straddling, variance_straddling = wrapped_moments_1d(straddling_mu, 1.0e-2)
+ott.assert_almost_equal(straddling.getMean(), [mean_straddling], 1e-8, 1e-10)
+ott.assert_almost_equal(
+    straddling.getCovariance()[0, 0], variance_straddling, 1e-8, 1e-12
+)
+assert math.isfinite(straddling.computeEntropy())
+# A peak centred on the bound is the hardest case: the mass is split in two
+# half-peaks at -period / 2 and +period / 2, so the mean vanishes and the
+# variance is of the order of period^2 / 4, not of sigma^2
+centered_on_bound = otexp.WrappedNormal(
+    [0.5 * 2.0 * math.pi], ot.CovarianceMatrix([[1.0e-2]])
+)
+mean_bound, variance_bound = wrapped_moments_1d(0.5 * 2.0 * math.pi, 1.0e-2)
+ott.assert_almost_equal(centered_on_bound.getMean(), [mean_bound], 1e-8, 1e-10)
+ott.assert_almost_equal(
+    centered_on_bound.getCovariance()[0, 0], variance_bound, 1e-8, 1e-10
+)
+
+# The quadrature budget is a genuine resource limit: it must allow the two
+# successive orders whose agreement establishes convergence
 quadrature_budget = ot.ResourceMap.GetAsUnsignedInteger(
     "WrappedNormal-QuadratureMaximumPoints"
 )
 try:
-    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints", 64)
+    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints", 8)
     budget_dist = otexp.WrappedNormal(
         [0.0, 0.0], ot.CovarianceMatrix([[1.0, 0.0], [0.0, 1.0]])
     )
@@ -235,6 +313,77 @@ finally:
     ot.ResourceMap.SetAsUnsignedInteger(
         "WrappedNormal-QuadratureMaximumPoints", quadrature_budget
     )
+
+# A density reduced to its uniform limit by a tiny lattice budget is a budget
+# fallback and not the limit of the distribution: the moments and the entropy of
+# this limit must not be cached as if they were those of the wrapped variable
+lattice_budget = ot.ResourceMap.GetAsUnsignedInteger("WrappedNormal-MaxLatticeTerms")
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-MaxLatticeTerms", 1)
+    fallback_dist = otexp.WrappedNormal(
+        [0.3, 0.0], ot.CovarianceMatrix([[1.0, 0.0], [0.0, 1.0]])
+    )
+    with ott.assert_raises(RuntimeError):
+        fallback_dist.getMean()
+    with ott.assert_raises(RuntimeError):
+        fallback_dist.getCovariance()
+    with ott.assert_raises(RuntimeError):
+        fallback_dist.computeEntropy()
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-MaxLatticeTerms", lattice_budget)
+
+# The former name of the quadrature budget is kept as a deprecated alias: an
+# override of the old key still applies when the new one is left to its default
+# value, and the new key wins when both are set
+legacy_budget = ot.ResourceMap.GetAsUnsignedInteger(
+    "WrappedNormal-GaussHermiteMaximumPoints"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints", 64)
+    legacy_dist = otexp.WrappedNormal(
+        [0.0, 0.0], ot.CovarianceMatrix([[1.0, 0.0], [0.0, 1.0]])
+    )
+    with ott.assert_raises(RuntimeError):
+        legacy_dist.getCovariance()
+    # The new key is set to a value too small for this distribution and the
+    # deprecated one to a value large enough: the new key wins, so the moments
+    # are still refused
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "WrappedNormal-QuadratureMaximumPoints", 64
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints", 16384)
+    with ott.assert_raises(RuntimeError):
+        legacy_dist.getCovariance()
+    # Conversely, a small deprecated value no longer applies once the new key is
+    # set to a value large enough for this distribution
+    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints", 64)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "WrappedNormal-QuadratureMaximumPoints", 16384
+    )
+    legacy_dist = otexp.WrappedNormal(
+        [0.0, 0.0], ot.CovarianceMatrix([[1.0, 0.0], [0.0, 1.0]])
+    )
+    legacy_dist.getCovariance()
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "WrappedNormal-GaussHermiteMaximumPoints", legacy_budget
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "WrappedNormal-QuadratureMaximumPoints", quadrature_budget
+    )
+
+# A very small period gives a density far above one, whose exponential
+# overflows although the integral of the density converges: the quadrature is
+# carried out in the log domain
+tiny = otexp.WrappedNormal(
+    [0.0, 0.0, 0.0], ot.CovarianceMatrix(3), 1.0e-105
+)
+tiny_variance = tiny.getCovariance()[0, 0]
+assert math.isfinite(tiny_variance), tiny_variance
+ott.assert_almost_equal(tiny_variance, 1.0e-210 / 12.0, 1e-3, 0.0)
+tiny_entropy = tiny.computeEntropy()
+assert math.isfinite(tiny_entropy), tiny_entropy
+ott.assert_almost_equal(tiny_entropy, 3.0 * math.log(1.0e-105), 1e-6, 0.0)
 
 # Torus moments: each marginal is a wrapped normal, so the diagonal entries
 # agree with the exact 1D Fourier series, and the product case factorizes
