@@ -24,12 +24,20 @@ Note that if the :math:`X_i \sim \beta(i, n-i+1)`, then :math:`\inputRV` is
 the joint distribution of the :math:`n` order statistics of :math:`Y \sim \cU([0,1])`.
 It is implemented by the class :class:`~openturns.UniformOrderStatistics`.
 
-The marginal distribution on a set of indices is itself a maximum entropy order
-statistics distribution when these indices are consecutive, or when they only
-select variables from different independent blocks. Otherwise it is a generic
+The marginal distribution on a set of indices is the distribution of the selected
+marginals themselves when a single index is selected. When the marginal
+distributions are the :math:`\beta(i, n-i+1)` distributions on :math:`[0,1]`,
+the marginal on any increasing set of indices is a
+:class:`~openturns.experimental.MarginalUniformOrderStatistics`, this specialization being
+selected before the general rule below. Otherwise, for an increasing set of
+indices, the marginal distribution is itself a maximum entropy order statistics
+distribution when these indices are consecutive, or when they only select
+variables from different independent blocks. If neither holds, it is a generic
 marginal distribution obtained by integrating the joint distribution over the
-removed coordinates, and it is not an instance of this class. Its density then
-requires one numerical integration per evaluation. As the covariance,
+removed coordinates, and it is not an instance of this class. Each removed
+coordinate is integrated only over the interval allowed by the order and by the
+kept coordinates, since the joint density vanishes outside of it. Its density
+then requires one numerical integration per evaluation. As the covariance,
 correlation, Spearman and Kendall coefficients of a distribution with dependent
 blocks are obtained by integrating the densities of its two-dimensional
 marginals, these accessors become slow when the distribution has a dependent

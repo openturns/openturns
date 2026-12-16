@@ -183,8 +183,16 @@ uniformDist = ot.MaximumEntropyOrderStatisticsDistribution(
     [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Uniform(1.0, 2.0)]
 )
 uniformMarginal = uniformDist.getMarginal([0, 2])
-assert (
-    uniformMarginal.getImplementation().getClassName() == "MarginalDistribution"
+# The marginal is an internal implementation class, not a wrapped one, so it is
+# identified by its behaviour: its CDF is the parent CDF once the removed
+# coordinates are pushed to their upper bound, whereas the maximum entropy
+# reconstruction of the two selected marginals gives another distribution
+assert uniformMarginal.getDimension() == 2
+ott.assert_almost_equal(
+    uniformMarginal.getRange().getLowerBound(), [0.0, 1.0], 0.0, 0.0
+)
+ott.assert_almost_equal(
+    uniformMarginal.getRange().getUpperBound(), [1.0, 2.0], 0.0, 0.0
 )
 ott.assert_almost_equal(
     uniformMarginal.computeCDF([0.2, 1.2]),
@@ -192,10 +200,25 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+# The density is the integral over the removed coordinate of the joint density,
+# computed with the tolerance of MarginalDistribution-MaximumError (1.0e-7) by
+# default. A high order quadrature with a 1.0e-13 tolerance gives 1.0900111186.
 ott.assert_almost_equal(
-    uniformMarginal.computePDF([0.2, 1.2]), 1.0900111357, 1e-8, 0.0
+    uniformMarginal.computePDF([0.2, 1.2]), 1.0900111186, 1e-6, 0.0
 )
 assert not uniformMarginal.hasIndependentCopula()
+# The constrained density must stay positive in the narrow window where the two
+# selected coordinates are almost equal, which is where the joint density
+# concentrates: sampling the whole box returned zero there
+ott.assert_almost_equal(
+    uniformMarginal.computePDF([0.9996, 1.0004]), 3.1961623883e-3, 1e-6, 0.0
+)
+ott.assert_almost_equal(
+    uniformMarginal.computeCDF([0.9996, 1.0004]),
+    uniformDist.computeCDF([0.9996, 1.0004, 1.0004]),
+    1e-12,
+    0.0,
+)
 
 normalDist = ot.MaximumEntropyOrderStatisticsDistribution(
     [ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0), ot.Normal(2.0, 1.0)]
@@ -208,7 +231,7 @@ ott.assert_almost_equal(
     0.0,
 )
 ott.assert_almost_equal(
-    normalMarginal.computePDF([0.0, 2.0]), 0.1646603058, 1e-8, 0.0
+    normalMarginal.computePDF([0.0, 2.0]), 0.1646602824, 1e-6, 0.0
 )
 
 # A consecutive block remains a maximum entropy order statistics distribution
