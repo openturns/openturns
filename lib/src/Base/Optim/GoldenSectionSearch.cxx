@@ -20,7 +20,6 @@
  */
 #include <cmath>
 #include <chrono>
-#include <limits>
 
 #include "openturns/GoldenSectionSearch.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
@@ -127,18 +126,41 @@ void GoldenSectionSearch::run()
   // interval: the criterion does not depend on where the interval lies, and a
   // zero relative error cannot prevent the search from stopping
   const Scalar tolerance = getMaximumAbsoluteError() + getMaximumRelativeError() * initialWidth;
+  // The time duration is measured from before the first evaluation, so that
+  // the evaluations themselves are accounted for: no evaluation is started
+  // once the deadline is expired, and the result keeps the best abscissa
+  // evaluated so far. An evaluation already in progress cannot be preempted.
+  const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+  const auto isDeadlineReached = [&]() -> Bool
+  {
+    if (!(getMaximumTimeDuration() > 0.0)) return false;
+    const Scalar elapsed = std::chrono::duration<Scalar>(std::chrono::steady_clock::now() - t0).count();
+    return elapsed > getMaximumTimeDuration();
+  };
+  Bool deadlineReached = false;
   Scalar lowerInnerAbscissa = upperAbscissa - reductionFactor * initialWidth;
   Scalar upperInnerAbscissa = lowerAbscissa + reductionFactor * initialWidth;
-  Scalar lowerInnerValue = evaluateObjective(lowerInnerAbscissa);
-  Scalar upperInnerValue = evaluateObjective(upperInnerAbscissa);
+  Scalar lowerInnerValue = SpecFunc::Infinity;
+  Scalar upperInnerValue = SpecFunc::Infinity;
+  if (isDeadlineReached()) deadlineReached = true;
+  else
+  {
+    lowerInnerValue = evaluateObjective(lowerInnerAbscissa);
+    if (isDeadlineReached()) deadlineReached = true;
+    else upperInnerValue = evaluateObjective(upperInnerAbscissa);
+  }
 
-  const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
   UnsignedInteger iterationNumber = 0;
   Bool converged = (initialWidth <= tolerance);
   Bool interrupted = false;
   Bool resolutionReached = false;
-  while (!converged)
+  while (!converged && !deadlineReached)
   {
+    if (isDeadlineReached())
+    {
+      deadlineReached = true;
+      break;
+    }
     if (evaluationNumber >= getMaximumCallsNumber())
     {
       result_.setStatus(OptimizationResult::MAXIMUMCALLS);
@@ -159,29 +181,21 @@ void GoldenSectionSearch::run()
     if (progressCallback_.first)
       progressCallback_.first(100.0 * (1.0 - (upperAbscissa - lowerAbscissa) / initialWidth), progressCallback_.second);
     // The comparison of the two inner values is the only information telling
-    // which half of the interval does not contain the extremum. Once these
-    // values differ by less than their rounding error, the two halves cannot be
-    // separated any more: the current interval is the best that can be
-    // obtained, and continuing would only move it away from the extremum
-    // because the comparison would then be decided by rounding noise. The
-    // factor accounts for the rounding error of the two values and of their
-    // difference, each within half the machine epsilon, so the threshold is
-    // proportional to the magnitude of the values: an absolute threshold of a
-    // few machine epsilons stops the search on the first comparison as soon as
-    // the objective is scaled below one, as for 1e-20 * (x - 0.3)^2 on [0, 1].
-    // An infinite value, used for an abscissa where the objective is not
-    // defined, always loses against a finite one, and two such values carry no
-    // information at all.
-    const Bool isLowerFinite = std::isfinite(lowerInnerValue);
-    const Bool isUpperFinite = std::isfinite(upperInnerValue);
-    Bool isComparisonPossible = isLowerFinite || isUpperFinite;
-    if (isLowerFinite && isUpperFinite)
-    {
-      const Scalar valueScale = std::abs(lowerInnerValue) + std::abs(upperInnerValue);
-      const Scalar roundingTolerance = 4.0 * std::numeric_limits<Scalar>::epsilon() * valueScale;
-      isComparisonPossible = std::abs(lowerInnerValue - upperInnerValue) > roundingTolerance;
-    }
-    if (!isComparisonPossible)
+    // which half of the interval does not contain the extremum. A value is
+    // infinite for an abscissa where the objective cannot be evaluated or is
+    // not finite: it always loses against a finite one, so that such an
+    // abscissa can never be retained as the optimum. Two failed evaluations
+    // carry no information at all, and the interval is then the best that can
+    // be obtained from the evaluations which succeeded, if any.
+    //
+    // Two finite values are compared whatever their difference: a small
+    // difference is not a proof that the extremum lies at the midpoint of the
+    // interval, and an objective scaled below one, or a pair of values which
+    // coincide at their rounding level by accident, would otherwise stop the
+    // search far from the extremum. The search therefore always discards one
+    // half of the interval, until the width reaches the requested tolerance or
+    // can no longer be reduced, which is measured below.
+    if (!std::isfinite(lowerInnerValue) && !std::isfinite(upperInnerValue))
     {
       resolutionReached = true;
       converged = true;
@@ -221,22 +235,29 @@ void GoldenSectionSearch::run()
   // half the final width. The objective is evaluated once more there, so that
   // the optimal value of the result is the value at the optimal point. When the
   // objective is not defined at the midpoint, the best evaluated abscissa is
-  // kept instead.
+  // kept instead. No evaluation is started after the deadline.
   const Scalar optimalAbscissa = 0.5 * (lowerAbscissa + upperAbscissa);
   Scalar optimalValue = 0.0;
   Bool isMidpointDefined = false;
-  ++evaluationNumber;
-  try
+  if (!deadlineReached && isDeadlineReached()) deadlineReached = true;
+  if (!deadlineReached)
   {
-    optimalValue = objective(Point(1, optimalAbscissa))[0];
-    isMidpointDefined = std::isfinite(optimalValue);
-  }
-  catch (...)
-  {
-    isMidpointDefined = false;
+    ++evaluationNumber;
+    try
+    {
+      optimalValue = objective(Point(1, optimalAbscissa))[0];
+      isMidpointDefined = std::isfinite(optimalValue);
+    }
+    catch (...)
+    {
+      isMidpointDefined = false;
+    }
   }
   if (inputHistory.getSize() > 0) setResultFromEvaluationHistory(inputHistory, outputHistory);
-  else if (!isMidpointDefined) throw InvalidArgumentException(HERE) << "Error: the objective cannot be evaluated anywhere on the interval [" << lowerAbscissa << ", " << upperAbscissa << "]";
+  // A deadline expired before any successful evaluation is reported through the
+  // status of the result, like a budget stop, rather than as a problem which
+  // cannot be evaluated anywhere
+  else if (!isMidpointDefined && !deadlineReached) throw InvalidArgumentException(HERE) << "Error: the objective cannot be evaluated anywhere on the interval [" << lowerAbscissa << ", " << upperAbscissa << "]";
   if (isMidpointDefined)
   {
     result_.setOptimalPoint(Point(1, optimalAbscissa));
@@ -268,7 +289,7 @@ void GoldenSectionSearch::run()
   {
     OSS message;
     message << "GoldenSectionSearch stopped with an interval of width " << finalWidth << " after " << iterationNumber << " iterations";
-    if (resolutionReached) message << ", the objective values of the two inner abscissas being equal at the floating point resolution";
+    if (resolutionReached) message << ", no finite value could be evaluated at the two inner abscissas";
     result_.setStatusMessage(message);
   }
 

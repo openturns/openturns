@@ -49,9 +49,9 @@ int main(int, char *[])
     fullprint << "x*=" << abscissa << " expected=" << expectedAbscissa << " f(x*)=" << result.getOptimalValue()[0] << std::endl;
     assert_almost_equal(abscissa, expectedAbscissa, 0.0, 5.0e-7, "wrong optimal abscissa");
     assert_almost_equal(result.getOptimalValue()[0], objective(Point(1, expectedAbscissa))[0], 1.0e-15, 0.0, "wrong optimal value");
-    // The requested width is below the resolution of the objective values around
-    // the minimum: the search stops there, as documented, before reaching it
-    if (!(result.getAbsoluteError() > 1.0e-13)) throw TestFailed("The width should have stopped at the resolution of the objective values");
+    // The requested width is reached: the search is not stopped by the
+    // resolution of the objective values, which is far below it here
+    if (!(result.getAbsoluteError() <= 1.0e-13)) throw TestFailed("The requested width was not reached");
     if (result.getStatus() != OptimizationResult::SUCCESS) throw TestFailed("The search did not succeed");
     // One evaluation per iteration, plus the two initial ones and the final
     // evaluation at the optimal point

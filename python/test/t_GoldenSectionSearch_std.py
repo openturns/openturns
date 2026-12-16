@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import math
+import time
 
 import openturns as ot
 import openturns.testing as ott
@@ -24,16 +25,27 @@ ott.assert_almost_equal(result.getOptimalPoint(), [expected], 0.0, 5.0e-7)
 ott.assert_almost_equal(
     result.getOptimalValue(), [objective([expected])[0]], 1.0e-15, 0.0
 )
-# the requested width is below the resolution of the objective values around the
-# minimum: the search stops there, as documented, before reaching it
-assert result.getAbsoluteError() > 1.0e-13, result.getAbsoluteError()
-assert "floating point resolution" in result.getStatusMessage()
+# The requested width is reached: the search is not stopped by the resolution
+# of the objective values, which is far below it here
+assert result.getAbsoluteError() <= 1.0e-13, result.getAbsoluteError()
 # the relative error is measured with respect to the width of the initial interval
 assert result.getRelativeError() == result.getAbsoluteError() / 10.0
 assert result.getStatus() == ot.OptimizationResult.SUCCESS
 # one evaluation per iteration, plus the two initial ones and the final
 # evaluation at the optimal point
 assert result.getCallsNumber() == result.getIterationNumber() + 3
+
+# a zero tolerance does not suppress the stopping criterion: the search stops
+# when the width of the interval can no longer be reduced, which happens at the
+# floating point resolution around the abscissas
+stalledSearch = ot.GoldenSectionSearch(problem)
+stalledSearch.setMaximumAbsoluteError(0.0)
+stalledSearch.setMaximumRelativeError(0.0)
+stalledSearch.run()
+stalledResult = stalledSearch.getResult()
+assert stalledResult.getStatus() == ot.OptimizationResult.SUCCESS
+assert 0.0 < stalledResult.getAbsoluteError() < 1.0e-14, stalledResult.getAbsoluteError()
+ott.assert_almost_equal(stalledResult.getOptimalPoint(), [expected], 0.0, 1.0e-7)
 
 # the default tolerances locate a smooth extremum within the width of the
 # final interval, here 1e-5 + 1e-5 * 10
@@ -173,3 +185,91 @@ scaled_maximum_search.run()
 ott.assert_almost_equal(
     scaled_maximum_search.getResult().getOptimalPoint(), [0.7], 1.0e-5, 0.0
 )
+
+# Two inner values which agree do not prove that the extremum lies at the
+# midpoint of the interval: the search does not stop on a tie, it keeps
+# discarding half of the interval until the requested width is reached. Here the
+# objective is constant at the rounding level of one and increasing, so its
+# minimum is the lower bound, not the middle of the initial interval
+tie_problem = ot.OptimizationProblem(
+    ot.SymbolicFunction(["x"], ["1.0 + 1.0e-17 * x"]),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+tie_search = ot.GoldenSectionSearch(tie_problem)
+tie_search.run()
+tie_result = tie_search.getResult()
+assert tie_result.getStatus() == ot.OptimizationResult.SUCCESS
+assert tie_result.getOptimalPoint()[0] < 1.0e-3, tie_result.getOptimalPoint()[0]
+assert tie_result.getAbsoluteError() < 1.0e-3, tie_result.getAbsoluteError()
+
+# A symmetric objective ties at the first comparison as well, and the search
+# still converges to the middle of the interval, which is its minimum
+symmetric_problem = ot.OptimizationProblem(
+    ot.SymbolicFunction(["x"], ["(x - 0.5)^2"]),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+symmetric_search = ot.GoldenSectionSearch(symmetric_problem)
+symmetric_search.run()
+ott.assert_almost_equal(
+    symmetric_search.getResult().getOptimalPoint(), [0.5], 1.0e-4, 0.0
+)
+
+# The deadline is checked before every evaluation, the first one included: no
+# evaluation is started once it is expired, and the result keeps the best
+# abscissa evaluated so far
+calls = []
+
+
+def slowObjective(x):
+    calls.append(x[0])
+    time.sleep(0.002)
+    return [(x[0] - 0.3) ** 2]
+
+
+slow_problem = ot.OptimizationProblem(
+    ot.PythonFunction(1, 1, slowObjective),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+slow_search = ot.GoldenSectionSearch(slow_problem)
+slow_search.setMaximumTimeDuration(0.02)
+slow_search.setCheckStatus(False)
+slow_search.run()
+slow_result = slow_search.getResult()
+assert slow_result.getStatus() == ot.OptimizationResult.TIMEOUT, slow_result.getStatus()
+assert slow_result.getCallsNumber() == len(calls)
+assert len(calls) < 20, len(calls)
+assert slow_result.getAbsoluteError() > 0.0
+
+# A deadline reached before the first evaluation leaves the objective
+# unevaluated instead of raising the exception of an objective which cannot be
+# evaluated anywhere
+early_calls = []
+
+
+def countedObjective(x):
+    early_calls.append(x[0])
+    return [(x[0] - 0.3) ** 2]
+
+
+early_problem = ot.OptimizationProblem(
+    ot.PythonFunction(1, 1, countedObjective),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+early_search = ot.GoldenSectionSearch(early_problem)
+early_search.setMaximumTimeDuration(1.0e-300)
+early_search.setCheckStatus(False)
+early_search.run()
+early_result = early_search.getResult()
+assert early_result.getStatus() == ot.OptimizationResult.TIMEOUT
+# No evaluation is started once the deadline is expired, whatever the
+# granularity of the clock: at most the one which was in flight
+assert early_result.getCallsNumber() == len(early_calls)
+assert early_result.getCallsNumber() <= 1, early_result.getCallsNumber()
