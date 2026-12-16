@@ -1140,6 +1140,77 @@ Bool computeUpperCornerIntegral(const Point & x,
 }
 
 
+/* Integrate an upper corner with the order chosen for its dimension, then
+   refine until two successive orders agree.  A corner whose quadrature
+   cannot be refined, because the user order or the tensor-node budget
+   forbids a second evaluation, keeps its base-order value. */
+Bool computeUpperCornerAdaptive(const Point & x,
+                                const Point & theta,
+                                const Scalar beta,
+                                const Indices & subset,
+                                const UnsignedInteger maximumOrder,
+                                const Bool singular,
+                                Scalar & value)
+{
+  const UnsignedInteger k = subset.getSize();
+  const UnsignedInteger order = upperQuadratureOrder(k, maximumOrder, singular);
+  Scalar integral = 0.0;
+  if (!computeUpperCornerIntegral(x, theta, beta, subset, order, integral)) return false;
+  if (k > 1)
+  {
+    const Scalar cornerTolerance = ResourceMap::GetAsScalar("Dirichlet-CDFUpperQuadratureTolerance");
+    const UnsignedInteger nodeBudget = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
+    Bool compared = false;
+    Bool converged = false;
+    UnsignedInteger currentOrder = order;
+    Scalar current = integral;
+    /* The refinement is bounded independently of the user order so that
+       the inclusion-exclusion cost stays predictable; the box fallback
+       covers the cases that need more. */
+    const UnsignedInteger maximumRefinements = 8;
+    UnsignedInteger refinements = 0;
+    while (refinements < maximumRefinements)
+    {
+      /* The usual step is four orders; a smaller step is only needed when
+         the sum would overflow an UnsignedInteger. */
+      const UnsignedInteger refinedOrder = (currentOrder > std::numeric_limits<UnsignedInteger>::max() - 4)
+                                           ? maximumOrder
+                                           : std::min(maximumOrder, currentOrder + 4);
+      if (refinedOrder <= currentOrder) break;
+      ++refinements;
+      UnsignedInteger numberOfNodes = 1;
+      Bool fits = true;
+      for (UnsignedInteger i = 0; i < k; ++i)
+      {
+        if (numberOfNodes > nodeBudget / refinedOrder)
+        {
+          fits = false;
+          break;
+        }
+        numberOfNodes *= refinedOrder;
+      }
+      if (!fits) break;
+      Scalar refined = 0.0;
+      if (!computeUpperCornerIntegral(x, theta, beta, subset, refinedOrder, refined)) return false;
+      compared = true;
+      const Scalar scale = std::max(std::max(std::abs(refined), std::abs(current)), SpecFunc::MinScalar);
+      if (std::abs(refined - current) <= cornerTolerance * scale)
+      {
+        current = refined;
+        converged = true;
+        break;
+      }
+      current = refined;
+      currentOrder = refinedOrder;
+    }
+    if (compared && !converged) return false;
+    integral = current;
+  }
+  value = integral;
+  return true;
+}
+
+
 /* Inclusion-exclusion over the upper corners, each corner integral being
    evaluated by Gauss-Jacobi quadrature.  This is the algorithm described
    in:
@@ -1154,8 +1225,6 @@ Bool computeUpperCDF(const Point & x,
 {
   const UnsignedInteger n = x.getSize();
   if (n > ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumQuadratureDimension")) return false;
-  const Scalar cornerTolerance = ResourceMap::GetAsScalar("Dirichlet-CDFUpperQuadratureTolerance");
-  const UnsignedInteger nodeBudget = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
   Bool singular = (beta < 1.0);
   for (const Scalar shape : theta) singular = singular || (shape < 1.0);
   /* High-order tensor quadrature is too expensive for singular shapes
@@ -1179,63 +1248,9 @@ Bool computeUpperCDF(const Point & x,
         subsetX += x[i];
       }
     if (subsetX >= 1.0) continue;
-    const UnsignedInteger k = subset.getSize();
-    const UnsignedInteger order = upperQuadratureOrder(k, maximumOrder, singular);
     Scalar integral = 0.0;
-    if (!computeUpperCornerIntegral(x, theta, beta, subset, order, integral)) return false;
-    /* The fixed-order Gauss-Jacobi rule is only reliable while its order is
-       large enough for the shape parameters: refine it until two successive
-       orders agree, and reject the corner when they do not.  A corner that
-       cannot be refined at all, because the user order or the tensor-node
-       budget forbids a second evaluation, keeps its base-order value. */
-    if (k > 1)
-    {
-      Bool compared = false;
-      Bool converged = false;
-      UnsignedInteger currentOrder = order;
-      Scalar current = integral;
-      /* The refinement is bounded independently of the user order so that
-         the inclusion-exclusion cost stays predictable; the box fallback
-         covers the cases that need more. */
-      const UnsignedInteger maximumRefinements = 8;
-      UnsignedInteger refinements = 0;
-      while (refinements < maximumRefinements)
-      {
-        /* The usual step is four orders; a smaller step is only needed when
-           the sum would overflow an UnsignedInteger. */
-        const UnsignedInteger refinedOrder = (currentOrder > std::numeric_limits<UnsignedInteger>::max() - 4)
-                                             ? maximumOrder
-                                             : std::min(maximumOrder, currentOrder + 4);
-        if (refinedOrder <= currentOrder) break;
-        ++refinements;
-        UnsignedInteger numberOfNodes = 1;
-        Bool fits = true;
-        for (UnsignedInteger i = 0; i < k; ++i)
-        {
-          if (numberOfNodes > nodeBudget / refinedOrder)
-          {
-            fits = false;
-            break;
-          }
-          numberOfNodes *= refinedOrder;
-        }
-        if (!fits) break;
-        Scalar refined = 0.0;
-        if (!computeUpperCornerIntegral(x, theta, beta, subset, refinedOrder, refined)) return false;
-        compared = true;
-        const Scalar scale = std::max(std::max(std::abs(refined), std::abs(current)), SpecFunc::MinScalar);
-        if (std::abs(refined - current) <= cornerTolerance * scale)
-        {
-          current = refined;
-          converged = true;
-          break;
-        }
-        current = refined;
-        currentOrder = refinedOrder;
-      }
-      if (compared && !converged) return false;
-      integral = current;
-    }
+    if (!computeUpperCornerAdaptive(x, theta, beta, subset, maximumOrder, singular, integral)) return false;
+    const UnsignedInteger k = subset.getSize();
     const Scalar signedIntegral = ((k % 2) == 1 ? integral : -integral);
     sum += signedIntegral;
     absoluteSum += integral;
@@ -1684,7 +1699,8 @@ Bool DirichletProbability(const Interval & interval,
       probability = 0.0;
       return true;
     }
-  if (std::accumulate(lower.begin(), lower.end(), 0.0) >= 1.0)
+  const Scalar lowerSum = std::accumulate(lower.begin(), lower.end(), 0.0);
+  if (lowerSum >= 1.0)
   {
     probability = 0.0;
     return true;
@@ -1741,6 +1757,46 @@ Bool DirichletProbability(const Interval & interval,
       }
       probability = clipProbability(value);
       return true;
+    }
+  }
+
+  /* When the upper bounds do not clip the part of the simplex above the lower
+     corner, the box event is the upper corner {X_i >= lower_i}.  For integer
+     theta the shifted integrand is polynomial, so the positive Gauss-Jacobi
+     quadrature is exact and avoids the cancellation of the alternating sum
+     over the CDF corners. */
+  Bool upperInactive = true;
+  for (UnsignedInteger i = 0; i < n; ++i)
+    if (upper[i] < 1.0 - (lowerSum - lower[i]))
+    {
+      upperInactive = false;
+      break;
+    }
+  if (upperInactive && (n <= ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumQuadratureDimension")))
+  {
+    Bool integerShapes = true;
+    for (const Scalar shape : theta)
+    {
+      const Scalar roundedShape = std::round(shape);
+      if ((roundedShape < 1.0) || !isIntegerShapeParameter(shape, roundedShape))
+      {
+        integerShapes = false;
+        break;
+      }
+    }
+    if (integerShapes)
+    {
+      Bool singular = (beta < 1.0);
+      for (const Scalar shape : theta) singular = singular || (shape < 1.0);
+      Indices subset(n);
+      for (UnsignedInteger i = 0; i < n; ++i) subset[i] = i;
+      Scalar value = 0.0;
+      if (computeUpperCornerAdaptive(lower, theta, beta, subset, maximumOrder, singular, value)
+          && (value > 0.0) && std::isfinite(value) && (value <= 1.0 + boundTolerance))
+      {
+        probability = clipProbability(value);
+        return true;
+      }
     }
   }
 
