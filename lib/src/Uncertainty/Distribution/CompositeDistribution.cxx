@@ -452,13 +452,27 @@ String CompositeDistribution::checkMonotonicity(const Function & derivative,
     const Scalar boundsRoundingTolerance = 4.0 * SpecFunc::Precision * (std::abs(values_[k]) + std::abs(values_[k + 1]));
     if ((derivativeLowerBound == 0.0) && (derivativeUpperBound == 0.0) && (std::abs(values_[k + 1] - values_[k]) > boundsRoundingTolerance))
     {
+      // A zero derivative below the resolution of the symbolic differentiator
+      // is reported as zero: Ev3 treats the coefficients below 1e-10 as null,
+      // so the strictly increasing g(x) = 1e-15 x has a zero derivative
+      // everywhere and would be taken for a piecewise constant function. The
+      // diagnosis is corroborated by local constancy: a function which is
+      // piecewise constant keeps its value on a neighbourhood of each sample,
+      // whereas the slope of g shows at any offset scale. Only a function
+      // whose derivative vanishes and which is locally constant is piecewise
+      // constant with jumps, its image having a gap in its support.
+      const Scalar localOffset = 1.0e-6 * (b - a);
       Bool derivativeVanishes = true;
       for (UnsignedInteger j = 1; j <= sampleNumber; ++j)
       {
         const Scalar abscissa = antecedent_.computeScalarQuantile(probabilities_[k] + (j * intervalProbability) / (sampleNumber + 1));
+        Scalar sampleValue = 0.0;
+        Scalar shiftedValue = 0.0;
         Scalar derivativeValue = 1.0;
         try
         {
+          sampleValue = function_(Point(1, abscissa))[0];
+          shiftedValue = function_(Point(1, abscissa + localOffset))[0];
           derivativeValue = derivative(Point(1, abscissa))[0];
         }
         catch (...)
@@ -466,7 +480,13 @@ String CompositeDistribution::checkMonotonicity(const Function & derivative,
           derivativeVanishes = false;
           break;
         }
-        if (!(derivativeValue == 0.0))
+        if (!std::isfinite(sampleValue) || !std::isfinite(shiftedValue))
+        {
+          derivativeVanishes = false;
+          break;
+        }
+        const Scalar sampleRoundingTolerance = 4.0 * SpecFunc::Precision * (std::abs(sampleValue) + std::abs(shiftedValue));
+        if (!(derivativeValue == 0.0) || (std::abs(shiftedValue - sampleValue) > sampleRoundingTolerance))
         {
           derivativeVanishes = false;
           break;
