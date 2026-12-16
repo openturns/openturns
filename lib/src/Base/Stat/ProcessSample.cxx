@@ -57,6 +57,21 @@ ProcessSample::ProcessSample(const Mesh & mesh,
 }
 
 /* Parameters constructor */
+Sample ProcessSample::operator[] (const UnsignedInteger index) const
+{
+  return getImplementation()->getField(index).getValues();
+}
+
+Field ProcessSample::getFieldView (const UnsignedInteger index) const
+{
+  // The returned field aliases this sample: clone first if shared.
+  // const_cast is safe: we only replace our own pointer, never mutate the pointee.
+  ProcessSample & self = const_cast<ProcessSample &>(*this);
+  if (!self.getImplementation().unique())
+    self.getImplementation().reset(self.getImplementation()->clone());
+  return self.getImplementation()->getFieldView(index);
+}
+
 ProcessSample::ProcessSample(const ProcessSampleImplementation & implementation)
   : TypedInterfaceObject<ProcessSampleImplementation>(implementation.clone())
 {
@@ -134,7 +149,7 @@ void ProcessSample::erase(const Indices & indices)
       ++position;
     else
     {
-      result[kept] = getImplementation()->operator[](i);
+      result.setField(kept, getImplementation()->getField(i));
       ++kept;
     }
   }
@@ -161,15 +176,18 @@ void ProcessSample::setField(const UnsignedInteger index,
   getImplementation()->setField(index, field);
 }
 
-Sample & ProcessSample::operator[] (const UnsignedInteger index)
+void ProcessSample::setField(const UnsignedInteger index,
+                             const Sample & values)
 {
   copyOnWrite();
-  return getImplementation()->operator[](index);
+  getImplementation()->setField(index, values);
 }
 
-const Sample & ProcessSample::operator[] (const UnsignedInteger index) const
+void ProcessSample::setField(const Field & field,
+                             const UnsignedInteger index)
 {
-  return getImplementation()->operator[](index);
+  copyOnWrite();
+  getImplementation()->setField(field, index);
 }
 
 /* Time grid accessors */

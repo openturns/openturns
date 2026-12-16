@@ -10,6 +10,17 @@ import openturns.testing as ott
 ot.TESTPREAMBLE()
 
 
+def matrix_to_point(m):
+    """Flatten a matrix into a Point in storage (column-major) order."""
+    res = ot.Point(m.getNbRows() * m.getNbColumns())
+    k = 0
+    for j in range(m.getNbColumns()):
+        for i in range(m.getNbRows()):
+            res[k] = m[i, j]
+            k += 1
+    return res
+
+
 def get_points(model):
     """Two distinct points of the model input dimension."""
     dimension = model.getInputDimension()
@@ -74,13 +85,13 @@ def check_parameter_gradient(model, rtol=1e-4):
     assert gradient.getNbRows() == parameter.getSize()
     assert gradient.getNbColumns() == output_dimension * output_dimension
     model.setParameter(parameter)
-    reference = ot.Point(model(s, t).getImplementation())
+    reference = matrix_to_point(model(s, t))
     step = 1e-6
     for k in range(parameter.getSize()):
         shifted = ot.Point(parameter)
         shifted[k] += step
         model.setParameter(shifted)
-        current = ot.Point(model(s, t).getImplementation())
+        current = matrix_to_point(model(s, t))
         model.setParameter(parameter)
         for index in range(output_dimension * output_dimension):
             derivative_fd = (current[index] - reference[index]) / step
@@ -156,10 +167,10 @@ def check_nugget_gradient(model):
     model.setActiveParameter(ot.Indices(range(model.getFullParameter().getSize())))
     model.setNuggetFactor(0.1)
     gradient = model.parameterGradient(s, s)
-    reference = ot.Point(model(s, s).getImplementation())
+    reference = matrix_to_point(model(s, s))
     step = 1e-6
     model.setNuggetFactor(0.1 + step)
-    shifted = ot.Point(model(s, s).getImplementation())
+    shifted = matrix_to_point(model(s, s))
     model.setNuggetFactor(0.1)
     for index in range(reference.getSize()):
         ott.assert_almost_equal(
@@ -328,13 +339,13 @@ def check_latent_variable_model():
         assert gradient.getNbRows() == parameter.getSize()
         assert gradient.getNbColumns() == 1
         model.setParameter(parameter)
-        reference = ot.Point(model(z1, z2).getImplementation())
+        reference = matrix_to_point(model(z1, z2))
         step = 1e-6
         for k in range(parameter.getSize()):
             shifted = ot.Point(parameter)
             shifted[k] += step
             model.setParameter(shifted)
-            current = ot.Point(model(z1, z2).getImplementation())
+            current = matrix_to_point(model(z1, z2))
             model.setParameter(parameter)
             ott.assert_almost_equal(
                 gradient[k, 0],
