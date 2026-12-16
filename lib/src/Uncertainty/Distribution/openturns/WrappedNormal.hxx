@@ -102,6 +102,7 @@ private:
 
   void computeMean() const override;
   void computeCovariance() const override;
+  void computeQuadratureMoments() const;
 
   /** Wrap angle to [-period/2, period/2] */
   Point wrap(const Point & x) const;
