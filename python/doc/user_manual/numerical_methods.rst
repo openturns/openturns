@@ -30,6 +30,7 @@ Refer to :ref:`optimization_algorithm`.
     Cobyla
     Dlib
     experimental.EfficientGlobalOptimization
+    GoldenSectionSearch
     HiGHS
     Ipopt
     MultiStart
