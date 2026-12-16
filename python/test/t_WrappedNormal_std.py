@@ -193,6 +193,22 @@ ott.assert_almost_equal(
     needle.computeLogPDF([1.0e308, 0.4]), needle.computeLogPDF([0.0, 0.4]), 1e-12, 0.0
 )
 
+# A diagonal covariance with opposite scales selects the factorized density
+# once before traversing the quadrature grid: the concentrated direction keeps
+# its variance instead of spending the lattice budget at every node
+anisotropic = otexp.WrappedNormal(
+    [0.0, 0.0],
+    ot.CovarianceMatrix([[1.0e12, 0.0], [0.0, 1.0e-12]]),
+    2.0 * math.pi,
+)
+anisotropic_cov = anisotropic.getCovariance()
+ott.assert_almost_equal(
+    anisotropic_cov[0, 0], math.pi**2 / 3.0, 1e-6, 0.0
+)
+ott.assert_almost_equal(anisotropic_cov[1, 1], 1.0e-12, 1e-6, 1e-16)
+ott.assert_almost_equal(anisotropic_cov[0, 1], 0.0, 0.0, 1e-12)
+assert math.isfinite(anisotropic.computeEntropy())
+
 # Without the diagonal factorization the density cannot be recovered when
 # both enumerations exceed the budget: report it instead of returning the
 # uniform limit.
@@ -295,6 +311,21 @@ ott.assert_almost_equal(
     centered_on_bound.getCovariance()[0, 0], variance_bound, 1e-8, 1e-10
 )
 
+# A narrow peak with a huge wrapped mean must be built in coordinates relative
+# to the mean: forming mu +/- halfWidth in double precision would round both
+# endpoints to mu, give every node a zero weight, and exhaust the grid budget
+huge_mean = otexp.WrappedNormal(
+    [2.0e17], ot.CovarianceMatrix([[1.0]]), 1.0e18
+)
+ott.assert_almost_equal(huge_mean.getMean(), [2.0e17], 0.0, 32.0)
+ott.assert_almost_equal(huge_mean.getCovariance()[0, 0], 1.0, 1e-8, 0.0)
+ott.assert_almost_equal(
+    huge_mean.computeEntropy(),
+    0.5 * (1.0 + math.log(2.0 * math.pi)),
+    1e-8,
+    0.0,
+)
+
 # The quadrature budget is a genuine resource limit: it must allow the two
 # successive orders whose agreement establishes convergence
 quadrature_budget = ot.ResourceMap.GetAsUnsignedInteger(
@@ -331,6 +362,19 @@ try:
         fallback_dist.computeEntropy()
 finally:
     ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-MaxLatticeTerms", lattice_budget)
+
+# A centrally symmetric distribution has an exact zero mean by symmetry, which
+# must neither need quadrature nor pass the lattice budget check; the covariance
+# still needs the density integral and keeps rejecting the tiny budget
+symmetric_dist = otexp.WrappedNormal(
+    [0.0, 0.0], ot.CovarianceMatrix([[1.0, 0.0], [0.0, 1.0]]), 2.0 * math.pi
+)
+symmetric_dist.setMaxLatticeTerms(1)
+ott.assert_almost_equal(symmetric_dist.getMean(), [0.0, 0.0], 0.0, 1e-12)
+with ott.assert_raises(RuntimeError):
+    symmetric_dist.getCovariance()
+with ott.assert_raises(RuntimeError):
+    symmetric_dist.computeEntropy()
 
 # The former name of the quadrature budget is kept as a deprecated alias: an
 # override of the old key still applies when the new one is left to its default
