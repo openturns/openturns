@@ -565,3 +565,46 @@ assert ot.Poisson(1.0).computePDF([aboveOne]) == 0.0
 ott.assert_almost_equal(
     poisson.computeProbability(ot.Interval([aboveOne], [aboveOne])), 0.0
 )
+
+# A continuous marginal with a support gap maps a closed box inside the gap to
+# core values starting strictly after F(a): the atom at U=0.5 maps to X=1,
+# not to any point of [1.2, 1.8]
+gapped = ot.JointDistribution(
+    [ot.Mixture([ot.Uniform(0.0, 1.0), ot.Uniform(2.0, 3.0)], [0.5, 0.5])],
+    ot.Dirac(0.5),
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([1.2], [1.8])), 0.0
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([1.0], [1.0])), 1.0
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([1.0], [1.8])), 1.0
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([2.0], [2.5])), 0.0
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([1.0 + 1e-15], [1.8])), 0.0
+)
+narrowGapped = ot.JointDistribution(
+    [ot.Mixture([ot.Uniform(0.0, 1e-20), ot.Uniform(2e-20, 3e-20)], [0.5, 0.5])],
+    ot.Dirac(0.5),
+)
+ott.assert_almost_equal(
+    narrowGapped.computeProbability(ot.Interval([1.2e-20], [1.8e-20])), 0.0
+)
+ott.assert_almost_equal(
+    narrowGapped.computeProbability(ot.Interval([1e-20], [1e-20])), 1.0
+)
+
+# A nested discrete distribution reports the core box measure as its PMF, so
+# a discrete-core support enumeration accumulates the same atom mass as its CDF
+nestedInner = ot.JointDistribution([ot.Bernoulli(0.5)], ot.Dirac(1.0))
+nestedOuter = ot.JointDistribution([ot.Bernoulli(0.5)], nestedInner)
+ott.assert_almost_equal(nestedInner.computePDF([1.0]), 1.0)
+ott.assert_almost_equal(
+    nestedOuter.computeProbability(ot.Interval([1.0], [1.0])), 1.0
+)
+ott.assert_almost_equal(nestedOuter.computeLogPDF([1.0]), 0.0)
