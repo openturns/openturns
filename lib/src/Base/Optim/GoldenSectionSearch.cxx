@@ -138,16 +138,26 @@ void GoldenSectionSearch::run()
     return elapsed > getMaximumTimeDuration();
   };
   Bool deadlineReached = false;
+  Bool budgetReached = false;
   Scalar lowerInnerAbscissa = upperAbscissa - reductionFactor * initialWidth;
   Scalar upperInnerAbscissa = lowerAbscissa + reductionFactor * initialWidth;
   Scalar lowerInnerValue = SpecFunc::Infinity;
   Scalar upperInnerValue = SpecFunc::Infinity;
+  // The maximum calls number bounds the whole run, the initial evaluations
+  // included: no evaluation is started once the budget is spent.
   if (isDeadlineReached()) deadlineReached = true;
+  else if (evaluationNumber >= getMaximumCallsNumber()) budgetReached = true;
   else
   {
     lowerInnerValue = evaluateObjective(lowerInnerAbscissa);
     if (isDeadlineReached()) deadlineReached = true;
+    else if (evaluationNumber >= getMaximumCallsNumber()) budgetReached = true;
     else upperInnerValue = evaluateObjective(upperInnerAbscissa);
+  }
+  if (budgetReached && !deadlineReached)
+  {
+    result_.setStatus(OptimizationResult::MAXIMUMCALLS);
+    result_.setStatusMessage(OSS() << "GoldenSectionSearch reached the maximum calls number after " << evaluationNumber << " evaluations");
   }
 
   UnsignedInteger iterationNumber = 0;
@@ -235,12 +245,14 @@ void GoldenSectionSearch::run()
   // half the final width. The objective is evaluated once more there, so that
   // the optimal value of the result is the value at the optimal point. When the
   // objective is not defined at the midpoint, the best evaluated abscissa is
-  // kept instead. No evaluation is started after the deadline.
+  // kept instead. No evaluation is started after the deadline, and none beyond
+  // the maximum calls number: a search stopped on its budget reports a number
+  // of calls equal to this budget, not one more.
   const Scalar optimalAbscissa = 0.5 * (lowerAbscissa + upperAbscissa);
   Scalar optimalValue = 0.0;
   Bool isMidpointDefined = false;
   if (!deadlineReached && isDeadlineReached()) deadlineReached = true;
-  if (!deadlineReached)
+  if (!deadlineReached && (evaluationNumber < getMaximumCallsNumber()))
   {
     ++evaluationNumber;
     try
@@ -257,7 +269,7 @@ void GoldenSectionSearch::run()
   // A deadline expired before any successful evaluation is reported through the
   // status of the result, like a budget stop, rather than as a problem which
   // cannot be evaluated anywhere
-  else if (!isMidpointDefined && !deadlineReached) throw InvalidArgumentException(HERE) << "Error: the objective cannot be evaluated anywhere on the interval [" << lowerAbscissa << ", " << upperAbscissa << "]";
+  else if (!isMidpointDefined && !deadlineReached && !budgetReached) throw InvalidArgumentException(HERE) << "Error: the objective cannot be evaluated anywhere on the interval [" << lowerAbscissa << ", " << upperAbscissa << "]";
   if (isMidpointDefined)
   {
     result_.setOptimalPoint(Point(1, optimalAbscissa));

@@ -75,13 +75,17 @@ ott.assert_almost_equal(
     nonUnimodalSearch.getResult().getOptimalPoint(), [1.5 * math.pi], 0.0, 5.0e-4
 )
 
-# the maximum calls number is reported in the status of the result
+# the maximum calls number is reported in the status of the result, and it is a
+# bound: the refinement of the abscissa at the midpoint is not started once the
+# budget is spent
 shortSearch = ot.GoldenSectionSearch(problem)
 shortSearch.setMaximumCallsNumber(3)
 shortSearch.setCheckStatus(False)
 shortSearch.run()
 assert shortSearch.getResult().getStatus() == ot.OptimizationResult.MAXIMUMCALLS
-assert shortSearch.getResult().getCallsNumber() == 4
+assert shortSearch.getResult().getCallsNumber() == 3, (
+    shortSearch.getResult().getCallsNumber()
+)
 print("status=", shortSearch.getResult().getStatusMessage())
 
 # and it raises when the status check is enabled

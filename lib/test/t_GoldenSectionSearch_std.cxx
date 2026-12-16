@@ -81,7 +81,9 @@ int main(int, char *[])
     shortSearch.run();
     fullprint << "status after 3 calls=" << shortSearch.getResult().getStatusMessage() << std::endl;
     if (shortSearch.getResult().getStatus() != OptimizationResult::MAXIMUMCALLS) throw TestFailed("The maximum calls number was not reported");
-    if (shortSearch.getResult().getCallsNumber() != 4) throw TestFailed("Wrong calls number on a budget stop");
+    // The budget is a bound: the refinement at the midpoint of the final
+    // interval is not started once it is spent
+    if (shortSearch.getResult().getCallsNumber() != 3) throw TestFailed("Wrong calls number on a budget stop");
 
     // Invalid problems are rejected by the constructor
     UnsignedInteger exceptionNumber = 0;
