@@ -1307,7 +1307,7 @@ Scalar DistributionImplementation::computeProbabilityGeneral(const Interval & in
         // coordinate, so its lower corner must be strictly below that atom to
         // evaluate the left limit of the joint CDF.
         const Distribution marginal(getMarginal(j));
-        if (!marginal.isContinuous()) af[j] = DistributionHelpers::GetLeftPoint(marginal, a[j]);
+        if (!marginal.isContinuous()) af[j] = DistributionHelpers::GetLeftLimitPoint(marginal, a[j]);
       }
     }
     const UnsignedInteger iMax = 1 << dimension_;

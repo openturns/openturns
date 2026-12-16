@@ -517,3 +517,51 @@ ott.assert_almost_equal(
     math.exp(-1.0),
     1e-12,
 )
+
+# An independent non-copula core keeps its box mass in the log domain: the
+# product of 1100 marginal core probabilities underflows, the log-PMF does not
+independentCore = ot.JointDistribution([ot.Uniform(0.0, 0.5)] * 1100)
+wideWithCore = ot.JointDistribution([ot.Bernoulli(0.75)] * 1100, independentCore)
+ott.assert_almost_equal(
+    wideWithCore.computeLogPDF([0.0] * 1100),
+    1100.0 * math.log(0.5),
+    1e-12,
+)
+
+# A continuous transform marginal maps the closed box directly to the core:
+# the atom at U=0.5 corresponds to X=5e-21, not to any point above it
+nested = ot.JointDistribution([ot.Uniform(0.0, 1e-20)], ot.Dirac(0.5))
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([5e-21], [5e-21])), 1.0
+)
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([7.5e-21], [7.5e-21])), 0.0
+)
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([5e-21], [1e-20])), 1.0
+)
+
+# A high-dimensional discrete core is evaluated through its sparse support
+# before any exponential corner expansion
+atomCore30 = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 30, ot.Dirac([0.5] * 30))
+ott.assert_almost_equal(
+    atomCore30.computeProbability(ot.Interval([0.0] * 30, [1.0] * 30)), 1.0
+)
+ott.assert_almost_equal(
+    atomCore30.computeProbability(ot.Interval([0.6] * 30, [0.7] * 30)), 0.0
+)
+atomCore3 = ot.JointDistribution([ot.Bernoulli(0.5)] * 3, ot.Dirac([0.5] * 3))
+ott.assert_almost_equal(
+    atomCore3.computeProbability(ot.Interval([0.0] * 3, [0.0] * 3)), 1.0
+)
+ott.assert_almost_equal(
+    atomCore3.computeProbability(ot.Interval([1.0] * 3, [1.0] * 3)), 0.0
+)
+
+# The support-aware left limit does not cross the atom at 1 when x is outside
+# the Poisson support tolerance
+aboveOne = 1.0 + 1.5e-14
+assert ot.Poisson(1.0).computePDF([aboveOne]) == 0.0
+ott.assert_almost_equal(
+    poisson.computeProbability(ot.Interval([aboveOne], [aboveOne])), 0.0
+)
