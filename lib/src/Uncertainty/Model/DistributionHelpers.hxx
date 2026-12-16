@@ -67,11 +67,10 @@ inline Scalar ComputeCDFLeftLimit(const Distribution & distribution, const Scala
   if (distribution.isContinuous()) return distribution.computeCDF(x);
   if (distribution.isDiscrete())
   {
-    // The PDF of a discrete distribution is its probability mass at x, so the
-    // left limit is the CDF minus that mass and no support tolerance is
-    // involved.
-    const Scalar cdf = distribution.computeCDF(x);
-    return std::min(cdf, std::max(0.0, cdf - distribution.computePDF(x)));
+    // Evaluating the CDF below x avoids subtracting a mass that the CDF does
+    // not include: some distributions identify x with an atom through their
+    // support tolerance while their CDF still evaluates the left point value.
+    return distribution.computeCDF(GetLeftPoint(distribution, x));
   }
   // A mixed distribution has a density and possibly atoms, and no way to
   // separate the density from the mass at x. Evaluate the CDF just below the

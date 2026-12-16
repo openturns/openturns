@@ -506,23 +506,23 @@ Scalar JointDistribution::computePDF(const Point & point) const
   /* PDF = PDF_core(CDF_dist1(p1), ..., CDF_distn(pn))xPDF_dist1(p1)x...xPDF_distn(pn) */
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
-  // A discrete distribution has an atom at each support point: its PMF is the
-  // measure by the core of the box delimited by the marginal left limits, not
-  // the core density at the CDF values (a continuous core density vanishes on
-  // the boundary of the unit cube, where atoms at the upper support lie).
-  if (isDiscrete() && core_.isContinuous())
-  {
-    Point uLower(dimension);
-    Point uUpper(dimension);
-    for (UnsignedInteger i = 0; i < dimension; ++i)
-    {
-      uLower[i] = DistributionHelpers::ComputeCDFLeftLimit(distributionCollection_[i], point[i]);
-      uUpper[i] = distributionCollection_[i].computeCDF(point[i]);
-    }
-    return core_.computeProbability(Interval(uLower, uUpper));
-  }
   if (!core_.isCopula() || !hasIndependentCopula())
   {
+    // A discrete distribution has an atom at each support point: its PMF is the
+    // measure by the core of the box delimited by the marginal left limits, not
+    // the core density at the CDF values (a continuous core density vanishes on
+    // the boundary of the unit cube, where atoms at the upper support lie).
+    if (isDiscrete() && core_.isContinuous())
+    {
+      Point uLower(dimension);
+      Point uUpper(dimension);
+      for (UnsignedInteger i = 0; i < dimension; ++i)
+      {
+        uLower[i] = DistributionHelpers::ComputeCDFLeftLimit(distributionCollection_[i], point[i]);
+        uUpper[i] = distributionCollection_[i].computeCDF(point[i]);
+      }
+      return core_.computeProbability(Interval(uLower, uUpper));
+    }
     // General case
     Point uPoint(dimension);
     Point component(1);
@@ -648,15 +648,15 @@ Scalar JointDistribution::computeLogPDF(const Point & point) const
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
 
-  // See computePDF: a discrete distribution uses the core measure of the box
-  // delimited by the marginal left limits.
-  if (isDiscrete() && core_.isContinuous())
-  {
-    const Scalar pdf = computePDF(point);
-    return (pdf > 0.0) ? std::log(pdf) : -SpecFunc::Infinity;
-  }
   if (!core_.isCopula() || !hasIndependentCopula())
   {
+    // See computePDF: a discrete distribution uses the core measure of the box
+    // delimited by the marginal left limits.
+    if (isDiscrete() && core_.isContinuous())
+    {
+      const Scalar pdf = computePDF(point);
+      return (pdf > 0.0) ? std::log(pdf) : -SpecFunc::Infinity;
+    }
     // General case
     Point uPoint(dimension);
     Point component(1);
@@ -736,6 +736,58 @@ Scalar JointDistribution::computeProbability(const Interval & interval) const
   const Point upper(interval.getUpperBound());
   const Interval::BoolCollection finiteLower(interval.getFiniteLowerBound());
   const Interval::BoolCollection finiteUpper(interval.getFiniteUpperBound());
+  /* A discontinuous core may carry an atom on the lower boundary of the core
+     box; mapping the closed box through the marginal left limit would include
+     that atom even when the corresponding marginal value precedes the lower
+     bound. Evaluate such boxes through the joint CDF inclusion-exclusion with
+     the left limit at each non-continuous marginal bound instead. */
+  if (!core_.isContinuous())
+  {
+    if (dimension >= static_cast<UnsignedInteger>(std::numeric_limits<UnsignedInteger>::digits))
+      throw InternalException(HERE) << "Error: dimension too large for inclusion-exclusion probability computation";
+    Point lowerLimit(lower);
+    Point upperLimit(upper);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      if (!finiteLower[i]) lowerLimit[i] = SpecFunc::LowestScalar;
+      else
+      {
+        const Distribution marginal(getMarginal(i));
+        if (!marginal.isContinuous()) lowerLimit[i] = DistributionHelpers::GetLeftPoint(marginal, lower[i]);
+      }
+      if (!finiteUpper[i]) upperLimit[i] = SpecFunc::MaxScalar;
+    }
+    const UnsignedInteger numberOfCorners = static_cast<UnsignedInteger>(1) << dimension;
+    Point probabilities(numberOfCorners);
+    for (UnsignedInteger index = 0; index < numberOfCorners; ++index)
+    {
+      Bool evenLower = true;
+      Bool hasMinusInfinity = false;
+      Point corner(upperLimit);
+      for (UnsignedInteger j = 0; j < dimension; ++j)
+      {
+        const UnsignedInteger mask = static_cast<UnsignedInteger>(1) << j;
+        if (index & mask)
+        {
+          if (!finiteLower[j])
+          {
+            hasMinusInfinity = true;
+            break;
+          }
+          corner[j] = lowerLimit[j];
+          evenLower = !evenLower;
+        }
+      }
+      if (hasMinusInfinity)
+      {
+        probabilities[index] = 0.0;
+        continue;
+      }
+      const Scalar cdf = computeCDF(corner);
+      probabilities[index] = (evenLower ? cdf : -cdf);
+    }
+    return SpecFunc::Clip01(SpecFunc::AccurateSum(probabilities));
+  }
   Point lowerCore(dimension);
   Point upperCore(dimension);
   for (UnsignedInteger i = 0; i < dimension; ++i)
