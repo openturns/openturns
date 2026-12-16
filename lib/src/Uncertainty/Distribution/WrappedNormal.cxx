@@ -29,6 +29,7 @@
 #include "openturns/DistFunc.hxx"
 #include "openturns/CovarianceMatrix.hxx"
 #include "openturns/TriangularMatrix.hxx"
+#include "openturns/FastLegendre.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -152,37 +153,6 @@ Scalar LogWrappedNormalPDF1D(const Scalar x,
     logSum = SpecFunc::LogSumExp(logSum, -0.5 * z * z - logNormalization);
   }
   return logSum;
-}
-
-// Gauss-Hermite nodes and weights for the N(0,1) expectation by Golub-Welsch:
-// the Jacobi matrix has a zero diagonal and sqrt(i) off-diagonal entries,
-// its eigenvalues are the nodes and the weights follow from the first row
-// of the eigenvector matrix
-void GaussHermiteRule(const UnsignedInteger order,
-                      Point & nodes,
-                      Point & weights)
-{
-  SymmetricMatrix jacobi(order);
-  for (UnsignedInteger i = 1; i < order; ++i)
-    jacobi(i, i - 1) = std::sqrt((1.0 * i));
-  SquareMatrix vectors(order);
-  const Point eigenvalues = jacobi.computeEVInPlace(vectors);
-  nodes = eigenvalues;
-  weights = Point(order);
-  for (UnsignedInteger k = 0; k < order; ++k)
-    weights[k] = std::sqrt(SpecFunc::TWOPI) * vectors(0, k) * vectors(0, k);
-}
-
-// Tensor Gauss-Hermite order from a point budget: the largest order with
-// order^dimension <= budget, at least 2, at most budget^{1/3} to keep the
-// Golub-Welsch eigendecomposition negligible
-UnsignedInteger GaussHermiteOrder(const UnsignedInteger dimension,
-                                  const UnsignedInteger budget)
-{
-  const Scalar maxOrder = std::cbrt((1.0 * budget));
-  const Scalar tensorOrder = std::pow((1.0 * budget), 1.0 / (1.0 * dimension));
-  return std::max(static_cast<UnsignedInteger>(2),
-                  static_cast<UnsignedInteger>(std::min(maxOrder, tensorOrder)));
 }
 
 } // anonymous namespace
@@ -552,72 +522,165 @@ Scalar WrappedNormal::computeLogPDF(const Point & point) const
   return logSum;
 }
 
+/* Mean and covariance of the wrapped variable on the fundamental domain.
+
+   The density of the wrapped normal is the lattice sum evaluated by
+   computeLogPDF. It is analytic and periodic on the torus. The moments on the
+   fundamental domain are obtained by a tensor product Gauss-Legendre rule on
+   that domain: the rule converges exponentially for an analytic integrand,
+   whereas the previous tensor Gauss-Hermite rule sampled the moments through
+   the fold wrap(mu + L u) of the normal antecedent and had to integrate a
+   function that jumps across each face of the fundamental domain. At sigma = 10
+   and p = 2*pi the variance was 3.7512 instead of pi^2/3 = 3.28987 and its
+   sequence over the number of points was not monotone, see #3502.
+
+   The number of nodes is doubled until the normalized moments and the total
+   mass stop changing at the target precision. The node budget is
+   WrappedNormal-QuadratureMaximumPoints; exceeding it raises
+   NotYetImplementedException instead of returning an unconverged value. */
+void WrappedNormal::computeQuadratureMoments() const
+{
+  const UnsignedInteger d = dimension_;
+  const Scalar budget = 1.0 * ResourceMap::GetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints");
+  const Scalar tolerance = 100.0 * SpecFunc::Precision;
+  // Loose sanity check that the grid resolves the density; convergence of the
+  // moments and of the entropy is checked separately
+  const Scalar massTolerance = 1.0e-8;
+  UnsignedInteger nodeNumber = 8;
+  Scalar total = std::pow((1.0 * nodeNumber), (1.0 * d));
+  while ((nodeNumber > 2) && (total > budget))
+  {
+    nodeNumber /= 2;
+    total = std::pow((1.0 * nodeNumber), (1.0 * d));
+  }
+  Point previousMean(0);
+  SquareMatrix previousCovariance(0);
+  Bool hasPrevious = false;
+  while (true)
+  {
+    if (total > budget)
+      throw NotYetImplementedException(HERE) << "Error: the moments of the wrapped variable are integrated on a grid of "
+                                             << nodeNumber << "^" << d << "=" << total
+                                             << " nodes, which exceeds WrappedNormal-QuadratureMaximumPoints=" << budget
+                                             << ": the wrapping is too strong for the moments on the fundamental domain to be computed with this budget";
+    const UnsignedInteger gridSize = static_cast<UnsignedInteger>(total);
+    Point standardNodes(nodeNumber);
+    Point standardWeights(nodeNumber);
+    FastLegendre::ComputeNodesAndWeights(nodeNumber, const_cast<Scalar *>(standardNodes.data()), const_cast<Scalar *>(standardWeights.data()));
+    Point scaledNodes(nodeNumber);
+    Point scaledWeights(nodeNumber);
+    for (UnsignedInteger j = 0; j < nodeNumber; ++j)
+    {
+      scaledNodes[j] = 0.5 * period_ * standardNodes[j];
+      scaledWeights[j] = 0.5 * period_ * standardWeights[j];
+    }
+    Sample nodes(gridSize, d);
+    Point weightedDensities(gridSize);
+    Scalar weightSum = 0.0;
+    Point mean(d, 0.0);
+    Indices counter(d, 0);
+    for (UnsignedInteger t = 0; t < gridSize; ++t)
+    {
+      Point node(d);
+      Scalar nodeWeight = 1.0;
+      for (UnsignedInteger i = 0; i < d; ++i)
+      {
+        node[i] = scaledNodes[counter[i]];
+        nodeWeight *= scaledWeights[counter[i]];
+      }
+      const Scalar logDensity = computeLogPDF(node);
+      const Scalar densityValue = std::isfinite(logDensity) ? std::exp(logDensity) : 0.0;
+      const Scalar weightedDensity = nodeWeight * densityValue;
+      nodes[t] = node;
+      weightedDensities[t] = weightedDensity;
+      weightSum += weightedDensity;
+      for (UnsignedInteger i = 0; i < d; ++i)
+        mean[i] += weightedDensity * node[i];
+      for (UnsignedInteger i = 0; i < d; ++i)
+      {
+        if (++counter[i] < nodeNumber) break;
+        counter[i] = 0;
+      }
+    }
+    Bool validMass = (weightSum > 0.0) && std::isfinite(weightSum) && (std::abs(weightSum - 1.0) <= massTolerance);
+    if (weightSum > 0.0)
+    {
+      for (UnsignedInteger i = 0; i < d; ++i)
+        mean[i] /= weightSum;
+    }
+    SquareMatrix covariance(d);
+    if (weightSum > 0.0)
+    {
+      for (UnsignedInteger t = 0; t < gridSize; ++t)
+      {
+        const Point & node = nodes[t];
+        const Scalar weightedDensity = weightedDensities[t];
+        for (UnsignedInteger i = 0; i < d; ++i)
+        {
+          const Scalar centeredI = node[i] - mean[i];
+          for (UnsignedInteger j = 0; j <= i; ++j)
+            covariance(i, j) += weightedDensity * centeredI * (node[j] - mean[j]);
+        }
+      }
+      for (UnsignedInteger i = 0; i < d; ++i)
+        for (UnsignedInteger j = 0; j <= i; ++j)
+        {
+          covariance(i, j) /= weightSum;
+          covariance(j, i) = covariance(i, j);
+        }
+    }
+    Scalar varianceScale = 0.0;
+    for (UnsignedInteger i = 0; i < d; ++i)
+      varianceScale = std::max(varianceScale, covariance(i, i));
+    Bool converged = validMass && hasPrevious;
+    if (converged)
+    {
+      for (UnsignedInteger i = 0; i < d; ++i)
+      {
+        const Scalar meanScale = std::max(period_, std::abs(mean[i]));
+        if (!(std::abs(mean[i] - previousMean[i]) <= tolerance * meanScale))
+          converged = false;
+        for (UnsignedInteger j = 0; j <= i; ++j)
+        {
+          const Scalar covarianceScale = std::max(varianceScale, std::abs(covariance(i, j)));
+          if (!(std::abs(covariance(i, j) - previousCovariance(i, j)) <= tolerance * covarianceScale))
+            converged = false;
+        }
+      }
+    }
+    if (converged)
+    {
+      mean_ = mean;
+      covariance_ = CovarianceMatrix(d);
+      for (UnsignedInteger i = 0; i < d; ++i)
+        for (UnsignedInteger j = 0; j < d; ++j)
+          covariance_(i, j) = covariance(i, j);
+      isAlreadyComputedMean_ = true;
+      isAlreadyComputedCovariance_ = true;
+      return;
+    }
+    previousMean = mean;
+    previousCovariance = covariance;
+    hasPrevious = true;
+    nodeNumber *= 2;
+    total = std::pow((1.0 * nodeNumber), (1.0 * d));
+  }
+}
+
 void WrappedNormal::computeMean() const
 {
-  // The wrapped normal is symmetric around the wrapped mean on the torus
-  mean_ = mu_;
-  isAlreadyComputedMean_ = true;
+  // The mean is the expectation of the fundamental-domain coordinate, not
+  // necessarily the wrapped parameter mu: it tends to mu for a weak wrapping
+  // and to 0, the centre of the domain, for a strong wrapping.
+  computeQuadratureMoments();
 }
 
 void WrappedNormal::computeCovariance() const
 {
-  // The covariance of the wrapped variable on the fundamental domain:
-  // E[XX^T] - E[X]E[X]^T with X = wrap(Y), Y ~ N(mu, sigma), by tensor
-  // Gauss-Hermite quadrature over the standard normal antecedent
-  const UnsignedInteger d = dimension_;
-  const UnsignedInteger budget = ResourceMap::GetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints");
-  const UnsignedInteger order = GaussHermiteOrder(d, budget);
-  if ((1.0 * d) * std::log((1.0 * order)) > std::log((1.0 * budget)))
-    throw NotYetImplementedException(HERE) << "WrappedNormal::computeCovariance: the Gauss-Hermite grid exceeds WrappedNormal-GaussHermiteMaximumPoints=" << budget << " in dimension " << d;
-  Point nodes;
-  Point weights;
-  GaussHermiteRule(order, nodes, weights);
-  // Square root of sigma from the cached eigendecomposition
-  SquareMatrix root(d);
-  for (UnsignedInteger i = 0; i < d; ++i)
-    for (UnsignedInteger j = 0; j < d; ++j)
-      root(i, j) = sigmaEigVec_(i, j) * std::sqrt(sigmaEig_[j]);
-  Point mean(d, 0.0);
-  SquareMatrix second(d);
-  Scalar totalWeight = 0.0;
-  Indices counter(d, 0);
-  const UnsignedInteger total = static_cast<UnsignedInteger>(std::pow((1.0 * order), (1.0 * d)));
-  for (UnsignedInteger t = 0; t < total; ++t)
-  {
-    Scalar weight = 1.0;
-    Point normal(d);
-    for (UnsignedInteger i = 0; i < d; ++i)
-    {
-      weight *= weights[counter[i]];
-      normal[i] = nodes[counter[i]];
-    }
-    Point gaussian(d);
-    for (UnsignedInteger i = 0; i < d; ++i)
-    {
-      gaussian[i] = mu_[i];
-      for (UnsignedInteger j = 0; j < d; ++j)
-        gaussian[i] += root(i, j) * normal[j];
-    }
-    const Point point(wrap(gaussian));
-    for (UnsignedInteger i = 0; i < d; ++i)
-    {
-      mean[i] += weight * point[i];
-      for (UnsignedInteger j = 0; j < d; ++j)
-        second(i, j) += weight * point[i] * point[j];
-    }
-    totalWeight += weight;
-    for (UnsignedInteger i = 0; i < d; ++i)
-    {
-      if (++counter[i] < order) break;
-      counter[i] = 0;
-    }
-  }
-  CovarianceMatrix covariance(d);
-  for (UnsignedInteger i = 0; i < d; ++i)
-    for (UnsignedInteger j = 0; j < d; ++j)
-      covariance(i, j) = second(i, j) / totalWeight - (mean[i] / totalWeight) * (mean[j] / totalWeight);
-  covariance_ = covariance;
-  isAlreadyComputedCovariance_ = true;
+  // Both moments come from the same quadrature over the fundamental domain:
+  // the covariance tends to Sigma for a weak wrapping and to period^2 / 12
+  // times the identity for a strong wrapping.
+  computeQuadratureMoments();
 }
 
 Scalar WrappedNormal::computeCDF(const Point & point) const
@@ -813,55 +876,80 @@ UnsignedInteger WrappedNormal::getMaxLatticeTerms() const
   return maxLatticeTerms_;
 }
 
+/* Entropy of the wrapped variable, integrated on the fundamental domain by
+   the same tensor Gauss-Legendre rule as the moments, applied to the smooth
+   periodic integrand -p log p. */
 Scalar WrappedNormal::computeEntropy() const
 {
-  // H(X) = E_{Z ~ N(0,I)}[-logPDF(wrap(mu + A Z))] with A = V sqrt(Lambda)
-  // from the cached eigendecomposition, by tensor Gauss-Hermite quadrature
   const UnsignedInteger d = dimension_;
-  const UnsignedInteger budget = ResourceMap::GetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints");
-  const UnsignedInteger order = GaussHermiteOrder(d, budget);
-  if ((1.0 * d) * std::log((1.0 * order)) > std::log((1.0 * budget)))
-    throw NotYetImplementedException(HERE) << "WrappedNormal::computeEntropy: the Gauss-Hermite grid exceeds WrappedNormal-GaussHermiteMaximumPoints=" << budget << " in dimension " << d;
-  Point nodes;
-  Point weights;
-  GaussHermiteRule(order, nodes, weights);
-  SquareMatrix root(d);
-  for (UnsignedInteger i = 0; i < d; ++i)
-    for (UnsignedInteger j = 0; j < d; ++j)
-      root(i, j) = sigmaEigVec_(i, j) * std::sqrt(sigmaEig_[j]);
-  Scalar entropy = 0.0;
-  Scalar totalWeight = 0.0;
-  Indices counter(d, 0);
-  const UnsignedInteger total = static_cast<UnsignedInteger>(std::pow((1.0 * order), (1.0 * d)));
-  for (UnsignedInteger t = 0; t < total; ++t)
+  const Scalar budget = 1.0 * ResourceMap::GetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints");
+  const Scalar tolerance = 100.0 * SpecFunc::Precision;
+  // Loose sanity check that the grid resolves the density; convergence of the
+  // moments and of the entropy is checked separately
+  const Scalar massTolerance = 1.0e-8;
+  UnsignedInteger nodeNumber = 8;
+  Scalar total = std::pow((1.0 * nodeNumber), (1.0 * d));
+  while ((nodeNumber > 2) && (total > budget))
   {
-    Scalar weight = 1.0;
-    Point normal(d);
-    for (UnsignedInteger i = 0; i < d; ++i)
-    {
-      weight *= weights[counter[i]];
-      normal[i] = nodes[counter[i]];
-    }
-    Point gaussian(d);
-    for (UnsignedInteger i = 0; i < d; ++i)
-    {
-      gaussian[i] = mu_[i];
-      for (UnsignedInteger j = 0; j < d; ++j)
-        gaussian[i] += root(i, j) * normal[j];
-    }
-    const Scalar logPDF = computeLogPDF(wrap(gaussian));
-    if (std::isfinite(logPDF))
-    {
-      entropy -= weight * logPDF;
-      totalWeight += weight;
-    }
-    for (UnsignedInteger i = 0; i < d; ++i)
-    {
-      if (++counter[i] < order) break;
-      counter[i] = 0;
-    }
+    nodeNumber /= 2;
+    total = std::pow((1.0 * nodeNumber), (1.0 * d));
   }
-  return entropy / totalWeight;
+  Scalar previousEntropy = 0.0;
+  Bool hasPrevious = false;
+  while (true)
+  {
+    if (total > budget)
+      throw NotYetImplementedException(HERE) << "Error: the entropy of the wrapped variable is integrated on a grid of "
+                                             << nodeNumber << "^" << d << "=" << total
+                                             << " nodes, which exceeds WrappedNormal-QuadratureMaximumPoints=" << budget
+                                             << ": the wrapping is too strong for the entropy on the fundamental domain to be computed with this budget";
+    const UnsignedInteger gridSize = static_cast<UnsignedInteger>(total);
+    Point standardNodes(nodeNumber);
+    Point standardWeights(nodeNumber);
+    FastLegendre::ComputeNodesAndWeights(nodeNumber, const_cast<Scalar *>(standardNodes.data()), const_cast<Scalar *>(standardWeights.data()));
+    Point scaledNodes(nodeNumber);
+    Point scaledWeights(nodeNumber);
+    for (UnsignedInteger j = 0; j < nodeNumber; ++j)
+    {
+      scaledNodes[j] = 0.5 * period_ * standardNodes[j];
+      scaledWeights[j] = 0.5 * period_ * standardWeights[j];
+    }
+    Scalar weightSum = 0.0;
+    Scalar entropy = 0.0;
+    Indices counter(d, 0);
+    for (UnsignedInteger t = 0; t < gridSize; ++t)
+    {
+      Point node(d);
+      Scalar nodeWeight = 1.0;
+      for (UnsignedInteger i = 0; i < d; ++i)
+      {
+        node[i] = scaledNodes[counter[i]];
+        nodeWeight *= scaledWeights[counter[i]];
+      }
+      const Scalar logDensity = computeLogPDF(node);
+      if (std::isfinite(logDensity))
+      {
+        const Scalar densityValue = std::exp(logDensity);
+        const Scalar weightedDensity = nodeWeight * densityValue;
+        weightSum += weightedDensity;
+        if (densityValue > 0.0)
+          entropy -= weightedDensity * logDensity;
+      }
+      for (UnsignedInteger i = 0; i < d; ++i)
+      {
+        if (++counter[i] < nodeNumber) break;
+        counter[i] = 0;
+      }
+    }
+    const Bool validMass = (weightSum > 0.0) && std::isfinite(weightSum) && (std::abs(weightSum - 1.0) <= massTolerance);
+    const Scalar currentEntropy = (weightSum > 0.0) ? entropy / weightSum : 0.0;
+    if (validMass && hasPrevious && (std::abs(currentEntropy - previousEntropy) <= tolerance * (1.0 + std::abs(currentEntropy))))
+      return currentEntropy;
+    previousEntropy = currentEntropy;
+    hasPrevious = true;
+    nodeNumber *= 2;
+    total = std::pow((1.0 * nodeNumber), (1.0 * d));
+  }
 }
 
 Bool WrappedNormal::isContinuous() const

@@ -3,6 +3,7 @@
 === Library ===
 
 ==== Major changes ====
+ * WrappedNormal computes its mean, covariance and entropy on the fundamental domain with an adaptive tensor quadrature (WrappedNormal-QuadratureMaximumPoints ResourceMap key)
 
 ==== New classes ====
 

@@ -21,9 +21,13 @@ coordinates. Its probability density function is:
 where :math:`\varphi_{\boldsymbol{\mu},\boldsymbol{\Sigma}}` is the PDF of
 the normal distribution.
 
-The **mean** (wrapped mean) is the projection of :math:`\boldsymbol{\mu}`
-onto the fundamental domain :math:`[-p/2,p/2]^n`. The **covariance** matrix
-is :math:`\boldsymbol{\Sigma}`. The **CDF** is implemented for dimension 1:
+The **mean** and **covariance** are those of the fundamental-domain
+representative :math:`\vect{X}\in[-p/2,p/2]^n` of the wrapped variable,
+integrated against the density on that domain. For a weak wrapping they are
+close to the wrapped :math:`\boldsymbol{\mu}` and to
+:math:`\boldsymbol{\Sigma}`; for a strong wrapping the mean tends to the
+centre :math:`\vect{0}` of the domain and the covariance to :math:`p^2/12`
+times the identity matrix. The **CDF** is implemented for dimension 1:
 
 .. math::
 
@@ -42,13 +46,23 @@ period : float, optional
 
 Notes
 -----
+The moments and the entropy are evaluated by a tensor Gauss-Legendre
+quadrature on the fundamental domain, refined until the result no longer
+depends on the number of nodes. The tensor grid grows exponentially with the
+dimension; in dimension greater than 2, or for a strongly wrapped variable,
+the required grid may exceed ``WrappedNormal-QuadratureMaximumPoints``: the
+corresponding method raises a ``NotYetImplementedException`` instead of
+returning an inaccurate value.
+
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``WrappedNormal-MaxLatticeTerms`` (``UnsignedInteger``, default: ``100000``): maximum number of lattice terms
   for exact sum in PDF computation.
-- ``WrappedNormal-GaussHermiteMaximumPoints`` (``UnsignedInteger``, default: ``4096``): maximum number of
-  Gauss-Hermite quadrature points for the entropy and the covariance
-  of the wrapped variable.
+- ``WrappedNormal-QuadratureMaximumPoints`` (``UnsignedInteger``, default: ``16384``): maximum
+  number of points in the tensor Gauss-Legendre grid used for the mean,
+  covariance and entropy of the wrapped variable. A
+  ``NotYetImplementedException`` is raised when the grid needed by the
+  requested accuracy exceeds this budget.
 
 Examples
 --------
