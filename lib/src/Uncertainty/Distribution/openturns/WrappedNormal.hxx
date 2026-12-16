@@ -113,6 +113,9 @@ private:
       into independent one-dimensional wrapped normals */
   Bool isDiagonalCovariance() const;
 
+  /** Whether the wrapped mean lies on the symmetry centre of the domain */
+  Bool isCenteredOnDomain() const;
+
   /** Log-density at a displacement from the wrapped mean */
   Scalar computeLogPDFFromDisplacement(const Point & displacement,
                                        const Bool diagonal) const;

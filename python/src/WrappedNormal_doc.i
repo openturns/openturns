@@ -55,12 +55,15 @@ that refining the whole period would sample it where it is negligible. The
 tensor grid grows exponentially with the dimension: when the grid needed for
 two successive orders exceeds ``WrappedNormal-QuadratureMaximumPoints``, the
 corresponding method raises a ``NotYetImplementedException`` instead of
-returning an inaccurate value. For the standard wrapped normal (zero mean,
-identity covariance and period :math:`2\pi`), the default budget of
-:math:`2^{20}` nodes makes the mean, the covariance and the entropy available
-up to dimension 3, whose moments converge at 64 nodes per coordinate; for the
-same standard wrapped normal, dimension 4 needs 64 nodes per coordinate as
-well, i.e. 16.8 million nodes, and is refused. The order actually required
+returning an inaccurate value. The mean of a distribution whose wrapped mean is
+at the centre or on a bound of every coordinate is returned as exact zero
+without quadrature or a lattice-budget check, in any dimension, including
+dimension 4. For the standard wrapped normal (zero mean, identity covariance
+and period :math:`2\pi`), the default budget of :math:`2^{20}` nodes makes the
+covariance and the entropy available up to dimension 3, whose moments converge
+at 64 nodes per coordinate; for the same standard wrapped normal, the
+covariance and the entropy of dimension 4 need 64 nodes per coordinate as
+well, i.e. 16.8 million nodes, and are refused. The order actually required
 depends on the covariance and on the location of the peak, which may split a
 coordinate window in two.
 
