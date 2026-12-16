@@ -219,6 +219,32 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+# A marginal of a marginal composes the indices: the ordered integration of the
+# removed coordinate must survive the selection, as the plain marginal of the
+# parent integrates it over its whole range and gives a zero density in the same
+# narrow window
+composedMarginal = uniformMarginal.getMarginal([0, 1])
+assert composedMarginal.getDimension() == 2
+ott.assert_almost_equal(
+    composedMarginal.computePDF([0.9996, 1.0004]),
+    uniformMarginal.computePDF([0.9996, 1.0004]),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    composedMarginal.computeCDF([0.9996, 1.0004]),
+    uniformDist.computeCDF([0.9996, 1.0004, 1.0004]),
+    1e-12,
+    0.0,
+)
+# A permutation of the kept coordinates selects the same pair in another order
+permutedMarginal = uniformMarginal.getMarginal([1, 0])
+ott.assert_almost_equal(
+    permutedMarginal.computePDF([1.0004, 0.9996]),
+    uniformMarginal.computePDF([0.9996, 1.0004]),
+    1e-9,
+    0.0,
+)
 
 normalDist = ot.MaximumEntropyOrderStatisticsDistribution(
     [ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0), ot.Normal(2.0, 1.0)]
