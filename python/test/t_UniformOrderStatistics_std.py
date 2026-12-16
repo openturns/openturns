@@ -168,10 +168,12 @@ assert math.isnan(
     ot.UniformOrderStatistics(4).computeCDF([math.nan, 0.2, 0.3, 0.4])
 )
 # A representable subnormal probability must survive the computation: the
-# binomial seed of the recursion is dBinomial(2, 1e-320, 1) = 2e-320, which
+# binomial seed of the fallback is dBinomial(2, 1e-320, 1) = 2e-320, which
 # Loader's formula only reaches if the large deviation term does not divide by
 # the expected count n p, since 1 / (2e-320) overflows. The quantum of the
-# subnormal range is 5e-324, i.e. a relative 2.5e-4 at 2e-320.
+# subnormal range is 5e-324, i.e. a relative 2.5e-4 at 2e-320. The check is
+# direct, as Noe's recursion no longer calls dBinomial for this dimension.
+ott.assert_almost_equal(ot.DistFunc.dBinomial(2, 1e-320, 1), 2e-320, 1.0e-3, 0.0)
 subnormal = ot.UniformOrderStatistics(2).computeCDF([1e-320, 1.0])
 assert subnormal > 0.0
 ott.assert_almost_equal(subnormal, 2e-320, 1.0e-3, 0.0)
@@ -181,6 +183,17 @@ ott.assert_almost_equal(
     ),
     subnormal,
     1.0e-12,
+    0.0,
+)
+# Intermediate powers may underflow before the binomial coefficient that
+# multiplies them brings the term back into the normal range: 0.01**170 is below
+# the smallest subnormal number, while C(200, 170) * 0.01**170 * 0.99**30 is a
+# normal probability. The count recursion must be selected rather than returning
+# the zero of the direct recursion.
+ott.assert_almost_equal(
+    ot.UniformOrderStatistics(200).computeCDF([0.01] * 170 + [1.0] * 30),
+    3.0357964861e-305,
+    1e-8,
     0.0,
 )
 

@@ -334,6 +334,17 @@ Scalar UniformOrderStatistics::computeCDF(const Point & point) const
   // propagates unchanged, so the last useful step is the one that clamps the
   // first vacuous constraint to 1.
   const UnsignedInteger lastStep = (effectiveDimension < dimension) ? effectiveDimension + 1 : dimension;
+  // A delta below one raised to a large power underflows before the binomial
+  // coefficient that multiplies it can bring the term back into the Scalar
+  // range: with 170 thresholds at 0.01 in dimension 200, 0.01^170 is below the
+  // smallest subnormal number although C(200, 170) * 0.01^170 is a normal
+  // number, and the direct recursion would return zero. Record any such
+  // underflow and fall back to the binomial-difference recursion if the final
+  // probability is itself not normal: a normal probability reached without the
+  // lost terms is accurate to the recursion precision, whereas a zero or
+  // subnormal one may be the trace of the underflow.
+  Bool underflow = false;
+  const Scalar minimumNormal = std::numeric_limits<Scalar>::min();
   for (UnsignedInteger m = 1; m <= lastStep; ++m)
   {
     const Scalar previousThreshold = (m == 1) ? 0.0 : thresholds[m - 2];
@@ -341,7 +352,11 @@ Scalar UniformOrderStatistics::computeCDF(const Point & point) const
     const Scalar delta = currentThreshold - previousThreshold;
     powersData[0] = 1.0;
     for (UnsignedInteger j = 1; j <= dimension; ++j)
+    {
       powersData[j] = powersData[j - 1] * delta;
+      if ((delta > 0.0) && (delta < 1.0) && (powersData[j] < minimumNormal))
+        underflow = true;
+    }
     for (UnsignedInteger i = m; i <= dimension; ++i)
     {
       const Scalar *row = binomialData + i * stride;
@@ -349,12 +364,17 @@ Scalar UniformOrderStatistics::computeCDF(const Point & point) const
       for (UnsignedInteger k = m - 1; k <= i; ++k)
         sum += row[k] * powersData[i - k] * stateData[k];
       nextData[i] = sum;
+      if ((delta > 0.0) && (sum < minimumNormal))
+        underflow = true;
     }
     for (UnsignedInteger i = 0; i < m; ++i)
       nextData[i] = 0.0;
     std::swap(stateData, nextData);
   }
-  return SpecFunc::Clip01(stateData[dimension]);
+  const Scalar probability = SpecFunc::Clip01(stateData[dimension]);
+  if (underflow && (probability < minimumNormal))
+    return UniformOrderStatistics_computeCDFFallback(thresholds, dimension, effectiveDimension);
+  return probability;
 }
 
 /* Get the probability content of an interval */
