@@ -3089,9 +3089,23 @@ LevelSet DistributionImplementation::computeMinimumVolumeLevelSetWithThreshold(c
   Scalar minusLogPDFThreshold;
   if (dimension_ == 1)
   {
-    const CompositeDistribution composite(minimumVolumeLevelSetFunction, *this);
-    minusLogPDFThreshold = composite.computeScalarQuantile(prob);
-    LOGINFO("Compute the minimum volume level set by using a composite distribution quantile (univariate general case)");
+    try
+    {
+      const CompositeDistribution composite(minimumVolumeLevelSetFunction, *this);
+      minusLogPDFThreshold = composite.computeScalarQuantile(prob);
+      LOGINFO("Compute the minimum volume level set by using a composite distribution quantile (univariate general case)");
+    }
+    // The PDF may be piecewise constant, flat on a mode or numerically noisy
+    // in a tail, in which case -log(PDF) is not strictly monotone on any
+    // partition and CompositeDistribution rejects it in paranoid mode. The
+    // quantile of -log(PDF(X)) is still well defined, compute it with the
+    // legacy partition
+    catch (const InvalidArgumentException &)
+    {
+      const CompositeDistribution composite(minimumVolumeLevelSetFunction, *this, false);
+      minusLogPDFThreshold = composite.computeScalarQuantile(prob);
+      LOGINFO("Compute the minimum volume level set using the legacy composite distribution partition (non-smooth PDF)");
+    }
   } // dimension == 1
   else
   {
@@ -6230,7 +6244,27 @@ Distribution DistributionImplementation::sqr() const
     const Point parameters(getParameter());
     return new SquaredNormal(parameters[0], parameters[1]);
   }
-  return new CompositeDistribution(SymbolicFunction("x", "x^2"), clone());
+  const SymbolicFunction squareFunction("x", "x^2");
+  // An infinite range is handled by the generic constructor, which locates the
+  // partition but cannot build it either
+  if (!range_.getFiniteLowerBound()[0] || !range_.getFiniteUpperBound()[0])
+    return new CompositeDistribution(squareFunction, clone());
+  const Scalar a = range_.getLowerBound()[0];
+  const Scalar b = range_.getUpperBound()[0];
+  const Point bounds = {a, b};
+  const Point values = {a * a, b * b};
+  const Point probabilities = {0.0, 1.0};
+  // The square is monotone on a range of a single sign
+  if (a >= 0.0) return new CompositeDistribution(squareFunction, clone(), bounds, values, probabilities, Indices(1, 1));
+  if (b <= 0.0) return new CompositeDistribution(squareFunction, clone(), bounds, values, probabilities, Indices(1, 0));
+  // The range contains the origin, where the square reaches its minimum: the
+  // partition is known analytically, so the distribution is built without the
+  // numerical search of the extrema of the two-argument constructor
+  const Point straddlingBounds = {a, 0.0, b};
+  const Point straddlingValues = {a * a, 0.0, b * b};
+  const Point straddlingProbabilities = {0.0, computeCDF(0.0), 1.0};
+  const Indices straddlingIncreasing = {0, 1};
+  return new CompositeDistribution(squareFunction, clone(), straddlingBounds, straddlingValues, straddlingProbabilities, straddlingIncreasing);
 }
 
 Distribution DistributionImplementation::inverse() const

@@ -1249,6 +1249,9 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("CumulativeDistributionNetwork-MaximumTerms", 1000000);
 
   // CompositeDistribution parameters //
+  addAsScalar("CompositeDistribution-MonotonicityEpsilon", 1.0e-12);
+  addAsBool("CompositeDistribution-Paranoid", true);
+  addAsScalar("CompositeDistribution-ParanoidDelta", 1.0e-14);
   addAsScalar("CompositeDistribution-SolverEpsilon", 1.0e-14);
   addAsUnsignedInteger("CompositeDistribution-StepNumber", 256);
 

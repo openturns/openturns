@@ -508,3 +508,108 @@ ott.assert_almost_equal(range_neg.getLowerBound()[0], -2.0)
 ott.assert_almost_equal(range_neg.getUpperBound()[0], 2.0)
 ott.assert_almost_equal(d_neg.computePDF(-3.0), 0.0)
 ott.assert_almost_equal(d_neg.computePDF(3.0), 0.0)
+
+# A function which is not monotone between two consecutive zeros of its
+# derivative used to get a single monotonicity interval and was integrated
+# silently as if it were monotone over its whole range: the partition is now
+# checked and the constructor rejected, see issue #3501
+sawtooth = ot.SymbolicFunction("x", "x - floor(x)")
+with ott.assert_raises(TypeError):
+    ot.CompositeDistribution(sawtooth, ot.Normal())
+# A function which decreases between two consecutive zeros of its derivative
+# is rejected as well, here through a downward jump at the origin
+with ott.assert_raises(TypeError):
+    ot.CompositeDistribution(ot.SymbolicFunction("x", "x - 2 * (x > 0)"), ot.Normal())
+# The tolerance of the monotonicity check is controlled by a ResourceMap key
+ot.ResourceMap.SetAsScalar("CompositeDistribution-MonotonicityEpsilon", 10.0)
+try:
+    ot.CompositeDistribution(sawtooth, ot.Normal())
+finally:
+    ot.ResourceMap.SetAsScalar("CompositeDistribution-MonotonicityEpsilon", 1.0e-12)
+# A monotone function whose derivative vanishes without changing sign is
+# accepted: x + sin(x) has a zero slope at the odd multiples of pi
+d_inflection = ot.CompositeDistribution(
+    ot.SymbolicFunction("x", "x + sin(x)"), ot.Uniform(0.0, 4.0 * math.pi)
+)
+inflectionRange = d_inflection.getRange()
+ott.assert_almost_equal(inflectionRange.getLowerBound()[0], 0.0, 1e-10, 1e-10)
+ott.assert_almost_equal(
+    inflectionRange.getUpperBound()[0], 4.0 * math.pi, 1e-10, 1e-10
+)
+# A non-differentiable extremum such as abs(x) is located as well: the image
+# of a normal variable is the folded normal
+d_abs = ot.CompositeDistribution(ot.SymbolicFunction("x", "abs(x)"), ot.Normal())
+reference = ot.Normal()
+for y in [0.5, 1.0, 2.0]:
+    expectedCDF = reference.computeCDF(y) - reference.computeCDF(-y)
+    expectedPDF = reference.computePDF(y) + reference.computePDF(-y)
+    ott.assert_almost_equal(d_abs.computeCDF(y), expectedCDF, 1e-12, 1e-12)
+    ott.assert_almost_equal(d_abs.computePDF(y), expectedPDF, 1e-12, 1e-12)
+
+# A function which is constant on a set of positive probability is rejected:
+# the image distribution would have an atom, and a CompositeDistribution is
+# defined for a continuous image distribution only
+with ott.assert_raises(TypeError):
+    ot.CompositeDistribution(ot.SymbolicFunction("x", "max(x, 0)"), ot.Normal())
+
+# A function which is piecewise constant with jumps is rejected as well: its
+# image distribution would have a gap in its support. Here the derivative
+# vanishes everywhere, which no monotone function can do while going from -8 to
+# 7 over the range of the antecedent
+with ott.assert_raises(TypeError):
+    ot.CompositeDistribution(
+        ot.SymbolicFunction("x", "floor(x)"), ot.Uniform(-8.0, 8.0)
+    )
+
+# The paranoid check is on by default and can be disabled for a function known
+# to be nice, which gives the behaviour and the cost of the previous versions
+assert ot.ResourceMap.GetAsBool("CompositeDistribution-Paranoid")
+ot.ResourceMap.SetAsBool("CompositeDistribution-Paranoid", False)
+try:
+    d_naive = ot.CompositeDistribution(sawtooth, ot.Normal())
+finally:
+    ot.ResourceMap.SetAsBool("CompositeDistribution-Paranoid", True)
+# Without any check the sawtooth is integrated as if it were monotone over the
+# whole range of the antecedent: the result is meaningless, but it is the
+# responsibility of the user who disabled the check
+ott.assert_almost_equal(d_naive.getRange().getLowerBound()[0], 0.35, 1e-2, 0.0)
+
+# The two modes give the same partition for a function known to be nice: the
+# values of the distribution are the same to the solver precision
+try:
+    d_naive = ot.CompositeDistribution(f, ot.Normal())
+finally:
+    ot.ResourceMap.SetAsBool("CompositeDistribution-Paranoid", True)
+for x in [0.0, 1.0, 2.0, 5.0, 10.0]:
+    ott.assert_almost_equal(d_naive.computeCDF(x), distribution.computeCDF(x), 1e-12, 1e-12)
+    ott.assert_almost_equal(d_naive.computePDF(x), distribution.computePDF(x), 1e-12, 1e-12)
+
+# The resolution of the check is a probability of the antecedent: a flat part of
+# smaller probability is ignored, which admits an atom of this magnitude
+ot.ResourceMap.SetAsScalar("CompositeDistribution-ParanoidDelta", 0.5)
+try:
+    ot.CompositeDistribution(ot.SymbolicFunction("x", "max(x, 0)"), ot.Normal())
+finally:
+    ot.ResourceMap.SetAsScalar("CompositeDistribution-ParanoidDelta", 1.0e-14)
+
+# The square of a distribution is built by the arithmetic method from the
+# partition it knows analytically, without the numerical search of the
+# two-argument constructor: with X ~ Uniform(-1, 2), Y = X^2 has the cumulative
+# distribution function F_Y(y) = 2 * sqrt(y) / 3 for y in [0, 1] and
+# F_Y(y) = (sqrt(y) + 1) / 3 for y in [1, 4]
+antecedent_sqr = ot.Uniform(-1.0, 2.0)
+d_sqr = antecedent_sqr.sqr()
+for y in [0.0, 0.25, 1.0, 2.0, 3.5, 4.0]:
+    expected = 2.0 * math.sqrt(y) / 3.0 if y <= 1.0 else (math.sqrt(y) + 1.0) / 3.0
+    ott.assert_almost_equal(d_sqr.computeCDF(y), expected, 1e-12, 1e-12)
+# The result is the same as the one of the checked two-argument constructor, to
+# the precision of its search of the extremum
+d_slow = ot.CompositeDistribution(ot.SymbolicFunction("x", "x^2"), antecedent_sqr)
+for y in [0.0, 0.25, 0.5, 1.5, 2.0, 3.5]:
+    ott.assert_almost_equal(d_sqr.computeCDF(y), d_slow.computeCDF(y), 1e-8, 1e-8)
+    ott.assert_almost_equal(d_sqr.computePDF(y), d_slow.computePDF(y), 1e-8, 1e-8)
+# At y = 1, the image of the branch [-1, 0] by the checked constructor, the
+# slow path excludes the endpoint x = -1 because its partition stops at the
+# slightly shrunk lower bound of the range, whereas the analytic partition
+# carries it: the exact density is 1 / (3 sqrt(1)) = 1 / 3
+ott.assert_almost_equal(d_sqr.computePDF(1.0), 1.0 / 3.0, 1e-12, 1e-12)
