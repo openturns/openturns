@@ -23,6 +23,7 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Cloud.hxx"
 #include "openturns/Contour.hxx"
+#include "openturns/SpecFunc.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -123,13 +124,12 @@ Scalar MinimumVolumeClassifier::grade(const Point& inP,
   if (outC >= getNumberOfClasses())
     throw InvalidDimensionException(HERE) << "Class number (=" << outC << ") must be lower than number of classes (" << getNumberOfClasses() << ")";
   (void) getLevelSet();
-  const Scalar pdf = distribution_.computeLogPDF(inP);
+  const Scalar logPDF = distribution_.computeLogPDF(inP);
   UnsignedInteger k = 0;
   for (; k < threshold_.getSize(); ++ k)
-    if (pdf > std::log(threshold_[k]))
+    if (logPDF > std::log(threshold_[k]))
       break;
-  const Scalar sign = ((k == outC) ? 1.0 : -1.0);
-  return pdf * sign;
+  return ((k == outC) ? logPDF : -SpecFunc::MaxScalar);
 }
 
 /* Dimension accessor */

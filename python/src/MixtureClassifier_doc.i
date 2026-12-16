@@ -11,14 +11,14 @@ Thus:
 
 .. math::
 
-    p(\vect{z} ) = \sum_{k=1}^{n_c} w_k p_k (\vect{z})
+    p(\vect{z} ) = \sum_{k=0}^{n_c-1} w_k p_k (\vect{z})
 
 - or  all the atoms :math:`\vect{Z}_k` are discrete, then the probability distribution function of the mixture is defined
   by:
 
 .. math::
 
-    \Prob{\vect{Z} = \vect{z}} = \sum_{k=1}^{n_c} w_k \Prob{\vect{Z}_k = \vect{z}}
+    \Prob{\vect{Z} = \vect{z}} = \sum_{k=0}^{n_c-1} w_k \Prob{\vect{Z}_k = \vect{z}}
 
 Such a classifier classifies a point :math:`\vect{z} \in \Rset^{d_z}` within
 :math:`n_c` classes. The grade of :math:`\vect{z}` in the class :math:`k` is computed
@@ -27,8 +27,11 @@ by the method :meth:`grade` as follows:
 .. math::
    :label: gradeFormula
 
-   \text{grade}(\vect{z}, k) & = \log w_k p_k (\vect{z}) \quad \text{if the mixture is continuous},\\
-   \text{grade}(\vect{z}, k) & = \log w_k \Prob{\vect{Z}_k = \vect{z}} \quad \text{if the mixture is discrete}.
+    \text{grade}(\vect{z}, k) =
+    \begin{cases}
+      \log w_k p_k (\vect{z}) & \textrm{if the mixture is continuous},\\
+      \log w_k \Prob{\vect{Z}_k = \vect{z}} & \textrm{if the mixture is discrete}.
+    \end{cases}
 
 Then the method :meth:`classify` assigns the point :math:`\vect{z}` to the class
 :math:`k(\vect{z})` defined by:
@@ -36,7 +39,7 @@ Then the method :meth:`classify` assigns the point :math:`\vect{z}` to the class
 .. math::
     :label: choiceClassMixture
 
-    k(\vect{z}) = \argmax_{k} \text{grade}(\vect{z},k).
+    k(\vect{z}) = \argmax_{k = 0, \ldots, n_c-1} \text{grade}(\vect{z},k).
 
 Parameters
 ----------
