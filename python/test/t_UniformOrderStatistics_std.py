@@ -167,6 +167,22 @@ ott.assert_almost_equal(
 assert math.isnan(
     ot.UniformOrderStatistics(4).computeCDF([math.nan, 0.2, 0.3, 0.4])
 )
+# A representable subnormal probability must survive the computation: the
+# binomial seed of the recursion is dBinomial(2, 1e-320, 1) = 2e-320, which
+# Loader's formula only reaches if the large deviation term does not divide by
+# the expected count n p, since 1 / (2e-320) overflows. The quantum of the
+# subnormal range is 5e-324, i.e. a relative 2.5e-4 at 2e-320.
+subnormal = ot.UniformOrderStatistics(2).computeCDF([1e-320, 1.0])
+assert subnormal > 0.0
+ott.assert_almost_equal(subnormal, 2e-320, 1.0e-3, 0.0)
+ott.assert_almost_equal(
+    ot.UniformOrderStatistics(2).computeProbability(
+        ot.Interval([0.0, 0.0], [1e-320, 1.0])
+    ),
+    subnormal,
+    1.0e-12,
+    0.0,
+)
 
 
 # Box probability uses the same polynomial recursion instead of Poincare
@@ -184,3 +200,11 @@ ott.assert_almost_equal(
     large.computeProbability(lowerBox), 0.5**36, 1e-12, 0.0
 )
 assert large.computeProbability(ot.Interval([0.5] * 36, [0.5] * 36)) == 0.0
+
+# A NaN bound is propagated, never read as the numeric placeholder 0 through
+# the clipping of the bounds; the same holds for an upper bound
+for nanBox in [
+    ot.Interval([math.nan, 0.0], [1.0, 1.0]),
+    ot.Interval([0.0, 0.0], [math.nan, 1.0]),
+]:
+    assert math.isnan(ot.UniformOrderStatistics(2).computeProbability(nanBox))
