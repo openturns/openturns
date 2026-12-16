@@ -245,6 +245,16 @@ ott.assert_almost_equal(
     1e-9,
     0.0,
 )
+# An identity selection is a clone: it preserves the description of the current
+# marginal, including through the scalar overload, and also for a one-dimensional
+# marginal
+uniformMarginal.setDescription(["first", "last"])
+identityMarginal = uniformMarginal.getMarginal([0, 1])
+assert list(identityMarginal.getDescription()) == ["first", "last"]
+singleMarginal = uniformMarginal.getMarginal([0])
+singleMarginal.setDescription(["custom"])
+assert list(singleMarginal.getMarginal([0]).getDescription()) == ["custom"]
+assert list(singleMarginal.getMarginal(0).getDescription()) == ["custom"]
 
 normalDist = ot.MaximumEntropyOrderStatisticsDistribution(
     [ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0), ot.Normal(2.0, 1.0)]
