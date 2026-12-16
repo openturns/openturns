@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 
-import ctypes
 import math
+import struct
 
 import openturns as ot
 import openturns.testing as ott
@@ -34,7 +34,7 @@ for x in [-2.0, -1.0, 0.0, 1.0, 2.0]:
 # around: the result is used as an iteration budget (issue #3488).
 # UnsignedInteger is unsigned long: 64 bits on Linux and macOS, 32 bits on
 # Windows and mingw, so the largest value is platform dependent
-max_unsigned = 2 ** (8 * ctypes.sizeof(ctypes.c_ulong)) - 1
+max_unsigned = 2 ** (8 * struct.calcsize("L")) - 1
 assert ot.SpecFunc.IPow(10000, 4) == min(10**16, max_unsigned)
 assert ot.SpecFunc.IPow(2, 31) == min(2**31, max_unsigned)
 assert ot.SpecFunc.IPow(3, 20) == min(3**20, max_unsigned)
