@@ -725,6 +725,7 @@ ot_add_python_module(optim optim_module.i
                       CMinpack.i CMinpack_doc.i
                       Cobyla.i Cobyla_doc.i
                       Dlib.i Dlib_doc.i
+                      GoldenSectionSearch.i GoldenSectionSearch_doc.i
                       HiGHS.i HiGHS_doc.i
                       Ipopt.i Ipopt_doc.i
                       TNC.i TNC_doc.i

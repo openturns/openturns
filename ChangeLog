@@ -6,6 +6,8 @@
 
 ==== New classes ====
 
+ * GoldenSectionSearch
+
 ==== API changes ====
 
  * HiGHS moved out of experimental
