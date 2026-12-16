@@ -106,7 +106,8 @@ of it, without an exception raised from within the objective.
 
 See also
 --------
-Cobyla, TNC, AbdoRackwitz, SQP
+:class:`~openturns.Cobyla`, :class:`~openturns.TNC`,
+:class:`~openturns.AbdoRackwitz`, :class:`~openturns.SQP`
 
 Examples
 --------
