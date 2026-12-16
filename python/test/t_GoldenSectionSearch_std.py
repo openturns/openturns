@@ -4,6 +4,7 @@ import math
 import time
 
 import openturns as ot
+import openturns.experimental as otexp
 import openturns.testing as ott
 
 ot.TESTPREAMBLE()
@@ -14,7 +15,7 @@ expected = math.log(2.0) / 3.0
 objective = ot.SymbolicFunction(["x"], ["exp(x) + exp(-2.0 * x)"])
 problem = ot.OptimizationProblem(objective)
 problem.setBounds(ot.Interval([-5.0], [5.0]))
-search = ot.GoldenSectionSearch(problem)
+search = otexp.GoldenSectionSearch(problem)
 print("search=", search)
 search.setMaximumAbsoluteError(1.0e-13)
 search.setMaximumRelativeError(0.0)
@@ -38,7 +39,7 @@ assert result.getCallsNumber() == result.getIterationNumber() + 3
 # a zero tolerance does not suppress the stopping criterion: the search stops
 # when the width of the interval can no longer be reduced, which happens at the
 # floating point resolution around the abscissas
-stalledSearch = ot.GoldenSectionSearch(problem)
+stalledSearch = otexp.GoldenSectionSearch(problem)
 stalledSearch.setMaximumAbsoluteError(0.0)
 stalledSearch.setMaximumRelativeError(0.0)
 stalledSearch.run()
@@ -49,7 +50,7 @@ ott.assert_almost_equal(stalledResult.getOptimalPoint(), [expected], 0.0, 1.0e-7
 
 # the default tolerances locate a smooth extremum within the width of the
 # final interval, here 1e-5 + 1e-5 * 10
-defaultSearch = ot.GoldenSectionSearch(problem)
+defaultSearch = otexp.GoldenSectionSearch(problem)
 defaultSearch.run()
 ott.assert_almost_equal(
     defaultSearch.getResult().getOptimalPoint(), [expected], 0.0, 1.2e-4
@@ -61,15 +62,15 @@ print("default tolerance, x*=", defaultSearch.getResult().getOptimalPoint()[0])
 maxProblem = ot.OptimizationProblem(objective)
 maxProblem.setBounds(ot.Interval([-5.0], [5.0]))
 maxProblem.setMinimization(False)
-maximizer = ot.GoldenSectionSearch(maxProblem)
+maximizer = otexp.GoldenSectionSearch(maxProblem)
 maximizer.run()
 ott.assert_almost_equal(maximizer.getResult().getOptimalPoint(), [-5.0], 0.0, 1.2e-4)
 
-# the function needs not be unimodal on the bracket: sin has a maximum and a
-# minimum on [0, 2 pi], and the search converges to the minimum
+# on a non-unimodal bracket the discard rule is a heuristic: sin has a maximum
+# and a minimum on [0, 2 pi], and here the search converges to the minimum
 nonUnimodal = ot.OptimizationProblem(ot.SymbolicFunction(["x"], ["sin(x)"]))
 nonUnimodal.setBounds(ot.Interval([0.0], [2.0 * math.pi]))
-nonUnimodalSearch = ot.GoldenSectionSearch(nonUnimodal)
+nonUnimodalSearch = otexp.GoldenSectionSearch(nonUnimodal)
 nonUnimodalSearch.run()
 ott.assert_almost_equal(
     nonUnimodalSearch.getResult().getOptimalPoint(), [1.5 * math.pi], 0.0, 5.0e-4
@@ -78,7 +79,7 @@ ott.assert_almost_equal(
 # the maximum calls number is reported in the status of the result, and it is a
 # bound: the refinement of the abscissa at the midpoint is not started once the
 # budget is spent
-shortSearch = ot.GoldenSectionSearch(problem)
+shortSearch = otexp.GoldenSectionSearch(problem)
 shortSearch.setMaximumCallsNumber(3)
 shortSearch.setCheckStatus(False)
 shortSearch.run()
@@ -89,7 +90,7 @@ assert shortSearch.getResult().getCallsNumber() == 3, (
 print("status=", shortSearch.getResult().getStatusMessage())
 
 # and it raises when the status check is enabled
-raisingSearch = ot.GoldenSectionSearch(problem)
+raisingSearch = otexp.GoldenSectionSearch(problem)
 raisingSearch.setMaximumCallsNumber(3)
 try:
     raisingSearch.run()
@@ -104,7 +105,7 @@ def stopNow():
     return True
 
 
-stopSearch = ot.GoldenSectionSearch(problem)
+stopSearch = otexp.GoldenSectionSearch(problem)
 stopSearch.setCheckStatus(True)
 stopSearch.setStopCallback(stopNow)
 stopSearch.run()
@@ -115,7 +116,7 @@ assert stopSearch.getResult().getCallsNumber() == 3
 # number of such failures is reported in the status message
 partial = ot.OptimizationProblem(ot.SymbolicFunction(["x"], ["sqrt(x - 1.0)"]))
 partial.setBounds(ot.Interval([-1.0], [3.0]))
-partialSearch = ot.GoldenSectionSearch(partial)
+partialSearch = otexp.GoldenSectionSearch(partial)
 partialSearch.run()
 partialResult = partialSearch.getResult()
 print("partial x*=", partialResult.getOptimalPoint()[0], partialResult.getStatusMessage())
@@ -148,14 +149,14 @@ invalidProblems = [
 ]
 for invalidProblem in invalidProblems:
     try:
-        ot.GoldenSectionSearch(invalidProblem)
+        otexp.GoldenSectionSearch(invalidProblem)
     except TypeError:
         pass
     else:
         raise AssertionError("An invalid problem must be rejected")
 
 # the copy constructor and the object converter agree
-copy = ot.GoldenSectionSearch(search)
+copy = otexp.GoldenSectionSearch(search)
 assert copy.getMaximumAbsoluteError() == search.getMaximumAbsoluteError()
 print(search)
 print("OK")
@@ -171,7 +172,7 @@ scaled_problem = ot.OptimizationProblem(
     ot.Function(),
     ot.Interval([0.0], [1.0]),
 )
-scaled_search = ot.GoldenSectionSearch(scaled_problem)
+scaled_search = otexp.GoldenSectionSearch(scaled_problem)
 scaled_search.run()
 ott.assert_almost_equal(
     scaled_search.getResult().getOptimalPoint(), [0.3], 1.0e-5, 0.0
@@ -184,7 +185,7 @@ scaled_maximum_problem = ot.OptimizationProblem(
     ot.Interval([0.0], [1.0]),
 )
 scaled_maximum_problem.setMinimization(False)
-scaled_maximum_search = ot.GoldenSectionSearch(scaled_maximum_problem)
+scaled_maximum_search = otexp.GoldenSectionSearch(scaled_maximum_problem)
 scaled_maximum_search.run()
 ott.assert_almost_equal(
     scaled_maximum_search.getResult().getOptimalPoint(), [0.7], 1.0e-5, 0.0
@@ -201,7 +202,7 @@ tie_problem = ot.OptimizationProblem(
     ot.Function(),
     ot.Interval([0.0], [1.0]),
 )
-tie_search = ot.GoldenSectionSearch(tie_problem)
+tie_search = otexp.GoldenSectionSearch(tie_problem)
 tie_search.run()
 tie_result = tie_search.getResult()
 assert tie_result.getStatus() == ot.OptimizationResult.SUCCESS
@@ -216,7 +217,7 @@ symmetric_problem = ot.OptimizationProblem(
     ot.Function(),
     ot.Interval([0.0], [1.0]),
 )
-symmetric_search = ot.GoldenSectionSearch(symmetric_problem)
+symmetric_search = otexp.GoldenSectionSearch(symmetric_problem)
 symmetric_search.run()
 ott.assert_almost_equal(
     symmetric_search.getResult().getOptimalPoint(), [0.5], 1.0e-4, 0.0
@@ -240,7 +241,7 @@ slow_problem = ot.OptimizationProblem(
     ot.Function(),
     ot.Interval([0.0], [1.0]),
 )
-slow_search = ot.GoldenSectionSearch(slow_problem)
+slow_search = otexp.GoldenSectionSearch(slow_problem)
 slow_search.setMaximumTimeDuration(0.02)
 slow_search.setCheckStatus(False)
 slow_search.run()
@@ -267,7 +268,7 @@ early_problem = ot.OptimizationProblem(
     ot.Function(),
     ot.Interval([0.0], [1.0]),
 )
-early_search = ot.GoldenSectionSearch(early_problem)
+early_search = otexp.GoldenSectionSearch(early_problem)
 early_search.setMaximumTimeDuration(1.0e-300)
 early_search.setCheckStatus(False)
 early_search.run()
@@ -277,3 +278,170 @@ assert early_result.getStatus() == ot.OptimizationResult.TIMEOUT
 # granularity of the clock: at most the one which was in flight
 assert early_result.getCallsNumber() == len(early_calls)
 assert early_result.getCallsNumber() <= 1, early_result.getCallsNumber()
+
+# Both initial probes failing with a budget of two calls reports the budget
+# instead of raising as if no abscissa could be evaluated
+
+
+def alwaysFails(x):
+    raise RuntimeError("failure")
+
+
+fail_problem = ot.OptimizationProblem(
+    ot.PythonFunction(1, 1, alwaysFails),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+fail_search = otexp.GoldenSectionSearch(fail_problem)
+fail_search.setMaximumCallsNumber(2)
+fail_search.setCheckStatus(False)
+fail_search.run()
+fail_result = fail_search.getResult()
+assert fail_result.getStatus() == ot.OptimizationResult.MAXIMUMCALLS, fail_result.getStatus()
+assert fail_result.getCallsNumber() == 2, fail_result.getCallsNumber()
+
+# A final midpoint failure is counted with the interior failures: here the two
+# initial probes succeed, the user stops the loop, and the midpoint call throws
+midpoint_calls = [0]
+
+
+def midpointFails(x):
+    midpoint_calls[0] += 1
+    if midpoint_calls[0] == 3:
+        raise RuntimeError("midpoint failure")
+    return [x[0]]
+
+
+midpoint_problem = ot.OptimizationProblem(
+    ot.PythonFunction(1, 1, midpointFails),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+midpoint_search = otexp.GoldenSectionSearch(midpoint_problem)
+midpoint_search.setStopCallback(lambda: True)
+midpoint_search.run()
+midpoint_result = midpoint_search.getResult()
+assert midpoint_result.getStatus() == ot.OptimizationResult.INTERRUPTION
+assert midpoint_result.getCallsNumber() == 3, midpoint_result.getCallsNumber()
+assert "1 evaluations failed" in midpoint_result.getStatusMessage()
+ott.assert_almost_equal(
+    midpoint_result.getOptimalPoint(), [(3.0 - math.sqrt(5.0)) / 2.0], 0.0, 1.0e-15
+)
+
+# A callback which uses up the remaining time cannot start a refinement
+# evaluation: the search stops with the two initial probes
+callback_called = [False]
+
+
+def slowStopCallback():
+    callback_called[0] = True
+    time.sleep(0.6)
+    return False
+
+
+callback_calls = []
+
+
+def countObjective(x):
+    callback_calls.append(x[0])
+    return [(x[0] - 0.3) ** 2]
+
+
+callback_problem = ot.OptimizationProblem(
+    ot.PythonFunction(1, 1, countObjective),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+callback_search = otexp.GoldenSectionSearch(callback_problem)
+callback_search.setMaximumTimeDuration(0.5)
+callback_search.setStopCallback(slowStopCallback)
+callback_search.setCheckStatus(False)
+callback_search.run()
+callback_result = callback_search.getResult()
+assert callback_called[0]
+assert callback_result.getStatus() == ot.OptimizationResult.TIMEOUT
+assert callback_result.getCallsNumber() == 2, callback_result.getCallsNumber()
+assert len(callback_calls) == 2
+
+# A midpoint evaluation which finishes after the deadline is kept only when its
+# value is better than the best finite evaluation from the history
+
+
+def midpointAfterDeadline(x):
+    if x[0] == 0.5:
+        time.sleep(0.6)
+    return [x[0]]
+
+
+timeout_problem = ot.OptimizationProblem(
+    ot.PythonFunction(1, 1, midpointAfterDeadline),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+timeout_search = otexp.GoldenSectionSearch(timeout_problem)
+timeout_search.setMaximumTimeDuration(0.5)
+timeout_search.setStopCallback(lambda: True)
+timeout_search.setCheckStatus(False)
+timeout_search.run()
+timeout_result = timeout_search.getResult()
+assert timeout_result.getStatus() == ot.OptimizationResult.TIMEOUT
+assert timeout_result.getCallsNumber() == 3, timeout_result.getCallsNumber()
+ott.assert_almost_equal(
+    timeout_result.getOptimalPoint(), [(3.0 - math.sqrt(5.0)) / 2.0], 0.0, 1.0e-15
+)
+
+# A finite midpoint evaluation after the deadline replaces the history optimum
+# when its value is better
+
+
+def betterMidpointAfterDeadline(x):
+    if x[0] == 0.5:
+        time.sleep(0.6)
+    return [(x[0] - 0.5) ** 2]
+
+
+better_timeout_problem = ot.OptimizationProblem(
+    ot.PythonFunction(1, 1, betterMidpointAfterDeadline),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+better_timeout_search = otexp.GoldenSectionSearch(better_timeout_problem)
+better_timeout_search.setMaximumTimeDuration(0.5)
+better_timeout_search.setStopCallback(lambda: True)
+better_timeout_search.setCheckStatus(False)
+better_timeout_search.run()
+better_timeout_result = better_timeout_search.getResult()
+assert better_timeout_result.getStatus() == ot.OptimizationResult.TIMEOUT
+assert better_timeout_result.getCallsNumber() == 3
+ott.assert_almost_equal(better_timeout_result.getOptimalPoint(), [0.5], 0.0, 1.0e-15)
+ott.assert_almost_equal(better_timeout_result.getOptimalValue(), [0.0], 0.0, 1.0e-15)
+
+# A non-finite midpoint is counted as a failed evaluation as well
+nan_calls = [0]
+
+
+def nanAtMidpoint(x):
+    nan_calls[0] += 1
+    if nan_calls[0] == 3:
+        return [math.nan]
+    return [x[0]]
+
+
+nan_problem = ot.OptimizationProblem(
+    ot.PythonFunction(1, 1, nanAtMidpoint),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+nan_search = otexp.GoldenSectionSearch(nan_problem)
+nan_search.setStopCallback(lambda: True)
+nan_search.run()
+nan_result = nan_search.getResult()
+assert nan_result.getStatus() == ot.OptimizationResult.INTERRUPTION
+assert nan_result.getCallsNumber() == 3
+assert "1 evaluations failed" in nan_result.getStatusMessage()

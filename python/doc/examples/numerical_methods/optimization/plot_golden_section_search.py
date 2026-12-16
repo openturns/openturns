@@ -5,18 +5,20 @@ Golden section search: locating the modes of a mixture
 
 # %%
 # In this example we are going to locate the modes of a mixture of univariate
-# continuous distributions with the :class:`~openturns.GoldenSectionSearch`
+# continuous distributions with the :class:`~openturns.experimental.GoldenSectionSearch`
 # algorithm.
 #
 # This algorithm locates the extremum of a function from :math:`\Rset` to
-# :math:`\Rset` on a bounded interval, without using its derivative and without
-# requiring it to be unimodal on this interval: it only compares the values of
-# the function at a few abscissas. Its natural use is thus the search of a
-# local maximum on each cell of a partition of the range, which is the way the
+# :math:`\Rset` on a bounded interval, without using its derivative: it only
+# compares the values of the function at a few abscissas. Discarding one side of
+# the interval preserves the extremum when the function is unimodal on that
+# interval, and is otherwise a heuristic. Its natural use is thus the search of
+# a local maximum on each cell of a partition of the range, which is the way the
 # modes of a multimodal density are located.
 
 # %%
 import openturns as ot
+import openturns.experimental as otexp
 import openturns.viewer as otv
 
 # %%
@@ -45,11 +47,11 @@ pdf = ot.PythonFunction(1, 1, lambda x: [distribution.computePDF(x)])
 # --------------------------------------------
 # The support of the mixture is the whole real line, so the search is restricted
 # to the interval between two extreme quantiles. This interval is split into
-# cells, and the density is maximized on each cell independently. As no
-# unimodality is required, the search converges to the local maximum of a cell
-# that contains one, and to the boundary shared with a neighbouring cell
-# otherwise, where it starts from. Keeping the cells whose maximum is strictly
-# greater than the maxima of the two neighbouring cells then gives the modes.
+# cells, and the density is maximized on each cell independently. On a cell
+# where the density is unimodal, the search converges to its local maximum; on
+# a cell with several extrema, it is a heuristic. Keeping the cells whose
+# maximum is strictly greater than the maxima of the two neighbouring cells
+# then gives the modes.
 def find_modes(function, support, cell_number=200):
     lower_bound = support[0]
     upper_bound = support[1]
@@ -63,7 +65,7 @@ def find_modes(function, support, cell_number=200):
                 [lower_bound + index * step], [lower_bound + (index + 1) * step]
             )
         )
-        search = ot.GoldenSectionSearch(problem)
+        search = otexp.GoldenSectionSearch(problem)
         search.run()
         result = search.getResult()
         candidates.append(

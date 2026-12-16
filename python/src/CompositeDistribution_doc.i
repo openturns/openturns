@@ -61,7 +61,7 @@ the interval, at which a change of direction reveals an extremum missed by the
 grid and a constant value reveals a flat part; a non-differentiable extremum
 such as the one of :math:`\model(x)=|x|` is detected as well. On a violation,
 the extremum is located from the values of :math:`\model` by a
-:class:`~openturns.GoldenSectionSearch`, the interval is refined around it and
+:class:`~openturns.experimental.GoldenSectionSearch`, the interval is refined around it and
 the check is repeated. A jump is told apart from an extremum by the fact that
 its values do not merge when the abscissa spread shrinks.
 
@@ -80,10 +80,11 @@ The two-argument constructor works in one of two modes, selected by the
 ``CompositeDistribution-Paranoid`` :class:`~openturns.ResourceMap` key. In the
 default paranoid mode (``true``), the partition is checked as described above,
 at the resolution ``CompositeDistribution-ParanoidDelta``, which is a
-probability of the antecedent: a region of probability below this value is not
-checked, and the residual error of the constructor is bounded by it. The
-non-paranoid mode (``false``) builds the partition from the zeros of
-:math:`\model'` only, without any check and at the cost of the previous
+probability of the antecedent: it sets which intervals and sampled violations
+the check investigates. This threshold is not a global error bound on the
+resulting distribution, as a violation confined between sampled abscissas can
+go undetected. The non-paranoid mode (``false``) builds the partition from the
+zeros of :math:`\model'` only, without any check and at the cost of the previous
 versions: it is meant for a user who knows that :math:`\model` is nice. In
 paranoid mode, a function with more extrema than the partition can resolve at
 the resolution of the check is rejected.
@@ -116,7 +117,7 @@ The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``CompositeDistribution-MonotonicityEpsilon`` (``Scalar``, default: ``1.0e-12``): relative tolerance of the monotonicity check performed by the two-argument constructor on the automatic partition.
 - ``CompositeDistribution-Paranoid`` (``Bool``, default: ``true``): whether the two-argument constructor checks the monotonicity of the automatic partition and rejects a function whose image distribution would not be continuous.
-- ``CompositeDistribution-ParanoidDelta`` (``Scalar``, default: ``1.0e-14``): resolution of the paranoid check, as a probability of the antecedent. Two abscissas whose probabilities differ by less than this value are considered as coincident, a region of smaller probability is not checked, and the residual error of the constructor is bounded by this value.
+- ``CompositeDistribution-ParanoidDelta`` (``Scalar``, default: ``1.0e-14``): resolution of the paranoid check, as a probability of the antecedent. It sets which intervals and sampled violations the check investigates; it is not a global error bound on the resulting distribution. Two abscissas whose probabilities differ by less than this value are considered as coincident, and a region of smaller probability is not checked.
 - ``CompositeDistribution-SolverEpsilon`` (``Scalar``, default: ``1.0e-14``): tolerance of the non linear solver used to compute the values of the distribution, rescaled by the antecedent range width.
 - ``CompositeDistribution-StepNumber`` (``UnsignedInteger``, default: ``256``): number of subintervals of the range of :math:`distX` in the regular grid on which the roots of :math:`\model'` are located.
 

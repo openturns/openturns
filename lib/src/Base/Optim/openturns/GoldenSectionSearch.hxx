@@ -31,9 +31,10 @@ BEGIN_NAMESPACE_OPENTURNS
  * Golden-section search for the extremum of a scalar function
  *
  * The search is performed on the bounded interval given by the bounds of the
- * optimization problem, and needs no derivative, no starting point and no
- * unimodality check: it shrinks the interval by the golden ratio at each
- * iteration, keeping the best of two interior points.
+ * optimization problem, and needs no derivative and no starting point. It
+ * shrinks the interval by the golden ratio at each iteration, keeping the best
+ * of two interior points. Discarding the other side preserves the extremum when
+ * the objective is unimodal on the interval, and is otherwise a heuristic.
  */
 class OT_API GoldenSectionSearch
   : public OptimizationAlgorithmImplementation

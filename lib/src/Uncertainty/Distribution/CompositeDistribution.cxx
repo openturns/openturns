@@ -201,6 +201,7 @@ void CompositeDistribution::setFunctionAndAntecedentWithMode(const Function & fu
   const Point previousProbabilities(probabilities_);
   const Indices previousIncreasing(increasing_);
   const Solver previousSolver(solver_);
+  const Interval previousRange(getRange());
   const Bool previousIsParallel(isParallel_);
   const Bool previousAlreadyComputedMean(isAlreadyComputedMean_);
   const Bool previousAlreadyComputedCovariance(isAlreadyComputedCovariance_);
@@ -228,6 +229,7 @@ void CompositeDistribution::setFunctionAndAntecedentWithMode(const Function & fu
     probabilities_ = previousProbabilities;
     increasing_ = previousIncreasing;
     solver_ = previousSolver;
+    setRange(previousRange);
     isParallel_ = previousIsParallel;
     isAlreadyComputedMean_ = previousAlreadyComputedMean;
     isAlreadyComputedCovariance_ = previousAlreadyComputedCovariance;
@@ -398,10 +400,9 @@ String CompositeDistribution::checkMonotonicity(const Function & derivative,
 {
   const Scalar epsilon = ResourceMap::GetAsScalar("CompositeDistribution-MonotonicityEpsilon");
   // The resolution of the check is defined as a probability of the antecedent:
-  // the error made on the image by ignoring a region is bounded by the
-  // probability of this region, whatever the scale of the abscissas, and this
-  // is also the probability under which two abscissas are considered as
-  // coincident
+  // it sets which intervals and sampled violations the check investigates,
+  // whatever the scale of the abscissas, and the probability below which two
+  // abscissas are considered as coincident
   const Scalar delta = ResourceMap::GetAsScalar("CompositeDistribution-ParanoidDelta");
   // The samples are placed at equal probabilities of the antecedent, so that no
   // sample is wasted in a tail of small probability and, the abscissas being
@@ -413,8 +414,8 @@ String CompositeDistribution::checkMonotonicity(const Function & derivative,
     const Scalar a = bounds_[k];
     const Scalar b = bounds_[k + 1];
     const Scalar intervalProbability = probabilities_[k + 1] - probabilities_[k];
-    // A violation confined to an antecedent set of probability below delta
-    // cannot change the distribution by more than delta: it is not looked for
+    // An interval of probability below delta is not checked: the threshold
+    // sets which intervals the check investigates
     if (intervalProbability <= delta) continue;
     // A cell between two consecutive extrema of the function legitimately has a
     // vanishing derivative at both bounds. It is pathological only when the
@@ -665,15 +666,15 @@ void CompositeDistribution::updateParanoid()
   for (UnsignedInteger i = 0; i <= stepNumber + 1; ++i)
     splitPoints[i] = xMin + (1.0 * i) * (xMax - xMin) / (1.0 * (stepNumber + 1));
   // The resolution of the check, defined as a probability of the antecedent:
-  // a region of probability below delta is not checked and the residual error
-  // of the constructor is bounded by delta
+  // it sets which intervals and sampled violations the check investigates
   const Scalar delta = ResourceMap::GetAsScalar("CompositeDistribution-ParanoidDelta");
   if (!(delta > 0.0) || !(delta <= 1.0)) throw InvalidArgumentException(HERE) << "Error: the resolution of the paranoid check must be in (0, 1], here CompositeDistribution-ParanoidDelta=" << delta;
   // One extremum is repaired at each attempt and each repair divides the
-  // probability of the violating interval, so that ceil(log2(1/delta)) attempts
+  // probability of the violating interval, so that ceil(-log2(delta)) attempts
   // are enough to reach the resolution delta; the margin absorbs the repairs
-  // which do not reduce the interval that fast
-  const UnsignedInteger maximumAttempt = 1 + static_cast<UnsignedInteger>(std::ceil(std::log2(1.0 / delta))) + 8;
+  // which do not reduce the interval that fast. The logarithm avoids the
+  // reciprocal 1 / delta, which would overflow for a tiny delta.
+  const UnsignedInteger maximumAttempt = 1 + static_cast<UnsignedInteger>(std::ceil(-std::log2(delta))) + 8;
   const Scalar epsilon = ResourceMap::GetAsScalar("CompositeDistribution-MonotonicityEpsilon");
   const Scalar solverEpsilon = ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon");
   String violation;
