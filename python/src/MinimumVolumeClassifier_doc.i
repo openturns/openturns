@@ -5,7 +5,7 @@ A minimum volume classifier is a particular :class:`~openturns.Classifier` based
 the computation of the minimum volume level set of a distribution :math:`\vect{Z}` of dimension
 :math:`d_z` which is continuous.
 
-See :meth:`~openturns.Distribution.computeMinimumVolumeLevelSet()` to define the minimum volume
+See :meth:`~openturns.Distribution.computeMinimumVolumeLevelSet` to define the minimum volume
 confidence domain :math:`A^*_{\alpha}` as the set of minimum volume and which measure is at least
 :math:`\alpha` with respect to the probability distribution function of :math:`\vect{Z}`, denoted by
 :math:`p`. Under some general conditions on :math:`p` (for example, no flat regions), it is defined by:
@@ -53,7 +53,7 @@ by the method :meth:`grade` as follows:
 
     \textrm{grade}(\vect{z}, k) =
     \begin{cases}
-      \log p(\vect{z}) & \textrm{if} k = k(\vect{z}),\\
+      \log p(\vect{z}) & \textrm{if } k = k(\vect{z}),\\
       -\infty & \textrm{otherwise}.
     \end{cases}
 
