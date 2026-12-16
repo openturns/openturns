@@ -67,10 +67,13 @@ its values do not merge when the abscissa spread shrinks.
 The two-argument constructor requires the image distribution to be continuous.
 It raises an :class:`~openturns.InvalidArgumentException` naming the interval
 when :math:`\model` is constant on an antecedent set of positive probability,
-which would give an atom to the image distribution, when :math:`\model` is
-discontinuous, as the image would then have a gap in its support, and when
-:math:`\model` has more variations than the check can resolve at its
-resolution.
+which would give an atom to the image distribution, when :math:`\model` has more
+variations than the check can resolve at its resolution, and when a
+discontinuity of :math:`\model` contradicts the monotonicity assumed on its
+interval, as a downward jump does in an increasing function. An upward jump does
+not contradict it: the CDF is then the exact one, with its plateau across the
+gap of the support, but the density inside the gap is spurious, and a
+discontinuous function is outside the scope of the class.
 
 The two-argument constructor works in one of two modes, selected by the
 ``CompositeDistribution-Paranoid`` :class:`~openturns.ResourceMap` key. In the
