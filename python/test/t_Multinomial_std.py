@@ -388,6 +388,12 @@ if ctypes.sizeof(ctypes.c_ulong) == 8:
     hugeN = 2**63
     dist_huge = ot.Multinomial(hugeN, [0.5, 0.5])
     assert dist_huge.computeCDF([1.0 * hugeN, 1.0 * hugeN]) == 1.0
+    # n may exceed the integers exactly representable as a Scalar: the clamp
+    # must keep n exact instead of rounding it through a Scalar
+    exactN = 2**53 + 1
+    dist_exact = ot.Multinomial(exactN, [1.0, 0.0, 0.0])
+    assert dist_exact.computeCDF([2.0**54, 0.0, 0.0]) == 1.0
+    assert math.isnan(dist_exact.computeCDF([math.nan, 0.0, 0.0]))
 
 # Regression: a coordinate at or above the support carries no mass beyond it
 # and must be clamped before the conversion to an integer, not truncated.
