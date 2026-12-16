@@ -115,6 +115,8 @@ void RatioDistribution::computeRange()
   const Scalar d = p_right_->getRange().getUpperBound()[0];
   const Bool finiteA = p_left_->getRange().getFiniteLowerBound()[0];
   const Bool finiteB = p_left_->getRange().getFiniteUpperBound()[0];
+  const Bool finiteC = p_right_->getRange().getFiniteLowerBound()[0];
+  const Bool finiteD = p_right_->getRange().getFiniteUpperBound()[0];
   // The ratio of a zero numerator is identically zero
   if ((a == 0.0) && (b == 0.0))
   {
@@ -138,8 +140,11 @@ void RatioDistribution::computeRange()
   // of the numerator.
   if ((c == 0.0) && (d > 0.0))
   {
-    const Scalar lower = (a < 0.0) ? -SpecFunc::MaxScalar : a / d;
-    const Scalar upper = (b > 0.0) ? SpecFunc::MaxScalar : b / d;
+    // If the denominator upper endpoint is infinite, the finite-side ratio
+    // bound is 0 when the numerator has a fixed sign, otherwise the quotient
+    // by the numerical cutoff d is meaningless.
+    const Scalar lower = (a < 0.0) ? -SpecFunc::MaxScalar : (finiteD ? a / d : 0.0);
+    const Scalar upper = (b > 0.0) ? SpecFunc::MaxScalar : (finiteD ? b / d : 0.0);
     const Bool finiteLower = (a >= 0.0) && finiteA;
     const Bool finiteUpper = (b <= 0.0) && finiteB;
     setRange(Interval(Point(1, lower),
@@ -152,8 +157,8 @@ void RatioDistribution::computeRange()
   // upper bound.
   if ((d == 0.0) && (c < 0.0))
   {
-    const Scalar lower = (b > 0.0) ? -SpecFunc::MaxScalar : b / c;
-    const Scalar upper = (a < 0.0) ? SpecFunc::MaxScalar : a / c;
+    const Scalar lower = (b > 0.0) ? -SpecFunc::MaxScalar : (finiteC ? b / c : 0.0);
+    const Scalar upper = (a < 0.0) ? SpecFunc::MaxScalar : (finiteC ? a / c : 0.0);
     const Bool finiteLower = (b <= 0.0) && finiteB;
     const Bool finiteUpper = (a >= 0.0) && finiteA;
     setRange(Interval(Point(1, lower),
