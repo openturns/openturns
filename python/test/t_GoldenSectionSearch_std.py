@@ -143,3 +143,33 @@ copy = ot.GoldenSectionSearch(search)
 assert copy.getMaximumAbsoluteError() == search.getMaximumAbsoluteError()
 print(search)
 print("OK")
+
+# The comparison of the two inner values stops the search once they differ by
+# less than their numerical resolution. That resolution is proportional to the
+# magnitude of the values: an absolute threshold of a few machine epsilons
+# stopped the search on its first comparison as soon as the objective was
+# scaled below one, and returned the middle of the initial interval
+scaled_problem = ot.OptimizationProblem(
+    ot.SymbolicFunction(["x"], ["1.0e-20 * (x - 0.3)^2"]),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+scaled_search = ot.GoldenSectionSearch(scaled_problem)
+scaled_search.run()
+ott.assert_almost_equal(
+    scaled_search.getResult().getOptimalPoint(), [0.3], 1.0e-5, 0.0
+)
+# The same holds for a maximum, whose values are negative
+scaled_maximum_problem = ot.OptimizationProblem(
+    ot.SymbolicFunction(["x"], ["-1.0e-20 * (x - 0.7)^2"]),
+    ot.Function(),
+    ot.Function(),
+    ot.Interval([0.0], [1.0]),
+)
+scaled_maximum_problem.setMinimization(False)
+scaled_maximum_search = ot.GoldenSectionSearch(scaled_maximum_problem)
+scaled_maximum_search.run()
+ott.assert_almost_equal(
+    scaled_maximum_search.getResult().getOptimalPoint(), [0.7], 1.0e-5, 0.0
+)
