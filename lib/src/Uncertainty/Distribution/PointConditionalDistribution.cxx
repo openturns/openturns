@@ -299,6 +299,7 @@ void PointConditionalDistribution::update()
   // initialize ratio of uniforms method, see https://en.wikipedia.org/wiki/Ratio_of_uniforms
   // r_ is a free parameter, could be optimized to maximize the acceptance ratio
   const UnsignedInteger dimension = getDimension();
+  useSampler_ = false;
   if (!useSimplifiedVersion_ && !useGenericConditionalMethods_ && isContinuous() && (dimension <= ResourceMap::GetAsUnsignedInteger("PointConditionalDistribution-SmallDimension"))
       && ResourceMap::GetAsBool("PointConditionalDistribution-InitializeSampling"))
   {
@@ -308,6 +309,7 @@ void PointConditionalDistribution::update()
     sampler_.setOptimizationAlgorithm(OptimizationAlgorithm::GetByName(ResourceMap::GetAsString("PointConditionalDistribution-OptimizationAlgorithm")));
     sampler_.setCandidateNumber(ResourceMap::GetAsUnsignedInteger("PointConditionalDistribution-RatioUniformCandidateNumber"));
     sampler_.setLogUnscaledPDFAndRange(getLogPDF(), getRange(), true);
+    useSampler_ = true;
   } // isContinuous()
 
   if (!useSimplifiedVersion_ && ResourceMap::GetAsBool("PointConditionalDistribution-InitializeTransformation"))
@@ -673,7 +675,7 @@ Point PointConditionalDistribution::getRealization() const
   }
 
   const UnsignedInteger dimension = getDimension();
-  if (isContinuous() && dimension <= ResourceMap::GetAsUnsignedInteger("PointConditionalDistribution-SmallDimension") && sampler_.isInitialized())
+  if (isContinuous() && dimension <= ResourceMap::GetAsUnsignedInteger("PointConditionalDistribution-SmallDimension") && useSampler_)
     return sampler_.getRealization();
 
   return DistributionImplementation::getRealization();
@@ -692,7 +694,13 @@ Sample PointConditionalDistribution::getSample(const UnsignedInteger size) const
   }
 
   const UnsignedInteger dimension = getDimension();
-  if (isContinuous() && dimension <= ResourceMap::GetAsUnsignedInteger("PointConditionalDistribution-SmallDimension") && sampler_.isInitialized())
+  // The ratio of uniforms sampler is built from the density of this
+  // distribution only when the sampler is usable, i.e. outside of the generic
+  // conditional methods and with the sampling enabled. A default-constructed
+  // RatioOfUniforms samples the uniform distribution on [0, 1], so
+  // sampler_.isInitialized() cannot tell whether the sampler describes this
+  // distribution: useSampler_ records it in update().
+  if (isContinuous() && dimension <= ResourceMap::GetAsUnsignedInteger("PointConditionalDistribution-SmallDimension") && useSampler_)
     return sampler_.getSample(size);
 
   return DistributionImplementation::getSample(size);
