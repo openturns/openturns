@@ -202,6 +202,23 @@ void CompositeDistribution::setFunctionAndAntecedentWithMode(const Function & fu
     setFunctionAndAntecedentWithMode(Function(new ComposedFunction(function, compositeAntecedent->getFunction())), compositeAntecedent->getAntecedent(), checkMonotonicity);
     return;
   }
+  // The candidate state is only committed when its partition can be built: a
+  // rejection leaves the previous distribution untouched and usable, so that a
+  // caller can try another function or another antecedent, or catch the
+  // exception and go on with the distribution it had. Committing the inputs
+  // before the check would leave the rejected function installed, with the
+  // partition of the previous one, and a second call with the same function
+  // would not even check it again
+  const Function previousFunction(function_);
+  const Distribution previousAntecedent(antecedent_);
+  const Point previousBounds(bounds_);
+  const Point previousValues(values_);
+  const Point previousProbabilities(probabilities_);
+  const Indices previousIncreasing(increasing_);
+  const Solver previousSolver(solver_);
+  const Bool previousIsParallel(isParallel_);
+  const Bool previousAlreadyComputedMean(isAlreadyComputedMean_);
+  const Bool previousAlreadyComputedCovariance(isAlreadyComputedCovariance_);
   function_ = function;
   antecedent_ = antecedent;
   // When the antecedent is a composite distribution, it has been flattened
@@ -211,8 +228,25 @@ void CompositeDistribution::setFunctionAndAntecedentWithMode(const Function & fu
   isAlreadyComputedMean_ = false;
   isAlreadyComputedCovariance_ = false;
   setParallel(function.getImplementation()->isParallel() && antecedent.getImplementation()->isParallel());
-  if (checkMonotonicity) updateParanoid();
-  else updateLegacy();
+  try
+  {
+    if (checkMonotonicity) updateParanoid();
+    else updateLegacy();
+  }
+  catch (...)
+  {
+    function_ = previousFunction;
+    antecedent_ = previousAntecedent;
+    bounds_ = previousBounds;
+    values_ = previousValues;
+    probabilities_ = previousProbabilities;
+    increasing_ = previousIncreasing;
+    solver_ = previousSolver;
+    isParallel_ = previousIsParallel;
+    isAlreadyComputedMean_ = previousAlreadyComputedMean;
+    isAlreadyComputedCovariance_ = previousAlreadyComputedCovariance;
+    throw;
+  }
 }
 
 // Structure used to wrap the gradient of the function into a Function
@@ -260,6 +294,23 @@ void CompositeDistribution::buildPartition(const Function & derivative,
   const Scalar solverEpsilon = ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon");
   // Two bounds closer than this resolution cannot be distinguished
   const Scalar resolution = solverEpsilon * (xMax - xMin);
+  // The derivative is evaluated once at every split point: it tells whether a
+  // cell can contain a zero of the derivative, and whether a split point where
+  // the derivative vanishes is an extremum
+  Point slopes(size);
+  for (UnsignedInteger i = 0; i < size; ++i)
+  {
+    const Scalar abscissa = splitPoints[i];
+    try
+    {
+      slopes[i] = derivative(Point(1, abscissa))[0];
+    }
+    catch (...)
+    {
+      throw NotDefinedException(HERE) << "Error: cannot evaluate the derivative at x=" << abscissa;
+    }
+    if (!std::isfinite(slopes[i])) throw NotDefinedException(HERE) << "Error: cannot evaluate the derivative at x=" << abscissa;
+  }
   // The bounds of the partition are the bounds of the range and the zeros of
   // the derivative located inside the intervals between two consecutive split
   // points
@@ -268,26 +319,8 @@ void CompositeDistribution::buildPartition(const Function & derivative,
   {
     const Scalar a = splitPoints[i - 1];
     const Scalar b = splitPoints[i];
-    Scalar fpA = 0.0;
-    try
-    {
-      fpA = derivative(Point(1, a))[0];
-    }
-    catch (...)
-    {
-      throw NotDefinedException(HERE) << "Error: cannot evaluate the derivative at x=" << a;
-    }
-    if (!std::isfinite(fpA)) throw NotDefinedException(HERE) << "Error: cannot evaluate the derivative at x=" << a;
-    Scalar fpB = 0.0;
-    try
-    {
-      fpB = derivative(Point(1, b))[0];
-    }
-    catch (...)
-    {
-      throw NotDefinedException(HERE) << "Error: cannot evaluate the derivative at x=" << b;
-    }
-    if (!std::isfinite(fpB)) throw NotDefinedException(HERE) << "Error: cannot evaluate the derivative at x=" << b;
+    const Scalar fpA = slopes[i - 1];
+    const Scalar fpB = slopes[i];
     // The sign of the derivative is only known at the bounds of the interval
     // where it does not vanish, and a zero of the derivative is looked for only
     // when these signs differ
@@ -304,6 +337,36 @@ void CompositeDistribution::buildPartition(const Function & derivative,
     {
       // Nothing to do: the derivative does not change sign in this interval
     }
+  }
+  // A split point where the derivative vanishes is a candidate when the
+  // derivative has opposite signs on its two sides: it is then an extremum, and
+  // the two cells it separates are skipped by the search above, since one of
+  // their bounds is exactly this stationary point. A stationary point whose
+  // derivative keeps the same sign around it is not an extremum and is left
+  // alone
+  for (UnsignedInteger i = 1; i + 1 < size; ++i)
+  {
+    if (slopes[i] != 0.0) continue;
+    Bool hasLowerSlope = false;
+    Scalar lowerSlope = 0.0;
+    for (UnsignedInteger j = i; j > 0; --j)
+      if (slopes[j - 1] != 0.0)
+      {
+        lowerSlope = slopes[j - 1];
+        hasLowerSlope = true;
+        break;
+      }
+    Bool hasUpperSlope = false;
+    Scalar upperSlope = 0.0;
+    for (UnsignedInteger j = i + 1; j < size; ++j)
+      if (slopes[j] != 0.0)
+      {
+        upperSlope = slopes[j];
+        hasUpperSlope = true;
+        break;
+      }
+    if (hasLowerSlope && hasUpperSlope && ((lowerSlope > 0.0) != (upperSlope > 0.0)))
+      candidates.add(splitPoints[i]);
   }
   candidates.add(xMax);
   std::sort(candidates.begin(), candidates.end());
@@ -386,7 +449,7 @@ String CompositeDistribution::checkMonotonicity(const Function & derivative,
       derivativeLowerBound = 1.0;
       derivativeUpperBound = -1.0;
     }
-    const Scalar boundsRoundingTolerance = 4.0 * SpecFunc::Precision * (1.0 + std::abs(values_[k]) + std::abs(values_[k + 1]));
+    const Scalar boundsRoundingTolerance = 4.0 * SpecFunc::Precision * (std::abs(values_[k]) + std::abs(values_[k + 1]));
     if ((derivativeLowerBound == 0.0) && (derivativeUpperBound == 0.0) && (std::abs(values_[k + 1] - values_[k]) > boundsRoundingTolerance))
     {
       Bool derivativeVanishes = true;
@@ -415,9 +478,14 @@ String CompositeDistribution::checkMonotonicity(const Function & derivative,
     const Bool isIncreasing = increasing_[k] == 1;
     Scalar previousAbscissa = a;
     Scalar previousValue = values_[k];
-    for (UnsignedInteger j = 1; j <= sampleNumber; ++j)
+    // The interior is sampled at sampleNumber abscissas of equal probability,
+    // and the last sample is compared with the value at the upper bound of the
+    // interval: the sampleNumber + 1 subintervals of equal probability are all
+    // checked, including the last one, which a loop over the interior samples
+    // followed by the bound does not cover
+    for (UnsignedInteger j = 1; j <= sampleNumber + 1; ++j)
     {
-      const Bool isBound = (j == sampleNumber);
+      const Bool isBound = (j == sampleNumber + 1);
       const Scalar abscissa = isBound ? b : antecedent_.computeScalarQuantile(probabilities_[k] + (j * intervalProbability) / (sampleNumber + 1));
       Scalar value = values_[k + 1];
       if (!isBound)
@@ -444,8 +512,10 @@ String CompositeDistribution::checkMonotonicity(const Function & derivative,
       // monotonicity test, which is far larger, and it ignores the pairs of
       // abscissas closer than delta in probability. It comes after the
       // monotonicity one, as coming back to a previous value through a change
-      // of direction is a violation before being a flat part.
-      const Scalar roundingTolerance = 4.0 * SpecFunc::Precision * (1.0 + std::abs(previousValue) + std::abs(value));
+      // of direction is a violation before being a flat part. The threshold is
+      // proportional to the magnitude of the values, so that a function whose
+      // values are scaled far below one is not seen as constant.
+      const Scalar roundingTolerance = 4.0 * SpecFunc::Precision * (std::abs(previousValue) + std::abs(value));
       if ((probability > delta) && (!(std::abs(value - previousValue) > roundingTolerance)))
       {
         OSS oss;
@@ -704,7 +774,7 @@ void CompositeDistribution::updateParanoid()
     }
     const Scalar outerDifference = std::abs(lowerOuterValue - upperOuterValue);
     const Scalar innerDifference = std::abs(lowerInnerValue - upperInnerValue);
-    const Scalar roundingTolerance = 4.0 * SpecFunc::Precision * (1.0 + std::abs(lowerOuterValue) + std::abs(upperOuterValue));
+    const Scalar roundingTolerance = 4.0 * SpecFunc::Precision * (std::abs(lowerOuterValue) + std::abs(upperOuterValue));
     if (innerDifference > 0.75 * outerDifference + roundingTolerance)
     {
       OSS oss;
@@ -748,11 +818,11 @@ Distribution CompositeDistribution::getAntecedent() const
 /* Solver accessors */
 void CompositeDistribution::setSolver(const Solver & solver)
 {
-  if (!(solver == solver_))
-  {
-    solver_ = solver;
-    update();
-  }
+  // The partition is made of the zeros of the derivative, located at the
+  // resolution CompositeDistribution-SolverEpsilon, and not at the tolerances
+  // of the solver: changing the solver does not invalidate it. Rebuilding it
+  // would discard a partition given to the four-argument constructor
+  solver_ = solver;
 }
 
 Solver CompositeDistribution::getSolver() const
@@ -1084,8 +1154,11 @@ CompositeDistribution::PointWithDescriptionCollection CompositeDistribution::get
 
 void CompositeDistribution::setParametersCollection(const PointCollection & parametersCollection)
 {
-  antecedent_.setParametersCollection(parametersCollection);
-  setFunctionAndAntecedent(function_, antecedent_);
+  // The antecedent is modified on a copy, so that a rejected partition leaves
+  // the previous distribution usable
+  Distribution candidateAntecedent(antecedent_);
+  candidateAntecedent.setParametersCollection(parametersCollection);
+  setFunctionAndAntecedent(function_, candidateAntecedent);
 }
 
 /* Parameters value accessor */
@@ -1096,8 +1169,11 @@ Point CompositeDistribution::getParameter() const
 
 void CompositeDistribution::setParameter(const Point & parameter)
 {
-  antecedent_.setParameter(parameter);
-  setFunctionAndAntecedent(function_, antecedent_);
+  // The antecedent is modified on a copy, so that a rejected partition leaves
+  // the previous distribution usable
+  Distribution candidateAntecedent(antecedent_);
+  candidateAntecedent.setParameter(parameter);
+  setFunctionAndAntecedent(function_, candidateAntecedent);
 }
 
 /* Parameters description accessor */
@@ -1202,7 +1278,14 @@ void CompositeDistribution::load(Advocate & adv)
   adv.loadAttribute( "values_", values_ );
   adv.loadAttribute( "probabilities_", probabilities_ );
   adv.loadAttribute( "solver_", solver_ );
-  update();
+  // The partition is part of the saved state: rebuilding it would discard a
+  // partition given to the four-argument constructor, and would move the bounds
+  // of an automatic partition to the numerical range of the antecedent, which
+  // is not where they were when the distribution was saved
+  if (adv.hasAttribute("increasing_"))
+    adv.loadAttribute( "increasing_", increasing_ );
+  else
+    update();
 }
 
 

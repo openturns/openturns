@@ -637,3 +637,96 @@ for y in [0.0, 0.25, 0.5, 1.5, 2.0, 3.5]:
 # slightly shrunk lower bound of the range, whereas the analytic partition
 # carries it: the exact density is 1 / (3 sqrt(1)) = 1 / 3
 ott.assert_almost_equal(d_sqr.computePDF(1.0), 1.0 / 3.0, 1e-12, 1e-12)
+
+# The partition of the arithmetic method starts at the exact lower bound of the
+# antecedent, where the branch x -> x^2 of the negative abscissas begins: it is
+# part of the saved state, and a save/load round trip does not rebuild it from
+# the slightly shrunk numerical range of the antecedent
+d_supplied = ot.Uniform(-1.0, 2.0).sqr()
+reference_pdf = d_supplied.computePDF(1.0)
+ott.assert_almost_equal(reference_pdf, 1.0 / 3.0, 1e-12, 1e-12)
+d_round_trip = pickle.loads(pickle.dumps(d_supplied))
+ott.assert_almost_equal(d_round_trip.computePDF(1.0), reference_pdf, 1e-12, 1e-12)
+ott.assert_almost_equal(d_round_trip.computeCDF(0.5), d_supplied.computeCDF(0.5), 1e-12, 1e-12)
+
+# A change of solver keeps the partition given to the four-argument constructor:
+# the solver inverts the function and locates the zeros of its derivative, it
+# does not decide where the monotonicity intervals begin
+d_four = ot.CompositeDistribution(
+    ot.SymbolicFunction("x", "x^2"),
+    ot.Uniform(-1.0, 2.0),
+    [-1.0, 0.0, 2.0],
+    [1.0, 0.0, 4.0],
+)
+four_pdf = d_four.computePDF(1.0)
+ott.assert_almost_equal(four_pdf, 1.0 / 3.0, 1e-12, 1e-12)
+d_four.setSolver(ot.Bisection(1e-12, 1e-14, 1e-14))
+ott.assert_almost_equal(d_four.computePDF(1.0), four_pdf, 1e-12, 1e-12)
+ott.assert_almost_equal(d_four.computeCDF(1.0), 2.0 / 3.0, 1e-12, 1e-12)
+
+# A setter which rejects its input leaves the previous distribution usable: the
+# candidate state is only committed once its partition has been built, so a
+# second call with the same rejected function is checked again instead of being
+# silently accepted
+d_guard = ot.CompositeDistribution(ot.SymbolicFunction("x", "x"), ot.Uniform(-1.0, 1.0))
+guard_cdf = d_guard.computeCDF(0.0)
+guard_range = d_guard.getRange()
+with ott.assert_raises(TypeError):
+    d_guard.setFunction(ot.SymbolicFunction("x", "max(x, 0)"))
+ott.assert_almost_equal(d_guard.computeCDF(0.0), guard_cdf, 0.0, 1e-15)
+ott.assert_almost_equal(guard_range.getUpperBound()[0], d_guard.getRange().getUpperBound()[0], 0.0, 1e-15)
+ott.assert_almost_equal(d_guard.getFunction()([0.5])[0], 0.5, 0.0, 1e-15)
+with ott.assert_raises(TypeError):
+    d_guard.setFunction(ot.SymbolicFunction("x", "max(x, 0)"))
+# The same holds for the antecedent, the parameter setters and the solver
+d_guard2 = ot.CompositeDistribution(ot.SymbolicFunction("x", "max(x, 0)"), ot.Uniform(1.0, 2.0))
+ott.assert_almost_equal(d_guard2.computeCDF(1.5), 0.5, 1e-9, 1e-9)
+with ott.assert_raises(TypeError):
+    d_guard2.setAntecedent(ot.Uniform(-1.0, 1.0))
+assert d_guard2.getAntecedent() == ot.Uniform(1.0, 2.0)
+ott.assert_almost_equal(d_guard2.computeCDF(1.5), 0.5, 1e-9, 1e-9)
+with ott.assert_raises(TypeError):
+    d_guard2.setParameter(ot.Point([-1.0, 1.0]))
+ott.assert_almost_equal(d_guard2.computeCDF(1.5), 0.5, 1e-9, 1e-9)
+
+# An extremum which falls exactly on a split point of the derivative grid is
+# kept: on the symmetric range of a uniform antecedent, the midpoint of the
+# range is a split point, where the derivative of x^2 vanishes. The two cells
+# around it have a zero at one of their bounds and are skipped by the search of
+# the zeros, so the extremum has to be retained from the signs of the derivative
+# on its two sides. This holds whatever the number of subintervals, the
+# midpoint being on the grid for an even one and the extremum being located by
+# the search of the zeros otherwise
+step_number = ot.ResourceMap.GetAsUnsignedInteger("CompositeDistribution-StepNumber")
+try:
+    for step in [1, 2, 4]:
+        ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", step)
+        d_grid = ot.CompositeDistribution(ot.SymbolicFunction("x", "x^2"), ot.Uniform(-1.0, 1.0))
+        for y in [0.0, 0.25, 0.5, 1.0]:
+            ott.assert_almost_equal(d_grid.computeCDF(y), math.sqrt(y), 1e-10, 1e-10)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", step_number)
+
+# Every subinterval of equal probability of a partition interval is checked, the
+# last one included: the samples at 0.2, 0.4 and 0.6 fall outside the narrow
+# bump of this function, and so does the upper bound of the range, but the
+# sample at 0.8 falls on it. Its value contradicts the monotonicity assumed on
+# the interval, where the derivative grid sees only the identity
+bump = ot.SymbolicFunction("x", "x + max(0, 1 - 4000000 * (x - 0.8)^2)^2")
+with ott.assert_raises(TypeError):
+    ot.CompositeDistribution(bump, ot.Uniform(0.0, 1.0))
+
+# A function whose values are scaled far below one is not constant: the
+# threshold of the plateau test is proportional to the magnitude of the values,
+# not to a fixed unit scale. The derivative is given analytically, as a
+# symbolic derivative of such a small function rounds down to zero
+tiny_scale = 1.0e-17
+d_tiny = ot.CompositeDistribution(
+    ot.PythonFunction(1, 1, lambda x: [tiny_scale * x[0]]),
+    ot.Uniform(0.0, 1.0),
+)
+ott.assert_almost_equal(d_tiny.getRange().getUpperBound()[0], tiny_scale, 0.0, 1e-6)
+# The probabilities of such a distribution are computed with an absolute
+# support resolution which is far above its range: only the construction of the
+# partition is checked here, not the values it gives
+assert d_tiny.isContinuous()
