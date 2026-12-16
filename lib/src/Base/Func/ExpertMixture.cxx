@@ -138,7 +138,7 @@ Point ExpertMixture::evaluateSupervised(const Point & inP) const
   const UnsignedInteger inputDimension = getInputDimension();
   if (inP.getDimension() != inputDimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << inputDimension << " and got a point of dimension=" << inP.getDimension();
   const UnsignedInteger size = experts_.getSize();
-  UnsignedInteger bestClass = 0;
+  UnsignedInteger bestClass = size;
   // Build the point z for the first class and grade it according to the classifier
   Point mixedPoint(inP);
   Point bestValue(getOutputDimension());
@@ -160,6 +160,7 @@ Point ExpertMixture::evaluateSupervised(const Point & inP) const
     }
   }
   LOGDEBUG(OSS() << "Best class index=" << bestClass << ", best grade=" << bestGrade << ", best value=" << bestValue);
+  if (bestClass == size) throw InvalidArgumentException(HERE) << "The given point = " << inP << "does not belong to any class of the classifier"
   return bestValue;
 }
 
