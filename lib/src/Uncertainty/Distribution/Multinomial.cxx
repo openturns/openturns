@@ -335,17 +335,29 @@ Scalar Multinomial::computeCDF(const Point & point) const
   for (UnsignedInteger i = 0; i < dimension; ++i)
     clampedPoint[i] = std::min(point[i], 1.0 * n_);
   const Indices kPoint(clampedPoint.begin(), clampedPoint.end());
+  // The coordinates are non-negative and bounded by n_, so their sum is
+  // accumulated without relying on the wrap-around: a partial sum above n_ is
+  // all that is needed to tell the sums below, equal and above n_ apart, and
+  // n_ itself may be close to the largest UnsignedInteger
+  Bool sumAboveN = false;
   for (UnsignedInteger i = 0; i < dimension; ++i)
-    sumX += kPoint[i];
+  {
+    const UnsignedInteger k = kPoint[i];
+    if (sumX > n_ - k) sumAboveN = true;
+    else sumX += k;
+  }
   // If we are at the origin, CDF = probability of the zero vector
   if (allZero) return std::pow(1.0 - sumP_, static_cast<int>(n_));
   // When the probabilities sum to one, every atom satisfies sum(x) = n_, so a
   // point whose coordinates sum to less than n_ contains no atom at all. The
   // defective case has to keep the spectral route: the remaining mass sits on
-  // the rest category, and such a point then has a positive probability.
-  if ((std::abs(sumP_ - 1.0) < supportEpsilon_) && (sumX < n_)) return 0.0;
+  // the rest category, and such a point then has a positive probability. The
+  // simplex classification is stored in sumP_, which setP() sets to exactly one
+  // when the probabilities are normalized, and not in supportEpsilon_, which is
+  // the tolerance used to round a point onto the support.
+  if ((sumP_ == 1.0) && (!sumAboveN) && (sumX < n_)) return 0.0;
   // If the atoms with non zero probability sum to N
-  if ((std::abs(sumP_ - 1.0) < supportEpsilon_) && (sumX == n_))
+  if ((sumP_ == 1.0) && (!sumAboveN) && (sumX == n_))
   {
     // Only the atom floor(point) lies inside the box, so we return
     // PDF(floor(point)) rather than PDF(point)
