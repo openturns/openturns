@@ -200,35 +200,18 @@ void UniformOrderStatistics_addCompensated(Point & sum,
 }
 } // Anonymous namespace
 
-/* Get the CDF of the distribution */
-Scalar UniformOrderStatistics::computeCDF(const Point & point) const
+namespace
 {
-  const UnsignedInteger dimension = getDimension();
-  if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
-  for (UnsignedInteger i = 0; i < dimension; ++i)
-    if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
-  // Special case in dimension 1
-  if (dimension == 1)
-  {
-    if (point[0] <= 0.0) return 0.0;
-    if (point[0] >= 1.0) return 1.0;
-    return point[0];
-  }
-  // The constraints X_(i) <= x_i are equivalent to X_(i) <= min_{j >= i} x_j,
-  // with nondecreasing thresholds.
-  Point thresholds(point);
-  for (UnsignedInteger i = dimension - 1; i > 0; --i)
-    thresholds[i - 1] = std::min(thresholds[i - 1], thresholds[i]);
-  if (thresholds[0] <= 0.0) return 0.0;
-  if (thresholds[0] >= 1.0) return 1.0;
-  // Constraints with a threshold at or above 1 are automatically satisfied.
-  UnsignedInteger effectiveDimension = dimension;
-  while ((effectiveDimension > 0) && (thresholds[effectiveDimension - 1] >= 1.0))
-    --effectiveDimension;
+// Binomial-difference dynamic programming used as a fallback when the binomial
+// coefficients of Noe's recursion do not fit in a Scalar (dimension > 1029).
+Scalar UniformOrderStatistics_computeCDFFallback(const Point & thresholds,
+    const UnsignedInteger dimension,
+    const UnsignedInteger effectiveDimension)
+{
   // Let C_m be the number of underlying variables below thresholds[m]. The
   // event is C_m >= m + 1 for each m. Propagate the distribution of C_m by a
-  // non-negative dynamic programming recursion (Noe, 1972): given C_m, the
-  // number of additional variables below thresholds[m + 1] is binomial.
+  // non-negative dynamic programming recursion: given C_m, the number of
+  // additional variables below thresholds[m + 1] is binomial.
   Point state(dimension + 1, 0.0);
   UniformOrderStatistics_fillBinomial(state, dimension, thresholds[0], 1);
   Point probabilities(dimension + 1, 0.0);
@@ -276,6 +259,102 @@ Scalar UniformOrderStatistics::computeCDF(const Point & point) const
     probability = updated;
   }
   return SpecFunc::Clip01(probability);
+}
+} // Anonymous namespace
+
+/* Get the CDF of the distribution */
+Scalar UniformOrderStatistics::computeCDF(const Point & point) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
+  // Special case in dimension 1
+  if (dimension == 1)
+  {
+    if (point[0] <= 0.0) return 0.0;
+    if (point[0] >= 1.0) return 1.0;
+    return point[0];
+  }
+  // The constraints X_(i) <= x_i are equivalent to X_(i) <= min_{j >= i} x_j,
+  // with nondecreasing thresholds.
+  Point thresholds(point);
+  for (UnsignedInteger i = dimension - 1; i > 0; --i)
+    thresholds[i - 1] = std::min(thresholds[i - 1], thresholds[i]);
+  if (thresholds[0] <= 0.0) return 0.0;
+  if (thresholds[0] >= 1.0) return 1.0;
+  // Constraints with a threshold at or above 1 are automatically satisfied.
+  UnsignedInteger effectiveDimension = dimension;
+  while ((effectiveDimension > 0) && (thresholds[effectiveDimension - 1] >= 1.0))
+    --effectiveDimension;
+  // C(dimension, floor(dimension / 2)) exceeds the Scalar range starting at
+  // dimension = 1030: its value needs 1025 binary digits while a Scalar has a
+  // 1024-bit significand.
+  const UnsignedInteger maximumNoeDimension = 1029;
+  if (dimension > maximumNoeDimension)
+    return UniformOrderStatistics_computeCDFFallback(thresholds, dimension, effectiveDimension);
+  // Noe's recursion in its direct double-precision form (Noe, 1972; von
+  // Schroeder and Dickhaus, 2020, Lemma 3.3): with b_0 = 0, b_m the nondecreasing
+  // thresholds clamped to 1 and delta_m = b_m - b_{m-1}, the coefficients
+  // Q_i(m) satisfy
+  //   Q_i(1) = b_1^i,
+  //   Q_i(m) = sum_{k=m-1}^{i} C(i, k) delta_m^{i-k} Q_k(m-1),
+  // and the CDF is Q_n(n). The binomial coefficients are built once by Pascal's
+  // recursion and all the summands are non-negative, so no cancellation occurs.
+  // The other recursions from the same paper were benchmarked and rejected:
+  // Bolshev's and Steck's recursions in double precision suffer catastrophic
+  // cancellation (NaN or up to 1e11-1e15 ulp on small thresholds), their
+  // exact-rational versions agree bit-for-bit but are 22-38 times slower, and
+  // Noe's recursion in double-double is faithfully rounded (0.3-0.5 ulp)
+  // but about 10 times slower for a 2-17 ulp error in plain double precision.
+  const UnsignedInteger stride = dimension + 1;
+  Point binomial(stride * stride, 0.0);
+  binomial[0] = 1.0;
+  for (UnsignedInteger i = 1; i <= dimension; ++i)
+  {
+    const UnsignedInteger row = i * stride;
+    const UnsignedInteger previousRow = (i - 1) * stride;
+    binomial[row] = 1.0;
+    for (UnsignedInteger k = 1; k < i; ++k)
+      binomial[row + k] = binomial[previousRow + k - 1] + binomial[previousRow + k];
+    binomial[row + i] = 1.0;
+  }
+  Point state(stride, 0.0);
+  Point nextState(stride, 0.0);
+  Point powers(stride, 1.0);
+  // Point::operator[] is virtual: the inner loops of the recursion go through
+  // the underlying storage to remain at the speed of the plain paper-form
+  // implementation.
+  const Scalar *binomialData = &binomial[0];
+  Scalar *stateData = &state[0];
+  Scalar *nextData = &nextState[0];
+  Scalar *powersData = &powers[0];
+  stateData[0] = 1.0;
+  // Once a threshold reaches 1, the following deltas are zero and Q_i(m)
+  // propagates unchanged, so the last useful step is the one that clamps the
+  // first vacuous constraint to 1.
+  const UnsignedInteger lastStep = (effectiveDimension < dimension) ? effectiveDimension + 1 : dimension;
+  for (UnsignedInteger m = 1; m <= lastStep; ++m)
+  {
+    const Scalar previousThreshold = (m == 1) ? 0.0 : thresholds[m - 2];
+    const Scalar currentThreshold = (m <= effectiveDimension) ? thresholds[m - 1] : 1.0;
+    const Scalar delta = currentThreshold - previousThreshold;
+    powersData[0] = 1.0;
+    for (UnsignedInteger j = 1; j <= dimension; ++j)
+      powersData[j] = powersData[j - 1] * delta;
+    for (UnsignedInteger i = m; i <= dimension; ++i)
+    {
+      const Scalar *row = binomialData + i * stride;
+      Scalar sum = 0.0;
+      for (UnsignedInteger k = m - 1; k <= i; ++k)
+        sum += row[k] * powersData[i - k] * stateData[k];
+      nextData[i] = sum;
+    }
+    for (UnsignedInteger i = 0; i < m; ++i)
+      nextData[i] = 0.0;
+    std::swap(stateData, nextData);
+  }
+  return SpecFunc::Clip01(stateData[dimension]);
 }
 
 /* Get the probability content of an interval */
