@@ -57,6 +57,31 @@ public:
   using DistributionImplementation::operator ==;
   Bool operator ==(const CompositeDistribution & other) const;
 protected:
+
+  /** Constructor from a complete description of the monotonicity partition,
+      without any check nor search of the partition. It is reserved for the
+      distribution arithmetic methods, which know the partition analytically
+      and need the fastest possible construction */
+  CompositeDistribution(const Function & function,
+                        const Distribution & antecedent,
+                        const Point & bounds,
+                        const Point & values,
+                        const Point & probabilities,
+                        const Indices & increasing);
+
+  /** Constructor with an explicit choice of the partition algorithm. It is
+      reserved for the minimum volume level sets, which fall back to the legacy
+      derivative partition when the PDF of a univariate distribution is not
+      smooth enough for the paranoid check */
+  CompositeDistribution(const Function & function,
+                        const Distribution & antecedent,
+                        const Bool checkMonotonicity);
+
+  /** The distribution arithmetic methods know the partition analytically, see
+      DistributionImplementation::sqr(), and the minimum volume level sets
+      need the legacy partition as a fallback */
+  friend class DistributionImplementation;
+
   Bool equals(const DistributionImplementation & other) const override;
 public:
 
@@ -160,12 +185,42 @@ private:
     const CompositeDistribution * p_distribution_;
   }; // struct CompositeDistributionShiftedMomentWrapper
 
-  /** update all the derivative attributes */
+  /** update all the derivative attributes, according to the paranoid mode */
   void update();
+
+  /** update all the derivative attributes with the paranoid check and repair */
+  void updateParanoid();
+
+  /** update all the derivative attributes with the legacy derivative partition,
+      which is the behaviour of the versions before issue #3501 */
+  void updateLegacy();
+
+  /** Build the monotonicity partition from the given split points, the zeros of
+      the derivative being located inside each of the associated intervals */
+  void buildPartition(const Function & derivative,
+                      const Point & splitPoints);
+
+  /** Check that the function is monotone on every interval of the partition,
+      returns an empty string when it holds and a description of the first
+      significant violation otherwise, with the bounds of the interval of the
+      partition on which it occurs, its index, and the two abscissas exhibiting
+      the violation */
+  String checkMonotonicity(const Function & derivative,
+                           Scalar & intervalLowerBound,
+                           Scalar & intervalUpperBound,
+                           UnsignedInteger & intervalIndex,
+                           Scalar & violationLowerAbscissa,
+                           Scalar & violationUpperAbscissa) const;
 
   /** Set the function and antecedent with check */
   void setFunctionAndAntecedent(const Function & function,
                                 const Distribution & antecedent);
+
+  /** Set the function and antecedent and build the partition with the chosen
+      algorithm */
+  void setFunctionAndAntecedentWithMode(const Function & function,
+                                        const Distribution & antecedent,
+                                        const Bool checkMonotonicity);
 
   /** The main parameter set of the distribution */
   Function function_;
