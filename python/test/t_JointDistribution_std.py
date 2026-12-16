@@ -487,3 +487,33 @@ ott.assert_almost_equal(
     discrete.computeProbability(ot.Interval([0.0, 0.0], [1.0, 1.0])), 1.0
 )
 assert discrete.getSupport(ot.Interval([0.0, 0.0], [1.0, 1.0])).getSize() == 4
+
+# Independent dimensions keep their marginal product and log-PMF shortcuts
+tiny = ot.JointDistribution([ot.Bernoulli(1e-20)])
+ott.assert_almost_equal(tiny.computePDF([1.0]), 1e-20, 1e-12, 1e-30)
+ott.assert_almost_equal(tiny.computeLogPDF([1.0]), math.log(1e-20), 1e-12)
+wide = ot.JointDistribution([ot.Bernoulli(0.5)] * 1100)
+ott.assert_almost_equal(
+    wide.computeLogPDF([1.0] * 1100), 1100.0 * math.log(0.5), 1e-12
+)
+
+# A discontinuous core keeps the open lower core boundary required by a
+# marginal jump: the core atom at 0.5 maps to X=0, not X=1
+diracCore = ot.JointDistribution([ot.Bernoulli(0.5)], ot.Dirac(0.5))
+ott.assert_almost_equal(diracCore.computeProbability(ot.Interval([1.0], [1.0])), 0.0)
+ott.assert_almost_equal(diracCore.computeProbability(ot.Interval([0.0], [0.0])), 1.0)
+
+# The left limit of a discrete CDF subtracts the atom only when the CDF
+# includes it (Poisson identifies x=1-5e-15 with the atom at 1 in its PDF)
+poisson = ot.JointDistribution([ot.Poisson(1.0)])
+nearOne = 1.0 - 5e-15
+ott.assert_almost_equal(
+    poisson.computeProbability(ot.Interval([nearOne], [1.0])),
+    math.exp(-1.0),
+    1e-12,
+)
+ott.assert_almost_equal(
+    poisson.computeProbability(ot.Interval([1.0], [1.0])),
+    math.exp(-1.0),
+    1e-12,
+)
