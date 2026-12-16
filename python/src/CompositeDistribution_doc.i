@@ -55,11 +55,12 @@ located by the solver on a regular grid of
 ``CompositeDistribution-StepNumber`` subintervals of the range of
 :math:`distX`, which assumes that :math:`\model` is monotone between two
 consecutive zeros of :math:`\model'`. The resulting partition is then checked:
-each interval is sampled at abscissas of equal probability of the antecedent, at
-which a change of direction reveals an extremum missed by the grid and a
-constant value reveals a flat part; a non-differentiable extremum such as the
-one of :math:`\model(x)=|x|` is detected as well. On a violation, the extremum
-is located from the values of :math:`\model` by a
+each interval is sampled at four interior abscissas of equal probability of the
+antecedent, the last sample being compared with the value at the upper bound of
+the interval, at which a change of direction reveals an extremum missed by the
+grid and a constant value reveals a flat part; a non-differentiable extremum
+such as the one of :math:`\model(x)=|x|` is detected as well. On a violation,
+the extremum is located from the values of :math:`\model` by a
 :class:`~openturns.GoldenSectionSearch`, the interval is refined around it and
 the check is repeated. A jump is told apart from an extremum by the fact that
 its values do not merge when the abscissa spread shrinks.
@@ -91,7 +92,15 @@ The four-argument constructor lets the user specify the partition, when the user
 knows a priori the monotonicity intervals of :math:`\model`, or when
 :math:`\model` is not smooth enough for its derivatives to be computed
 numerically by the automatic procedure. It neither checks the monotonicity of the
-intervals it is given nor the continuity of :math:`\model`.
+intervals it is given nor the continuity of :math:`\model`. The partition is
+part of the saved state of the distribution: a save and load round trip keeps
+it as it was, and so does a change of solver, which is used to invert
+:math:`\model` and not to locate the bounds of the partition.
+
+The function and antecedent setters build the partition of their candidate
+before committing it: a function or an antecedent which the check rejects leaves
+the distribution as it was, so that the exception can be caught and the previous
+distribution used further.
 
 A protected constructor, which stores the whole partition as it is without
 computing nor checking anything, is reserved for the distribution arithmetic
