@@ -165,6 +165,31 @@ ott.assert_almost_equal(range_.getUpperBound(), [-1.0])
 assert range_.getFiniteUpperBound()[0]
 assert not range_.getFiniteLowerBound()[0]
 
+# An unbounded denominator endpoint must not leak its numerical cutoff into
+# the finite-side ratio bound.
+positive_exponential = ot.Exponential()
+negative_exponential = positive_exponential * -1.0
+for numerator, denominator, lower, upper in [
+    (ot.Uniform(1.0, 2.0), positive_exponential, 0.0, None),
+    (ot.Uniform(-2.0, -1.0), positive_exponential, None, 0.0),
+    (ot.Uniform(1.0, 2.0), negative_exponential, None, 0.0),
+    (ot.Uniform(-2.0, -1.0), negative_exponential, 0.0, None),
+]:
+    range_ = otexp.RatioDistribution(numerator, denominator).getRange()
+    if lower is None:
+        assert not range_.getFiniteLowerBound()[0]
+    else:
+        assert range_.getFiniteLowerBound()[0]
+        ott.assert_almost_equal(range_.getLowerBound(), [lower])
+    if upper is None:
+        assert not range_.getFiniteUpperBound()[0]
+    else:
+        assert range_.getFiniteUpperBound()[0]
+        ott.assert_almost_equal(range_.getUpperBound(), [upper])
+
+half_bounded = otexp.RatioDistribution(ot.Uniform(1.0, 2.0), positive_exponential)
+ott.assert_almost_equal(half_bounded.computeQuantile(0.0), [0.0])
+
 ott.assert_almost_equal(bounded.computePDF([0.25]), 1.5, 1e-10, 1e-10)
 ott.assert_almost_equal(bounded.computePDF([0.75]), 7.0 / 18.0, 1e-10, 1e-10)
 ott.assert_almost_equal(bounded.computeCDF([0.25]), 0.375, 1e-10, 1e-10)
