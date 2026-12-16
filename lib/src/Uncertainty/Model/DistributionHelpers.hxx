@@ -61,22 +61,22 @@ inline Scalar GetLeftPoint(const Distribution & distribution, const Scalar x)
   return std::nextafter(x - 2.0 * GetSupportEpsilon(distribution), -SpecFunc::Infinity);
 }
 
+/* Point at which to evaluate the CDF to get its left limit F(x-). For a
+   discrete distribution, move below x only when the support check identifies
+   x with an atom: if x is not on the support, the CDF is already left
+   continuous at x and a fixed shift could cross an atom below x (for
+   example 1 + 1.5 * eps for a Poisson distribution). */
+inline Scalar GetLeftLimitPoint(const Distribution & distribution, const Scalar x)
+{
+  if (distribution.isContinuous()) return x;
+  if (distribution.isDiscrete() && !(distribution.computePDF(x) > 0.0)) return x;
+  return GetLeftPoint(distribution, x);
+}
+
 /* Left limit F(x-) of the CDF of a scalar distribution at a finite x */
 inline Scalar ComputeCDFLeftLimit(const Distribution & distribution, const Scalar x)
 {
-  if (distribution.isContinuous()) return distribution.computeCDF(x);
-  if (distribution.isDiscrete())
-  {
-    // Evaluating the CDF below x avoids subtracting a mass that the CDF does
-    // not include: some distributions identify x with an atom through their
-    // support tolerance while their CDF still evaluates the left point value.
-    return distribution.computeCDF(GetLeftPoint(distribution, x));
-  }
-  // A mixed distribution has a density and possibly atoms, and no way to
-  // separate the density from the mass at x. Evaluate the CDF just below the
-  // atom: the discrete part gives its exact left limit, and the continuous
-  // part is moved by at most 2 support epsilons.
-  return distribution.computeCDF(GetLeftPoint(distribution, x));
+  return distribution.computeCDF(GetLeftLimitPoint(distribution, x));
 }
 
 }
