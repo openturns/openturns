@@ -1381,3 +1381,32 @@ ott.assert_almost_equal(
     discrete.computePDF(point),
     1.0e-12,
 )
+
+# A factor atom which lies outside the query on one of its coordinates may
+# still be the only way to reach the query atom through another coordinate:
+# the support of a product of CDFs is not the intersection of the factor
+# supports, so the factor supports must not be restricted before projecting
+reaching_factor = ot.Dirac([0.0, 0.0])
+shift_factor = ot.Dirac(1.0)
+reaching_network = ot.CumulativeDistributionNetwork(
+    [reaching_factor, shift_factor], ot.BipartiteGraph([[0, 1], [1]])
+)
+reaching_query = ot.Interval([0.0, 1.0], [0.0, 1.0])
+reaching_support = reaching_network.getSupport(reaching_query)
+assert reaching_support.getSize() == 1
+ott.assert_almost_equal(reaching_support[0], [0.0, 1.0], 1.0e-14)
+ott.assert_almost_equal(reaching_network.computeProbability(reaching_query), 1.0, 1.0e-14)
+ott.assert_almost_equal(reaching_network.getMean(), [0.0, 1.0], 1.0e-14)
+
+# An unbounded side of the query interval stores a numeric placeholder, which
+# must not be compared with the atoms
+single_atom_network = ot.CumulativeDistributionNetwork(
+    [ot.Dirac(1.0)], ot.BipartiteGraph([[0]])
+)
+unbounded_query = ot.Interval([0.0], [0.0], [True], [False])
+unbounded_support = single_atom_network.getSupport(unbounded_query)
+assert unbounded_support.getSize() == 1
+ott.assert_almost_equal(unbounded_support[0], [1.0], 1.0e-14)
+ott.assert_almost_equal(
+    single_atom_network.computeProbability(unbounded_query), 1.0, 1.0e-14
+)
