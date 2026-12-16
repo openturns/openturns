@@ -113,16 +113,63 @@ void RatioDistribution::computeRange()
   const Scalar b = p_left_->getRange().getUpperBound()[0];
   const Scalar c = p_right_->getRange().getLowerBound()[0];
   const Scalar d = p_right_->getRange().getUpperBound()[0];
-  // If the denominator support contains zero, the ratio is unbounded.
+  const Bool finiteA = p_left_->getRange().getFiniteLowerBound()[0];
+  const Bool finiteB = p_left_->getRange().getFiniteUpperBound()[0];
+  const Bool finiteC = p_right_->getRange().getFiniteLowerBound()[0];
+  const Bool finiteD = p_right_->getRange().getFiniteUpperBound()[0];
+  // The ratio of a zero numerator is identically zero
+  if ((a == 0.0) && (b == 0.0))
+  {
+    setRange(Interval(0.0, 0.0));
+    return;
+  }
+  // If the denominator support contains zero in its interior, the ratio is
+  // unbounded on both sides.
   // Keep finite numerical bounds with the infinite flags unset so that the
   // generic algorithms can still evaluate the distribution far in the tails.
-  if ((c <= 0.0) && (d >= 0.0))
+  if ((c < 0.0) && (d > 0.0))
   {
-    if ((a == 0.0) && (b == 0.0))
-    {
-      setRange(Interval(0.0, 0.0));
-      return;
-    }
+    setRange(Interval(Point(1, -SpecFunc::MaxScalar),
+                      Point(1, SpecFunc::MaxScalar),
+                      Interval::BoolCollection(1, false),
+                      Interval::BoolCollection(1, false)));
+    return;
+  }
+  // If the denominator support is nonnegative and only touches zero at its
+  // lower bound, the ratio is unbounded above but keeps the sign constraints
+  // of the numerator.
+  if ((c == 0.0) && (d > 0.0))
+  {
+    // If the denominator upper endpoint is infinite, the finite-side ratio
+    // bound is 0 when the numerator has a fixed sign, otherwise the quotient
+    // by the numerical cutoff d is meaningless.
+    const Scalar lower = (a < 0.0) ? -SpecFunc::MaxScalar : (finiteD ? a / d : 0.0);
+    const Scalar upper = (b > 0.0) ? SpecFunc::MaxScalar : (finiteD ? b / d : 0.0);
+    const Bool finiteLower = (a >= 0.0) && finiteA;
+    const Bool finiteUpper = (b <= 0.0) && finiteB;
+    setRange(Interval(Point(1, lower),
+                      Point(1, upper),
+                      Interval::BoolCollection(1, finiteLower),
+                      Interval::BoolCollection(1, finiteUpper)));
+    return;
+  }
+  // Symmetrically for a nonpositive denominator support touching zero at its
+  // upper bound.
+  if ((d == 0.0) && (c < 0.0))
+  {
+    const Scalar lower = (b > 0.0) ? -SpecFunc::MaxScalar : (finiteC ? b / c : 0.0);
+    const Scalar upper = (a < 0.0) ? SpecFunc::MaxScalar : (finiteC ? a / c : 0.0);
+    const Bool finiteLower = (b <= 0.0) && finiteB;
+    const Bool finiteUpper = (a >= 0.0) && finiteA;
+    setRange(Interval(Point(1, lower),
+                      Point(1, upper),
+                      Interval::BoolCollection(1, finiteLower),
+                      Interval::BoolCollection(1, finiteUpper)));
+    return;
+  }
+  // Degenerate zero denominator support
+  if ((c == 0.0) && (d == 0.0))
+  {
     setRange(Interval(Point(1, -SpecFunc::MaxScalar),
                       Point(1, SpecFunc::MaxScalar),
                       Interval::BoolCollection(1, false),
@@ -139,8 +186,6 @@ void RatioDistribution::computeRange()
   // value comes from an extreme numerator value. For c > 0 the lower bound
   // comes from a and the upper bound from b, while for d < 0 it is the
   // opposite. A ratio bound is finite only if the matching numerator bound is.
-  const Bool finiteA = p_left_->getRange().getFiniteLowerBound()[0];
-  const Bool finiteB = p_left_->getRange().getFiniteUpperBound()[0];
   const Bool finiteLower = (c > 0.0) ? finiteA : finiteB;
   const Bool finiteUpper = (c > 0.0) ? finiteB : finiteA;
   setRange(Interval(Point(1, lower),
