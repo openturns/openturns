@@ -499,6 +499,12 @@ public:
     {
       conditionalLower[j] = (lower_[j] - slope_[j] * abscissa) / scale_[j];
       conditionalUpper[j] = (upper_[j] - slope_[j] * abscissa) / scale_[j];
+      // A positive input slice width must remain positive after the affine
+      // transform: when rounding collapses the two transformed bounds, the
+      // slice is not empty but its width is lost, so report a kernel failure
+      // instead of treating it as an empty slice.
+      if ((upper_[j] > lower_[j]) && !(conditionalLower[j] < conditionalUpper[j]))
+        return std::numeric_limits<Scalar>::quiet_NaN();
     }
     return SpecFunc::ISQRT2PI * std::exp(-0.5 * abscissa * abscissa)
            * getConditionedProbability(conditionalLower, conditionalUpper, correlation_);

@@ -20,6 +20,7 @@
  */
 #include "openturns/OT.hxx"
 #include "openturns/OTtestcode.hxx"
+#include "openturns/DirichletCDF.hxx"
 
 using namespace OT;
 using namespace OT::Test;
@@ -374,6 +375,31 @@ int main(int, char *[])
     assert_almost_equal(probabilityShape.computeProbability(Interval(Point{0.2, 0.1}, Point{0.2, 0.3})), 0.0, 1e-14, 0.0);
     assert_almost_equal(probabilityShape.computeProbability(Interval(Point{0.6, 0.6}, Point{0.7, 0.7})), 0.0, 1e-14, 0.0);
     assert_almost_equal(probabilityShape.computeProbability(Interval(Point(2, 0.0), Point(2, 1.0))), 1.0, 1e-14, 0.0);
+
+    // The exported helpers are direct C++ entry points: orders below the
+    // three-node minimum are raised to three as in the Dirichlet class, instead
+    // of reaching the tensor-product division by a zero order.
+    const Point helperTheta{2.0, 3.0};
+    const Point helperPoint{0.2, 0.3};
+    const Interval helperInterval(Point{0.1, 0.1}, Point{0.3, 0.2});
+    const Scalar helperCDF = DirichletCDF(helperPoint, helperTheta, 2.0, 3);
+    assert_almost_equal(DirichletCDF(helperPoint, helperTheta, 2.0, 0), helperCDF, 0.0, 0.0);
+    assert_almost_equal(DirichletCDF(helperPoint, helperTheta, 2.0, 2), helperCDF, 0.0, 0.0);
+    Scalar helperProbability = 0.0;
+    assert_equal(DirichletProbability(helperInterval, helperTheta, 2.0, 3, helperProbability), true);
+    Scalar lowOrderProbability = 0.0;
+    assert_equal(DirichletProbability(helperInterval, helperTheta, 2.0, 0, lowOrderProbability), true);
+    assert_almost_equal(lowOrderProbability, helperProbability, 0.0, 0.0);
+
+    // A high-dimensional box anchored at the origin is the CDF, but the
+    // probability helper must decline when the CDF dispatcher has no numerical
+    // route: the caller then uses the generic density integration instead of
+    // accepting the Fréchet midpoint as a box probability.
+    const Point unitTheta(11, 1.0);
+    const Interval anchoredHigh(Point(11, 0.0), Point(11, 0.1));
+    Scalar anchoredProbability = -1.0;
+    assert_equal(DirichletProbability(anchoredHigh, unitTheta, 1.0, 50, anchoredProbability), false);
+    assert_almost_equal(anchoredProbability, -1.0, 0.0, 0.0);
   }
   catch (TestFailed & ex)
   {

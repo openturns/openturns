@@ -162,10 +162,13 @@ int main(int, char *[])
       }
       if (dimension > 1)
       {
-        // The sample correlation has standard deviation (1 - rho^2) / sqrt(n)
+        // The sample correlation has standard deviation
+        // (1 - rho^2) / sqrt(n) times the Student factor
+        // sqrt((nu - 2) / (nu - 4))
         const Scalar sampleCorrelation = sampleCovariance(0, 1) / std::sqrt(sampleCovariance(0, 0) * sampleCovariance(1, 1));
         assert_almost_equal(sampleCorrelation, correlation(0, 1), 0.0,
-                            5.0 * (1.0 - correlation(0, 1) * correlation(0, 1)) / std::sqrt(1.0 * sampleSize));
+                            5.0 * (1.0 - correlation(0, 1) * correlation(0, 1))
+                            * std::sqrt((nu - 2.0) / (nu - 4.0)) / std::sqrt(1.0 * sampleSize));
       }
       const Point realization(distribution.getRealization());
       assert_equal(realization.getDimension(), dimension);

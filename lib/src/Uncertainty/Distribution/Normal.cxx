@@ -620,6 +620,11 @@ Scalar Normal::computeCDF(const Point & point) const
 
 Sample Normal::computeCDF(const Sample & sample) const
 {
+  // The sequential routine leaves the dimension of the sample unchecked, while
+  // the parallel one validates it: reject a wrong dimension even when the
+  // sample is empty and the sequential routine is selected.
+  if (sample.getDimension() != dimension_)
+    throw InvalidArgumentException(HERE) << "Error: the given sample has an invalid dimension. Expect a dimension " << dimension_ << ", got " << sample.getDimension();
   // The Ridgway estimator draws from the global random generator, which is not
   // thread-safe: keep the evaluation sequential when it may be reached
   if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension")

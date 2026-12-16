@@ -105,9 +105,17 @@ Genz's ``TVTL`` routine, based on Plackett's reduction formula
 [plackett1954]_ and Drezner's quadrature [drezner1994]_, with the special
 correlation structures evaluated in closed form.
 
-These routines are deterministic; the test suite exercises them against exact
-references (products of the marginal probabilities and the degenerate
-correlation limits), and neither has a proved error bound.
+These routines are deterministic; the test suite exercises them against
+numerical rectangle references in ``python/test/t_Student_std.py`` and against
+exact correlation limits: a zero correlation gives one quarter at the origin by
+symmetry, a correlation of :math:`+1` reduces to one marginal event, a
+correlation of :math:`-1` gives the empty event, and infinite bounds reduce to
+the marginal probability. A product of marginal Student probabilities is not an
+exact rectangle reference, even when :math:`\mat{R}` is the identity, because
+the coordinates share the chi-square factor; the product applies to the
+conditional normal probabilities before averaging over that factor, as in the
+conditional-normal calculation in ``python/test/t_Student_std.py`` around lines
+427--448. Neither routine has a proved error bound.
 
 Estimator from dimension 4
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -134,7 +142,8 @@ by ``Student-RectangularProbabilityAlgorithm``:
   ``Ridgway-DefaultStudentSampleSize`` points and estimates each scaled orthant
   probability with the particle system of [ridgway2016]_, using
   ``Ridgway-DefaultParticleNumber`` particles, resampling when the effective
-  sample size falls below ``Ridgway-DefaultAlpha``, and Gibbs rejuvenation.
+  sample size divided by the particle count falls below
+  ``Ridgway-DefaultAlpha``, and Gibbs rejuvenation.
 
 Both return an estimate with a sample error, not a deterministic bound: their
 result depends on the sample size and on the summation order, and the same
@@ -144,9 +153,14 @@ The near-singular regime of :ref:`normal_distribution_function` has no
 equivalent here: the conditioned quadrature is a normal algorithm, and the
 conditional distribution of a Student vector along the weak direction is a
 scaled Student, not a normal, so it cannot be integrated out with the same
-recursion. On a nearly singular correlation matrix the exact merge removes the
-singular case, and the estimator answers for the others with an accuracy which
-degrades with the conditioning, as it does for the normal distribution.
+recursion. The exact merge handles singularities caused by perfectly correlated
+pairs, whose correlations are exactly :math:`+1` or :math:`-1`; a singular
+correlation matrix without such a pair, such as a three-coordinate
+equicorrelation block with all off-diagonal entries equal to :math:`-0.5`, is
+not reduced. On a nearly singular correlation matrix the exact merge removes
+those pairwise singular cases, and the estimator answers for the others with an
+accuracy which degrades with the conditioning, as it does for the normal
+distribution.
 
 Dispatch
 ~~~~~~~~

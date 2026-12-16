@@ -56,6 +56,19 @@ print(
     f"pNormal3D(-1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 0.5, 0.2, 0.0)={ot.DistFunc.pNormal3D(-1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 0.5, 0.2, 0.0):.6g}"
 )
 
+# Independent upper-tail intervals: the two lower-tail CDFs of the first
+# coordinate round to the same value, so the independent shortcut subtracts
+# survival probabilities when the lower bound is nonnegative. The reference is
+# the normal density times the interval width, exact up to O(width^2).
+width = 1e-10
+tail = ot.DistFunc.pNormal3D(
+    5.0, -math.inf, -math.inf, 5.0 + width, 0.0, 0.0, 0.0, 0.0, 0.0
+)
+tail_reference = (
+    0.25 * math.exp(-0.5 * 5.0**2) / math.sqrt(2.0 * math.pi) * width
+)
+ott.assert_almost_equal(tail, tail_reference, 1e-5, 0.0)
+
 # pNormalND (Genz algorithm)
 print("MVN d=1 exact")
 L = ot.TriangularMatrix(1)
@@ -286,3 +299,15 @@ R = ot.CorrelationMatrix(4)
 R[1, 0] = 1.0
 with ott.assert_raises(TypeError):
     ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R)
+
+# A positive-width slice whose transformed bounds collapse at an interior
+# quadrature node is not an empty slice: the integrand returns the kernel
+# failure sentinel, which the entry reports instead of a finite estimate.
+thin_R = ot.CorrelationMatrix(4)
+thin_R[1, 0] = thin_R[2, 0] = 0.7
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDConditioned(
+        [0.0, 0.01, -1.0, -1.0],
+        [0.125, math.nextafter(0.01, math.inf), 1.0, 1.0],
+        thin_R,
+    )

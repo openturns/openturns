@@ -40,11 +40,16 @@ any box follows from the CDF by the inclusion-exclusion formula
       b_i & \text{otherwise}.
     \end{cases}
 
-The formula is exact but enumerates :math:`2^\inputDim` terms; it is not a
-computation route, it is the identity which shows that the two entry points,
+The formula is exact but enumerates :math:`2^\inputDim` terms. It is an
+identity, not a computation route in itself, and it does not force
 :meth:`~openturns.Distribution.computeCDF` and
-:meth:`~openturns.Distribution.computeProbability`, have to share their
-algorithms.
+:meth:`~openturns.Distribution.computeProbability` to share their algorithms.
+The two methods can share algorithms, and they can also use distinct routes: a
+direct box method can avoid the cancellation of the alternating sum when the
+box probability is small, while inclusion-exclusion of CDF values remains a
+valid route. For instance, the bivariate Normal rectangle routine evaluates
+four CDF corner values, whereas :class:`~openturns.Dirichlet` can fall back to
+direct density integration when its CDF corner sum is unresolved.
 
 Reductions
 ~~~~~~~~~~
@@ -70,10 +75,15 @@ bound and a :math:`+\infty` lower bound make the event empty.
 
 Independent copula. When the copula of the distribution is the independent one,
 the probability of the box is the product of the marginal probabilities, which is
-exact. The elliptical distributions below are not in that case as soon as their
-correlation matrix is not the identity, but the test is made first because it
-turns a :math:`\inputDim`-dimensional problem into :math:`\inputDim`
-one-dimensional ones.
+exact. This reduction is tested first because it turns a
+:math:`\inputDim`-dimensional problem into :math:`\inputDim` one-dimensional
+ones. An identity correlation matrix gives the independent copula for
+:class:`~openturns.Normal`, but not for the multivariate
+:class:`~openturns.Student` distribution: its coordinates remain dependent
+through their common chi-square scale factor, so the product shortcut does not
+apply to it even when its correlation matrix is the identity. The page of the
+:ref:`student_distribution_function` gives the corresponding conditional-normal
+calculation.
 
 Perfectly correlated coordinates. Two coordinates whose correlation is exactly
 :math:`+1` or :math:`-1` are tied by a deterministic affine relation, so their
@@ -125,12 +135,18 @@ up to rounding.
 The deterministic rules which follow have a measured accuracy, not a proved error
 bound: their guards are necessary conditions which reject the cases where the
 rule has been measured to fail, and their answer is checked before being
-returned. A value outside :math:`[0, 1]`, or above the smallest marginal
-probability of the box (an intersection cannot carry more than any of its
-members), is not a probability of the event and is not promoted to the result:
-the dispatch falls back on another route and emits a warning. Passing the checks
-does not turn an approximation into a bound, and each page states the measured
-error of its algorithms and the test files which reproduce it.
+returned by the routes that enforce the acceptance rule. For those routes, a
+value outside :math:`[0, 1]`, or above the smallest marginal probability of the
+box (an intersection cannot carry more than any of its members), is not a
+probability of the event and is not promoted to the result: the dispatch falls
+back on another route and emits a warning. This guarantee is limited to the
+routes which enforce it. For example, the ordinary Normal tensor route checks
+the smallest marginal probability, while the last-resort tensor route reached
+when the estimator returns a non-finite value checks only :math:`[0, 1]` and the
+union-bound lower bound; when that check also fails, Normal returns the original
+non-finite value with a warning. Passing the checks does not turn an
+approximation into a bound, and each page states the measured error of its
+algorithms and the test files which reproduce it.
 
 Organisation
 ~~~~~~~~~~~~

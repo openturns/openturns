@@ -64,18 +64,22 @@ bounds of its marginals:
 The upper bound is the monotonicity of the CDF with respect to each coordinate;
 the lower bound is the union bound applied to the complementary events. Both are
 exact inequalities, but neither is an error bound: the bracket can be wide, and
-its midpoint is not an approximation of the CDF. So the bracket is also used as
-an acceptance test: a candidate estimate of the algorithms below is accepted only
-when it lies inside :math:`[L(\inputReal), U(\inputReal)]`, up to the roundoff of
-the quadrature and inclusion-exclusion sums, and is rejected otherwise. An
-estimate outside the bracket is a failed estimate, not a value to clamp: a
-quadrature that saturates or fails to resolve the density returns a value above
+its midpoint is not an approximation of the CDF. Some routes use the bracket to
+reject a failed estimate. The box quadratures require their candidate to lie
+inside :math:`[L(\inputReal), U(\inputReal)]`, up to the roundoff of the
+quadrature, and the upper-corner inclusion-exclusion and the general Exton
+series reject a candidate above :math:`U(\inputReal)` up to their own tolerance.
+A rejected candidate is a failed estimate, not a value to clamp: a quadrature
+that saturates or fails to resolve the density returns a value above
 :math:`U(\inputReal)`, and clamping it would return the marginal
 :math:`F_i(x_i)`, indistinguishable from a computed value. When a route is
-rejected the next one is tried; only an accepted value is clamped to
-:math:`[L(\inputReal), U(\inputReal)]` and to :math:`[0,1]`, which then only
-removes roundoff. A non-finite candidate is a failure as well, and a bracket
-midpoint is returned, with a warning, only when every route fails.
+rejected the next one is tried. The integer-beta and :math:`\beta=1` series and
+the last-resort normal approximation and recursive integration are not tested
+against the bracket; their value is passed to the final clipping into
+:math:`[L(\inputReal), U(\inputReal)]` and :math:`[0,1]`, so a value outside the
+bracket is clipped to a bracket endpoint. A non-finite candidate is a failure as
+well, and a bracket midpoint is returned, with a warning, only when every route
+fails.
 
 Reductions
 ~~~~~~~~~~
@@ -103,7 +107,8 @@ The finite integer-beta series
 
 When :math:`\beta` is an integer with
 :math:`2 \leq \beta \leq` ``Dirichlet-CDFMaximumIntegerBeta`` (default 128),
-expanding
+the identity requires a point inside the simplex,
+:math:`\sum_i x_i \leq 1`, and the series is not tried outside it. Expanding
 :math:`(1 - \sum_i x_i)^{\beta-1}` and integrating term by term gives the exact
 finite series
 
@@ -139,11 +144,12 @@ representation [lauricella1893]_
     F_A\left(1-\beta; \theta_1,\dots,\theta_n;
     \theta_1+1,\dots,\theta_n+1; x_1,\dots,x_n\right),
 
-due to Exton [exton1976]_. The series is alternating, so its truncation is
-accepted only when the measured cancellation stays below
-``Dirichlet-CDFExtonMaximumCancellation`` (default :math:`10^4`) and the value
-does not exceed the Fréchet upper bound by more than :math:`10^{-8}`. The
-:math:`10^{-8}` bound is an acceptance tolerance, not the measured accuracy:
+due to Exton [exton1976]_. As for the integer series, this representation
+requires a point inside the simplex, :math:`\sum_i x_i \leq 1`. The series is
+alternating, so its truncation is accepted only when the measured cancellation
+stays below ``Dirichlet-CDFExtonMaximumCancellation`` (default :math:`10^4`) and
+the value does not exceed the Fréchet upper bound by more than :math:`10^{-8}`.
+The :math:`10^{-8}` bound is an acceptance tolerance, not the measured accuracy:
 with the cancellation guarded at :math:`10^4`, the measured relative error on
 the accepted cases is between :math:`5.5\times10^{-15}` and
 :math:`6.6\times10^{-14}`. For :math:`\beta=1` the first argument vanishes and the series is used
@@ -402,7 +408,10 @@ accepted candidate is returned:
 The normal approximation and the recursion are skipped when the layer-adapted
 rule produced an accepted candidate without certifying convergence, because that
 value is far more accurate than both; a layer-adapted candidate rejected by the
-bracket does not skip them.
+bracket does not skip them. A value returned by the normal approximation or by
+the recursion is clipped to the Fréchet bracket by the final clipping step, not
+rejected when it lies outside it; the box and upper-corner routes reject such a
+value before returning it.
 
 Outside the simplex, the order is: upper-corner inclusion-exclusion with its
 cancellation guard (dimension at most 10), normal approximation, recursive
@@ -483,24 +492,39 @@ probability and returns zero without entering a quadrature, and a box equal to
 the whole range returns one. Otherwise the probability is that of the
 intersection, computed by the route that fits it:
 
+#. a box anchored at the origin is exactly the CDF, evaluated by the CDF
+   dispatcher below and falling through to the generic fallback when no
+   numerical CDF route applies;
 #. while the box lies inside the simplex, the density has no kink on it, and the
    positive rule of :eq:`dirichlet_box_integral` applies, the
    layer-adapted composite rule when the density has an interior mode on the
-   box and the tensor Gauss-Jacobi rule when its exponents are singular;
+   box and the tensor Gauss-Jacobi rule when its exponents are singular; this
+   direct box path is bounded by ``Dirichlet-DefaultIntegrationSize``, the
+   per-coordinate order cap and ``Dirichlet-CDFMaximumTensorNodes``, not by
+   ``Dirichlet-CDFMaximumBoxDimension`` (which gates the CDF box route);
+#. when the upper bounds do not clip the simplex above the lower corner and
+   every shape parameter is an integer, the shifted positive upper-corner
+   quadrature up to ``Dirichlet-CDFMaximumQuadratureDimension``;
 #. when the box crosses the boundary the density is not smooth on it, no weight
    absorbs a kink and a power singularity at once, and the probability is the
    alternating sum of the CDF :eq:`dirichlet_frechet` at the :math:`2^k` corners
    of the box, :math:`k` being the number of coordinates whose lower bound is
-   positive;
-#. beyond ``Dirichlet-CDFMaximumBoxDimension`` the generic
+   positive, for active dimension at most
+   ``Dirichlet-CDFMaximumQuadratureDimension``;
+#. otherwise, in particular above ``Dirichlet-CDFMaximumQuadratureDimension``,
+   when a corner CDF has no numerical route or when the alternating sum cannot
+   be resolved relative to the magnitude of its terms, the generic
    :class:`~openturns.NestedQuadrature` of the PDF is used, as for any other
    distribution.
 
 The corner sum is the only place where cancellation enters. Its terms are of
 the order of the CDF values, so a small probability comes out of the difference
 of large numbers, and the error of each corner is amplified by the inverse of
-the probability. On a box inside the simplex the positive rule carries its own
-convergence check and no cancellation.
+the probability. A corner sum whose result is at the roundoff level of the
+magnitudes of its terms is rejected as unresolved rather than returned, and the
+generic density integration takes over; this includes the near-certainty case
+where every corner CDF rounds to one. On a box inside the simplex the positive
+rule carries its own convergence check and no cancellation.
 
 The references below are exact, as described in the previous section. For the
 singular shapes the inner integral of the two-dimensional case is an incomplete
@@ -738,11 +762,11 @@ truncation error.
       - Measured relative error
       - Basis
     * - Integer series
-      - :math:`\beta` integer, :math:`2\leq\beta\leq128`; any :math:`n`
+      - :math:`\beta` integer, :math:`2\leq\beta\leq128`, :math:`\sum_i x_i\leq1`; any :math:`n`
       - :math:`6.6\times10^{-16}` to :math:`2.9\times10^{-15}`
       - positive finite series, rounding only; exact rational reference
     * - :math:`\beta=1`
-      - :math:`\beta=1`; any :math:`n`
+      - :math:`\beta=1`, :math:`\sum_i x_i\leq1`; any :math:`n`
       - :math:`0` to :math:`3.9\times10^{-16}`
       - positive closed form
     * - Layer-adapted box
@@ -758,7 +782,8 @@ truncation error.
       - 45-digit panel quadrature, orders 24 to 40; its own relative drift
         between 32 and 40 nodes is :math:`2.4\times10^{-10}` there
     * - Exton series
-      - non-integer :math:`\beta\neq1`, :math:`\beta\leq256`; cancellation
+      - non-integer :math:`\beta\neq1`, :math:`\beta\leq256`,
+        :math:`\sum_i x_i\leq1`; cancellation
         ratio below :math:`10^4`
       - :math:`5.5\times10^{-15}` to :math:`6.6\times10^{-14}`
       - alternating series with guarded cancellation; 40-digit beta reduction
@@ -918,7 +943,8 @@ computed once per call. The dispatcher reads the following
     * - ``Dirichlet-CDFMaximumBoxDimension``
       - ``UnsignedInteger``
       - 7
-      - largest active dimension for the box quadrature.
+      - largest active dimension for the CDF box quadrature and the singular
+        corner route; direct box probability integration is not limited by it.
     * - ``Dirichlet-CDFMaximumQuadratureDimension``
       - ``UnsignedInteger``
       - 10

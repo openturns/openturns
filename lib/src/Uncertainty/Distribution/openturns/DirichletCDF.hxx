@@ -31,7 +31,8 @@ BEGIN_NAMESPACE_OPENTURNS
    parameters of the active components and beta the shape parameter of the
    last component, so that the distribution has dimension theta.getSize().
    maximumOrder bounds the quadrature order, see
-   Dirichlet-DefaultIntegrationSize. */
+   Dirichlet-DefaultIntegrationSize; orders below three are raised to three as
+   in the Dirichlet class. */
 OT_API Scalar DirichletCDF(const Point & point,
                            const Point & theta,
                            const Scalar beta,
@@ -39,9 +40,11 @@ OT_API Scalar DirichletCDF(const Point & point,
 
 /* Probability content of an interval, through the dedicated box rules.  The
    interval must be a subset of the range [0,1]**dimension with finite bounds.
-   The function returns false when no dedicated rule applies, in which case the
-   caller falls back to the generic multidimensional integration and the output
-   argument is left untouched. */
+   maximumOrder bounds the quadrature order; orders below three are raised to
+   three as in the Dirichlet class.  The function returns false when no
+   dedicated rule applies or when its estimate is unresolved, in which case
+   the caller falls back to the generic multidimensional integration and the
+   output argument is left untouched. */
 OT_API Bool DirichletProbability(const Interval & interval,
                                  const Point & theta,
                                  const Scalar beta,

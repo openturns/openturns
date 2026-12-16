@@ -19,6 +19,7 @@
  *
  */
 #include <cmath>
+#include <limits>
 
 #include "openturns/OT.hxx"
 #include "openturns/OTtestcode.hxx"
@@ -230,6 +231,21 @@ int main(int, char *[])
     catch (const InvalidArgumentException &) {}
     // a point carries no probability
     assert_almost_equal(DistFunc::pNormalNDConditioned(lower4, lower4, equicorrelatedMatrix(dimension4, 0.9)), 0.0, 0.0, 0.0);
+    // A positive-width slice whose transformed bounds collapse at an interior
+    // quadrature node is not an empty slice: the kernel reports its failure
+    // sentinel instead of a finite zero.
+    CorrelationMatrix collapsedSlice(dimension4);
+    collapsedSlice(1, 0) = 0.7;
+    collapsedSlice(2, 0) = 0.7;
+    try
+    {
+      const Point collapsedLower({0.0, 0.01, -1.0, -1.0});
+      const Scalar justAboveShift = std::nextafter(0.01, std::numeric_limits<Scalar>::infinity());
+      const Point collapsedUpper({0.125, justAboveShift, 1.0, 1.0});
+      DistFunc::pNormalNDConditioned(collapsedLower, collapsedUpper, collapsedSlice);
+      throw TestFailed("A collapsed positive-width slice must throw");
+    }
+    catch (const InvalidArgumentException &) {}
     // a singular correlation matrix has no conditioning block to invert
     CorrelationMatrix singular(dimension4);
     singular(1, 0) = 1.0;

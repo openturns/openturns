@@ -338,6 +338,17 @@ void krnrdt(const Scalar a,
   err = std::abs(resk - wid * resg);
 }
 
+/* Marginal interval probability of a standard normal coordinate, evaluated
+   on the tail side when the interval lies in the nonnegative half-line so
+   that a narrow upper-tail interval keeps its width. */
+static Scalar Normal3DRectangularMarginal(const Scalar lower,
+                                          const Scalar upper)
+{
+  if (lower >= 0.0)
+    return DistFunc::pNormal(lower, true) - DistFunc::pNormal(upper, true);
+  return DistFunc::pNormal(upper) - DistFunc::pNormal(lower);
+}
+
 Scalar Normal3DRectangularProbability(const Scalar a1,
                                       const Scalar a2,
                                       const Scalar a3,
@@ -361,9 +372,9 @@ Scalar Normal3DRectangularProbability(const Scalar a1,
   // which matters in the conditioned recursion, where the leaf of an identity
   // correlation matrix is independent
   if ((rho12 == 0.0) && (rho13 == 0.0) && (rho23 == 0.0))
-    return (DistFunc::pNormal(b1) - DistFunc::pNormal(a1))
-           * (DistFunc::pNormal(b2) - DistFunc::pNormal(a2))
-           * (DistFunc::pNormal(b3) - DistFunc::pNormal(a3));
+    return Normal3DRectangularMarginal(a1, b1)
+           * Normal3DRectangularMarginal(a2, b2)
+           * Normal3DRectangularMarginal(a3, b3);
   // Inclusion-exclusion: 2^3 = 8 terms
   Scalar prob = 0.0;
   const Scalar x1[2] = {b1, a1};

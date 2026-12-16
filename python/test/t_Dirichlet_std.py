@@ -463,17 +463,13 @@ for _theta, _point, _reference in [
     ([1.1, 1.2, 25.6], [0.1, 0.1], 0.849332972694381161506688544237816352743839),
     ([1.1, 1.2, 25.6], [0.3, 0.3], 0.999784497465471385234579955977832101879607),
 ]:
-    # An explicit check rather than assert_almost_equal, whose message prints
-    # six digits: if the tolerance below turns out to be too tight on a CI
-    # platform, the next failure has to report the computed value and the
-    # deviation at full precision
     _value = ot.Dirichlet(_theta).computeCDF(_point)
     _error = abs(_value - _reference)
-    if _error > 1e-13 * max(1.0, abs(_reference)):
-        raise AssertionError(
-            "Dirichlet CDF %.17g for theta=%s and point=%s differs from the exact reference %.17g by %.3e"
-            % (_value, _theta, _point, _reference, _error)
-        )
+    _errMsg = (
+        "Dirichlet CDF %.17g for theta=%s and point=%s differs from the exact reference %.17g by %.3e"
+        % (_value, _theta, _point, _reference, _error)
+    )
+    ott.assert_almost_equal(_value, _reference, 1e-13, 0.0, _errMsg)
 
 # Published Dirichlet benchmarks, independent of this implementation: the
 # variance-reduction and sequential importance-sampling (SCIS) estimators of
@@ -716,6 +712,36 @@ ott.assert_almost_equal(
     1e-11,
     0.0,
 )
+
+# The adaptive box quadrature reports a completed but uncertified estimate
+# instead of discarding it: at the only rung of the ladder the dispatcher warns
+# and returns the positive finite value rather than zero.
+_previousIntegrationSize = ot.ResourceMap.GetAsUnsignedInteger(
+    "Dirichlet-DefaultIntegrationSize"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-DefaultIntegrationSize", 3)
+    _uncertifiedProbability = ot.Dirichlet([1.0, 1.0, 100.0]).computeProbability(
+        ot.Interval([0.4, 0.4], [0.45, 0.45])
+    )
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Dirichlet-DefaultIntegrationSize", _previousIntegrationSize
+    )
+assert 0.0 < _uncertifiedProbability < 1.0
+
+# A crossing box whose corner sum cancels below the roundoff level of its terms
+# is unresolved: the generic density integration answers instead of returning
+# zero. For theta=(1,1,100) on [0.4,0.6]^2 the exact value is 0.2^101.
+ott.assert_almost_equal(
+    ot.Dirichlet([1.0, 1.0, 100.0]).computeProbability(
+        ot.Interval([0.4, 0.4], [0.6, 0.6])
+    ),
+    0.2**101,
+    1e-12,
+    0.0,
+)
+
 # The corner tolerance key is read on every call; tightening it must not
 # change the value because the corner is then rejected and the box used.
 ot.ResourceMap.SetAsScalar("Dirichlet-CDFUpperQuadratureTolerance", 1.0e-12)
@@ -744,6 +770,44 @@ ot.ResourceMap.SetAsUnsignedInteger(
 ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 0)
 assert 0.0 < ot.Dirichlet([2.0, 3.0, 4.0]).computeCDF([0.1, 0.1]) < 1.0
 ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 20000000)
+
+# The tensor-node budget is shared by every upper-corner subset and every
+# refinement of the inclusion-exclusion sum: with the integration size capped
+# at 8, the base rules of the four charged corners need 3*8**2 + 8**3 = 704
+# nodes, and a budget one node short rejects the route instead of evaluating
+# each corner on its own allowance.
+_previousIntegrationSize = ot.ResourceMap.GetAsUnsignedInteger(
+    "Dirichlet-DefaultIntegrationSize"
+)
+_previousBudget = ot.ResourceMap.GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes")
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-DefaultIntegrationSize", 8)
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 0)
+    _fallbackTensorBudget = ot.Dirichlet([1.01, 1.02, 1.03, 100.1]).computeCDF(
+        [0.08, 0.08, 0.08]
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 703)
+    _shortTensorBudget = ot.Dirichlet([1.01, 1.02, 1.03, 100.1]).computeCDF(
+        [0.08, 0.08, 0.08]
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 704)
+    _exactTensorBudget = ot.Dirichlet([1.01, 1.02, 1.03, 100.1]).computeCDF(
+        [0.08, 0.08, 0.08]
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 160000000)
+    _fullTensorBudget = ot.Dirichlet([1.01, 1.02, 1.03, 100.1]).computeCDF(
+        [0.08, 0.08, 0.08]
+    )
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Dirichlet-DefaultIntegrationSize", _previousIntegrationSize
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "Dirichlet-CDFMaximumTensorNodes", _previousBudget
+    )
+assert abs(_fullTensorBudget - _fallbackTensorBudget) > 1e-8
+assert abs(_shortTensorBudget - _fullTensorBudget) > 1e-8
+ott.assert_almost_equal(_exactTensorBudget, _fullTensorBudget, 0.0, 0.0)
 
 # The finite beta-integer series is skipped above its exponent limit.
 ot.ResourceMap.SetAsUnsignedInteger("Dirichlet-CDFMaximumIntegerBeta", 2)

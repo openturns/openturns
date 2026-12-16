@@ -752,7 +752,11 @@ Bool computeBoxProbabilityAdaptive(const Point & lower,
       break;
     }
     usedOrder = order;
-    if (!(current == current) || !std::isfinite(current)) return false;
+    if (!(current == current) || !std::isfinite(current))
+    {
+      value = previous;
+      return hasPrevious;
+    }
     if (hasPrevious && (std::abs(current - previous) <= tolerance * std::max(current, SpecFunc::MinScalar)))
     {
       value = current;
@@ -764,14 +768,15 @@ Bool computeBoxProbabilityAdaptive(const Point & lower,
     if (order >= maximumGradedOrder)
     {
       value = previous;
-      return false;
+      return hasPrevious;
     }
     order = std::min(maximumGradedOrder, 2 * order);
   }
-  /* The node budget rejects every order of the ladder: keep the last value
-     computed, if any, for the caller to compare with its other routes. */
+  /* The node budget rejects every remaining rung: keep the last completed
+     value, if any, for the caller to accept with a warning; only a ladder
+     with no completed evaluation has no estimate. */
   value = previous;
-  return false;
+  return hasPrevious;
 }
 
 
@@ -1140,26 +1145,51 @@ Bool computeUpperCornerIntegral(const Point & x,
 }
 
 
+/* Node count of a tensor product of order**dimension nodes, rejecting an
+   overflow.  A rule rejected by the node budget cannot be evaluated further. */
+Bool tensorNodeCount(const UnsignedInteger dimension,
+                     const UnsignedInteger order,
+                     UnsignedInteger & numberOfNodes)
+{
+  const UnsignedInteger maximumUnsigned = SpecFunc::MaxUnsignedInteger;
+  numberOfNodes = 1;
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    if (numberOfNodes > maximumUnsigned / order) return false;
+    numberOfNodes *= order;
+  }
+  return true;
+}
+
+
 /* Integrate an upper corner with the order chosen for its dimension, then
    refine until two successive orders agree.  A corner whose quadrature
    cannot be refined, because the user order or the tensor-node budget
-   forbids a second evaluation, keeps its base-order value. */
+   forbids a second evaluation, keeps its base-order value.  The tensor-node
+   budget is shared by every corner and refinement of the inclusion-exclusion
+   sum: each evaluation subtracts its node count from remainingNodes. */
 Bool computeUpperCornerAdaptive(const Point & x,
                                 const Point & theta,
                                 const Scalar beta,
                                 const Indices & subset,
                                 const UnsignedInteger maximumOrder,
                                 const Bool singular,
+                                UnsignedInteger & remainingNodes,
                                 Scalar & value)
 {
   const UnsignedInteger k = subset.getSize();
   const UnsignedInteger order = upperQuadratureOrder(k, maximumOrder, singular);
   Scalar integral = 0.0;
+  if (k > 1)
+  {
+    UnsignedInteger numberOfNodes = 0;
+    if (!tensorNodeCount(k, order, numberOfNodes) || (numberOfNodes > remainingNodes)) return false;
+    remainingNodes -= numberOfNodes;
+  }
   if (!computeUpperCornerIntegral(x, theta, beta, subset, order, integral)) return false;
   if (k > 1)
   {
     const Scalar cornerTolerance = ResourceMap::GetAsScalar("Dirichlet-CDFUpperQuadratureTolerance");
-    const UnsignedInteger nodeBudget = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
     Bool compared = false;
     Bool converged = false;
     UnsignedInteger currentOrder = order;
@@ -1177,19 +1207,10 @@ Bool computeUpperCornerAdaptive(const Point & x,
                                            ? maximumOrder
                                            : std::min(maximumOrder, currentOrder + 4);
       if (refinedOrder <= currentOrder) break;
+      UnsignedInteger refinedNodes = 0;
+      if (!tensorNodeCount(k, refinedOrder, refinedNodes) || (refinedNodes > remainingNodes)) break;
+      remainingNodes -= refinedNodes;
       ++refinements;
-      UnsignedInteger numberOfNodes = 1;
-      Bool fits = true;
-      for (UnsignedInteger i = 0; i < k; ++i)
-      {
-        if (numberOfNodes > nodeBudget / refinedOrder)
-        {
-          fits = false;
-          break;
-        }
-        numberOfNodes *= refinedOrder;
-      }
-      if (!fits) break;
       Scalar refined = 0.0;
       if (!computeUpperCornerIntegral(x, theta, beta, subset, refinedOrder, refined)) return false;
       compared = true;
@@ -1232,6 +1253,7 @@ Bool computeUpperCDF(const Point & x,
   if (singular && (n > ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumBoxDimension"))) return false;
   Scalar sum = 0.0;
   absoluteSum = 0.0;
+  UnsignedInteger remainingNodes = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
   Indices subset;
   /* The subsets are enumerated with a bit mask: protect the shift when a
      user raises the maximum dimension above the word size. */
@@ -1249,7 +1271,7 @@ Bool computeUpperCDF(const Point & x,
       }
     if (subsetX >= 1.0) continue;
     Scalar integral = 0.0;
-    if (!computeUpperCornerAdaptive(x, theta, beta, subset, maximumOrder, singular, integral)) return false;
+    if (!computeUpperCornerAdaptive(x, theta, beta, subset, maximumOrder, singular, remainingNodes, integral)) return false;
     const UnsignedInteger k = subset.getSize();
     const Scalar signedIntegral = ((k % 2) == 1 ? integral : -integral);
     sum += signedIntegral;
@@ -1356,23 +1378,37 @@ Scalar computeRecursiveCDF(Point x,
 
 } /* anonymous namespace */
 
+namespace
+{
+
 /* Main deterministic CDF dispatcher.  The recursive integration, the
    upper-corner inclusion-exclusion and the Frechet bounds follow:
      A. A. E. M. Gouda, Probability estimation and its applications,
      PhD thesis, Budapest University of Technology and Economics, 2005.
    The dispatcher also tries the integer-beta finite series, the
    Exton-Lauricella representation and the box quadrature when they
-   apply. */
-Scalar DirichletCDF(const Point & point,
-                           const Point & theta,
-                           Scalar beta,
-                           const UnsignedInteger maximumOrder)
+   apply.
+   Returns true and stores the CDF value when at least one numerical route
+   produced an accepted value.  Returns false and stores the Fréchet midpoint
+   when every route failed; the warning is emitted only when warnMidpoint is
+   set, so that a probability caller can fall back without reporting a CDF
+   warning. */
+Bool computeDirichletCDF(const Point & point,
+                         const Point & theta,
+                         Scalar beta,
+                         const UnsignedInteger maximumOrder,
+                         const Bool warnMidpoint,
+                         Scalar & result)
 {
   Point x;
   Point activeTheta;
   for (UnsignedInteger i = 0; i < point.getSize(); ++i)
   {
-    if (point[i] <= 0.0) return 0.0;
+    if (point[i] <= 0.0)
+    {
+      result = 0.0;
+      return true;
+    }
     if (point[i] < 1.0)
     {
       x.add(point[i]);
@@ -1381,8 +1417,16 @@ Scalar DirichletCDF(const Point & point,
     else beta += theta[i];
   }
   const UnsignedInteger n = x.getSize();
-  if (n == 0) return 1.0;
-  if (n == 1) return DistFunc::pBeta(activeTheta[0], beta, x[0]);
+  if (n == 0)
+  {
+    result = 1.0;
+    return true;
+  }
+  if (n == 1)
+  {
+    result = DistFunc::pBeta(activeTheta[0], beta, x[0]);
+    return true;
+  }
 
   const Scalar totalTheta = beta + std::accumulate(activeTheta.begin(), activeTheta.end(), 0.0);
   Point marginalCDF(n);
@@ -1402,10 +1446,18 @@ Scalar DirichletCDF(const Point & point,
     lower = middle;
     upper = middle;
   }
-  if (upper <= 0.0) return 0.0;
+  if (upper <= 0.0)
+  {
+    result = 0.0;
+    return true;
+  }
   /* upper is a minimum of marginal CDFs, so its roundoff is a few ulps:
      a complement below 1e-15 is indistinguishable from zero here. */
-  if (1.0 - upper <= 1.0e-15) return 1.0;
+  if (1.0 - upper <= 1.0e-15)
+  {
+    result = 1.0;
+    return true;
+  }
 
   const Scalar sumX = std::accumulate(x.begin(), x.end(), 0.0);
   const auto finish = [&](const Scalar candidate)
@@ -1413,9 +1465,10 @@ Scalar DirichletCDF(const Point & point,
     if (!(candidate == candidate)) return clipProbability(0.5 * (lower + upper));
     return clipProbability(std::max(lower, std::min(upper, candidate)));
   };
-  const auto warnFrechetMidpoint = [&]()
+  const auto accept = [&](const Scalar candidate)
   {
-    LOGWARN(OSS() << "Dirichlet::computeCDF: only Frechet bounds are available in dimension " << n << ", returning their midpoint [" << lower << ", " << upper << "]");
+    result = finish(candidate);
+    return true;
   };
 
   const UnsignedInteger maximumBoxDimension = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumBoxDimension");
@@ -1448,14 +1501,14 @@ Scalar DirichletCDF(const Point & point,
         && (roundedBeta >= 2.0) && (roundedBeta <= maximumIntegerBeta))
     {
       Scalar value = 0.0;
-      if (computeIntegerBetaCDF(x, activeTheta, beta, value)) return finish(value);
+      if (computeIntegerBetaCDF(x, activeTheta, beta, value)) return accept(value);
     }
 
     if (beta == 1.0)
     {
       Scalar value = 0.0;
       Scalar cancellation = 1.0;
-      if (computeExtonCDF(x, activeTheta, beta, value, cancellation)) return finish(value);
+      if (computeExtonCDF(x, activeTheta, beta, value, cancellation)) return accept(value);
     }
 
     /* Near the upper boundary the complement is small: inclusion-exclusion
@@ -1469,7 +1522,7 @@ Scalar DirichletCDF(const Point & point,
       /* A candidate above the marginal upper bound by more than
          boundTolerance is rejected. */
       if (computeUpperCDF(x, activeTheta, beta, maximumOrder, value, absoluteSum)
-          && (value > 0.0) && (value <= upper * (1.0 + boundTolerance))) return finish(value);
+          && (value > 0.0) && (value <= upper * (1.0 + boundTolerance))) return accept(value);
     }
 
     Scalar boxCandidate = 0.0;
@@ -1496,7 +1549,7 @@ Scalar DirichletCDF(const Point & point,
       {
         const Point origin(n, 0.0);
         if (computeBoxProbabilityAdaptive(origin, x, activeTheta, beta, std::min(maximumOrder, maximumTensorOrder(n)), value, gradedOrder, gradedOverBudget, gradedConverged)
-            && insideFrechetBounds(value)) return finish(value);
+            && gradedConverged && insideFrechetBounds(value)) return accept(value);
         if ((value > 0.0) && std::isfinite(value) && insideFrechetBounds(value))
         {
           boxCandidate = value;
@@ -1506,7 +1559,7 @@ Scalar DirichletCDF(const Point & point,
       }
       Scalar jacobiValue = 0.0;
       if (computeBoxCDFAdaptive(x, activeTheta, beta, boxOrder, jacobiValue)
-          && insideFrechetBounds(jacobiValue)) return finish(jacobiValue);
+          && insideFrechetBounds(jacobiValue)) return accept(jacobiValue);
       if (!hasBoxCandidate && (jacobiValue > 0.0) && std::isfinite(jacobiValue)
           && insideFrechetBounds(jacobiValue))
       {
@@ -1522,7 +1575,7 @@ Scalar DirichletCDF(const Point & point,
          looser relative acceptance tolerance. */
       if (computeExtonCDF(x, activeTheta, beta, value, cancellation)
           && (cancellation < extonMaximumCancellation)
-          && (value > 0.0) && (value <= upper * (1.0 + 1.0e-8))) return finish(value);
+          && (value > 0.0) && (value <= upper * (1.0 + 1.0e-8))) return accept(value);
     }
 
     if (n <= maximumQuadratureDimension)
@@ -1531,7 +1584,7 @@ Scalar DirichletCDF(const Point & point,
       Scalar absoluteSum = 0.0;
       if (computeUpperCDF(x, activeTheta, beta, maximumOrder, value, absoluteSum)
           && (value > 0.0) && (value <= upper * (1.0 + boundTolerance))
-          && (absoluteSum < upperMaximumCancellation * value)) return finish(value);
+          && (absoluteSum < upperMaximumCancellation * value)) return accept(value);
     }
 
     /* The normal approximation and the recursive conditional integration are
@@ -1544,7 +1597,7 @@ Scalar DirichletCDF(const Point & point,
     if (normalEligible && !hasGradedCandidate)
     {
       const Scalar value = computeNormalApproximationCDF(x, activeTheta, beta);
-      if ((value > normalMinimumProbability) && std::isfinite(value)) return finish(value);
+      if ((value > normalMinimumProbability) && std::isfinite(value)) return accept(value);
     }
 
     if ((n <= 5) && !hasGradedCandidate)
@@ -1555,7 +1608,7 @@ Scalar DirichletCDF(const Point & point,
          order is smaller. */
       const UnsignedInteger fallbackOrder = std::min(maximumOrder, (n <= 3 ? 48UL : 32UL));
       const Scalar value = computeRecursiveCDF(x, activeTheta, beta, fallbackOrder);
-      if (value > 0.0) return finish(value);
+      if (value > 0.0) return accept(value);
     }
     if (hasBoxCandidate)
     {
@@ -1572,7 +1625,7 @@ Scalar DirichletCDF(const Point & point,
                 << " nodes per coordinate, " << limit
                 << ", without reaching the requested agreement for the shape parameters "
                 << activeTheta << ", the returned CDF is not certified");
-        return finish(boxCandidate);
+        return accept(boxCandidate);
       }
       /* The adaptive box stopped at the user order without certifying
          convergence: one evaluation at the fallback order recovers the
@@ -1593,11 +1646,13 @@ Scalar DirichletCDF(const Point & point,
                 << " nodes per coordinate while about " << layerOrder
                 << " are needed to resolve the layer of the density for the shape parameters "
                 << activeTheta << ", the returned CDF is not certified");
-      if (escalationSucceeded) return finish(escalated);
-      return finish(boxCandidate);
+      if (escalationSucceeded) return accept(escalated);
+      return accept(boxCandidate);
     }
-    warnFrechetMidpoint();
-    return finish(0.5 * (lower + upper));
+    if (warnMidpoint)
+      LOGWARN(OSS() << "Dirichlet::computeCDF: only Frechet bounds are available in dimension " << n << ", returning their midpoint [" << lower << ", " << upper << "]");
+    result = finish(0.5 * (lower + upper));
+    return false;
   }
 
   /* Outside the simplex, inclusion-exclusion is the primary method.  When
@@ -1609,13 +1664,13 @@ Scalar DirichletCDF(const Point & point,
     Scalar absoluteSum = 0.0;
     if (computeUpperCDF(x, activeTheta, beta, maximumOrder, value, absoluteSum)
         && (value > 0.0) && (value <= upper * (1.0 + boundTolerance))
-        && (absoluteSum < upperMaximumCancellation * value)) return finish(value);
+        && (absoluteSum < upperMaximumCancellation * value)) return accept(value);
   }
 
   if (normalEligible)
   {
     const Scalar value = computeNormalApproximationCDF(x, activeTheta, beta);
-    if ((value > normalMinimumProbability) && std::isfinite(value)) return finish(value);
+    if ((value > normalMinimumProbability) && std::isfinite(value)) return accept(value);
   }
 
   if (n <= 5)
@@ -1623,10 +1678,12 @@ Scalar DirichletCDF(const Point & point,
     /* Same last-resort recursive order as in the inside-simplex branch. */
     const UnsignedInteger fallbackOrder = std::min(maximumOrder, (n <= 3 ? 48UL : 32UL));
     const Scalar value = computeRecursiveCDF(x, activeTheta, beta, fallbackOrder);
-    return finish(value);
+    return accept(value);
   }
-  warnFrechetMidpoint();
-  return finish(0.5 * (lower + upper));
+  if (warnMidpoint)
+    LOGWARN(OSS() << "Dirichlet::computeCDF: only Frechet bounds are available in dimension " << n << ", returning their midpoint [" << lower << ", " << upper << "]");
+  result = finish(0.5 * (lower + upper));
+  return false;
 }
 
 
@@ -1636,11 +1693,15 @@ Scalar DirichletCDF(const Point & point,
    enumerated: the cost is 2**k CDF evaluations for a box whose lower corner has
    k positive coordinates.  The alternating sum is accumulated with Neumaier's
    compensation, which does not remove the cancellation of the method but keeps
-   the summation from adding to it, and the result is clipped to [0, 1]. */
-Scalar computeBoxProbabilityByCorners(const Interval & interval,
-                                      const Point & theta,
-                                      const Scalar beta,
-                                      const UnsignedInteger maximumOrder)
+   the summation from adding to it, and the result is clipped to [0, 1].
+   Returns false when a corner CDF has no numerical route or when the result
+   cannot be resolved relative to the sum of the term magnitudes: the caller
+   then falls back to positive density integration. */
+Bool computeBoxProbabilityByCorners(const Interval & interval,
+                                    const Point & theta,
+                                    const Scalar beta,
+                                    const UnsignedInteger maximumOrder,
+                                    Scalar & probability)
 {
   const UnsignedInteger n = interval.getDimension();
   const Point lower(interval.getLowerBound());
@@ -1654,6 +1715,7 @@ Scalar computeBoxProbabilityByCorners(const Interval & interval,
   const UnsignedInteger numberOfCorners = (static_cast<UnsignedInteger>(1) << activeCount);
   Scalar sum = 0.0;
   Scalar compensation = 0.0;
+  Scalar absoluteSum = 0.0;
   Point corner(upper);
   for (UnsignedInteger mask = 0; mask < numberOfCorners; ++mask)
   {
@@ -1668,14 +1730,25 @@ Scalar computeBoxProbabilityByCorners(const Interval & interval,
       }
       else corner[index] = upper[index];
     }
-    const Scalar cdf = DirichletCDF(corner, theta, beta, maximumOrder);
+    Scalar cdf = 0.0;
+    if (!computeDirichletCDF(corner, theta, beta, maximumOrder, false, cdf)) return false;
     const Scalar term = ((numberOfLowerBounds % 2) == 0 ? cdf : -cdf);
+    absoluteSum += std::abs(term);
     const Scalar next = sum + term;
     compensation += (std::abs(sum) >= std::abs(term) ? (sum - next) + term : (term - next) + sum);
     sum = next;
   }
-  return clipProbability(sum + compensation);
+  const Scalar value = sum + compensation;
+  /* A result at the roundoff level of the summed terms has lost the box
+     probability to cancellation; reject it rather than returning roundoff.
+     An identically zero sum of zero terms is resolved, not cancelled. */
+  if (!std::isfinite(value)) return false;
+  if ((absoluteSum > 0.0) && !(std::abs(value) > boundTolerance * absoluteSum)) return false;
+  probability = clipProbability(value);
+  return true;
 }
+
+} /* anonymous namespace */
 
 
 Bool DirichletProbability(const Interval & interval,
@@ -1684,6 +1757,10 @@ Bool DirichletProbability(const Interval & interval,
                           const UnsignedInteger maximumOrder,
                           Scalar & probability)
 {
+  /* A quadrature rule needs at least three nodes, as in the Dirichlet
+     class wrapper; a smaller order would divide by zero in the
+     tensor-product node count. */
+  const UnsignedInteger quadratureOrder = std::max(3UL, maximumOrder);
   const UnsignedInteger n = interval.getDimension();
   const Point lower(interval.getLowerBound());
   const Point upper(interval.getUpperBound());
@@ -1716,7 +1793,9 @@ Bool DirichletProbability(const Interval & interval,
     }
   if (anchored)
   {
-    probability = DirichletCDF(upper, theta, beta, maximumOrder);
+    Scalar result = 0.0;
+    if (!computeDirichletCDF(upper, theta, beta, quadratureOrder, false, result)) return false;
+    probability = result;
     return true;
   }
 
@@ -1732,7 +1811,7 @@ Bool DirichletProbability(const Interval & interval,
     UnsignedInteger usedOrder = 0;
     Bool overBudget = false;
     Bool converged = false;
-    const UnsignedInteger maximumDirectOrder = std::min(maximumOrder, maximumTensorOrder(n));
+    const UnsignedInteger maximumDirectOrder = std::min(quadratureOrder, maximumTensorOrder(n));
     /* A value above one is an over-estimate by definition: the raw exponentials
        of the ladder are not saturated, so the bound is still available here. */
     if (computeBoxProbabilityAdaptive(lower, upper, theta, beta, maximumDirectOrder, value, usedOrder, overBudget, converged)
@@ -1791,7 +1870,8 @@ Bool DirichletProbability(const Interval & interval,
       Indices subset(n);
       for (UnsignedInteger i = 0; i < n; ++i) subset[i] = i;
       Scalar value = 0.0;
-      if (computeUpperCornerAdaptive(lower, theta, beta, subset, maximumOrder, singular, value)
+      UnsignedInteger remainingNodes = ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes");
+      if (computeUpperCornerAdaptive(lower, theta, beta, subset, quadratureOrder, singular, remainingNodes, value)
           && (value > 0.0) && std::isfinite(value) && (value <= 1.0 + boundTolerance))
       {
         probability = clipProbability(value);
@@ -1806,8 +1886,23 @@ Bool DirichletProbability(const Interval & interval,
      multidimensional integration. */
   if (n > ResourceMap::GetAsUnsignedInteger("Dirichlet-CDFMaximumQuadratureDimension")) return false;
   if (n >= static_cast<UnsignedInteger>(std::numeric_limits<UnsignedInteger>::digits)) return false;
-  probability = computeBoxProbabilityByCorners(interval, theta, beta, maximumOrder);
+  if (!computeBoxProbabilityByCorners(interval, theta, beta, quadratureOrder, probability)) return false;
   return true;
+}
+
+
+Scalar DirichletCDF(const Point & point,
+                    const Point & theta,
+                    const Scalar beta,
+                    const UnsignedInteger maximumOrder)
+{
+  /* A quadrature rule needs at least three nodes, as in the Dirichlet
+     class wrapper; a smaller order would divide by zero in the
+     tensor-product node count. */
+  const UnsignedInteger quadratureOrder = std::max(3UL, maximumOrder);
+  Scalar result = 0.0;
+  computeDirichletCDF(point, theta, beta, quadratureOrder, true, result);
+  return result;
 }
 
 END_NAMESPACE_OPENTURNS
