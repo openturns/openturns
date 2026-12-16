@@ -161,13 +161,13 @@ namespace
 {
 
 // Default values of the quadrature budget keys, as registered in
-// openturns.conf: they are needed to tell an explicit override of the
-// deprecated key from its default value. The quadrature stops on the first
-// pair of successive orders which agree, so it evaluates the orders n, 2n, ...
-// up to twice the order it reports: a budget of 2^20 nodes covers dimension 3,
-// whose moments converge at the order 64 (64^3 = 262144 <= 2^20), and refuses
-// dimension 4, which needs the order 64 as well (64^4 = 16777216) and would take
-// minutes of lattice sums
+// openturns.conf: they are needed to tell an override of the deprecated key
+// from its default value. The quadrature stops on the first pair of successive
+// orders which agree, so it evaluates the orders n, 2n, ... up to twice the
+// order it reports: a budget of 2^20 nodes covers dimension 3, whose moments
+// converge at the order 64 (64^3 = 262144 <= 2^20), and refuses dimension 4,
+// which needs the order 64 as well (64^4 = 16777216) and would take minutes of
+// lattice sums
 constexpr UnsignedInteger DefaultQuadratureMaximumPoints = 1048576;
 constexpr UnsignedInteger DefaultGaussHermiteMaximumPoints = 4096;
 
@@ -175,10 +175,10 @@ constexpr UnsignedInteger DefaultGaussHermiteMaximumPoints = 4096;
    WrappedNormal-QuadratureMaximumPoints replaces the former
    WrappedNormal-GaussHermiteMaximumPoints, whose name referred to the
    quadrature which computed the moments. The former key is kept as a
-   deprecated alias: when it has been set to a value different from its default
-   and the new key has been left to its own default, the deprecated key wins, so
-   that an existing override keeps its effect. The new key wins when both are
-   set. */
+   deprecated alias. The ResourceMap does not record whether a key was set
+   explicitly, so precedence is decided by value: the deprecated key applies
+   only when the new key has its default value and the deprecated key differs
+   from its own default 4096; otherwise the new key wins. */
 UnsignedInteger GetQuadratureMaximumPoints()
 {
   UnsignedInteger maximumPoints = ResourceMap::GetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints");
@@ -198,7 +198,11 @@ UnsignedInteger GetQuadratureMaximumPoints()
    three dimensions, where two successive orders disagreed by about 3e-13
    whatever their resolution instead of reaching the precision of the density
    itself. The compensation is what makes the convergence criterion meaningful
-   independently of the size of the grid. */
+   independently of the size of the grid. The algorithm is the one of
+   A. Neumaier, "Rundungsfehleranalyse einiger Verfahren zur Summation
+   endlicher Summen", Zeitschrift fur Angewandte Mathematik und Mechanik
+   54(1):39-51, 1974, doi:10.1002/zamm.19740540106, which extends the Kahan
+   compensation by keeping the term with the larger magnitude in the sum. */
 class CompensatedSum
 {
 public:
@@ -220,44 +224,85 @@ private:
   Scalar compensation_ = 0.0;
 };
 
+/* Number of pieces of the peak window of one coordinate on the fundamental
+   domain [-period/2, period/2]: one when the peak is wider than the period or
+   fits inside the domain, two when it crosses one of the bounds. */
+UnsignedInteger GetCoordinatePieceNumber(const Scalar mu,
+    const Scalar variance,
+    const Scalar period)
+{
+  const Scalar halfCut = std::sqrt(-2.0 * std::log(SpecFunc::Precision));
+  const Scalar halfWidth = halfCut * std::sqrt(variance);
+  const Scalar halfPeriod = 0.5 * period;
+  if (!(2.0 * halfWidth < period)) return 1;
+  const Scalar center = std::remainder(mu, period);
+  const Scalar distanceToUpper = halfPeriod - center;
+  const Scalar distanceToLower = center + halfPeriod;
+  if ((halfWidth <= distanceToUpper) && (halfWidth <= distanceToLower)) return 1;
+  return 2;
+}
+
 /* First order of the tensor rule. The order is doubled until the moments stop
    changing, so the comparison of two successive orders is what establishes
-   convergence: the first order is the largest power of two not above the
-   default which leaves its double within the budget. Without this, a dimension
-   whose doubled order exceeds the budget would throw at the first iteration,
-   before any comparison, as dimension 4 would at the default budget since
+   convergence: the first order is the largest power of two not above 8 whose
+   double, tensor grid and pieces included, fits in the budget. The tensor grid holds
+   order^dimension nodes per piece, and a coordinate whose peak crosses a bound
+   is split in two pieces, so the piece count enters the grid size: without it
+   a split coordinate would start at an order whose doubled grid already
+   exceeds the budget, before any comparison. Without this initial pair, a
+   dimension whose doubled order exceeds the budget would throw at the first
+   iteration, as dimension 4 would at the default budget since
    64^4 = 16777216 > 1048576. */
 UnsignedInteger GetInitialQuadratureOrder(const UnsignedInteger dimension,
+    const Scalar pieceCount,
     const Scalar budget)
 {
   UnsignedInteger order = 8;
-  while ((order > 2) && (std::pow(2.0 * order, 1.0 * dimension) > budget))
+  while ((order > 2) && (std::pow(2.0 * order, 1.0 * dimension) * pieceCount > budget))
     order /= 2;
   return order;
 }
 
 /* Nodes and weights of the Gauss-Legendre rule which integrates the density in
-   one coordinate. A weakly wrapped coordinate is integrated over the whole
-   period. A strongly wrapped one has its density concentrated in a peak of
-   width sqrt(-2 log(Precision)) times the standard deviation, outside of which
-   every term of the lattice sum is below the precision, so that the mass lies
-   in this peak: refining the whole period would only add nodes where the
-   density is negligible, and the rule would not see the peak at all when the
-   period is many orders of magnitude larger than its width.
+   one coordinate. The adaptive tensor-product refinement and the exponential
+   convergence of Gauss-Legendre quadrature for analytic integrands follow
+   P. J. Davis and P. Rabinowitz, "Methods of Numerical Integration", 2nd ed.,
+   Academic Press, 1984, and A. Genz and A. Malik, "Remarks on algorithm 006:
+   An adaptive algorithm for numerical integration over an N-dimensional
+   rectangular region", Journal of Computational and Applied Mathematics
+   6(4):295-302, 1980, doi:10.1016/0771-050X(80)90039-X. A strongly wrapped
+   coordinate is integrated over the whole period. A weakly wrapped one has its
+   density concentrated in a peak of width sqrt(-2 log(Precision)) times the
+   standard deviation, outside of which every term of the lattice sum is below
+   the precision, so that the mass lies in this peak: refining the whole period
+   would only add nodes where the density is negligible, and the rule would not
+   see the peak at all when the period is many orders of magnitude larger than
+   its width.
+
+   The nodes are stored as peak-relative coordinates, so that a huge wrapped
+   mean cannot round a narrow window to a single point: nodes holds the
+   displacement from the wrapped mean at which the density is evaluated,
+   momentOffsets holds the displacement from reference used by the moment
+   integrands, and reference is the coordinate origin. For a peak window the
+   reference is the wrapped mean and the onset of each piece is the
+   fundamental-domain shift of zero or one period; for the whole period the
+   reference is zero and the node itself is the fundamental-domain coordinate.
 
    The moments are integrated against the coordinate of the fundamental domain.
    A peak window which crosses one of its bounds is therefore cut at the bound
    and each piece is integrated with its own nodes, the piece beyond the bound
-   being taken one period below. The window is not moved as a whole: only the
-   density is period-periodic, not the abscissa, so translating the window would
-   drop the part of the peak beyond the bound and bias the mean of this part by
-   a full period. The rule then holds twice as many nodes as requested, which
-   the callers include in their budget. */
+   being taken one period below or above. The window is not moved as a whole:
+   only the density is periodic, not the abscissa, so translating the window
+   would drop the part of the peak beyond the bound and bias the mean of this
+   part by a full period. The rule then holds twice as many nodes as requested,
+   which the callers include in their budget. */
 void BuildCoordinateRule(const Scalar mu,
                          const Scalar variance,
                          const Scalar period,
                          const UnsignedInteger order,
+                         Scalar & reference,
                          Point & nodes,
+                         Point & momentOffsets,
                          Point & weights)
 {
   Point standardNodes(order);
@@ -266,38 +311,55 @@ void BuildCoordinateRule(const Scalar mu,
   const Scalar halfCut = std::sqrt(-2.0 * std::log(SpecFunc::Precision));
   const Scalar halfWidth = halfCut * std::sqrt(variance);
   const Scalar halfPeriod = 0.5 * period;
-  // The density is evaluated at the distance to the mean of the fundamental
-  // domain, one period of shift leaving it unchanged
   const Scalar center = std::remainder(mu, period);
   nodes = Point(0);
+  momentOffsets = Point(0);
   weights = Point(0);
-  const auto appendRule = [&](const Scalar lowerBound, const Scalar upperBound)
+  // A peak at least as wide as the period is integrated over the whole
+  // fundamental domain directly: the reference is zero and the node is its own
+  // fundamental-domain coordinate, the density receiving its displacement from
+  // the wrapped mean.
+  if (!(2.0 * halfWidth < period))
   {
-    const Scalar windowCenter = 0.5 * (lowerBound + upperBound);
-    const Scalar halfLength = 0.5 * (upperBound - lowerBound);
+    reference = 0.0;
     for (UnsignedInteger j = 0; j < order; ++j)
     {
-      nodes.add(windowCenter + halfLength * standardNodes[j]);
+      const Scalar node = halfPeriod * standardNodes[j];
+      nodes.add(node - center);
+      momentOffsets.add(node);
+      weights.add(halfPeriod * standardWeights[j]);
+    }
+    return;
+  }
+  reference = center;
+  const auto appendPiece = [&](const Scalar lower, const Scalar upper, const Scalar domainOffset)
+  {
+    const Scalar windowCenter = 0.5 * (lower + upper);
+    const Scalar halfLength = 0.5 * (upper - lower);
+    for (UnsignedInteger j = 0; j < order; ++j)
+    {
+      const Scalar localNode = windowCenter + halfLength * standardNodes[j];
+      nodes.add(localNode);
+      momentOffsets.add(localNode + domainOffset);
       weights.add(halfLength * standardWeights[j]);
     }
   };
-  // A peak at least as wide as the period is the whole period, a peak inside
-  // the domain is its own window, and a peak which crosses a bound is cut there
-  const Scalar lower = center - halfWidth;
-  const Scalar upper = center + halfWidth;
-  if (!(2.0 * halfWidth < period))
-    appendRule(-halfPeriod, halfPeriod);
-  else if ((lower >= -halfPeriod) && (upper <= halfPeriod))
-    appendRule(lower, upper);
-  else if (upper > halfPeriod)
+  const Scalar distanceToUpper = halfPeriod - center;
+  const Scalar distanceToLower = center + halfPeriod;
+  if ((halfWidth <= distanceToUpper) && (halfWidth <= distanceToLower))
+    appendPiece(-halfWidth, halfWidth, 0.0);
+  else if (halfWidth > distanceToUpper)
   {
-    appendRule(lower, halfPeriod);
-    appendRule(-halfPeriod, upper - period);
+    // The part of the peak beyond +period/2 is taken one period below, in
+    // peak-relative coordinates, then shifted by -period for the moments
+    appendPiece(-halfWidth, distanceToUpper, 0.0);
+    appendPiece(distanceToUpper, halfWidth, -period);
   }
   else
   {
-    appendRule(lower + period, halfPeriod);
-    appendRule(-halfPeriod, upper);
+    // The part of the peak beyond -period/2 is taken one period above
+    appendPiece(-halfWidth, -distanceToLower, period);
+    appendPiece(-distanceToLower, halfWidth, 0.0);
   }
 }
 
@@ -494,49 +556,51 @@ Scalar WrappedNormal::computePDF(const Point & point) const
   return std::exp(logPDF);
 }
 
-Scalar WrappedNormal::computeLogPDF(const Point & point) const
+Bool WrappedNormal::isDiagonalCovariance() const
 {
-  if (point.getDimension() != dimension_)
-    throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension_ << ", here dimension=" << point.getDimension();
-
   const UnsignedInteger d = dimension_;
   for (UnsignedInteger i = 0; i < d; ++i)
-    if (!std::isfinite(point[i]))
+    for (UnsignedInteger j = 0; j < i; ++j)
+      if (sigma_(i, j) != 0.0) return false;
+  return true;
+}
+
+Scalar WrappedNormal::computeLogPDFFromDisplacement(const Point & displacement,
+    const Bool diagonal) const
+{
+  const UnsignedInteger d = dimension_;
+  for (UnsignedInteger i = 0; i < d; ++i)
+    if (!std::isfinite(displacement[i]))
       return -SpecFunc::Infinity;
-  // The density is period-periodic in each coordinate: work on the wrapped
-  // point so that a huge argument cannot overflow the lattice sums.
-  const Point wrappedPoint(wrap(point));
+  if (diagonal)
+  {
+    // A diagonal covariance factorizes into independent one-dimensional
+    // wrapped normals: evaluate each marginal exactly instead of enumerating
+    // lattice sums, which would repeat failed enumerations at every quadrature
+    // node of a needle-shaped covariance and is the accurate density when both
+    // ellipsoids truncate
+    Scalar logPDF = 0.0;
+    for (UnsignedInteger i = 0; i < d; ++i)
+      logPDF += LogWrappedNormalPDF1D(displacement[i], 0.0, sigma_(i, i), period_);
+    return logPDF;
+  }
 
   // Sum over lattice points (truncated for numerical stability)
-  // p(x) = sum_{k in Z^d} N(x + k*period; mu, sigma)
-  // We sum over k in [-K, K]^d where K is chosen based on sigma
-
-  // Compute sum of Gaussians over an ellipsoidal lattice set, or over the
-  // dual Fourier ellipsoid when it holds fewer points. Both truncations keep
-  // the terms above SpecFunc::Precision relative to the peak term, so the
-  // uniform fallback below only triggers when neither side is affordable.
+  // p(x) = sum_{k in Z^d} N(displacement + k*period; 0, sigma)
+  // We sum over k in [-K, K]^d where K is chosen based on sigma. Both
+  // truncations keep the terms above SpecFunc::Precision relative to the peak
+  // term.
   const Scalar cut = -2.0 * std::log(SpecFunc::Precision);
   Scalar logCountDirect = 0.0;
   Scalar logCountFourier = 0.0;
   computeLatticeTermNumbers(logCountDirect, logCountFourier);
-  const Scalar logBudget = std::log((1.0 * maxLatticeTerms_));
-  if (std::min(logCountDirect, logCountFourier) > logBudget)
-  {
-    // Even the cheapest ellipsoidal sum requires too many terms: the density
-    // is essentially uniform on the torus, so use the uniform limit 1/period^d
-    // which is properly normalized.
-    OSS oss;
-    oss << "WrappedNormal: ellipsoidal lattice sums exceed WrappedNormal-MaxLatticeTerms (" << maxLatticeTerms_ << "), using the uniform limit";
-    LOGWARN(oss.str());
-    return -(1.0 * d) * std::log(period_);
-  }
 
   Scalar logSum = -SpecFunc::Infinity;
   // Evaluate the cheapest branch first. If its enumeration is truncated
   // (the lattice count exceeds the continuous volume estimate, eg a needle
   // ellipsoid whose integer-point count dwarfs its volume), try the dual
-  // branch before the uniform limit below, so anisotropic covariances keep
-  // their concentrated directions instead of being flattened to uniform.
+  // branch before giving up, so anisotropic covariances keep their concentrated
+  // directions instead of being flattened to uniform.
   Bool evaluated = false;
   for (UnsignedInteger attempt = 0; attempt < 2 && !evaluated; ++attempt)
   {
@@ -559,7 +623,7 @@ Scalar WrappedNormal::computeLogPDF(const Point & point) const
           lower(i, j) = chol(i, j);
       Point center(d);
       for (UnsignedInteger i = 0; i < d; ++i)
-        center[i] = (mu_[i] - wrappedPoint[i]) / period_;
+        center[i] = -displacement[i] / period_;
       Sample latticePoints(0, d);
       Point current(d);
       UnsignedInteger nodeVisits = 0;
@@ -571,7 +635,7 @@ Scalar WrappedNormal::computeLogPDF(const Point & point) const
         const Point latticePoint(latticePoints[t]);
         Point diff(d);
         for (UnsignedInteger i = 0; i < d; ++i)
-          diff[i] = wrappedPoint[i] - mu_[i] + latticePoint[i] * period_;
+          diff[i] = displacement[i] + latticePoint[i] * period_;
 
         // Quadratic form
         Scalar quad = 0.0;
@@ -587,7 +651,7 @@ Scalar WrappedNormal::computeLogPDF(const Point & point) const
     else
     {
       // Dual Fourier series over the m-ellipsoid:
-      // p(x) = (1/period^d) sum_m exp(-(2*pi*m/period)^T sigma (2*pi*m/period)/2) cos(2*pi*m.(x-mu)/period)
+      // p(x) = (1/period^d) sum_m exp(-(2*pi*m/period)^T sigma (2*pi*m/period)/2) cos(2*pi*m.displacement/period)
       SymmetricMatrix shapeSym(d);
       const Scalar omega = SpecFunc::TWOPI / period_;
       for (UnsignedInteger i = 0; i < d; ++i)
@@ -619,10 +683,10 @@ Scalar WrappedNormal::computeLogPDF(const Point & point) const
         for (UnsignedInteger i = 0; i < d; ++i)
           for (UnsignedInteger j = 0; j < d; ++j)
             quad += mode[i] * sigma_(i, j) * mode[j];
-        // Phase 2*pi*m.(x-mu)/period
+        // Phase 2*pi*m.displacement/period
         Scalar phase = 0.0;
         for (UnsignedInteger i = 0; i < d; ++i)
-          phase += mode[i] * (wrappedPoint[i] - mu_[i]);
+          phase += mode[i] * displacement[i];
         sum += std::exp(-0.5 * omegaSquare * quad) * std::cos(omega * phase);
       }
       if (!(sum > 0.0))
@@ -637,28 +701,45 @@ Scalar WrappedNormal::computeLogPDF(const Point & point) const
     }
   }
   if (!evaluated)
-  {
-    // A diagonal covariance factorizes into independent one-dimensional
-    // wrapped normals: evaluate each marginal exactly instead of replacing
-    // the density by its uniform limit, which would erase the concentrated
-    // directions of a needle-shaped covariance.
-    Bool diagonal = true;
-    for (UnsignedInteger i = 0; i < d; ++i)
-      for (UnsignedInteger j = 0; j < i; ++j)
-        if (sigma_(i, j) != 0.0) diagonal = false;
-    if (diagonal)
-    {
-      Scalar logPDF = 0.0;
-      for (UnsignedInteger i = 0; i < d; ++i)
-        logPDF += LogWrappedNormalPDF1D(wrappedPoint[i], mu_[i], sigma_(i, i), period_);
-      return logPDF;
-    }
     throw NotYetImplementedException(HERE) << "WrappedNormal: direct and Fourier lattice enumerations exceed WrappedNormal-MaxLatticeTerms ("
                                            << maxLatticeTerms_
                                            << ") and the covariance is not diagonal, the density cannot be evaluated accurately";
-  }
 
   return logSum;
+}
+
+Scalar WrappedNormal::computeLogPDF(const Point & point) const
+{
+  if (point.getDimension() != dimension_)
+    throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension_ << ", here dimension=" << point.getDimension();
+
+  const UnsignedInteger d = dimension_;
+  for (UnsignedInteger i = 0; i < d; ++i)
+    if (!std::isfinite(point[i]))
+      return -SpecFunc::Infinity;
+  // Even the cheapest ellipsoidal sum may require too many terms: the density
+  // is then essentially uniform on the torus, so use the uniform limit
+  // 1/period^d which is properly normalized. The quadrature bypasses this
+  // budget fallback only after checkLatticeBudget has accepted the budget.
+  Scalar logCountDirect = 0.0;
+  Scalar logCountFourier = 0.0;
+  computeLatticeTermNumbers(logCountDirect, logCountFourier);
+  const Scalar logBudget = std::log((1.0 * maxLatticeTerms_));
+  if (std::min(logCountDirect, logCountFourier) > logBudget)
+  {
+    OSS oss;
+    oss << "WrappedNormal: ellipsoidal lattice sums exceed WrappedNormal-MaxLatticeTerms (" << maxLatticeTerms_ << "), using the uniform limit";
+    LOGWARN(oss.str());
+    return -(1.0 * d) * std::log(period_);
+  }
+  // The density is period-periodic in each coordinate: work on the wrapped
+  // point so that a huge argument cannot overflow the lattice sums, then
+  // evaluate it from the displacement to the wrapped mean.
+  const Point wrappedPoint(wrap(point));
+  Point displacement(d);
+  for (UnsignedInteger i = 0; i < d; ++i)
+    displacement[i] = wrappedPoint[i] - mu_[i];
+  return computeLogPDFFromDisplacement(displacement, isDiagonalCovariance());
 }
 
 /* Log of the number of terms of the two ellipsoidal lattice sums of the
@@ -731,9 +812,16 @@ void WrappedNormal::computeQuadratureMoments() const
   // The density must be the true one at every node: its uniform limit is a
   // budget fallback whose moments are not those of the wrapped variable
   checkLatticeBudget("moments");
-  const UnsignedInteger initialOrder = GetInitialQuadratureOrder(d, budget);
+  // Select the factorized density once for a diagonal covariance: its
+  // independent one-dimensional wrapped normals are evaluated directly at
+  // every node instead of retrying truncated lattice enumerations there
+  const Bool diagonal = isDiagonalCovariance();
+  Scalar pieceCount = 1.0;
+  for (UnsignedInteger i = 0; i < d; ++i)
+    pieceCount *= 1.0 * GetCoordinatePieceNumber(mu_[i], sigma_(i, i), period_);
+  const UnsignedInteger initialOrder = GetInitialQuadratureOrder(d, pieceCount, budget);
   UnsignedInteger nodeNumber = initialOrder;
-  Point previousMean(0);
+  Point previousMeanOffset(0);
   SquareMatrix previousCovariance(0);
   Bool hasPrevious = false;
   while (true)
@@ -742,11 +830,14 @@ void WrappedNormal::computeQuadratureMoments() const
     // integrated on two pieces, hence the number of nodes of the tensor grid is
     // the product of the number of nodes of each coordinate and not nodeNumber^d
     Collection<Point> scaledNodes(d);
+    Collection<Point> scaledMomentOffsets(d);
     Collection<Point> scaledWeights(d);
+    Point reference(d, 0.0);
     Scalar total = 1.0;
     for (UnsignedInteger i = 0; i < d; ++i)
     {
-      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, nodeNumber, scaledNodes[i], scaledWeights[i]);
+      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, nodeNumber, reference[i],
+                          scaledNodes[i], scaledMomentOffsets[i], scaledWeights[i]);
       total *= 1.0 * scaledNodes[i].getSize();
     }
     if (total > budget)
@@ -756,20 +847,22 @@ void WrappedNormal::computeQuadratureMoments() const
                                              << ", which exceeds WrappedNormal-QuadratureMaximumPoints=" << budget
                                              << ": the dimension is too large for the moments on the fundamental domain to be computed with this budget";
     const UnsignedInteger gridSize = static_cast<UnsignedInteger>(total);
-    Sample nodes(gridSize, d);
+    Sample offsets(gridSize, d);
     Point logWeightedDensities(gridSize);
     Scalar maxLogWeightedDensity = -SpecFunc::Infinity;
     Indices counter(d, 0);
     for (UnsignedInteger t = 0; t < gridSize; ++t)
     {
-      Point node(d);
+      Point displacement(d);
+      Point offset(d);
       Scalar nodeLogWeight = 0.0;
       for (UnsignedInteger i = 0; i < d; ++i)
       {
-        node[i] = scaledNodes[i][counter[i]];
+        displacement[i] = scaledNodes[i][counter[i]];
+        offset[i] = scaledMomentOffsets[i][counter[i]];
         nodeLogWeight += std::log(scaledWeights[i][counter[i]]);
       }
-      const Scalar logDensity = computeLogPDF(node);
+      const Scalar logDensity = computeLogPDFFromDisplacement(displacement, diagonal);
       // Both the quadrature weight and the density are kept in the log domain:
       // the density of a strongly wrapped variable reaches values whose
       // exponential overflows although the weighted contribution to the
@@ -777,7 +870,7 @@ void WrappedNormal::computeQuadratureMoments() const
       // exp(725), and the product of one weight per coordinate underflows to a
       // subnormal number, where its logarithm is no longer accurate
       const Scalar logWeightedDensity = std::isfinite(logDensity) ? nodeLogWeight + logDensity : -SpecFunc::Infinity;
-      nodes[t] = node;
+      offsets[t] = offset;
       logWeightedDensities[t] = logWeightedDensity;
       maxLogWeightedDensity = std::max(maxLogWeightedDensity, logWeightedDensity);
       for (UnsignedInteger i = 0; i < d; ++i)
@@ -788,7 +881,10 @@ void WrappedNormal::computeQuadratureMoments() const
     }
     // The moments are ratios of weighted sums, so they are invariant by the
     // common factor exp(maxLogWeightedDensity) factored out here; the total
-    // mass is recovered from the remaining sum in the log domain
+    // mass is recovered from the remaining sum in the log domain. The moments
+    // are accumulated on the offsets relative to reference, then the reference
+    // is added once to the mean: a huge wrapped mean therefore cannot erase the
+    // spread of a narrow peak from the centered second moment.
     Point weightedDensities(gridSize);
     CompensatedSum weightSum;
     Collection<CompensatedSum> meanSums(d);
@@ -798,18 +894,18 @@ void WrappedNormal::computeQuadratureMoments() const
       weightedDensities[t] = weightedDensity;
       weightSum.add(weightedDensity);
       for (UnsignedInteger i = 0; i < d; ++i)
-        meanSums[i].add(weightedDensity * nodes(t, i));
+        meanSums[i].add(weightedDensity * offsets(t, i));
     }
     const Scalar weightMass = weightSum.value();
-    Point mean(d, 0.0);
+    Point meanOffset(d, 0.0);
     for (UnsignedInteger i = 0; i < d; ++i)
-      mean[i] = meanSums[i].value();
+      meanOffset[i] = meanSums[i].value();
     const Scalar logMass = (weightMass > 0.0) ? maxLogWeightedDensity + std::log(weightMass) : -SpecFunc::Infinity;
     Bool validMass = (weightMass > 0.0) && std::isfinite(logMass) && (std::abs(std::exp(logMass) - 1.0) <= massTolerance);
     if (weightMass > 0.0)
     {
       for (UnsignedInteger i = 0; i < d; ++i)
-        mean[i] /= weightMass;
+        meanOffset[i] /= weightMass;
     }
     SquareMatrix covariance(d);
     if (weightMass > 0.0)
@@ -819,14 +915,14 @@ void WrappedNormal::computeQuadratureMoments() const
       Collection<CompensatedSum> covarianceSums(d * d);
       for (UnsignedInteger t = 0; t < gridSize; ++t)
       {
-        const Point & node = nodes[t];
+        const Point & offset = offsets[t];
         const Scalar weightedDensity = weightedDensities[t];
         if (!(weightedDensity > 0.0)) continue;
         for (UnsignedInteger i = 0; i < d; ++i)
         {
-          const Scalar centeredI = node[i] - mean[i];
+          const Scalar centeredI = offset[i] - meanOffset[i];
           for (UnsignedInteger j = 0; j <= i; ++j)
-            covarianceSums[i + j * d].add(weightedDensity * centeredI * (node[j] - mean[j]));
+            covarianceSums[i + j * d].add(weightedDensity * centeredI * (offset[j] - meanOffset[j]));
         }
       }
       for (UnsignedInteger i = 0; i < d; ++i)
@@ -844,8 +940,8 @@ void WrappedNormal::computeQuadratureMoments() const
     {
       for (UnsignedInteger i = 0; i < d; ++i)
       {
-        const Scalar meanScale = std::max(period_, std::abs(mean[i]));
-        if (!(std::abs(mean[i] - previousMean[i]) <= tolerance * meanScale))
+        const Scalar meanScale = std::max(std::sqrt(varianceScale), std::abs(meanOffset[i]));
+        if (!(std::abs(meanOffset[i] - previousMeanOffset[i]) <= tolerance * meanScale))
           converged = false;
         for (UnsignedInteger j = 0; j <= i; ++j)
         {
@@ -857,7 +953,9 @@ void WrappedNormal::computeQuadratureMoments() const
     }
     if (converged)
     {
-      mean_ = mean;
+      mean_ = Point(d, 0.0);
+      for (UnsignedInteger i = 0; i < d; ++i)
+        mean_[i] = reference[i] + meanOffset[i];
       covariance_ = CovarianceMatrix(d);
       for (UnsignedInteger i = 0; i < d; ++i)
         for (UnsignedInteger j = 0; j < d; ++j)
@@ -866,7 +964,7 @@ void WrappedNormal::computeQuadratureMoments() const
       isAlreadyComputedCovariance_ = true;
       return;
     }
-    previousMean = mean;
+    previousMeanOffset = meanOffset;
     previousCovariance = covariance;
     hasPrevious = true;
     nodeNumber *= 2;
@@ -877,7 +975,20 @@ void WrappedNormal::computeMean() const
 {
   // The mean is the expectation of the fundamental-domain coordinate, not
   // necessarily the wrapped parameter mu: it tends to mu for a weak wrapping
-  // and to 0, the centre of the domain, for a strong wrapping.
+  // and to 0, the centre of the domain, for a strong wrapping. When the
+  // wrapped mean vanishes the density is centrally symmetric on the
+  // fundamental domain, so the mean is exactly zero and needs neither
+  // quadrature nor the lattice budget of the density. The covariance is not
+  // marked computed: it still requires the quadrature and its budget check.
+  Bool centered = true;
+  for (UnsignedInteger i = 0; i < dimension_; ++i)
+    if (mu_[i] != 0.0) centered = false;
+  if (centered)
+  {
+    mean_ = Point(dimension_, 0.0);
+    isAlreadyComputedMean_ = true;
+    return;
+  }
   computeQuadratureMoments();
 }
 
@@ -1096,7 +1207,11 @@ Scalar WrappedNormal::computeEntropy() const
   // As for the moments, the uniform limit of the density is a budget fallback
   // and not the distribution whose entropy is requested
   checkLatticeBudget("entropy");
-  const UnsignedInteger initialOrder = GetInitialQuadratureOrder(d, budget);
+  const Bool diagonal = isDiagonalCovariance();
+  Scalar pieceCount = 1.0;
+  for (UnsignedInteger i = 0; i < d; ++i)
+    pieceCount *= 1.0 * GetCoordinatePieceNumber(mu_[i], sigma_(i, i), period_);
+  const UnsignedInteger initialOrder = GetInitialQuadratureOrder(d, pieceCount, budget);
   UnsignedInteger nodeNumber = initialOrder;
   Scalar previousEntropy = 0.0;
   Bool hasPrevious = false;
@@ -1105,11 +1220,14 @@ Scalar WrappedNormal::computeEntropy() const
     // As for the moments, a coordinate whose peak crosses a bound of the
     // fundamental domain is integrated on two pieces
     Collection<Point> scaledNodes(d);
+    Collection<Point> scaledMomentOffsets(d);
     Collection<Point> scaledWeights(d);
+    Point reference(d, 0.0);
     Scalar total = 1.0;
     for (UnsignedInteger i = 0; i < d; ++i)
     {
-      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, nodeNumber, scaledNodes[i], scaledWeights[i]);
+      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, nodeNumber, reference[i],
+                          scaledNodes[i], scaledMomentOffsets[i], scaledWeights[i]);
       total *= 1.0 * scaledNodes[i].getSize();
     }
     if (total > budget)
@@ -1125,14 +1243,14 @@ Scalar WrappedNormal::computeEntropy() const
     Indices counter(d, 0);
     for (UnsignedInteger t = 0; t < gridSize; ++t)
     {
-      Point node(d);
+      Point displacement(d);
       Scalar nodeLogWeight = 0.0;
       for (UnsignedInteger i = 0; i < d; ++i)
       {
-        node[i] = scaledNodes[i][counter[i]];
+        displacement[i] = scaledNodes[i][counter[i]];
         nodeLogWeight += std::log(scaledWeights[i][counter[i]]);
       }
-      const Scalar logDensity = computeLogPDF(node);
+      const Scalar logDensity = computeLogPDFFromDisplacement(displacement, diagonal);
       // Both the mass and the entropy are combinations of weighted densities,
       // which are accumulated in the log domain so that a density far above
       // one does not overflow before its contribution is weighted, and so that

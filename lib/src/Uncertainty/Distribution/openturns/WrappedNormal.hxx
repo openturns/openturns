@@ -109,6 +109,14 @@ private:
       as the moments and the entropy of this limit are not the expected ones */
   void checkLatticeBudget(const String & quantity) const;
 
+  /** Whether the covariance matrix is diagonal, so that the density factorizes
+      into independent one-dimensional wrapped normals */
+  Bool isDiagonalCovariance() const;
+
+  /** Log-density at a displacement from the wrapped mean */
+  Scalar computeLogPDFFromDisplacement(const Point & displacement,
+                                       const Bool diagonal) const;
+
   void computeMean() const override;
   void computeCovariance() const override;
   void computeQuadratureMoments() const;

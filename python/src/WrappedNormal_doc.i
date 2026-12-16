@@ -50,15 +50,19 @@ The moments and the entropy are evaluated by a tensor Gauss-Legendre
 quadrature, refined until the result no longer depends on the number of nodes.
 Each coordinate is integrated over the whole period, or over the peak of its
 marginal density when this peak is narrower than the period: the density of a
-strongly wrapped coordinate is below the precision outside of this peak, so
+weakly wrapped coordinate is below the precision outside of this peak, so
 that refining the whole period would sample it where it is negligible. The
 tensor grid grows exponentially with the dimension: when the grid needed for
 two successive orders exceeds ``WrappedNormal-QuadratureMaximumPoints``, the
 corresponding method raises a ``NotYetImplementedException`` instead of
-returning an inaccurate value. The default budget of :math:`2^{20}` nodes makes
-the mean, the covariance and the entropy available up to dimension 3, whose
-moments converge at 64 nodes per coordinate; dimension 4 needs the same 64 nodes
-per coordinate, i.e. 16.8 million nodes, and is refused.
+returning an inaccurate value. For the standard wrapped normal (zero mean,
+identity covariance and period :math:`2\pi`), the default budget of
+:math:`2^{20}` nodes makes the mean, the covariance and the entropy available
+up to dimension 3, whose moments converge at 64 nodes per coordinate; for the
+same standard wrapped normal, dimension 4 needs 64 nodes per coordinate as
+well, i.e. 16.8 million nodes, and is refused. The order actually required
+depends on the covariance and on the location of the peak, which may split a
+coordinate window in two.
 
 The following :class:`~openturns.ResourceMap` keys are used:
 
@@ -70,9 +74,11 @@ The following :class:`~openturns.ResourceMap` keys are used:
   ``NotYetImplementedException`` is raised when the grid needed by the
   requested accuracy exceeds this budget.
 - ``WrappedNormal-GaussHermiteMaximumPoints`` (``UnsignedInteger``, default: ``4096``): deprecated name
-  of the former key, kept for compatibility. An override of this key still
-  applies when ``WrappedNormal-QuadratureMaximumPoints`` is left to its default
-  value; the new key wins when both are set.
+  of the former key, kept for compatibility. The ``ResourceMap`` does not
+  record whether a key was set explicitly, so precedence is decided by value:
+  the deprecated key applies only when ``WrappedNormal-QuadratureMaximumPoints``
+  has its default value ``1048576`` and the deprecated key differs from its own
+  default ``4096``; otherwise the new key wins.
 
 The moments and the entropy are not computed when the density itself can only
 be evaluated under its uniform limit, i.e. when
