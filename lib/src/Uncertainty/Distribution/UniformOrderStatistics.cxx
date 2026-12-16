@@ -283,10 +283,18 @@ Scalar UniformOrderStatistics::computeProbability(const Interval & interval) con
 {
   const UnsignedInteger dimension = getDimension();
   const Interval reducedInterval(interval.intersect(range_));
-  if (reducedInterval.isEmpty()) return 0.0;
-  if (reducedInterval == range_) return 1.0;
   Point lowerBounds(reducedInterval.getLowerBound());
   Point upperBounds(reducedInterval.getUpperBound());
+  // A NaN bound is not a bound. The clipping below would replace it by 0 or 1
+  // through the comparisons of std::min and std::max, which are all false for
+  // a NaN, and the probability of an undefined event would then be returned as
+  // if the bound were finite. computeCDF propagates a NaN coordinate the same
+  // way.
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isnan(lowerBounds[i]) || std::isnan(upperBounds[i]))
+      return std::numeric_limits<Scalar>::quiet_NaN();
+  if (reducedInterval.isEmpty()) return 0.0;
+  if (reducedInterval == range_) return 1.0;
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     lowerBounds[i] = std::min(1.0, std::max(0.0, lowerBounds[i]));
