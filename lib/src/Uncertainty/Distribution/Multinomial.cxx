@@ -197,25 +197,36 @@ Scalar Multinomial::computePDF(const Point & point) const
   const UnsignedInteger dimension = getDimension();
   if (point.getSize() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getSize();
 
-  UnsignedInteger k = 0;
   // First, check the validity of the input
-  UnsignedInteger sumX = 0;
   Indices x(dimension);
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     const Scalar xRounded = round(point[i]);
     if ((xRounded < 0.0) || (std::abs(xRounded - point[i]) > supportEpsilon_)) return 0.0;
     x[i] = static_cast< UnsignedInteger >(xRounded);
-    k = x[i];
-    // Early exit if the given point is not in the support of the distribution
-    if (k > n_) return 0.0;
-    sumX += k;
   }
-  if (sumX > n_) return 0.0;
+  return computePDFForAtom(x);
+}
+
+/* Compute the PDF of an atom from its integer coordinates */
+Scalar Multinomial::computePDFForAtom(const Indices & x) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (x.getSize() != dimension) throw InvalidArgumentException(HERE) << "Error: the atom must have dimension=" << dimension << ", here dimension=" << x.getSize();
+  UnsignedInteger sumX = 0;
+  Bool sumAboveN = false;
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    const UnsignedInteger k = x[i];
+    if (k > n_) return 0.0;
+    if (sumAboveN || (sumX > n_ - k)) sumAboveN = true;
+    else sumX += k;
+  }
+  if (sumAboveN) return 0.0;
   if ((sumP_ == 1.0) && (sumX < n_)) return 0.0;
   Scalar sumP = sumP_;
   UnsignedInteger sumK = 0;
-  k = n_ - sumX;
+  UnsignedInteger k = n_ - sumX;
   Scalar pdf = 1.0;
   // If the multinomial distribution has been defined as X_1+...+X_d<=N, add a X_0 with value N-(X_1+...+X_d) and probability 1-sumP
   if (sumP < 1.0)
@@ -225,7 +236,7 @@ Scalar Multinomial::computePDF(const Point & point) const
   }
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
-    // Here we know that round(point[i]) >= 0
+    // Here we know that x[i] <= n_
     k = x[i];
     if (sumP > 0.0)
       pdf *= DistFunc::dBinomial(n_ - sumK, p_[i] / sumP, k);
@@ -328,13 +339,19 @@ Scalar Multinomial::computeCDF(const Point & point) const
   }
   // Now we know all components are non-negative. A coordinate at or above the
   // support upper bound carries no mass beyond it, and the cast to
-  // UnsignedInteger is only defined below 2**64: clamp the coordinates first, as
-  // the other classes of Poisson's formula do, so that an infinite coordinate
-  // does not convert to 0 and turn the CDF into the mass of a single atom
-  Point clampedPoint(dimension);
+  // UnsignedInteger is only defined below 2**digits: clamp the coordinates in
+  // integer space, so that n_ is kept exact when it exceeds 2**53 and is not
+  // representable as a Scalar, and an infinite coordinate does not convert to 0
+  // and turn the CDF into the mass of a single atom
+  const Scalar largestConvertibleCoordinate = std::ldexp(1.0, std::numeric_limits<UnsignedInteger>::digits);
+  Indices kPoint(dimension);
   for (UnsignedInteger i = 0; i < dimension; ++i)
-    clampedPoint[i] = std::min(point[i], 1.0 * n_);
-  const Indices kPoint(clampedPoint.begin(), clampedPoint.end());
+  {
+    const Scalar coordinate = point[i];
+    if (std::isnan(coordinate)) return std::numeric_limits<Scalar>::quiet_NaN();
+    if (coordinate >= largestConvertibleCoordinate) kPoint[i] = n_;
+    else kPoint[i] = std::min(static_cast<UnsignedInteger>(coordinate), n_);
+  }
   // The coordinates are non-negative and bounded by n_, so their sum is
   // accumulated without relying on the wrap-around: a partial sum above n_ is
   // all that is needed to tell the sums below, equal and above n_ apart, and
@@ -359,11 +376,10 @@ Scalar Multinomial::computeCDF(const Point & point) const
   // If the atoms with non zero probability sum to N
   if ((sumP_ == 1.0) && (!sumAboveN) && (sumX == n_))
   {
-    // Only the atom floor(point) lies inside the box, so we return
-    // PDF(floor(point)) rather than PDF(point)
-    Point integerPoint(dimension);
-    std::copy(kPoint.begin(), kPoint.end(), integerPoint.begin());
-    return computePDF(integerPoint);
+    // Only the atom floor(point) lies inside the box, so we return its
+    // probability from its integer coordinates rather than through a Point,
+    // whose Scalar coordinates cannot represent n_ beyond 2**53
+    return computePDFForAtom(kPoint);
   }
   // If the point covers the whole support of the distribution, return 1.0
   const UnsignedInteger size = indices.getSize();
