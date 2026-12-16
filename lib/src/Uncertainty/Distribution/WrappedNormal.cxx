@@ -130,6 +130,11 @@ Scalar LogWrappedNormalPDF1D(const Scalar x,
   const Scalar cut = -2.0 * std::log(SpecFunc::Precision);
   const Scalar latticeHalfWidth = std::ceil(std::sqrt(cut) * sigma / period);
   const Scalar fourierModeNumber = std::ceil(std::sqrt(cut) * period / (SpecFunc::TWOPI * sigma));
+  // A period below the inverse of the largest Scalar makes the lattice width
+  // overflow: the peak then spans so many periods that the density is uniform
+  // to working precision, and the width must not be converted to an integer.
+  if (!std::isfinite(latticeHalfWidth))
+    return -std::log(period);
   if (fourierModeNumber < latticeHalfWidth)
   {
     const Scalar omega = SpecFunc::TWOPI / period;
@@ -138,7 +143,9 @@ Scalar LogWrappedNormalPDF1D(const Scalar x,
     for (UnsignedInteger m = 1; m <= modeNumber; ++m)
     {
       const Scalar mode = 1.0 * m;
-      sum += 2.0 * std::exp(-0.5 * mode * mode * omega * omega * variance) * std::cos(mode * omega * delta);
+      // The phase is formed from delta / period so that it stays finite when
+      // omega overflows; the decay coefficient is then zero to precision.
+      sum += 2.0 * std::exp(-0.5 * mode * mode * omega * omega * variance) * std::cos(SpecFunc::TWOPI * mode * (delta / period));
     }
     if (sum > 0.0) return std::log(sum) - std::log(period);
   }
@@ -224,15 +231,38 @@ private:
   Scalar compensation_ = 0.0;
 };
 
+/* Half-width of the peak window of one coordinate. The density is below
+   SpecFunc::Precision beyond sqrt(-2 log(SpecFunc::Precision)) sigma, but the
+   second moment weights the tail by the squared distance to the
+   fundamental-domain coordinate, which can reach the period: a tail below
+   the density precision then contributes a variance of order period^2 times
+   its mass, as for a period of 1e12 and a mean nine standard deviations from
+   a bound. The standard Gaussian tail beyond x sigma is bounded by
+   exp(-x^2 / 2), so requiring 2 period^2 exp(-x^2 / 2) <= tolerance * variance
+   bounds the omitted second moment of one coordinate by tolerance * variance.
+   The caller divides the requested tolerance by the dimension so that the
+   union bound over the coordinates meets the requested accuracy. The entropy
+   uses the same rule, where this wider window is harmless. */
+Scalar GetPeakHalfWidth(const Scalar variance,
+                        const Scalar period,
+                        const Scalar tolerance)
+{
+  const Scalar sigma = std::sqrt(variance);
+  const Scalar densityHalfWidth = std::sqrt(-2.0 * std::log(SpecFunc::Precision)) * sigma;
+  const Scalar logMomentCut = 2.0 * std::log(period) + std::log(2.0 / tolerance) - std::log(variance);
+  const Scalar momentHalfWidth = (logMomentCut > 0.0) ? std::sqrt(2.0 * logMomentCut) * sigma : 0.0;
+  return std::max(densityHalfWidth, momentHalfWidth);
+}
+
 /* Number of pieces of the peak window of one coordinate on the fundamental
    domain [-period/2, period/2]: one when the peak is wider than the period or
    fits inside the domain, two when it crosses one of the bounds. */
 UnsignedInteger GetCoordinatePieceNumber(const Scalar mu,
     const Scalar variance,
-    const Scalar period)
+    const Scalar period,
+    const Scalar tolerance)
 {
-  const Scalar halfCut = std::sqrt(-2.0 * std::log(SpecFunc::Precision));
-  const Scalar halfWidth = halfCut * std::sqrt(variance);
+  const Scalar halfWidth = GetPeakHalfWidth(variance, period, tolerance);
   const Scalar halfPeriod = 0.5 * period;
   if (!(2.0 * halfWidth < period)) return 1;
   const Scalar center = std::remainder(mu, period);
@@ -272,12 +302,12 @@ UnsignedInteger GetInitialQuadratureOrder(const UnsignedInteger dimension,
    rectangular region", Journal of Computational and Applied Mathematics
    6(4):295-302, 1980, doi:10.1016/0771-050X(80)90039-X. A strongly wrapped
    coordinate is integrated over the whole period. A weakly wrapped one has its
-   density concentrated in a peak of width sqrt(-2 log(Precision)) times the
-   standard deviation, outside of which every term of the lattice sum is below
-   the precision, so that the mass lies in this peak: refining the whole period
-   would only add nodes where the density is negligible, and the rule would not
-   see the peak at all when the period is many orders of magnitude larger than
-   its width.
+   density concentrated in a peak whose half-width is widened beyond
+   sqrt(-2 log(Precision)) times the standard deviation until the omitted
+   second moment is below the requested accuracy (see GetPeakHalfWidth), so
+   that refining the whole period would only add nodes where the density is
+   negligible, and the rule would not see the peak at all when the period is
+   many orders of magnitude larger than its width.
 
    The nodes are stored as peak-relative coordinates, so that a huge wrapped
    mean cannot round a narrow window to a single point: nodes holds the
@@ -299,6 +329,7 @@ UnsignedInteger GetInitialQuadratureOrder(const UnsignedInteger dimension,
 void BuildCoordinateRule(const Scalar mu,
                          const Scalar variance,
                          const Scalar period,
+                         const Scalar tolerance,
                          const UnsignedInteger order,
                          Scalar & reference,
                          Point & nodes,
@@ -308,8 +339,7 @@ void BuildCoordinateRule(const Scalar mu,
   Point standardNodes(order);
   Point standardWeights(order);
   FastLegendre::ComputeNodesAndWeights(order, const_cast<Scalar *>(standardNodes.data()), const_cast<Scalar *>(standardWeights.data()));
-  const Scalar halfCut = std::sqrt(-2.0 * std::log(SpecFunc::Precision));
-  const Scalar halfWidth = halfCut * std::sqrt(variance);
+  const Scalar halfWidth = GetPeakHalfWidth(variance, period, tolerance);
   const Scalar halfPeriod = 0.5 * period;
   const Scalar center = std::remainder(mu, period);
   nodes = Point(0);
@@ -622,13 +652,30 @@ Scalar WrappedNormal::computeLogPDFFromDisplacement(const Point & displacement,
         for (UnsignedInteger j = 0; j <= i; ++j)
           lower(i, j) = chol(i, j);
       Point center(d);
+      Point nearestPoint(d);
+      Point nearestDifference(d);
+      Scalar nearestQuadratic = 0.0;
       for (UnsignedInteger i = 0; i < d; ++i)
+      {
         center[i] = -displacement[i] / period_;
+        nearestPoint[i] = std::round(center[i]);
+        nearestDifference[i] = displacement[i] + nearestPoint[i] * period_;
+      }
+      for (UnsignedInteger i = 0; i < d; ++i)
+        for (UnsignedInteger j = 0; j < d; ++j)
+          nearestQuadratic += nearestDifference[i] * sigmaInv_(i, j) * nearestDifference[j];
+      // Truncate relative to the nearest lattice term rather than to the
+      // normalization: in a far tail every retained term is already below
+      // exp(-cut / 2) times the normal normalization, and an absolute cutoff
+      // would return zero exactly where the second moment still weights the
+      // density by the square of the period.
+      const Scalar directCut = cut + nearestQuadratic;
+      if (!std::isfinite(directCut)) continue;
       Sample latticePoints(0, d);
       Point current(d);
       UnsignedInteger nodeVisits = 0;
       Bool truncated = false;
-      EnumerateEllipsoidLevel(lower, center, cut, maxLatticeTerms_, current, d - 1, 0.0, nodeVisits, latticePoints, truncated);
+      EnumerateEllipsoidLevel(lower, center, directCut, maxLatticeTerms_, current, d - 1, 0.0, nodeVisits, latticePoints, truncated);
       if (truncated) continue;
       for (UnsignedInteger t = 0; t < latticePoints.getSize(); ++t)
       {
@@ -818,7 +865,7 @@ void WrappedNormal::computeQuadratureMoments() const
   const Bool diagonal = isDiagonalCovariance();
   Scalar pieceCount = 1.0;
   for (UnsignedInteger i = 0; i < d; ++i)
-    pieceCount *= 1.0 * GetCoordinatePieceNumber(mu_[i], sigma_(i, i), period_);
+    pieceCount *= 1.0 * GetCoordinatePieceNumber(mu_[i], sigma_(i, i), period_, tolerance / (1.0 * d));
   const UnsignedInteger initialOrder = GetInitialQuadratureOrder(d, pieceCount, budget);
   UnsignedInteger nodeNumber = initialOrder;
   Point previousMeanOffset(0);
@@ -836,7 +883,7 @@ void WrappedNormal::computeQuadratureMoments() const
     Scalar total = 1.0;
     for (UnsignedInteger i = 0; i < d; ++i)
     {
-      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, nodeNumber, reference[i],
+      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, tolerance / (1.0 * d), nodeNumber, reference[i],
                           scaledNodes[i], scaledMomentOffsets[i], scaledWeights[i]);
       total *= 1.0 * scaledNodes[i].getSize();
     }
@@ -953,14 +1000,26 @@ void WrappedNormal::computeQuadratureMoments() const
     }
     if (converged)
     {
-      mean_ = Point(d, 0.0);
-      for (UnsignedInteger i = 0; i < d; ++i)
-        mean_[i] = reference[i] + meanOffset[i];
+      // Publish the mean only if it is not already cached: a concurrent
+      // getMean() can read mean_ without the mutex once the flag is set, so
+      // rewriting it here would race. A centered distribution keeps its exact
+      // zero mean whichever getter runs first.
+      if (!isAlreadyComputedMean_)
+      {
+        if (isCenteredOnDomain())
+          mean_ = Point(d, 0.0);
+        else
+        {
+          mean_ = Point(d, 0.0);
+          for (UnsignedInteger i = 0; i < d; ++i)
+            mean_[i] = reference[i] + meanOffset[i];
+        }
+        isAlreadyComputedMean_ = true;
+      }
       covariance_ = CovarianceMatrix(d);
       for (UnsignedInteger i = 0; i < d; ++i)
         for (UnsignedInteger j = 0; j < d; ++j)
           covariance_(i, j) = covariance(i, j);
-      isAlreadyComputedMean_ = true;
       isAlreadyComputedCovariance_ = true;
       return;
     }
@@ -971,19 +1030,32 @@ void WrappedNormal::computeQuadratureMoments() const
   }
 }
 
+/* The density is centrally symmetric on the fundamental domain when each
+   wrapped mean coordinate is at the centre or on the bound of the domain:
+   reflection maps the wrapped location to itself in both cases, so the mean
+   is exactly zero. */
+Bool WrappedNormal::isCenteredOnDomain() const
+{
+  const Scalar halfPeriod = 0.5 * period_;
+  for (UnsignedInteger i = 0; i < dimension_; ++i)
+  {
+    const Scalar coordinate = std::abs(mu_[i]);
+    if ((coordinate != 0.0) && (coordinate != halfPeriod))
+      return false;
+  }
+  return true;
+}
+
 void WrappedNormal::computeMean() const
 {
   // The mean is the expectation of the fundamental-domain coordinate, not
   // necessarily the wrapped parameter mu: it tends to mu for a weak wrapping
   // and to 0, the centre of the domain, for a strong wrapping. When the
-  // wrapped mean vanishes the density is centrally symmetric on the
-  // fundamental domain, so the mean is exactly zero and needs neither
+  // wrapped mean is on the symmetry centre the density is centrally symmetric
+  // on the fundamental domain, so the mean is exactly zero and needs neither
   // quadrature nor the lattice budget of the density. The covariance is not
   // marked computed: it still requires the quadrature and its budget check.
-  Bool centered = true;
-  for (UnsignedInteger i = 0; i < dimension_; ++i)
-    if (mu_[i] != 0.0) centered = false;
-  if (centered)
+  if (isCenteredOnDomain())
   {
     mean_ = Point(dimension_, 0.0);
     isAlreadyComputedMean_ = true;
@@ -1210,7 +1282,7 @@ Scalar WrappedNormal::computeEntropy() const
   const Bool diagonal = isDiagonalCovariance();
   Scalar pieceCount = 1.0;
   for (UnsignedInteger i = 0; i < d; ++i)
-    pieceCount *= 1.0 * GetCoordinatePieceNumber(mu_[i], sigma_(i, i), period_);
+    pieceCount *= 1.0 * GetCoordinatePieceNumber(mu_[i], sigma_(i, i), period_, tolerance / (1.0 * d));
   const UnsignedInteger initialOrder = GetInitialQuadratureOrder(d, pieceCount, budget);
   UnsignedInteger nodeNumber = initialOrder;
   Scalar previousEntropy = 0.0;
@@ -1226,7 +1298,7 @@ Scalar WrappedNormal::computeEntropy() const
     Scalar total = 1.0;
     for (UnsignedInteger i = 0; i < d; ++i)
     {
-      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, nodeNumber, reference[i],
+      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, tolerance / (1.0 * d), nodeNumber, reference[i],
                           scaledNodes[i], scaledMomentOffsets[i], scaledWeights[i]);
       total *= 1.0 * scaledNodes[i].getSize();
     }

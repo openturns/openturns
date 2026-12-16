@@ -311,6 +311,74 @@ ott.assert_almost_equal(
     centered_on_bound.getCovariance()[0, 0], variance_bound, 1e-8, 1e-10
 )
 
+# A tail below the density precision still carries a second-moment contribution
+# of order period^2 times its mass when the peak lies close to a bound: with
+# period=1e12, mean=period/2-9 and variance=1, the tail beyond +period/2 wraps
+# to the other bound and contributes about 1.1e5 to the variance. The window
+# must include it; the reference is the exact Gaussian tail moment.
+bound_tail_period = 1.0e12
+bound_tail = otexp.WrappedNormal(
+    [0.5 * bound_tail_period - 9.0],
+    ot.CovarianceMatrix([[1.0]]),
+    bound_tail_period,
+)
+tail_q = 0.5 * math.erfc(9.0 / math.sqrt(2.0))
+tail_phi = math.exp(-40.5) / math.sqrt(2.0 * math.pi)
+tail_mean = 0.5 * bound_tail_period - 9.0 - bound_tail_period * tail_q
+tail_variance = (
+    1.0
+    - 2.0 * bound_tail_period * tail_phi
+    + bound_tail_period**2 * (tail_q - tail_q * tail_q)
+)
+ott.assert_almost_equal(
+    bound_tail.getMean(), [tail_mean], 1e-12, 1e-3
+)
+ott.assert_almost_equal(
+    bound_tail.getCovariance()[0, 0], tail_variance, 1e-10, 0.0
+)
+
+# The same tail must be integrated for a non-diagonal covariance, where the
+# density comes from the ellipsoidal lattice sum rather than the factorized
+# marginal: the tail wraps coordinate 1 and couples to coordinate 2 through
+# the correlation rho
+rho = 0.1
+bound_tail_correlated = otexp.WrappedNormal(
+    [0.5 * bound_tail_period - 9.0, 0.0],
+    ot.CovarianceMatrix([[1.0, rho], [rho, 1.0]]),
+    bound_tail_period,
+)
+bound_tail_covariance = bound_tail_correlated.getCovariance()
+ott.assert_almost_equal(
+    bound_tail_covariance[0, 0], tail_variance, 1e-10, 0.0
+)
+ott.assert_almost_equal(
+    bound_tail_covariance[0, 1],
+    rho * (1.0 - bound_tail_period * tail_phi),
+    1e-12,
+    1e-12,
+)
+
+# The widened tail window respects the node budget: a budget too small to
+# resolve it raises instead of returning the truncated covariance
+tail_budget = ot.ResourceMap.GetAsUnsignedInteger(
+    "WrappedNormal-QuadratureMaximumPoints"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "WrappedNormal-QuadratureMaximumPoints", 128
+    )
+    bound_tail_budget = otexp.WrappedNormal(
+        [0.5 * bound_tail_period - 9.0],
+        ot.CovarianceMatrix([[1.0]]),
+        bound_tail_period,
+    )
+    with ott.assert_raises(RuntimeError):
+        bound_tail_budget.getCovariance()
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "WrappedNormal-QuadratureMaximumPoints", tail_budget
+    )
+
 # A narrow peak with a huge wrapped mean must be built in coordinates relative
 # to the mean: forming mu +/- halfWidth in double precision would round both
 # endpoints to mu, give every node a zero weight, and exhaust the grid budget
@@ -324,6 +392,17 @@ ott.assert_almost_equal(
     0.5 * (1.0 + math.log(2.0 * math.pi)),
     1e-8,
     0.0,
+)
+
+# A tiny period makes the Fourier frequency overflow: the density is the
+# uniform limit 1/period, reached without converting an infinite lattice width
+# to an integer
+tiny_overflow = otexp.WrappedNormal(
+    [0.0], ot.CovarianceMatrix([[1.0]]), 1.0e-308
+)
+ott.assert_almost_equal(tiny_overflow.computePDF([0.0]), 1.0e308, 1e-12, 0.0)
+ott.assert_almost_equal(
+    tiny_overflow.computeLogPDF([0.0]), -math.log(1.0e-308), 1e-12, 0.0
 )
 
 # The quadrature budget is a genuine resource limit: it must allow the two
@@ -375,6 +454,28 @@ with ott.assert_raises(RuntimeError):
     symmetric_dist.getCovariance()
 with ott.assert_raises(RuntimeError):
     symmetric_dist.computeEntropy()
+
+# A wrapped mean on a domain bound is also a symmetry centre: reflection maps
+# the wrapped location to itself, so the mean is exact zero without quadrature
+bound_symmetric = otexp.WrappedNormal(
+    [-math.pi, 0.0],
+    ot.CovarianceMatrix([[1.0, 0.0], [0.0, 1.0]]),
+    2.0 * math.pi,
+)
+bound_symmetric.setMaxLatticeTerms(1)
+ott.assert_almost_equal(bound_symmetric.getMean(), [0.0, 0.0], 0.0, 0.0)
+with ott.assert_raises(RuntimeError):
+    bound_symmetric.getCovariance()
+with ott.assert_raises(RuntimeError):
+    bound_symmetric.computeEntropy()
+
+# Computing the covariance first must leave the exact zero mean of a centered
+# distribution unchanged, whichever getter runs first
+centered_first = otexp.WrappedNormal(
+    [0.0], ot.CovarianceMatrix([[0.25]])
+)
+centered_first.getCovariance()
+assert centered_first.getMean()[0] == 0.0
 
 # The former name of the quadrature budget is kept as a deprecated alias: an
 # override of the old key still applies when the new one is left to its default
