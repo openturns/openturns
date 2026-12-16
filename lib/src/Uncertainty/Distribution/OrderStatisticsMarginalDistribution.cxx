@@ -124,4 +124,21 @@ Scalar OrderStatisticsMarginalDistribution::computePDF(const Point & point) cons
   return integrationAlgorithm_.integrate(kernel, Interval(lowerBound, upperBound, finiteLowerBound, finiteUpperBound))[0];
 }
 
+/* Get the distribution of the marginal distribution corresponding to indices dimensions */
+Distribution OrderStatisticsMarginalDistribution::getMarginal(const Indices & indices) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (!indices.check(dimension)) throw InvalidArgumentException(HERE) << "The indices of a marginal distribution must be in the range [0, dim-1] and must be different";
+  // The selected coordinates are selected in the parent distribution through
+  // the composition of the two index sets: returning the plain marginal of the
+  // parent would lose the ordered integration of the removed coordinates
+  const UnsignedInteger outputDimension = indices.getSize();
+  Indices composedIndices(outputDimension);
+  for (UnsignedInteger i = 0; i < outputDimension; ++i)
+    composedIndices[i] = indices_[indices[i]];
+  OrderStatisticsMarginalDistribution marginal(distribution_, composedIndices);
+  marginal.setIntegrationAlgorithm(getIntegrationAlgorithm());
+  return marginal.clone();
+}
+
 END_NAMESPACE_OPENTURNS

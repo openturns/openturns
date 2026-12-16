@@ -58,6 +58,10 @@ public:
   using MarginalDistribution::computePDF;
   Scalar computePDF(const Point & point) const override;
 
+  /** Get the distribution of the marginal distribution corresponding to indices dimensions */
+  using MarginalDistribution::getMarginal;
+  Distribution getMarginal(const Indices & indices) const override;
+
   /** String converter */
   String __repr__() const override;
   String __str__(const String & offset = "") const override;
