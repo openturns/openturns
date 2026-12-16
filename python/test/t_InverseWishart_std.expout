@@ -4,10 +4,6 @@ Distribution  InverseWishart(V =
 entropy=-2.205542
 Minimum volume interval= [0.0299545, 0.140394]
 threshold= [0.95]
-Minimum volume level set= {x | f(x) <= 47.5285} with f=
-MinimumVolumeLevelSetEvaluation(InverseWishart(V = 
-[[ 1 ]], nu = 15))
-beta= [2.28365e-21]
 Bilateral confidence interval= [0.036379, 0.15969]
 beta= [0.95]
 Unilateral confidence interval (lower tail)= [0, 0.137723]

@@ -7,7 +7,11 @@ import openturns.testing as ott
 ot.TESTPREAMBLE()
 
 allDistributions = [ot.InverseGamma(5.5, 2.5), ot.InverseGamma(15.0, 2.5)]
-for distribution in allDistributions:
+expectedMVLevels = [0.0153252, -1.89324]
+expectedMVThresholds = [0.984792, 6.64087]
+for distribution, expectedLevel, expectedThreshold in zip(
+    allDistributions, expectedMVLevels, expectedMVThresholds
+):
     print("Distribution ", distribution)
 
     # Is this distribution elliptical ?
@@ -72,8 +76,8 @@ for distribution in allDistributions:
     print("Minimum volume interval=", interval)
     print("threshold=", ot.Point(1, threshold))
     levelSet, beta = distribution.computeMinimumVolumeLevelSetWithThreshold(0.95)
-    print("Minimum volume level set=", levelSet)
-    print("beta=", ot.Point(1, beta))
+    ott.assert_almost_equal(levelSet.getLevel(), expectedLevel, 1e-5, 0.0)
+    ott.assert_almost_equal(beta, expectedThreshold, 1e-5, 0.0)
     (
         interval,
         beta,
