@@ -873,6 +873,12 @@ Scalar CumulativeDistributionNetwork::computeDiscretePartialLog(const Point & po
         product[mask] = product[mask].multiply(factors[bucketIds[k]].values[localMask]);
       }
     }
+    // The bucket tables have been multiplied into the product and the factors
+    // are deactivated: release their storage so that the memory is driven by
+    // the tables of the current frontier and not by the complete elimination
+    // history, which grows as the sum of every reduced table for a long chain
+    for (UnsignedInteger k = 0; k < bucketIds.getSize(); ++k)
+      Collection<SignedLog>().swap(factors[bucketIds[k]].values);
 
     // Sum over the eliminated variable
     UnsignedInteger position = 0;
