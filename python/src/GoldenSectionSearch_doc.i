@@ -46,12 +46,15 @@ choice makes the criterion independent of the position of the interval on the
 real axis, and prevents a zero relative error from suppressing the stopping
 criterion. The algorithm also stops when the width can no longer be reduced,
 which happens at the floating point resolution around the abscissas, and when
-the two inner values differ by less than their rounding error: the comparison
-of these values is the only information used to discard half of the interval,
-so no reliable progress is possible any more. In this last case the width of
-the final interval exceeds the requested tolerance, the status of the result
-remains ``SUCCESS`` and the status message tells that the resolution of the
-objective values has been reached.
+the objective cannot be evaluated at either of the two inner abscissas, in which
+case the interval is the best that can be obtained from the evaluations which
+succeeded.
+
+The two inner values are compared whatever their difference, a small difference
+being no evidence that the extremum lies at the midpoint of the interval: the
+search does not stop on a tie, and an objective scaled by an arbitrarily small
+factor, or a pair of values which coincide at their rounding level by accident,
+does not make it return the middle of the initial interval.
 
 The optimal point of the result is the midpoint of the final interval and the
 optimal value is the value of the objective at this point: the last evaluation
@@ -63,18 +66,26 @@ The width of the final interval is reported as the absolute error of the
 result, and as the relative error when divided by the width of the initial
 interval. It measures the best resolution that could be reached on the abscissa
 of the extremum, but it does not bound the distance between the optimal point
-and the extremum: two abscissas whose objective values are equal at the
-floating point resolution cannot be separated by a method comparing such
-values, which limits this distance to the order of the square root of the
-machine precision, about :math:`10^{-8}` in double precision, whatever the
-requested tolerances. Requiring a tolerance below this limit only keeps the
-search running for longer, without improving the optimal point.
+and the extremum: two abscissas whose objective values agree at their rounding
+level cannot be told apart by a method comparing such values, which limits this
+distance to the order of the square root of the machine precision of the
+objective, whatever the requested tolerances. Requiring a tolerance below this
+limit only keeps the search running for longer, without improving the optimal
+point.
+
+When a maximum time duration is set through :meth:`setMaximumTimeDuration`, it
+is measured from before the first evaluation of the objective. No evaluation is
+started once the deadline is expired, the final midpoint included: the result
+then keeps the best abscissa evaluated so far, its status is ``TIMEOUT`` and its
+time duration includes the evaluation which crossed the deadline. An evaluation
+already in progress is not interrupted.
 
 Neither
 :meth:`setMaximumResidualError` nor :meth:`setMaximumConstraintError` is used,
-as there is no constraint. When the maximum calls number or the maximum
-iteration number is reached before the criterion is met, the status of the
-result is ``MAXIMUMCALLS`` or ``FAILURE`` and, as for any solver of this
+as there is no constraint. When the maximum calls number, the maximum
+iteration number or the maximum time duration is reached before the criterion
+is met, the status of the result is ``MAXIMUMCALLS``, ``FAILURE`` or
+``TIMEOUT`` and, as for any solver of this
 library, an exception is raised unless :meth:`setCheckStatus` is set to
 ``False``, in which case only a warning is emitted. An abscissa where the
 objective cannot be evaluated is ranked after every evaluated abscissa, and
