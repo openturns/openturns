@@ -1,5 +1,5 @@
 %feature("docstring") OT::GoldenSectionSearch
-"Golden-section search for the extremum of a scalar function.
+R"RAW(Golden-section search for the extremum of a scalar function.
 
 The algorithm brackets the extremum of a function from :math:`\Rset` to
 :math:`\Rset` on a bounded interval. It requires neither the derivative of the
@@ -108,14 +108,14 @@ Examples
 >>> algo.run()
 >>> xMax = algo.getResult().getOptimalPoint()[0]
 >>> abs(xMax - 3.0) < 1e-3
-True"
+True)RAW"
 
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::GoldenSectionSearch::run
-"Run the algorithm.
+R"RAW(Run the algorithm.
 
 Notes
 -----
 The algorithm is run on the interval given by the bounds of the problem, in
-the direction given by the objective of the problem."
+the direction given by the objective of the problem.)RAW"

@@ -66,7 +66,7 @@ the check is repeated. A jump is told apart from an extremum by the fact that
 its values do not merge when the abscissa spread shrinks.
 
 The two-argument constructor requires the image distribution to be continuous.
-It raises an :class:`~openturns.InvalidArgumentException` naming the interval
+It raises an ``InvalidArgumentException`` naming the interval
 when :math:`\model` is constant on an antecedent set of positive probability,
 which would give an atom to the image distribution, when :math:`\model` has more
 variations than the check can resolve at its resolution, and when a
