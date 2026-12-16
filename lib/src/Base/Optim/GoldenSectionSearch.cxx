@@ -165,15 +165,20 @@ void GoldenSectionSearch::run()
     // obtained, and continuing would only move it away from the extremum
     // because the comparison would then be decided by rounding noise. The
     // factor accounts for the rounding error of the two values and of their
-    // difference, each within half the machine epsilon. An infinite value, used
-    // for an abscissa where the objective is not defined, always loses against
-    // a finite one, and two such values carry no information at all.
+    // difference, each within half the machine epsilon, so the threshold is
+    // proportional to the magnitude of the values: an absolute threshold of a
+    // few machine epsilons stops the search on the first comparison as soon as
+    // the objective is scaled below one, as for 1e-20 * (x - 0.3)^2 on [0, 1].
+    // An infinite value, used for an abscissa where the objective is not
+    // defined, always loses against a finite one, and two such values carry no
+    // information at all.
     const Bool isLowerFinite = std::isfinite(lowerInnerValue);
     const Bool isUpperFinite = std::isfinite(upperInnerValue);
     Bool isComparisonPossible = isLowerFinite || isUpperFinite;
     if (isLowerFinite && isUpperFinite)
     {
-      const Scalar roundingTolerance = 4.0 * std::numeric_limits<Scalar>::epsilon() * (1.0 + std::abs(lowerInnerValue) + std::abs(upperInnerValue));
+      const Scalar valueScale = std::abs(lowerInnerValue) + std::abs(upperInnerValue);
+      const Scalar roundingTolerance = 4.0 * std::numeric_limits<Scalar>::epsilon() * valueScale;
       isComparisonPossible = std::abs(lowerInnerValue - upperInnerValue) > roundingTolerance;
     }
     if (!isComparisonPossible)
