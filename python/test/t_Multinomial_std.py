@@ -1,6 +1,6 @@
 #! /usr/bin/env python
 
-import ctypes
+import struct
 import math
 
 import openturns as ot
@@ -384,7 +384,7 @@ ott.assert_almost_equal(
 # Regression: the coordinates may sum beyond the largest UnsignedInteger, the
 # clamp bounds them by n and the sum must not wrap around to zero. UnsignedInteger
 # is a C unsigned long, four bytes on the Windows targets.
-if ctypes.sizeof(ctypes.c_ulong) == 8:
+if struct.calcsize("L") == 8:
     hugeN = 2**63
     dist_huge = ot.Multinomial(hugeN, [0.5, 0.5])
     assert dist_huge.computeCDF([1.0 * hugeN, 1.0 * hugeN]) == 1.0
