@@ -100,6 +100,15 @@ private:
   /** Compute the normalization constant */
   void computeNormalization();
 
+  /** Log of the number of terms of the direct and of the Fourier ellipsoidal
+      lattice sums of the density */
+  void computeLatticeTermNumbers(Scalar & logDirectCount,
+                                 Scalar & logFourierCount) const;
+
+  /** Throw when the density can only be evaluated through its uniform limit,
+      as the moments and the entropy of this limit are not the expected ones */
+  void checkLatticeBudget(const String & quantity) const;
+
   void computeMean() const override;
   void computeCovariance() const override;
   void computeQuadratureMoments() const;

@@ -47,22 +47,38 @@ period : float, optional
 Notes
 -----
 The moments and the entropy are evaluated by a tensor Gauss-Legendre
-quadrature on the fundamental domain, refined until the result no longer
-depends on the number of nodes. The tensor grid grows exponentially with the
-dimension; in dimension greater than 2, or for a strongly wrapped variable,
-the required grid may exceed ``WrappedNormal-QuadratureMaximumPoints``: the
+quadrature, refined until the result no longer depends on the number of nodes.
+Each coordinate is integrated over the whole period, or over the peak of its
+marginal density when this peak is narrower than the period: the density of a
+strongly wrapped coordinate is below the precision outside of this peak, so
+that refining the whole period would sample it where it is negligible. The
+tensor grid grows exponentially with the dimension: when the grid needed for
+two successive orders exceeds ``WrappedNormal-QuadratureMaximumPoints``, the
 corresponding method raises a ``NotYetImplementedException`` instead of
-returning an inaccurate value.
+returning an inaccurate value. The default budget of :math:`2^{20}` nodes makes
+the mean, the covariance and the entropy available up to dimension 3, whose
+moments converge at 64 nodes per coordinate; dimension 4 needs the same 64 nodes
+per coordinate, i.e. 16.8 million nodes, and is refused.
 
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``WrappedNormal-MaxLatticeTerms`` (``UnsignedInteger``, default: ``100000``): maximum number of lattice terms
   for exact sum in PDF computation.
-- ``WrappedNormal-QuadratureMaximumPoints`` (``UnsignedInteger``, default: ``16384``): maximum
+- ``WrappedNormal-QuadratureMaximumPoints`` (``UnsignedInteger``, default: ``1048576``): maximum
   number of points in the tensor Gauss-Legendre grid used for the mean,
   covariance and entropy of the wrapped variable. A
   ``NotYetImplementedException`` is raised when the grid needed by the
   requested accuracy exceeds this budget.
+- ``WrappedNormal-GaussHermiteMaximumPoints`` (``UnsignedInteger``, default: ``4096``): deprecated name
+  of the former key, kept for compatibility. An override of this key still
+  applies when ``WrappedNormal-QuadratureMaximumPoints`` is left to its default
+  value; the new key wins when both are set.
+
+The moments and the entropy are not computed when the density itself can only
+be evaluated under its uniform limit, i.e. when
+``WrappedNormal-MaxLatticeTerms`` is too small for the ellipsoidal lattice sums:
+the moments of this uniform limit are not those of the wrapped variable, so a
+``NotYetImplementedException`` is raised instead of a wrong value.
 
 Examples
 --------

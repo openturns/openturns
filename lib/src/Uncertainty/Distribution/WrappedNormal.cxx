@@ -157,6 +157,152 @@ Scalar LogWrappedNormalPDF1D(const Scalar x,
 
 } // anonymous namespace
 
+namespace
+{
+
+// Default values of the quadrature budget keys, as registered in
+// openturns.conf: they are needed to tell an explicit override of the
+// deprecated key from its default value. The quadrature stops on the first
+// pair of successive orders which agree, so it evaluates the orders n, 2n, ...
+// up to twice the order it reports: a budget of 2^20 nodes covers dimension 3,
+// whose moments converge at the order 64 (64^3 = 262144 <= 2^20), and refuses
+// dimension 4, which needs the order 64 as well (64^4 = 16777216) and would take
+// minutes of lattice sums
+constexpr UnsignedInteger DefaultQuadratureMaximumPoints = 1048576;
+constexpr UnsignedInteger DefaultGaussHermiteMaximumPoints = 4096;
+
+/* Number of quadrature nodes allowed on the fundamental domain.
+   WrappedNormal-QuadratureMaximumPoints replaces the former
+   WrappedNormal-GaussHermiteMaximumPoints, whose name referred to the
+   quadrature which computed the moments. The former key is kept as a
+   deprecated alias: when it has been set to a value different from its default
+   and the new key has been left to its own default, the deprecated key wins, so
+   that an existing override keeps its effect. The new key wins when both are
+   set. */
+UnsignedInteger GetQuadratureMaximumPoints()
+{
+  UnsignedInteger maximumPoints = ResourceMap::GetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints");
+  if (maximumPoints == DefaultQuadratureMaximumPoints)
+  {
+    const UnsignedInteger deprecatedMaximumPoints = ResourceMap::GetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints");
+    if (deprecatedMaximumPoints != DefaultGaussHermiteMaximumPoints)
+      maximumPoints = deprecatedMaximumPoints;
+  }
+  return maximumPoints;
+}
+
+/* Compensated (Neumaier) summation of the weighted contributions. A rule of
+   order n in dimension d sums n^d positive terms in double precision: the
+   accumulation error of the naive sum grows as the square root of the number
+   of terms, which is the floor that prevented the moments from converging in
+   three dimensions, where two successive orders disagreed by about 3e-13
+   whatever their resolution instead of reaching the precision of the density
+   itself. The compensation is what makes the convergence criterion meaningful
+   independently of the size of the grid. */
+class CompensatedSum
+{
+public:
+  void add(const Scalar term)
+  {
+    const Scalar updated = sum_ + term;
+    if (std::abs(sum_) >= std::abs(term)) compensation_ += (sum_ - updated) + term;
+    else compensation_ += (term - updated) + sum_;
+    sum_ = updated;
+  }
+
+  Scalar value() const
+  {
+    return sum_ + compensation_;
+  }
+
+private:
+  Scalar sum_ = 0.0;
+  Scalar compensation_ = 0.0;
+};
+
+/* First order of the tensor rule. The order is doubled until the moments stop
+   changing, so the comparison of two successive orders is what establishes
+   convergence: the first order is the largest power of two not above the
+   default which leaves its double within the budget. Without this, a dimension
+   whose doubled order exceeds the budget would throw at the first iteration,
+   before any comparison, as dimension 4 would at the default budget since
+   64^4 = 16777216 > 1048576. */
+UnsignedInteger GetInitialQuadratureOrder(const UnsignedInteger dimension,
+    const Scalar budget)
+{
+  UnsignedInteger order = 8;
+  while ((order > 2) && (std::pow(2.0 * order, 1.0 * dimension) > budget))
+    order /= 2;
+  return order;
+}
+
+/* Nodes and weights of the Gauss-Legendre rule which integrates the density in
+   one coordinate. A weakly wrapped coordinate is integrated over the whole
+   period. A strongly wrapped one has its density concentrated in a peak of
+   width sqrt(-2 log(Precision)) times the standard deviation, outside of which
+   every term of the lattice sum is below the precision, so that the mass lies
+   in this peak: refining the whole period would only add nodes where the
+   density is negligible, and the rule would not see the peak at all when the
+   period is many orders of magnitude larger than its width.
+
+   The moments are integrated against the coordinate of the fundamental domain.
+   A peak window which crosses one of its bounds is therefore cut at the bound
+   and each piece is integrated with its own nodes, the piece beyond the bound
+   being taken one period below. The window is not moved as a whole: only the
+   density is period-periodic, not the abscissa, so translating the window would
+   drop the part of the peak beyond the bound and bias the mean of this part by
+   a full period. The rule then holds twice as many nodes as requested, which
+   the callers include in their budget. */
+void BuildCoordinateRule(const Scalar mu,
+                         const Scalar variance,
+                         const Scalar period,
+                         const UnsignedInteger order,
+                         Point & nodes,
+                         Point & weights)
+{
+  Point standardNodes(order);
+  Point standardWeights(order);
+  FastLegendre::ComputeNodesAndWeights(order, const_cast<Scalar *>(standardNodes.data()), const_cast<Scalar *>(standardWeights.data()));
+  const Scalar halfCut = std::sqrt(-2.0 * std::log(SpecFunc::Precision));
+  const Scalar halfWidth = halfCut * std::sqrt(variance);
+  const Scalar halfPeriod = 0.5 * period;
+  // The density is evaluated at the distance to the mean of the fundamental
+  // domain, one period of shift leaving it unchanged
+  const Scalar center = std::remainder(mu, period);
+  nodes = Point(0);
+  weights = Point(0);
+  const auto appendRule = [&](const Scalar lowerBound, const Scalar upperBound)
+  {
+    const Scalar windowCenter = 0.5 * (lowerBound + upperBound);
+    const Scalar halfLength = 0.5 * (upperBound - lowerBound);
+    for (UnsignedInteger j = 0; j < order; ++j)
+    {
+      nodes.add(windowCenter + halfLength * standardNodes[j]);
+      weights.add(halfLength * standardWeights[j]);
+    }
+  };
+  // A peak at least as wide as the period is the whole period, a peak inside
+  // the domain is its own window, and a peak which crosses a bound is cut there
+  const Scalar lower = center - halfWidth;
+  const Scalar upper = center + halfWidth;
+  if (!(2.0 * halfWidth < period))
+    appendRule(-halfPeriod, halfPeriod);
+  else if ((lower >= -halfPeriod) && (upper <= halfPeriod))
+    appendRule(lower, upper);
+  else if (upper > halfPeriod)
+  {
+    appendRule(lower, halfPeriod);
+    appendRule(-halfPeriod, upper - period);
+  }
+  else
+  {
+    appendRule(lower + period, halfPeriod);
+    appendRule(-halfPeriod, upper);
+  }
+}
+
+} // anonymous namespace
+
 WrappedNormal::WrappedNormal()
   : DistributionImplementation()
   , dimension_(2)
@@ -370,16 +516,9 @@ Scalar WrappedNormal::computeLogPDF(const Point & point) const
   // the terms above SpecFunc::Precision relative to the peak term, so the
   // uniform fallback below only triggers when neither side is affordable.
   const Scalar cut = -2.0 * std::log(SpecFunc::Precision);
-  Scalar logDetSigma = 0.0;
-  for (UnsignedInteger i = 0; i < d; ++i)
-    logDetSigma += std::log(sigmaEig_[i]);
-  // Direct ellipsoid: (x - mu + k p)^T Sigma^{-1} (x - mu + k p) <= cut,
-  // i.e. (k - c)^T A (k - c) <= cut with A = p^2 Sigma^{-1}, c = (mu - x)/p
-  const Scalar logDetDirect = 2.0 * (1.0 * d) * std::log(period_) - logDetSigma;
-  const Scalar logCountDirect = LogEllipsoidVolume(d, logDetDirect, cut);
-  // Fourier ellipsoid: (2 pi m / p)^T Sigma (2 pi m / p) <= cut
-  const Scalar logDetFourier = 2.0 * (1.0 * d) * std::log(SpecFunc::TWOPI / period_) + logDetSigma;
-  const Scalar logCountFourier = LogEllipsoidVolume(d, logDetFourier, cut);
+  Scalar logCountDirect = 0.0;
+  Scalar logCountFourier = 0.0;
+  computeLatticeTermNumbers(logCountDirect, logCountFourier);
   const Scalar logBudget = std::log((1.0 * maxLatticeTerms_));
   if (std::min(logCountDirect, logCountFourier) > logBudget)
   {
@@ -522,110 +661,178 @@ Scalar WrappedNormal::computeLogPDF(const Point & point) const
   return logSum;
 }
 
+/* Log of the number of terms of the two ellipsoidal lattice sums of the
+   density, the direct one and its dual Fourier series, at the truncation level
+   used by computeLogPDF. Both estimates depend on the parameters only, not on
+   the evaluation point, so the budget they define is a property of the
+   distribution. */
+void WrappedNormal::computeLatticeTermNumbers(Scalar & logDirectCount,
+    Scalar & logFourierCount) const
+{
+  const UnsignedInteger d = dimension_;
+  const Scalar cut = -2.0 * std::log(SpecFunc::Precision);
+  Scalar logDetSigma = 0.0;
+  for (UnsignedInteger i = 0; i < d; ++i)
+    logDetSigma += std::log(sigmaEig_[i]);
+  // Direct ellipsoid: (x - mu + k p)^T Sigma^{-1} (x - mu + k p) <= cut,
+  // i.e. (k - c)^T A (k - c) <= cut with A = p^2 Sigma^{-1}, c = (mu - x)/p
+  const Scalar logDetDirect = 2.0 * (1.0 * d) * std::log(period_) - logDetSigma;
+  logDirectCount = LogEllipsoidVolume(d, logDetDirect, cut);
+  // Fourier ellipsoid: (2 pi m / p)^T Sigma (2 pi m / p) <= cut
+  const Scalar logDetFourier = 2.0 * (1.0 * d) * std::log(SpecFunc::TWOPI / period_) + logDetSigma;
+  logFourierCount = LogEllipsoidVolume(d, logDetFourier, cut);
+}
+
+/* The moments and the entropy are integrals of the density over the
+   fundamental domain. When the lattice budget is too small for the density
+   itself, computeLogPDF falls back on its uniform limit, which is a budget
+   fallback and not the limit of the distribution: integrating it would cache
+   the moments and the entropy of the uniform distribution whatever the
+   parameters, and a caller who lowered the budget would silently get them. The
+   evaluation is refused instead, naming the key which bounds the cost. */
+void WrappedNormal::checkLatticeBudget(const String & quantity) const
+{
+  Scalar logDirectCount = 0.0;
+  Scalar logFourierCount = 0.0;
+  computeLatticeTermNumbers(logDirectCount, logFourierCount);
+  if (std::min(logDirectCount, logFourierCount) > std::log((1.0 * maxLatticeTerms_)))
+    throw NotYetImplementedException(HERE) << "Error: computing the " << quantity
+                                           << " of the wrapped variable requires the integral of its density, which is only available under its uniform limit here: the ellipsoidal lattice sums require more than WrappedNormal-MaxLatticeTerms="
+                                           << maxLatticeTerms_ << " terms. Raise this budget to integrate the density itself";
+}
+
+
 /* Mean and covariance of the wrapped variable on the fundamental domain.
 
    The density of the wrapped normal is the lattice sum evaluated by
    computeLogPDF. It is analytic and periodic on the torus. The moments on the
-   fundamental domain are obtained by a tensor product Gauss-Legendre rule on
-   that domain: the rule converges exponentially for an analytic integrand,
-   whereas the previous tensor Gauss-Hermite rule sampled the moments through
-   the fold wrap(mu + L u) of the normal antecedent and had to integrate a
-   function that jumps across each face of the fundamental domain. At sigma = 10
-   and p = 2*pi the variance was 3.7512 instead of pi^2/3 = 3.28987 and its
+   fundamental domain are obtained by a tensor product Gauss-Legendre rule: the
+   rule converges exponentially for an analytic integrand, whereas the previous
+   tensor Gauss-Hermite rule sampled the moments through the fold
+   wrap(mu + L u) of the normal antecedent and had to integrate a function that
+   jumps across each face of the fundamental domain. At sigma = 10 and
+   p = 2*pi the variance was 3.7512 instead of pi^2/3 = 3.28987 and its
    sequence over the number of points was not monotone, see #3502.
 
-   The number of nodes is doubled until the normalized moments and the total
-   mass stop changing at the target precision. The node budget is
-   WrappedNormal-QuadratureMaximumPoints; exceeding it raises
+   Each coordinate is integrated over the whole period, or over the peak of its
+   marginal density when this peak is narrower than the period, see
+   BuildCoordinateRule. The number of nodes is doubled until the normalized
+   moments and the total mass stop changing at the target precision. The node
+   budget is WrappedNormal-QuadratureMaximumPoints; exceeding it raises
    NotYetImplementedException instead of returning an unconverged value. */
 void WrappedNormal::computeQuadratureMoments() const
 {
   const UnsignedInteger d = dimension_;
-  const Scalar budget = 1.0 * ResourceMap::GetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints");
+  const Scalar budget = 1.0 * GetQuadratureMaximumPoints();
   const Scalar tolerance = 100.0 * SpecFunc::Precision;
   // Loose sanity check that the grid resolves the density; convergence of the
   // moments and of the entropy is checked separately
   const Scalar massTolerance = 1.0e-8;
-  UnsignedInteger nodeNumber = 8;
-  Scalar total = std::pow((1.0 * nodeNumber), (1.0 * d));
-  while ((nodeNumber > 2) && (total > budget))
-  {
-    nodeNumber /= 2;
-    total = std::pow((1.0 * nodeNumber), (1.0 * d));
-  }
+  // The density must be the true one at every node: its uniform limit is a
+  // budget fallback whose moments are not those of the wrapped variable
+  checkLatticeBudget("moments");
+  const UnsignedInteger initialOrder = GetInitialQuadratureOrder(d, budget);
+  UnsignedInteger nodeNumber = initialOrder;
   Point previousMean(0);
   SquareMatrix previousCovariance(0);
   Bool hasPrevious = false;
   while (true)
   {
+    // A coordinate whose peak crosses a bound of the fundamental domain is
+    // integrated on two pieces, hence the number of nodes of the tensor grid is
+    // the product of the number of nodes of each coordinate and not nodeNumber^d
+    Collection<Point> scaledNodes(d);
+    Collection<Point> scaledWeights(d);
+    Scalar total = 1.0;
+    for (UnsignedInteger i = 0; i < d; ++i)
+    {
+      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, nodeNumber, scaledNodes[i], scaledWeights[i]);
+      total *= 1.0 * scaledNodes[i].getSize();
+    }
     if (total > budget)
       throw NotYetImplementedException(HERE) << "Error: the moments of the wrapped variable are integrated on a grid of "
-                                             << nodeNumber << "^" << d << "=" << total
-                                             << " nodes, which exceeds WrappedNormal-QuadratureMaximumPoints=" << budget
-                                             << ": the wrapping is too strong for the moments on the fundamental domain to be computed with this budget";
+                                             << total << " nodes, i.e. " << nodeNumber
+                                             << " nodes per coordinate in dimension " << d
+                                             << ", which exceeds WrappedNormal-QuadratureMaximumPoints=" << budget
+                                             << ": the dimension is too large for the moments on the fundamental domain to be computed with this budget";
     const UnsignedInteger gridSize = static_cast<UnsignedInteger>(total);
-    Point standardNodes(nodeNumber);
-    Point standardWeights(nodeNumber);
-    FastLegendre::ComputeNodesAndWeights(nodeNumber, const_cast<Scalar *>(standardNodes.data()), const_cast<Scalar *>(standardWeights.data()));
-    Point scaledNodes(nodeNumber);
-    Point scaledWeights(nodeNumber);
-    for (UnsignedInteger j = 0; j < nodeNumber; ++j)
-    {
-      scaledNodes[j] = 0.5 * period_ * standardNodes[j];
-      scaledWeights[j] = 0.5 * period_ * standardWeights[j];
-    }
     Sample nodes(gridSize, d);
-    Point weightedDensities(gridSize);
-    Scalar weightSum = 0.0;
-    Point mean(d, 0.0);
+    Point logWeightedDensities(gridSize);
+    Scalar maxLogWeightedDensity = -SpecFunc::Infinity;
     Indices counter(d, 0);
     for (UnsignedInteger t = 0; t < gridSize; ++t)
     {
       Point node(d);
-      Scalar nodeWeight = 1.0;
+      Scalar nodeLogWeight = 0.0;
       for (UnsignedInteger i = 0; i < d; ++i)
       {
-        node[i] = scaledNodes[counter[i]];
-        nodeWeight *= scaledWeights[counter[i]];
+        node[i] = scaledNodes[i][counter[i]];
+        nodeLogWeight += std::log(scaledWeights[i][counter[i]]);
       }
       const Scalar logDensity = computeLogPDF(node);
-      const Scalar densityValue = std::isfinite(logDensity) ? std::exp(logDensity) : 0.0;
-      const Scalar weightedDensity = nodeWeight * densityValue;
+      // Both the quadrature weight and the density are kept in the log domain:
+      // the density of a strongly wrapped variable reaches values whose
+      // exponential overflows although the weighted contribution to the
+      // integral is finite, as for a period of 1e-105 where the density is about
+      // exp(725), and the product of one weight per coordinate underflows to a
+      // subnormal number, where its logarithm is no longer accurate
+      const Scalar logWeightedDensity = std::isfinite(logDensity) ? nodeLogWeight + logDensity : -SpecFunc::Infinity;
       nodes[t] = node;
-      weightedDensities[t] = weightedDensity;
-      weightSum += weightedDensity;
-      for (UnsignedInteger i = 0; i < d; ++i)
-        mean[i] += weightedDensity * node[i];
+      logWeightedDensities[t] = logWeightedDensity;
+      maxLogWeightedDensity = std::max(maxLogWeightedDensity, logWeightedDensity);
       for (UnsignedInteger i = 0; i < d; ++i)
       {
-        if (++counter[i] < nodeNumber) break;
+        if (++counter[i] < scaledNodes[i].getSize()) break;
         counter[i] = 0;
       }
     }
-    Bool validMass = (weightSum > 0.0) && std::isfinite(weightSum) && (std::abs(weightSum - 1.0) <= massTolerance);
-    if (weightSum > 0.0)
+    // The moments are ratios of weighted sums, so they are invariant by the
+    // common factor exp(maxLogWeightedDensity) factored out here; the total
+    // mass is recovered from the remaining sum in the log domain
+    Point weightedDensities(gridSize);
+    CompensatedSum weightSum;
+    Collection<CompensatedSum> meanSums(d);
+    for (UnsignedInteger t = 0; t < gridSize; ++t)
+    {
+      const Scalar weightedDensity = std::isfinite(logWeightedDensities[t]) ? std::exp(logWeightedDensities[t] - maxLogWeightedDensity) : 0.0;
+      weightedDensities[t] = weightedDensity;
+      weightSum.add(weightedDensity);
+      for (UnsignedInteger i = 0; i < d; ++i)
+        meanSums[i].add(weightedDensity * nodes(t, i));
+    }
+    const Scalar weightMass = weightSum.value();
+    Point mean(d, 0.0);
+    for (UnsignedInteger i = 0; i < d; ++i)
+      mean[i] = meanSums[i].value();
+    const Scalar logMass = (weightMass > 0.0) ? maxLogWeightedDensity + std::log(weightMass) : -SpecFunc::Infinity;
+    Bool validMass = (weightMass > 0.0) && std::isfinite(logMass) && (std::abs(std::exp(logMass) - 1.0) <= massTolerance);
+    if (weightMass > 0.0)
     {
       for (UnsignedInteger i = 0; i < d; ++i)
-        mean[i] /= weightSum;
+        mean[i] /= weightMass;
     }
     SquareMatrix covariance(d);
-    if (weightSum > 0.0)
+    if (weightMass > 0.0)
     {
+      // The centered sum runs over the whole grid for each of the d (d + 1) / 2
+      // entries, hence the same compensation as the mean
+      Collection<CompensatedSum> covarianceSums(d * d);
       for (UnsignedInteger t = 0; t < gridSize; ++t)
       {
         const Point & node = nodes[t];
         const Scalar weightedDensity = weightedDensities[t];
+        if (!(weightedDensity > 0.0)) continue;
         for (UnsignedInteger i = 0; i < d; ++i)
         {
           const Scalar centeredI = node[i] - mean[i];
           for (UnsignedInteger j = 0; j <= i; ++j)
-            covariance(i, j) += weightedDensity * centeredI * (node[j] - mean[j]);
+            covarianceSums[i + j * d].add(weightedDensity * centeredI * (node[j] - mean[j]));
         }
       }
       for (UnsignedInteger i = 0; i < d; ++i)
         for (UnsignedInteger j = 0; j <= i; ++j)
         {
-          covariance(i, j) /= weightSum;
+          covariance(i, j) = covarianceSums[i + j * d].value() / weightMass;
           covariance(j, i) = covariance(i, j);
         }
     }
@@ -663,7 +870,6 @@ void WrappedNormal::computeQuadratureMoments() const
     previousCovariance = covariance;
     hasPrevious = true;
     nodeNumber *= 2;
-    total = std::pow((1.0 * nodeNumber), (1.0 * d));
   }
 }
 
@@ -882,73 +1088,86 @@ UnsignedInteger WrappedNormal::getMaxLatticeTerms() const
 Scalar WrappedNormal::computeEntropy() const
 {
   const UnsignedInteger d = dimension_;
-  const Scalar budget = 1.0 * ResourceMap::GetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints");
+  const Scalar budget = 1.0 * GetQuadratureMaximumPoints();
   const Scalar tolerance = 100.0 * SpecFunc::Precision;
   // Loose sanity check that the grid resolves the density; convergence of the
   // moments and of the entropy is checked separately
   const Scalar massTolerance = 1.0e-8;
-  UnsignedInteger nodeNumber = 8;
-  Scalar total = std::pow((1.0 * nodeNumber), (1.0 * d));
-  while ((nodeNumber > 2) && (total > budget))
-  {
-    nodeNumber /= 2;
-    total = std::pow((1.0 * nodeNumber), (1.0 * d));
-  }
+  // As for the moments, the uniform limit of the density is a budget fallback
+  // and not the distribution whose entropy is requested
+  checkLatticeBudget("entropy");
+  const UnsignedInteger initialOrder = GetInitialQuadratureOrder(d, budget);
+  UnsignedInteger nodeNumber = initialOrder;
   Scalar previousEntropy = 0.0;
   Bool hasPrevious = false;
   while (true)
   {
+    // As for the moments, a coordinate whose peak crosses a bound of the
+    // fundamental domain is integrated on two pieces
+    Collection<Point> scaledNodes(d);
+    Collection<Point> scaledWeights(d);
+    Scalar total = 1.0;
+    for (UnsignedInteger i = 0; i < d; ++i)
+    {
+      BuildCoordinateRule(mu_[i], sigma_(i, i), period_, nodeNumber, scaledNodes[i], scaledWeights[i]);
+      total *= 1.0 * scaledNodes[i].getSize();
+    }
     if (total > budget)
       throw NotYetImplementedException(HERE) << "Error: the entropy of the wrapped variable is integrated on a grid of "
-                                             << nodeNumber << "^" << d << "=" << total
-                                             << " nodes, which exceeds WrappedNormal-QuadratureMaximumPoints=" << budget
-                                             << ": the wrapping is too strong for the entropy on the fundamental domain to be computed with this budget";
+                                             << total << " nodes, i.e. " << nodeNumber
+                                             << " nodes per coordinate in dimension " << d
+                                             << ", which exceeds WrappedNormal-QuadratureMaximumPoints=" << budget
+                                             << ": the dimension is too large for the entropy on the fundamental domain to be computed with this budget";
     const UnsignedInteger gridSize = static_cast<UnsignedInteger>(total);
-    Point standardNodes(nodeNumber);
-    Point standardWeights(nodeNumber);
-    FastLegendre::ComputeNodesAndWeights(nodeNumber, const_cast<Scalar *>(standardNodes.data()), const_cast<Scalar *>(standardWeights.data()));
-    Point scaledNodes(nodeNumber);
-    Point scaledWeights(nodeNumber);
-    for (UnsignedInteger j = 0; j < nodeNumber; ++j)
-    {
-      scaledNodes[j] = 0.5 * period_ * standardNodes[j];
-      scaledWeights[j] = 0.5 * period_ * standardWeights[j];
-    }
-    Scalar weightSum = 0.0;
-    Scalar entropy = 0.0;
+    Point logWeightedDensities(gridSize);
+    Point logDensities(gridSize);
+    Scalar maxLogWeightedDensity = -SpecFunc::Infinity;
     Indices counter(d, 0);
     for (UnsignedInteger t = 0; t < gridSize; ++t)
     {
       Point node(d);
-      Scalar nodeWeight = 1.0;
+      Scalar nodeLogWeight = 0.0;
       for (UnsignedInteger i = 0; i < d; ++i)
       {
-        node[i] = scaledNodes[counter[i]];
-        nodeWeight *= scaledWeights[counter[i]];
+        node[i] = scaledNodes[i][counter[i]];
+        nodeLogWeight += std::log(scaledWeights[i][counter[i]]);
       }
       const Scalar logDensity = computeLogPDF(node);
-      if (std::isfinite(logDensity))
-      {
-        const Scalar densityValue = std::exp(logDensity);
-        const Scalar weightedDensity = nodeWeight * densityValue;
-        weightSum += weightedDensity;
-        if (densityValue > 0.0)
-          entropy -= weightedDensity * logDensity;
-      }
+      // Both the mass and the entropy are combinations of weighted densities,
+      // which are accumulated in the log domain so that a density far above
+      // one does not overflow before its contribution is weighted, and so that
+      // the product of the coordinate weights does not underflow
+      const Scalar logWeightedDensity = std::isfinite(logDensity) ? nodeLogWeight + logDensity : -SpecFunc::Infinity;
+      logWeightedDensities[t] = logWeightedDensity;
+      logDensities[t] = logDensity;
+      maxLogWeightedDensity = std::max(maxLogWeightedDensity, logWeightedDensity);
       for (UnsignedInteger i = 0; i < d; ++i)
       {
-        if (++counter[i] < nodeNumber) break;
+        if (++counter[i] < scaledNodes[i].getSize()) break;
         counter[i] = 0;
       }
     }
-    const Bool validMass = (weightSum > 0.0) && std::isfinite(weightSum) && (std::abs(weightSum - 1.0) <= massTolerance);
-    const Scalar currentEntropy = (weightSum > 0.0) ? entropy / weightSum : 0.0;
+    CompensatedSum weightSum;
+    CompensatedSum entropySum;
+    for (UnsignedInteger t = 0; t < gridSize; ++t)
+    {
+      if (!std::isfinite(logWeightedDensities[t])) continue;
+      const Scalar weightedDensity = std::exp(logWeightedDensities[t] - maxLogWeightedDensity);
+      weightSum.add(weightedDensity);
+      entropySum.add(-weightedDensity * logDensities[t]);
+    }
+    // The entropy is a ratio of weighted sums, hence invariant by the common
+    // factor exp(maxLogWeightedDensity) factored out above, whereas the total
+    // mass needs this factor to be restored in the log domain
+    const Scalar weightMass = weightSum.value();
+    const Scalar logMass = (weightMass > 0.0) ? maxLogWeightedDensity + std::log(weightMass) : -SpecFunc::Infinity;
+    const Bool validMass = (weightMass > 0.0) && std::isfinite(logMass) && (std::abs(std::exp(logMass) - 1.0) <= massTolerance);
+    const Scalar currentEntropy = (weightMass > 0.0) ? entropySum.value() / weightMass : 0.0;
     if (validMass && hasPrevious && (std::abs(currentEntropy - previousEntropy) <= tolerance * (1.0 + std::abs(currentEntropy))))
       return currentEntropy;
     previousEntropy = currentEntropy;
     hasPrevious = true;
     nodeNumber *= 2;
-    total = std::pow((1.0 * nodeNumber), (1.0 * d));
   }
 }
 
