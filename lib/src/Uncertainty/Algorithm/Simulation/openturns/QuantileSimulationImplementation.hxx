@@ -24,6 +24,8 @@
 #include "openturns/SimulationAlgorithm.hxx"
 #include "openturns/RandomVector.hxx"
 #include "openturns/QuantileSimulationResult.hxx"
+#include "openturns/ResourceMap.hxx"
+#include "openturns/WeightedExperiment.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -48,8 +50,8 @@ public:
 
   /** Standard constructor */
   explicit QuantileSimulationImplementation(const RandomVector & output,
-                                            const Scalar alpha = 0.95,
-                                            const Scalar beta = 0.95);
+                                            const Scalar alpha = ResourceMap::GetAsScalar("QuantileSimulation-DefaultAlpha"),
+                                            const Scalar beta = ResourceMap::GetAsScalar("QuantileSimulation-DefaultConfidenceLevel"));
 
   /** Virtual constructor */
   QuantileSimulationImplementation * clone() const override;
@@ -101,6 +103,9 @@ protected:
   /** Check the input parameters */
   virtual void checkInputs() const;
 
+  /** Check the experiment against the output input distribution and return the input dimension */
+  UnsignedInteger checkExperiment(const WeightedExperiment & experiment) const;
+
   /** Check the required coverage against the achieved coverage */
   virtual void checkCoverage(const QuantileSimulationResult & result) const;
 
@@ -108,9 +113,9 @@ protected:
   virtual void publishRetainedSample();
 
   RandomVector output_;
-  Scalar alpha_ = 0.95;
-  Scalar beta_ = 0.95;
-  UnsignedInteger sampleSize_ = 0;
+  Scalar alpha_ = ResourceMap::GetAsScalar("QuantileSimulation-DefaultAlpha");
+  Scalar beta_ = ResourceMap::GetAsScalar("QuantileSimulation-DefaultConfidenceLevel");
+  UnsignedInteger sampleSize_ = ResourceMap::GetAsUnsignedInteger("QuantileSimulation-DefaultSampleSize");
   EstimatorType estimatorType_ = QuantileSimulationResultImplementation::EMPIRICAL_INVERSE;
   CoverageType requiredCoverage_ = QuantileSimulationResultImplementation::COVERAGE_NONE;
   QuantileSimulationResult result_;
