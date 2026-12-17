@@ -50,12 +50,17 @@ page presents the common statistical background and then the theory of
 each family of algorithms.
 
 .. note::
-    The weighted-experiment, block and exact-tail estimators
+    The weighted-experiment, block, exact-tail, directional, line,
+    post-analytical and probability-inversion estimators
     (:class:`~openturns.experimental.MonteCarloQuantileSimulation`,
-    :class:`~openturns.experimental.BatchQuantileSimulation` and
-    :class:`~openturns.experimental.ExactCoverageQuantileSimulation`) are
-    available in this release.  The other algorithms described below are
-    documented for reference and will be added in forthcoming releases.
+    :class:`~openturns.experimental.BatchQuantileSimulation`,
+    :class:`~openturns.experimental.ExactCoverageQuantileSimulation`,
+    :class:`~openturns.experimental.DirectionalSamplingQuantile`,
+    :class:`~openturns.experimental.LineSamplingQuantile`,
+    :class:`~openturns.experimental.PostAnalyticalQuantile` and
+    :class:`~openturns.experimental.InverseProbabilityQuantile`) are available
+    in this release.  The other algorithms described below are documented
+    for reference and will be added in forthcoming releases.
 
 .. _quantile_theory_definitions:
 
@@ -746,7 +751,7 @@ quantile is then the root of a monotone probability equation.
 Directional sampling
 ~~~~~~~~~~~~~~~~~~~~
 
-``DirectionalSamplingQuantile`` works in
+:class:`~openturns.experimental.DirectionalSamplingQuantile` works in
 the standard space.  For a direction :math:`\realU` on the unit sphere
 and a threshold :math:`t`, let :math:`r(\realU,t)` be the distance
 along :math:`\realU` at which the limit state
@@ -797,7 +802,7 @@ carries ``COVERAGE_NONE``.
 Line sampling
 ~~~~~~~~~~~~~
 
-``LineSamplingQuantile`` uses an important
+:class:`~openturns.experimental.LineSamplingQuantile` uses an important
 direction :math:`\bde` fixed before the root-finding loop
 [pradlwarter2007]_.  The implementation requires a standard Gaussian
 space, because the probability along a line is a normal tail
@@ -829,7 +834,7 @@ same as for directional sampling.
 Post-analytical estimators
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``PostAnalyticalQuantile`` replaces the
+:class:`~openturns.experimental.PostAnalyticalQuantile` replaces the
 sampling probability by the analytical FORM or SORM probability.  For a
 candidate threshold :math:`t`, the event :math:`\{\model(\inputRV)>t\}`
 is analysed in the standard space, the design point and the Hasofer
@@ -863,7 +868,7 @@ negligible relative to the standard error.
 Probability inversion
 ~~~~~~~~~~~~~~~~~~~~~
 
-``InverseProbabilityQuantile`` is a
+:class:`~openturns.experimental.InverseProbabilityQuantile` is a
 generic adapter for probability engines that expose only a scalar
 probability for a threshold event.  Let :math:`p=1-\alpha` for an
 upper-tail quantile and
@@ -895,6 +900,21 @@ exception.  A flat probability surface is not detected as a bracket
 failure: the solver can bisect the plateau and return a point estimate,
 which is reported with ``COVERAGE_NONE`` and is not a validated
 quantile.
+
+For a :class:`~openturns.FixedExperiment` with uniform weights, the
+wrapped estimate is a step function of the threshold with jumps at the
+observed values.  Equality is assigned to the upper side of the bracket,
+so bisection converges to the first crossing :math:`\inf\{t:
+\widehat{P}(t) \le p\}`, i.e. the empirical inverse
+:eq:`eq-empirical-inverse`.  A fixed experiment with non-uniform weights
+is rejected: the wrapped engine scales the indicators by those weights
+instead of averaging them, so the resulting probability is not a CDF
+increment.  Wrapped post-analytical importance-sampling engines are also
+rejected because replacing the event does not rebuild their cached
+standard-space event.  Only the empirical-inverse estimator is
+implemented; requesting interpolation raises before sampling.  The
+reported sample size is derived from the wrapped engine and refreshed
+when the engine is replaced unless the user explicitly set it.
 
 .. _quantile_theory_sequential:
 

@@ -77,6 +77,10 @@ Quantile simulation (experimental)
     experimental.MonteCarloQuantileSimulation
     experimental.BatchQuantileSimulation
     experimental.ExactCoverageQuantileSimulation
+    experimental.DirectionalSamplingQuantile
+    experimental.LineSamplingQuantile
+    experimental.PostAnalyticalQuantile
+    experimental.InverseProbabilityQuantile
     experimental.QuantileSimulationResult
     experimental.QuantileSimulationResultImplementation
 
