@@ -25,6 +25,7 @@
 #include "openturns/JointDistribution.hxx"
 #include "openturns/BlockIndependentDistribution.hxx"
 #include "openturns/EllipticalDistribution.hxx"
+#include "openturns/Mixture.hxx"
 #include "openturns/MarginalTransformationEvaluation.hxx"
 #include "openturns/MarginalTransformationGradient.hxx"
 #include "openturns/MarginalTransformationHessian.hxx"
@@ -551,7 +552,7 @@ static Scalar EndpointComparisonTolerance(const Distribution & marginal,
   const Scalar relative = 8.0 * std::numeric_limits<Scalar>::epsilon()
                           * std::max(std::abs(bound), std::abs(quantile));
   if (!marginal.isDiscrete()) return relative;
-  return std::max(relative, 2.0 * DistributionHelpers::GetSupportEpsilon(marginal));
+  return std::max(relative, DistributionHelpers::GetSupportEpsilon(marginal));
 }
 
 /* Whether the lower core endpoint maps to a value at or above the lower
@@ -611,6 +612,8 @@ static Scalar ComputeScalarBoxProbability(const Distribution & marginal,
     }
     return SpecFunc::Clip01(probability);
   }
+  if (marginal.isContinuous())
+    return SpecFunc::Clip01(marginal.computeProbability(Interval(Point(1, lower), Point(1, upper))));
   const Scalar cdfUpper = upperOpen
                           ? DistributionHelpers::ComputeCDFLeftLimit(marginal, upper)
                           : marginal.computeCDF(upper);
@@ -691,6 +694,22 @@ static Scalar ComputeCoreBoxProbability(const Distribution & core,
   for (UnsignedInteger i = 0; i < dimension; ++i)
     if (IsScalarBoxEmpty(lowerCore[i], upperCore[i], lowerOpen[i], upperOpen[i]))
       return 0.0;
+  // A mixture is evaluated component by component: a mixed component cannot
+  // be represented by a single shifted corner without dropping the continuous
+  // mass close to the bound.
+  const Mixture * coreMixture = dynamic_cast<const Mixture *>(core.getImplementation().get());
+  if (coreMixture)
+  {
+    const Mixture::DistributionCollection components(coreMixture->getDistributionCollection());
+    const Point weights(coreMixture->getWeights());
+    Scalar probability = 0.0;
+    for (UnsignedInteger k = 0; k < components.getSize(); ++k)
+    {
+      if (!(weights[k] > 0.0)) continue;
+      probability += weights[k] * ComputeCoreBoxProbability(components[k], lowerCore, upperCore, finiteLower, lowerOpen, upperOpen);
+    }
+    return SpecFunc::Clip01(probability);
+  }
   // Independent blocks are factored before any expansion: an assembly of
   // thousands of independent blocks would otherwise reach the dimension cap
   // or enumerate an exponential support.
@@ -765,6 +784,17 @@ static Scalar ComputeCoreBoxProbability(const Distribution & core,
     }
     return SpecFunc::Clip01(probability);
   }
+  // A closed box is a plain interval of the core: delegate it before any
+  // corner expansion, keeping the open-face calculation for boundary atoms.
+  Bool allFacesClosed = true;
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (lowerOpen[i] || upperOpen[i])
+    {
+      allFacesClosed = false;
+      break;
+    }
+  if (allFacesClosed)
+    return core.computeProbability(Interval(lowerCore, upperCore));
   if (dimension >= static_cast<UnsignedInteger>(std::numeric_limits<UnsignedInteger>::digits))
     throw InternalException(HERE) << "Error: dimension too large for inclusion-exclusion probability computation";
   Point lowerCorner(dimension);
@@ -814,6 +844,21 @@ static Scalar ComputeCoreBoxLogProbability(const Distribution & core,
   for (UnsignedInteger i = 0; i < dimension; ++i)
     if (IsScalarBoxEmpty(lowerCore[i], upperCore[i], lowerOpen[i], upperOpen[i]))
       return SpecFunc::LowestScalar;
+  const Mixture * coreMixture = dynamic_cast<const Mixture *>(core.getImplementation().get());
+  if (coreMixture)
+  {
+    const Mixture::DistributionCollection components(coreMixture->getDistributionCollection());
+    const Point weights(coreMixture->getWeights());
+    Point logProbabilities(0);
+    for (UnsignedInteger k = 0; k < components.getSize(); ++k)
+    {
+      if (!(weights[k] > 0.0)) continue;
+      const Scalar componentLogProbability = ComputeCoreBoxLogProbability(components[k], lowerCore, upperCore, finiteLower, lowerOpen, upperOpen);
+      if (componentLogProbability != SpecFunc::LowestScalar)
+        logProbabilities.add(std::log(weights[k]) + componentLogProbability);
+    }
+    return SpecFunc::LogSumExp(logProbabilities);
+  }
   const BlockIndependentDistribution * blockDistribution = dynamic_cast<const BlockIndependentDistribution *>(core.getImplementation().get());
   if (blockDistribution)
   {
