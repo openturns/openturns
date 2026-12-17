@@ -50,6 +50,8 @@
 #include "openturns/QuantileSimulationImplementation.hxx"
 #include "openturns/QuantileSimulation.hxx"
 #include "openturns/MonteCarloQuantileSimulation.hxx"
+#include "openturns/BatchQuantileSimulation.hxx"
+#include "openturns/ExactCoverageQuantileSimulation.hxx"
 #include "openturns/AdaptiveDirectionalStratification.hxx"
 #include "openturns/LineSampling.hxx"
 #include "openturns/ProbabilitySimulationAlgorithm.hxx"
