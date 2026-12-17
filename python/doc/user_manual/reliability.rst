@@ -77,6 +77,9 @@ Quantile simulation (experimental)
     experimental.MonteCarloQuantileSimulation
     experimental.BatchQuantileSimulation
     experimental.ExactCoverageQuantileSimulation
+    experimental.SubsetSamplingQuantile
+    experimental.LastParticleQuantile
+    experimental.CrossEntropyQuantile
     experimental.QuantileSimulationResult
     experimental.QuantileSimulationResultImplementation
 
