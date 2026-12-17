@@ -50,12 +50,16 @@ page presents the common statistical background and then the theory of
 each family of algorithms.
 
 .. note::
-    The weighted-experiment, block and exact-tail estimators
+    The weighted-experiment, block, exact-tail, subset, last-particle
+    and cross-entropy estimators
     (:class:`~openturns.experimental.MonteCarloQuantileSimulation`,
-    :class:`~openturns.experimental.BatchQuantileSimulation` and
-    :class:`~openturns.experimental.ExactCoverageQuantileSimulation`) are
-    available in this release.  The other algorithms described below are
-    documented for reference and will be added in forthcoming releases.
+    :class:`~openturns.experimental.BatchQuantileSimulation`,
+    :class:`~openturns.experimental.ExactCoverageQuantileSimulation`,
+    :class:`~openturns.experimental.SubsetSamplingQuantile`,
+    :class:`~openturns.experimental.LastParticleQuantile` and
+    :class:`~openturns.experimental.CrossEntropyQuantile`) are available
+    in this release.  The other algorithms described below are documented
+    for reference and will be added in forthcoming releases.
 
 .. _quantile_theory_definitions:
 
@@ -400,7 +404,8 @@ randomized quasi-Monte Carlo sequence is a dependent sample, so the
 exact binomial ranks do not apply; independent randomizations are
 required for the replicate interval.  Likewise, a Latin hypercube
 experiment that reuses its stratum permutation from one draw to the
-next (``alwaysShuffle=false``) produces correlated replicates and is
+next (``alwaysShuffle=false``), or that keeps a fixed random shift
+(``randomShift=false``), produces correlated replicates and is
 rejected.
 
 .. _quantile_theory_block:
@@ -567,7 +572,7 @@ quantile from the resulting population or weighted sample.
 Subset simulation
 ~~~~~~~~~~~~~~~~~
 
-``SubsetSamplingQuantile`` uses the
+:class:`~openturns.experimental.SubsetSamplingQuantile` uses the
 fixed-level splitting scheme of [au2001]_.  Write :math:`p=1-\alpha`
 for the upper tail (:math:`p=\alpha` for the lower tail) and let
 :math:`p_0\in(0,1)` be the conditional probability.  The number of
@@ -578,26 +583,39 @@ levels is fixed before the run:
 
     m = \left\lceil\frac{\log p}{\log p_0}\right\rceil.
 
-At level :math:`j=1,\dots,m-1`, the algorithm computes the
-:math:`(1-p_0)`-quantile :math:`t_j` of the current population for the
-upper tail (the :math:`p_0`-quantile for the lower tail), so that the
-upper tail keeps a fraction :math:`p_0` of the particles, and replaces
-the particles that do not satisfy :math:`Y>t_j` (respectively
-:math:`Y<t_j` for the lower tail) by draws from the conditional
-distribution given the same event.  The replacement uses a
-componentwise random-walk Metropolis--Hastings kernel in the standard
-space with a finite burn-in [cerou2007]_.
+With :math:`N` particles, a conditional probability :math:`p_0` is
+realizable only when :math:`p_0N` is an integer.  At level
+:math:`j=1,\dots,m-1` the algorithm therefore retains
+
+.. math::
+    :label: eq-subset-survivors
+
+    k_j = \min\left(N-1,\max\left(1,\left\lfloor p_0N\right\rfloor\right)\right)
+
+particles and uses the realizable fraction
+:math:`p_j=k_j/N` for the threshold.  For the upper tail the threshold
+:math:`t_j` is the :math:`k_j`-th largest observation; the lower tail is
+symmetric.  The particles that do not satisfy :math:`Y>t_j`
+(respectively :math:`Y<t_j` for the lower tail) are replaced by draws
+from the conditional distribution given the same event.  The
+replacement uses a componentwise random-walk Metropolis--Hastings kernel
+in the standard space with a finite burn-in [cerou2007]_.
+
+Ties can reduce the number of particles that strictly satisfy the
+comparison.  The algorithm counts the actual survivors and records the
+realized fraction :math:`\widehat{p}_j` at each level, so the level
+probabilities reported in the result are the fractions actually used by
+the splitting.
 
 The final population is approximately distributed from :math:`Y`
 conditioned on the last threshold.  The target conditional tail
-probability at level :math:`m-1` is
+probability at level :math:`m-1` follows from the realized fractions:
 
 .. math::
     :label: eq-subset-pcond
 
     p_{\mathrm{cond}}
-    = \frac{p}{p_0^{m-1}}
-    \in [p_0,1),
+    = \min\left(1,\frac{p}{\prod_{j=1}^{m-1}\widehat{p}_j}\right),
 
 and the quantile estimate is the empirical order statistic of the final
 conditional sample at level :math:`1-p_{\mathrm{cond}}` (respectively
@@ -620,7 +638,7 @@ the result carries ``COVERAGE_ASYMPTOTIC``.
 Last-particle algorithm
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-``LastParticleQuantile`` is the limiting
+:class:`~openturns.experimental.LastParticleQuantile` is the limiting
 case of subset simulation in which the conditional probability is
 :math:`p_0=1-1/N` [guyader2011]_.  Exactly one particle is replaced at
 each level, the level probability is no longer a tuning parameter, and
@@ -636,16 +654,16 @@ output with a Metropolis--Hastings kernel and a finite burn-in, and
 replaces the particle.  The lower tail is handled symmetrically by
 reversing the selection and the comparison.
 
-The number of moves needed to cross the true quantile is Poisson with
-mean :math:`\lambda=-N\log p`.  Let :math:`Q_{\Pois(\lambda)}` denote
-the quantile function of that Poisson distribution.  The algorithm runs
-to the upper rank
+The first crossing move is :math:`K=P+1`, where :math:`P` is Poisson
+with mean :math:`\lambda=-N\log p`.  Let :math:`Q_{\Pois(\lambda)}`
+denote the quantile function of that Poisson distribution.  The
+algorithm runs to the upper rank
 
 .. math::
     :label: eq-last-particle-rank
 
     U = Q_{\Pois(\lambda)}
-        \left(\frac{1+\beta}{2}\right),
+        \left(\frac{1+\beta}{2}\right) + 1,
 
 and reports Walter's reduced-bias midpoint estimate [walter2015]_,
 
@@ -657,39 +675,44 @@ and reports Walter's reduced-bias midpoint estimate [walter2015]_,
 
 where :math:`t_k` is the threshold of move :math:`k`.  The confidence
 interval is the Poisson rank interval :math:`[t_L,t_U]`, reversed for
-the lower tail, where
+the lower tail, widened to the midpoint estimate when the estimate
+rank :math:`K_0` falls beyond the rank interval; the rank interval
+itself is not narrowed.  The ranks are
 
 .. math::
     :label: eq-last-particle-lower-rank
 
-    L = \max\left(1,
-        Q_{\Pois(\lambda)}
-        \left(\frac{1-\beta}{2}\right) - 1\right).
+    L = Q_{\Pois(\lambda)}
+        \left(\frac{1-\beta}{2}\right).
 
 Let :math:`K` be the first move whose threshold reaches the true
 quantile.  The interval covers :math:`q_\alpha` exactly when
-:math:`L<K\le U`.  The shift by one in :math:`L` is necessary: without
-it, :math:`Q_{\Pois(\lambda)}((1-\beta)/2)` itself belongs to the
-missed event, and the nominal coverage is not attained.  The one-based
-rank convention requires a finite lower threshold.  When the lower
-Poisson quantile is zero or one, the exact lower endpoint would be
-:math:`-\infty`; the implementation rejects this configuration instead
-of truncating the rank to one, so the coverage statement below assumes
-:math:`Q_{\Pois(\lambda)}((1-\beta)/2)\ge 2`.  This condition depends on
-:math:`N`, :math:`p` and :math:`\beta`; it holds for moderate confidence
-levels but fails when :math:`\beta` is close enough to one that the
-lower Poisson quantile falls below two.  With
-:math:`\Prob{K\le U}\ge(1+\beta)/2` and
-:math:`\Prob{K\le L}<(1-\beta)/2`, the coverage is at least
-:math:`\beta`.  It is exact for the
-idealized process with independent conditional draws; the finite-burn-in
-Markov chain makes the achieved coverage asymptotic, so the result
-carries ``COVERAGE_ASYMPTOTIC``.
+:math:`L<K\le U`, i.e. when :math:`L\le P\le U-1`.  Its coverage is
+:math:`F_{\Pois(\lambda)}(U-1)-F_{\Pois(\lambda)}(L-1)`, where
+:math:`F_{\Pois(\lambda)}` is the Poisson distribution function.  The
+shift by one in :math:`U` is necessary: with
+:math:`U=Q_{\Pois(\lambda)}((1+\beta)/2)`, the value
+:math:`F_{\Pois(\lambda)}(U-1)` can fall below :math:`(1+\beta)/2` and
+the nominal coverage is not attained.  With the shifted upper rank,
+:math:`F_{\Pois(\lambda)}(U-1)\ge(1+\beta)/2` and
+:math:`F_{\Pois(\lambda)}(L-1)<(1-\beta)/2`, so the coverage is at
+least :math:`\beta`.  The one-based rank convention requires a finite
+lower threshold.  When the lower Poisson quantile is zero, the exact
+lower endpoint would be :math:`-\infty`; the implementation rejects
+this configuration instead of truncating the rank to one, so the
+coverage statement assumes
+:math:`Q_{\Pois(\lambda)}((1-\beta)/2)\ge 1`.  This condition depends
+on :math:`N`, :math:`p` and :math:`\beta`; it holds for moderate
+confidence levels but fails when :math:`\beta` is close enough to one
+that the lower Poisson quantile is zero.  It is exact for the idealized
+process with independent conditional draws; the finite-burn-in Markov
+chain makes the achieved coverage asymptotic, so the result carries
+``COVERAGE_ASYMPTOTIC``.
 
 Cross-entropy importance sampling
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``CrossEntropyQuantile`` estimates the
+:class:`~openturns.experimental.CrossEntropyQuantile` estimates the
 quantile by importance sampling with a cross-entropy auxiliary
 distribution [rubinstein2017]_.  A pilot sample first locates the target
 tail; the event :math:`\{Y>t_0\}` (respectively :math:`\{Y<t_0\}`) is
