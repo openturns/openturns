@@ -50,10 +50,13 @@ page presents the common statistical background and then the theory of
 each family of algorithms.
 
 .. note::
-    The weighted-experiment, block and exact-tail estimators
+    The weighted-experiment, block, exact-tail, two-stage and sequential
+    estimators
     (:class:`~openturns.experimental.MonteCarloQuantileSimulation`,
-    :class:`~openturns.experimental.BatchQuantileSimulation` and
-    :class:`~openturns.experimental.ExactCoverageQuantileSimulation`) are
+    :class:`~openturns.experimental.BatchQuantileSimulation`,
+    :class:`~openturns.experimental.ExactCoverageQuantileSimulation`,
+    :class:`~openturns.experimental.TwoStageQuantileSimulation` and
+    :class:`~openturns.experimental.SequentialQuantileSimulation`) are
     available in this release.  The other algorithms described below are
     documented for reference and will be added in forthcoming releases.
 
@@ -912,7 +915,7 @@ There are two clean remedies.
 Two-stage design
 ~~~~~~~~~~~~~~~~
 
-``TwoStageQuantileSimulation`` uses a pilot
+:class:`~openturns.experimental.TwoStageQuantileSimulation` uses a pilot
 sample to choose the final sample size, then draws an independent
 confirmation sample and computes the exact order-statistic interval on
 that sample only.
@@ -962,7 +965,7 @@ nominal target width.
 Sequential design
 ~~~~~~~~~~~~~~~~~
 
-``SequentialQuantileSimulation`` uses an
+:class:`~openturns.experimental.SequentialQuantileSimulation` uses an
 anytime-valid confidence sequence and stops when the interval is short
 enough or when the budget is exhausted.  The distribution-free version
 maintains a time-uniform band for :math:`F` from the
