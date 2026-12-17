@@ -32,6 +32,7 @@
 #include <cmath>
 #include "openturns/OTtypes.hxx"
 #include "openturns/Distribution.hxx"
+#include "openturns/JointDistribution.hxx"
 #include "openturns/Mixture.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/SpecFunc.hxx"
@@ -93,6 +94,13 @@ inline Scalar ComputeCDFLeftLimit(const Distribution & distribution, const Scala
         if (weights[i] > 0.0)
           cdfLeft += weights[i] * ComputeCDFLeftLimit(collection[i], x);
       return SpecFunc::Clip01(cdfLeft);
+    }
+    const JointDistribution * joint = dynamic_cast<const JointDistribution *>(distribution.getImplementation().get());
+    if (joint && (joint->getDimension() == 1) && joint->hasIndependentCopula() && joint->getCore().isCopula())
+    {
+      const JointDistribution::DistributionCollection collection(joint->getDistributionCollection());
+      if (collection.getSize() == 1)
+        return ComputeCDFLeftLimit(collection[0], x);
     }
   }
   return distribution.computeCDF(GetLeftLimitPoint(distribution, x));

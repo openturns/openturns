@@ -615,7 +615,7 @@ mixedCore = ot.JointDistribution([ot.Bernoulli(0.5)] + [ot.Uniform(0.0, 1.0)] * 
 mixedOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 30, mixedCore)
 mixedInterval = ot.Interval([0.75] + [-1.0] * 29, [1.0] * 30)
 ott.assert_almost_equal(mixedOuter.computeProbability(mixedInterval), 0.5)
-ott.assert_almost_equal(mixedOuter.computePDF([1.0] * 30), 0.5**30)
+ott.assert_almost_equal(mixedOuter.computePDF([1.0] * 30), 0.5**30, 1e-12, 0.0)
 ott.assert_almost_equal(
     mixedOuter.computeLogPDF([1.0] * 30), 30.0 * math.log(0.5), 1e-12
 )
@@ -668,4 +668,71 @@ ott.assert_almost_equal(
 )
 ott.assert_almost_equal(
     mixedJoint.computeProbability(ot.Interval([7.5e-21], [7.5e-21])), 0.5
+)
+
+# The endpoint tolerance is one support epsilon: a point outside the support
+# identification radius is not an atom and its singleton mass is zero
+outsideTiny = -2.0**-46
+ott.assert_almost_equal(
+    zeroCore.computeProbability(ot.Interval([outsideTiny], [outsideTiny])), 0.0, 1e-12, 0.0
+)
+ott.assert_almost_equal(zeroCore.computePDF([outsideTiny]), 0.0, 1e-12, 0.0)
+outsideBernoulli = 1.5e-14
+ott.assert_almost_equal(
+    zeroCore.computeProbability(ot.Interval([outsideBernoulli], [outsideBernoulli])), 0.0, 1e-12, 0.0
+)
+ott.assert_almost_equal(zeroCore.computePDF([outsideBernoulli]), 0.0, 1e-12, 0.0)
+
+# A continuous core marginal evaluates its interval mass with its native
+# probability to keep relative accuracy near the upper bound
+upperEdgeCore = ot.JointDistribution(
+    [ot.Uniform(0.0, 1.0)], ot.Uniform(0.0, 0.75)
+)
+edgeMass = 2.0**-53 / 0.75
+ott.assert_almost_equal(
+    upperEdgeCore.computeProbability(
+        ot.Interval([0.75 - 2.0**-53], [0.75])
+    ),
+    edgeMass,
+    1e-12,
+    0.0,
+)
+
+# A mixture core is evaluated component by component so its continuous and
+# atomic parts each keep their exact box measure
+mixtureCore = ot.Mixture(
+    [
+        ot.JointDistribution([ot.Uniform(0.0, 1e-20), ot.Uniform(0.0, 1.0)]),
+        ot.Dirac([7.5e-21, 0.75]),
+    ],
+    [0.5, 0.5],
+)
+mixtureJoint = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 2, mixtureCore)
+ott.assert_almost_equal(
+    mixtureJoint.computeProbability(ot.Interval([6e-21, 0.5], [6e-21, 1.0])),
+    0.0,
+    1e-12,
+    0.0,
+)
+
+# An all-closed box of a mixed core is delegated before corner expansion, so a
+# 30-dimensional cube mixture does not allocate 2^30 corners
+cubeCore = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 30)
+cubeMixture = ot.Mixture([cubeCore, ot.Dirac([0.5] * 30)], [0.5, 0.5])
+cubeJoint = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 30, cubeMixture)
+ott.assert_almost_equal(
+    cubeJoint.computeProbability(ot.Interval([0.0] * 30, [1.0] * 30)),
+    1.0,
+    1e-12,
+    0.0,
+)
+
+# A scalar joint wrapping a mixed marginal delegates its left limit to the
+# transform marginal instead of shifting the evaluation point
+wrappedMixed = ot.JointDistribution([ot.JointDistribution([mixedMarginal])])
+ott.assert_almost_equal(
+    wrappedMixed.computeProbability(ot.Interval([6e-21], [6e-21])),
+    0.0,
+    1e-12,
+    0.0,
 )
