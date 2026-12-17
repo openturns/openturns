@@ -608,3 +608,64 @@ ott.assert_almost_equal(
     nestedOuter.computeProbability(ot.Interval([1.0], [1.0])), 1.0
 )
 ott.assert_almost_equal(nestedOuter.computeLogPDF([1.0]), 0.0)
+
+# Independent core coordinates are factored before inclusion-exclusion, so a
+# mixed 30-dimensional core does not enumerate 2^30 corners
+mixedCore = ot.JointDistribution([ot.Bernoulli(0.5)] + [ot.Uniform(0.0, 1.0)] * 29)
+mixedOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 30, mixedCore)
+mixedInterval = ot.Interval([0.75] + [-1.0] * 29, [1.0] * 30)
+ott.assert_almost_equal(mixedOuter.computeProbability(mixedInterval), 0.5)
+ott.assert_almost_equal(mixedOuter.computePDF([1.0] * 30), 0.5**30)
+ott.assert_almost_equal(
+    mixedOuter.computeLogPDF([1.0] * 30), 30.0 * math.log(0.5), 1e-12
+)
+
+# A discrete core with a zero-boundary atom keeps its closed face: the core
+# value 0 maps back to the included support point 0
+zeroCore = ot.JointDistribution([ot.Bernoulli(0.5)], ot.Dirac(0.0))
+ott.assert_almost_equal(zeroCore.computeProbability(ot.Interval([0.0], [0.0])), 1.0)
+ott.assert_almost_equal(zeroCore.computeProbability(ot.Interval([-1.0], [0.0])), 1.0)
+ott.assert_almost_equal(zeroCore.computeProbability(ot.Interval([1.0], [1.0])), 0.0)
+ott.assert_almost_equal(zeroCore.computePDF([0.0]), 1.0)
+ott.assert_almost_equal(zeroCore.computeLogPDF([0.0]), 0.0)
+ott.assert_almost_equal(zeroCore.computePDF([-1.0]), 0.0)
+ott.assert_almost_equal(zeroCore.computePDF([1.0]), 0.0)
+
+# Independent blocks of a high-dimensional core are summed in the log domain:
+# without factorization the product of 1,098 mass factors underflows
+fgmBlock = ot.JointDistribution(
+    [ot.Uniform(0.0, 1.0)] * 2, ot.FarlieGumbelMorgensternCopula(0.5)
+)
+blockCore = ot.BlockIndependentDistribution(
+    [fgmBlock] + [ot.Uniform(0.0, 1.0)] * 1098
+)
+blockOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 1100, blockCore)
+expectedBlockLogPDF = math.log(0.28125) + 1098.0 * math.log(0.5)
+ott.assert_almost_equal(
+    blockOuter.computeLogPDF([0.0] * 1100), expectedBlockLogPDF, 1e-12
+)
+
+# A tiny discrete core atom is summed directly instead of subtracting two
+# rounded CDF values, preserving the finite log-PMF
+tinyCore = ot.JointDistribution([ot.Bernoulli(1e-20)])
+tinyOuter = ot.JointDistribution([ot.Bernoulli(0.5)], tinyCore)
+ott.assert_almost_equal(
+    tinyOuter.computeProbability(ot.Interval([0.5], [1.0])), 1e-20, 1e-12, 1e-30
+)
+ott.assert_almost_equal(tinyOuter.computePDF([1.0]), 1e-20, 1e-12, 1e-30)
+ott.assert_almost_equal(
+    tinyOuter.computeLogPDF([1.0]), math.log(1e-20), 1e-12
+)
+
+# A mixed marginal uses its exact left limit F(x-), not a fixed support shift
+# that would discard its sub-epsilon continuous component
+mixedMarginal = ot.Mixture(
+    [ot.Uniform(0.0, 1e-20), ot.Dirac(7.5e-21)], [0.5, 0.5]
+)
+mixedJoint = ot.JointDistribution([mixedMarginal])
+ott.assert_almost_equal(
+    mixedJoint.computeProbability(ot.Interval([6e-21], [6e-21])), 0.0
+)
+ott.assert_almost_equal(
+    mixedJoint.computeProbability(ot.Interval([7.5e-21], [7.5e-21])), 0.5
+)
