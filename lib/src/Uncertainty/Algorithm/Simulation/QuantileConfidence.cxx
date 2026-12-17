@@ -146,7 +146,10 @@ Indices QuantileConfidence::computeBilateralRank(const UnsignedInteger size) con
     // we compute P(k1<Xd<=k2)=CDF(k2)-CDF(k1) and check for improvement
     const Scalar p = p2 - p1;
     LOGDEBUG(OSS() << "k1=" << k1 << " k2=" << k2 << " p=" << p);
-    if ((p >= beta_) && (p < pBest))
+    // The quantile can be clamped to size when p1 + beta is close to one.
+    // Such a rank is outside the sample: accepting it would make the
+    // callers read one element past the end of the sorted values.
+    if ((k2 < size) && (p >= beta_) && (p < pBest))
     {
       pBest = p;
       kBest = {k1, k2};
