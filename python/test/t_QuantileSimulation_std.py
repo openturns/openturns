@@ -481,6 +481,12 @@ assert r_impl.getSampleSize() == 20
 assert r_impl.getBlockLength() == 4
 assert r_impl.hasBiasEstimate()
 assert r_impl.getBiasEstimate() == 0.125
+# A nonzero bias with a zero standard error has an unbounded ratio.
+r_impl.setStandardError(0.0)
+assert math.isinf(r_impl.getBiasToStandardErrorRatio())
+r_impl.setBiasEstimate(0.0)
+assert r_impl.getBiasToStandardErrorRatio() == 0.0
+r_impl.setStandardError(0.25)
 assert not r_impl.isFixedSample()
 assert r_impl.getEstimatorDescription() == "Interpolated"
 assert r_impl.getCoverageDescription() == "Anytime-valid"
@@ -706,7 +712,7 @@ with ott.assert_raises(TypeError):
     handle.setProgressCallback(17)
 with ott.assert_raises(TypeError):
     handle.setStopCallback(17)
-# Passing None clears the callback, as in the other simulation algorithms.
+# Passing None clears the callback.
 handle.setProgressCallback(None)
 handle.setStopCallback(None)
 
