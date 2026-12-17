@@ -76,6 +76,10 @@
 %include MonteCarloQuantileSimulation.i
 %include BatchQuantileSimulation.i
 %include ExactCoverageQuantileSimulation.i
+%include DirectionalSamplingQuantile.i
+%include LineSamplingQuantile.i
+%include PostAnalyticalQuantile.i
+%include InverseProbabilityQuantile.i
 
 /* Uncertainty */
 %import metamodel_module.i

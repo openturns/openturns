@@ -1691,6 +1691,14 @@ void ResourceMap::loadDefaultConfiguration()
 
   // ExactCoverageQuantileSimulation parameters //
   addAsUnsignedInteger("ExactCoverageQuantileSimulation-MinimumChunkSize", 4096);
+  // QuantileRootSolver parameters //
+  addAsScalar("QuantileRootSolver-DefaultTolerance", 1.0e-4);
+  addAsUnsignedInteger("QuantileRootSolver-DefaultMaximumIteration", 100);
+  addAsUnsignedInteger("QuantileRootSolver-DefaultBracketExpansion", 40);
+  addAsUnsignedInteger("QuantileRootSolver-PilotSampleSize", 1000);
+
+  // PostAnalyticalQuantile parameters //
+  addAsUnsignedInteger("PostAnalyticalQuantile-DefaultReplicateCount", 30);
 
   // ExpectationSimulationAlgorithm parameters //
   addAsString("ExpectationSimulationAlgorithm-DefaultCoefficientOfVariationCriterionType", "MAX", {"NONE", "MAX", "NORM1", "NORM2"});
