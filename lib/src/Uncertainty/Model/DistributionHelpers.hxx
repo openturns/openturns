@@ -32,6 +32,7 @@
 #include <cmath>
 #include "openturns/OTtypes.hxx"
 #include "openturns/Distribution.hxx"
+#include "openturns/Mixture.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/SpecFunc.hxx"
 
@@ -73,9 +74,27 @@ inline Scalar GetLeftLimitPoint(const Distribution & distribution, const Scalar 
   return GetLeftPoint(distribution, x);
 }
 
-/* Left limit F(x-) of the CDF of a scalar distribution at a finite x */
+/* Left limit F(x-) of the CDF of a scalar distribution at a finite x.
+   A mixture of continuous and atomic components cannot be moved below x by a
+   fixed support shift: the shift would discard the continuous mass lying
+   between x and the atom identified with x. Decompose such a mixture and sum
+   the weighted left limits of its components instead. */
 inline Scalar ComputeCDFLeftLimit(const Distribution & distribution, const Scalar x)
 {
+  if (!distribution.isContinuous() && !distribution.isDiscrete())
+  {
+    const Mixture * mixture = dynamic_cast<const Mixture *>(distribution.getImplementation().get());
+    if (mixture)
+    {
+      const Mixture::DistributionCollection collection(mixture->getDistributionCollection());
+      const Point weights(mixture->getWeights());
+      Scalar cdfLeft = 0.0;
+      for (UnsignedInteger i = 0; i < collection.getSize(); ++i)
+        if (weights[i] > 0.0)
+          cdfLeft += weights[i] * ComputeCDFLeftLimit(collection[i], x);
+      return SpecFunc::Clip01(cdfLeft);
+    }
+  }
   return distribution.computeCDF(GetLeftLimitPoint(distribution, x));
 }
 
