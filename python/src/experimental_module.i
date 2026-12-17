@@ -76,6 +76,9 @@
 %include MonteCarloQuantileSimulation.i
 %include BatchQuantileSimulation.i
 %include ExactCoverageQuantileSimulation.i
+%include SubsetSamplingQuantile.i
+%include LastParticleQuantile.i
+%include CrossEntropyQuantile.i
 
 /* Uncertainty */
 %import metamodel_module.i
