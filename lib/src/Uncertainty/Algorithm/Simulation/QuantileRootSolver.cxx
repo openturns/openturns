@@ -203,14 +203,23 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
       upperValue = midpointValue;
     }
   }
+  // The loop exits as soon as the iteration budget is exhausted, which
+  // may happen on the midpoint update that first makes the bracket meet
+  // the tolerance.  Recheck the final width before reporting convergence.
+  if (!converged)
+  {
+    const Scalar finalScale = std::max(1.0, std::max(std::abs(lowerBound), std::abs(upperBound)));
+    if ((upperBound - lowerBound) <= tolerance_ * finalScale)
+      converged = true;
+  }
   const Scalar estimate = 0.5 * (lowerBound + upperBound);
   // Evaluate the residual at the returned estimate.  It is an extra
   // evaluation but it detects discontinuous probability surfaces, for
-  // which the bracket converges to a jump instead of a root.
+  // which the bracket converges to a jump instead of a root.  It is not
+  // a bisection iteration.
   if (!hasMidpointValue || (midpoint != estimate))
   {
     midpointValue = function(estimate);
-    ++iterationCount;
   }
   residual = midpointValue;
   bracket = Interval(lowerBound, upperBound);
