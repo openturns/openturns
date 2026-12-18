@@ -166,10 +166,11 @@ void InverseProbabilityQuantile::setAlgorithm(const EventSimulation & algorithm)
         << "The wrapped algorithm event must be a threshold event with a comparison operator";
   }
   const String operatorName(op.getImplementation()->getClassName());
+  Bool upperTail = false;
   if ((operatorName == "Greater") || (operatorName == "GreaterOrEqual"))
-    upperTail_ = true;
+    upperTail = true;
   else if ((operatorName == "Less") || (operatorName == "LessOrEqual"))
-    upperTail_ = false;
+    upperTail = false;
   else
     throw InvalidArgumentException(HERE)
         << "Unsupported event comparison operator " << operatorName
@@ -189,6 +190,7 @@ void InverseProbabilityQuantile::setAlgorithm(const EventSimulation & algorithm)
   algorithm_ = algorithm;
   hasAlgorithm_ = true;
   thresholdOperator_ = op;
+  upperTail_ = upperTail;
   output_ = output;
 
   // The base class requires a positive sample size.  For an inversion
@@ -209,8 +211,8 @@ void InverseProbabilityQuantile::setAlgorithm(const EventSimulation & algorithm)
 /* Sample size accessor */
 void InverseProbabilityQuantile::setSampleSize(const UnsignedInteger sampleSize)
 {
-  hasSampleSizeOverride_ = true;
   QuantileSimulationImplementation::setSampleSize(sampleSize);
+  hasSampleSizeOverride_ = true;
 }
 
 EventSimulation InverseProbabilityQuantile::getAlgorithm() const
@@ -377,12 +379,64 @@ InverseProbabilityQuantile::invert(const Scalar start,
   Inversion inversion;
   inversion.history = Sample(0, 2);
   const Scalar target = 1.0 - alpha_;
+  // For a uniform fixed experiment the empirical probability is a count
+  // ratio.  Comparing it with 1 - alpha through floating subtraction can
+  // misplace the crossing (for example 0.1 against 1.0 - 0.9), so the
+  // deterministic path uses exact order-statistic ranks instead.
+  Sample fixedOutputs;
+  if (!useConfidenceBounds)
+  {
+    const ProbabilitySimulationAlgorithm * p_algorithm =
+        dynamic_cast<const ProbabilitySimulationAlgorithm *>(algorithm_.getImplementation().get());
+    if (p_algorithm != nullptr)
+    {
+      const WeightedExperiment experiment(p_algorithm->getExperiment());
+      if (dynamic_cast<const FixedExperiment *>(experiment.getImplementation().get()) != nullptr)
+      {
+        Point fixedWeights;
+        const Sample fixedInputs(experiment.generateWithWeights(fixedWeights));
+        if (fixedInputs.getSize() == 0)
+          throw InvalidArgumentException(HERE) << "The wrapped FixedExperiment is empty";
+        fixedOutputs = output_.getFrozenSample(fixedInputs);
+      }
+    }
+  }
+  const UnsignedInteger fixedSize = fixedOutputs.getSize();
+  const Bool exactFixedDesign = fixedSize > 0;
+  UnsignedInteger fixedRank = 0;
+  if (exactFixedDesign)
+  {
+    const Scalar indexValue = std::ceil(1.0 * fixedSize * alpha_);
+    fixedRank = (indexValue > 0.0)
+                ? static_cast<UnsignedInteger>(indexValue) - 1
+                : 0;
+    if (fixedRank >= fixedSize)
+      fixedRank = fixedSize - 1;
+  }
   Scalar lastValue = 0.0;
   Bool lastHasStandardDeviation = false;
   Scalar lastStandardDeviation = 0.0;
   const QuantileRootSolver::FunctionType objective =
-      [this, target, &inversion, &lastValue, &lastHasStandardDeviation, &lastStandardDeviation](const Scalar threshold) -> Scalar
+      [this, target, fixedOutputs, fixedSize, fixedRank, exactFixedDesign,
+       &inversion, &lastValue, &lastHasStandardDeviation, &lastStandardDeviation](const Scalar threshold) -> Scalar
   {
+    if (exactFixedDesign)
+    {
+      UnsignedInteger count = 0;
+      for (UnsignedInteger i = 0; i < fixedSize; ++i)
+        if (thresholdOperator_(fixedOutputs(i, 0), threshold))
+          ++count;
+      ++inversion.probabilityEvaluationCount;
+      inversion.history.add(Point({1.0 * inversion.probabilityEvaluationCount, threshold}));
+      // Positive below the empirical inverse and non-positive at or above
+      // it, matching the bracket convention h > 0 on the lower side.
+      lastValue = upperTail_
+                  ? 1.0 * count - 1.0 * (fixedSize - fixedRank - 1)
+                  : 1.0 * (fixedRank + 1) - 1.0 * count;
+      lastHasStandardDeviation = false;
+      lastStandardDeviation = 0.0;
+      return lastValue;
+    }
     const Evaluation evaluation = evaluate(threshold);
     ++inversion.probabilityEvaluationCount;
     inversion.history.add(Point({1.0 * inversion.probabilityEvaluationCount, threshold}));
