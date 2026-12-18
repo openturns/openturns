@@ -19,13 +19,20 @@ the :math:`b` scalar outputs and the :math:`b` weights of one block, plus
 the :math:`B` block quantiles and the :math:`4B` convergence-history
 values, are kept in memory, so the block-drawing peak storage is
 :math:`(d+2)b + 5B` scalar values for an input dimension :math:`d`.
-When a percentile bootstrap is enabled, its workspace keeps the
+The combination and interval phase adds the sorted copy used by the
+median and trimmed-mean combinations, and, for the trimmed mean, the
+winsorized copy used by its standard error: it holds :math:`5B` values
+for the mean, :math:`6B` for the median and :math:`7B` for the trimmed
+mean.  When a percentile bootstrap is enabled, its workspace keeps the
 :math:`B` block quantiles, the :math:`4B` convergence-history values,
-the :math:`B` resampled block vector and two vectors of
-:math:`n_{\\mathrm{boot}}` bootstrap estimates, for a bootstrap-phase
-peak of :math:`6B + 2n_{\\mathrm{boot}}` scalar values.  The reported
-peak memory is the larger of the two phases, and the ``MEMORY_BOUND``
-budget check also includes the bootstrap workspace.
+the :math:`B` resampled block vector, a bootstrap-estimate vector during
+resampling and two vectors of :math:`n_{\\mathrm{boot}}` bootstrap
+estimates after the final sort, for a bootstrap-phase peak of
+:math:`\\max(6B + n_{\\mathrm{boot}}, 6B + 2n_{\\mathrm{boot}})`
+scalar values plus the sorted combination copy for the median and
+trimmed mean.  The reported peak memory is the largest of all phases,
+and the ``MEMORY_BOUND`` budget check uses the same complete peak before
+any block is drawn.
 
 The combination rule is selected by :meth:`setCombinationType`: mean,
 median or trimmed mean.  The mean is the default because it has the
@@ -92,19 +99,26 @@ The estimator requires an independent experiment with uniform weights.
 Stratified, quasi-Monte Carlo and importance-sampling designs are
 rejected because their blocks would not be identically distributed.
 
-The coverage label is ``COVERAGE_ASYMPTOTIC`` when the block length
-dominates :math:`\sqrt N` (and reaches the asymptotic block length when
-the ``ASYMPTOTIC`` policy is selected).  When a percentile bootstrap is
-enabled, the label also requires at least 20 blocks and at least 100
-resamples.  Configurations that do not meet these conditions yield
-``COVERAGE_NONE``; in particular the ``SQRT_N`` policy always reports
-``COVERAGE_NONE`` because its bias and standard error are of the same
-order.  The asymptotic label assumes a smooth output distribution with a
-positive density at the quantile.  For a discrete or atomic output the
-block quantiles need not converge to the quantile, so the label is not a
-coverage guarantee.  A known discrete output distribution is reported
-with ``COVERAGE_NONE``; a general atomic output cannot be detected from
-a finite sample.
+The coverage label is ``COVERAGE_ASYMPTOTIC`` only when the
+``ASYMPTOTIC`` policy selects the :math:`N^{2/3}` block length.  The
+``FIXED``, ``SQRT_N``, ``MEMORY_BOUND``, ``BIAS_TARGET`` and
+``ADAPTIVE`` rules do not guarantee that the bias vanishes faster than
+the :math:`N^{-1/2}` standard error, so their interval remains a
+diagnostic and the result reports ``COVERAGE_NONE``.  When a percentile
+bootstrap is enabled, the label also requires at least 20 blocks and at
+least 100 resamples.  The asymptotic label assumes a smooth output
+distribution with a positive density at the quantile.  For a discrete
+or atomic output the block quantiles need not converge to the quantile,
+so the label is not a coverage guarantee.  A known discrete output
+distribution is reported with ``COVERAGE_NONE``; a general atomic
+output cannot be detected from a finite sample.
+
+The convergence history has one row per block: the cumulative sample
+size, the configured combination estimator on the prefix, and, when no
+bootstrap is enabled, the Student lower and upper bounds of that
+prefix.  With a percentile bootstrap, each prefix would require its own
+resampling, so the history keeps only the two-column estimate; its last
+row matches the reported point estimate, not the percentile interval.
 
 The block sample contains :math:`Bb` evaluations, reported as the
 effective sample size.  The reported sample size also counts the pilot
@@ -398,8 +412,9 @@ Returns
 -------
 memoryBudget : int
     Maximum number of scalar values used by the ``MEMORY_BOUND``
-    policy, including the input, output and weight block buffers
-    together with the block quantiles and the convergence history.
+    policy, including the input, output and weight block buffers, the
+    block quantiles and convergence history, and the combination,
+    interval and bootstrap workspaces.
 )RAW"
 
 // ---------------------------------------------------------------------
@@ -411,8 +426,9 @@ Parameters
 ----------
 memoryBudget : int
     Maximum number of scalar values, including the input, output and
-    weight block buffers together with the block quantiles and the
-    convergence history.  It must be positive.
+    weight block buffers, the block quantiles and convergence history,
+    and the combination, interval and bootstrap workspaces.  It must be
+    positive.
 )RAW"
 
 // ---------------------------------------------------------------------

@@ -707,7 +707,8 @@ Returns
 -------
 history : :class:`~openturns.Sample`
     Convergence history with at least two columns: the cumulative
-    sample size and the quantile estimate.
+    sample size and the quantile estimate.  When interval bounds are
+    available, columns three and four hold the lower and upper bounds.
 )RAW"
 
 // ---------------------------------------------------------------------
@@ -719,7 +720,8 @@ Parameters
 ----------
 history : :class:`~openturns.Sample`
     Convergence history with at least two columns: the cumulative
-    sample size and the quantile estimate.
+    sample size and the quantile estimate.  When interval bounds are
+    available, columns three and four hold the lower and upper bounds.
 )RAW"
 
 // ---------------------------------------------------------------------
