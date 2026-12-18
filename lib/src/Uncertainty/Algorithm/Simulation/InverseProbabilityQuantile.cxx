@@ -24,6 +24,7 @@
 
 #include "openturns/InverseProbabilityQuantile.hxx"
 #include "openturns/QuantileRootSolver.hxx"
+#include "QuantileRank.hxx"
 #include "openturns/MonteCarloQuantileSimulation.hxx"
 #include "openturns/ProbabilitySimulationAlgorithm.hxx"
 #include "openturns/ProbabilitySimulationResult.hxx"
@@ -308,17 +309,22 @@ Bool InverseProbabilityQuantile::isPlainMonteCarlo() const
   return p_experiment && experiment.isIID() && experiment.hasUniformWeights();
 }
 
-/* Whether the wrapped engine evaluates a fixed sample */
-Bool InverseProbabilityQuantile::hasFixedExperiment() const
+/* Extract the outputs of a uniform FixedExperiment, if any */
+Bool InverseProbabilityQuantile::getFixedOutputs(Sample & fixedOutputs) const
 {
-  if (!hasAlgorithm_)
-    return false;
   const ProbabilitySimulationAlgorithm * p_algorithm =
       dynamic_cast<const ProbabilitySimulationAlgorithm *>(algorithm_.getImplementation().get());
-  if (!p_algorithm)
+  if (p_algorithm == nullptr)
     return false;
   const WeightedExperiment experiment(p_algorithm->getExperiment());
-  return dynamic_cast<const FixedExperiment *>(experiment.getImplementation().get()) != nullptr;
+  if (dynamic_cast<const FixedExperiment *>(experiment.getImplementation().get()) == nullptr)
+    return false;
+  Point fixedWeights;
+  const Sample fixedInputs(experiment.generateWithWeights(fixedWeights));
+  if (fixedInputs.getSize() == 0)
+    throw InvalidArgumentException(HERE) << "The wrapped FixedExperiment is empty";
+  fixedOutputs = output_.getFrozenSample(fixedInputs);
+  return true;
 }
 
 /* Reject a fixed experiment whose weights are not uniform */
@@ -359,6 +365,16 @@ InverseProbabilityQuantile::evaluate(const Scalar threshold) const
   evaluation.tailProbability = upperTail_
                                ? evaluation.eventProbability
                                : 1.0 - evaluation.eventProbability;
+  // The wrapped engine reports how many outer blocks it actually ran, so
+  // outerSampling * blockSize is the number of model evaluations.  Cap
+  // the product to keep the count representable for deliberately huge
+  // configurations.
+  const UnsignedInteger outerSampling = engineResult.getOuterSampling();
+  const UnsignedInteger engineBlockSize = std::max<UnsignedInteger>(1, engineResult.getBlockSize());
+  const UnsignedInteger maximumValue = std::numeric_limits<UnsignedInteger>::max();
+  evaluation.modelEvaluationCount = (outerSampling > maximumValue / engineBlockSize)
+                                    ? maximumValue
+                                    : outerSampling * engineBlockSize;
   // A negative standard deviation is the convention for "not available".
   const Scalar standardDeviation = engineResult.getStandardDeviation();
   if (std::isfinite(standardDeviation) && (standardDeviation >= 0.0))
@@ -369,81 +385,31 @@ InverseProbabilityQuantile::evaluate(const Scalar threshold) const
   return evaluation;
 }
 
-/* Invert the probability: sign bisection for a deterministic fixed
-   experiment, confidence-bound bisection otherwise */
+/* Invert the probability by confidence-bound bisection */
 InverseProbabilityQuantile::Inversion
 InverseProbabilityQuantile::invert(const Scalar start,
-                                     const Scalar step,
-                                     const Bool useConfidenceBounds) const
+                                   const Scalar step) const
 {
   Inversion inversion;
   inversion.history = Sample(0, 2);
   const Scalar target = 1.0 - alpha_;
-  // For a uniform fixed experiment the empirical probability is a count
-  // ratio.  Comparing it with 1 - alpha through floating subtraction can
-  // misplace the crossing (for example 0.1 against 1.0 - 0.9), so the
-  // deterministic path uses exact order-statistic ranks instead.
-  Sample fixedOutputs;
-  if (!useConfidenceBounds)
-  {
-    const ProbabilitySimulationAlgorithm * p_algorithm =
-        dynamic_cast<const ProbabilitySimulationAlgorithm *>(algorithm_.getImplementation().get());
-    if (p_algorithm != nullptr)
-    {
-      const WeightedExperiment experiment(p_algorithm->getExperiment());
-      if (dynamic_cast<const FixedExperiment *>(experiment.getImplementation().get()) != nullptr)
-      {
-        Point fixedWeights;
-        const Sample fixedInputs(experiment.generateWithWeights(fixedWeights));
-        if (fixedInputs.getSize() == 0)
-          throw InvalidArgumentException(HERE) << "The wrapped FixedExperiment is empty";
-        fixedOutputs = output_.getFrozenSample(fixedInputs);
-      }
-    }
-  }
-  const UnsignedInteger fixedSize = fixedOutputs.getSize();
-  const Bool exactFixedDesign = fixedSize > 0;
-  UnsignedInteger fixedRank = 0;
-  if (exactFixedDesign)
-  {
-    const Scalar indexValue = std::ceil(1.0 * fixedSize * alpha_);
-    fixedRank = (indexValue > 0.0)
-                ? static_cast<UnsignedInteger>(indexValue) - 1
-                : 0;
-    if (fixedRank >= fixedSize)
-      fixedRank = fixedSize - 1;
-  }
-  Scalar lastValue = 0.0;
   Bool lastHasStandardDeviation = false;
   Scalar lastStandardDeviation = 0.0;
   const QuantileRootSolver::FunctionType objective =
-      [this, target, fixedOutputs, fixedSize, fixedRank, exactFixedDesign,
-       &inversion, &lastValue, &lastHasStandardDeviation, &lastStandardDeviation](const Scalar threshold) -> Scalar
+      [this, target, &inversion, &lastHasStandardDeviation,
+       &lastStandardDeviation](const Scalar threshold) -> Scalar
   {
-    if (exactFixedDesign)
-    {
-      UnsignedInteger count = 0;
-      for (UnsignedInteger i = 0; i < fixedSize; ++i)
-        if (thresholdOperator_(fixedOutputs(i, 0), threshold))
-          ++count;
-      ++inversion.probabilityEvaluationCount;
-      inversion.history.add(Point({1.0 * inversion.probabilityEvaluationCount, threshold}));
-      // Positive below the empirical inverse and non-positive at or above
-      // it, matching the bracket convention h > 0 on the lower side.
-      lastValue = upperTail_
-                  ? 1.0 * count - 1.0 * (fixedSize - fixedRank - 1)
-                  : 1.0 * (fixedRank + 1) - 1.0 * count;
-      lastHasStandardDeviation = false;
-      lastStandardDeviation = 0.0;
-      return lastValue;
-    }
     const Evaluation evaluation = evaluate(threshold);
     ++inversion.probabilityEvaluationCount;
+    if (inversion.modelEvaluationCount
+        <= std::numeric_limits<UnsignedInteger>::max() - evaluation.modelEvaluationCount)
+      inversion.modelEvaluationCount += evaluation.modelEvaluationCount;
+    else
+      inversion.modelEvaluationCount = std::numeric_limits<UnsignedInteger>::max();
     inversion.history.add(Point({1.0 * inversion.probabilityEvaluationCount, threshold}));
-    lastValue = evaluation.tailProbability - target;
     lastHasStandardDeviation = evaluation.hasStandardDeviation;
     lastStandardDeviation = evaluation.standardDeviation;
-    return lastValue;
+    return evaluation.tailProbability - target;
   };
 
   // The wrapped engine may be stochastic and may not expose a stream
@@ -468,7 +434,7 @@ InverseProbabilityQuantile::invert(const Scalar start,
       inversion.converged = true;
       break;
     }
-    const Scalar midpoint = 0.5 * (lowerBound + upperBound);
+    const Scalar midpoint = QuantileRootSolver::midpoint(lowerBound, upperBound);
     if ((midpoint == lowerBound) || (midpoint == upperBound))
     {
       inversion.converged = true;
@@ -480,25 +446,7 @@ InverseProbabilityQuantile::invert(const Scalar start,
       throw NotDefinedException(HERE)
           << "The wrapped algorithm returned a non-finite objective at threshold "
           << midpoint;
-    if (!useConfidenceBounds)
-    {
-      // Deterministic fixed experiment: the survival function is a
-      // step function of the threshold.  Keep the first crossing in the
-      // empirical-CDF convention, so equality belongs to the upper side
-      // of the bracket and the iterative estimate converges to the left
-      // endpoint of a probability plateau.
-      if (midpointValue > 0.0)
-      {
-        lowerBound = midpoint;
-        lowerValue = midpointValue;
-      }
-      else
-      {
-        upperBound = midpoint;
-        upperValue = midpointValue;
-      }
-    }
-    else if (lastHasStandardDeviation)
+    if (lastHasStandardDeviation)
     {
       const Scalar lowerConfidence = midpointValue - z * lastStandardDeviation;
       const Scalar upperConfidence = midpointValue + z * lastStandardDeviation;
@@ -532,7 +480,7 @@ InverseProbabilityQuantile::invert(const Scalar start,
     }
   }
 
-  inversion.estimate = 0.5 * (lowerBound + upperBound);
+  inversion.estimate = QuantileRootSolver::midpoint(lowerBound, upperBound);
   inversion.bracket = Interval(lowerBound, upperBound);
   return inversion;
 }
@@ -583,50 +531,96 @@ QuantileSimulationResult InverseProbabilityQuantile::runFixedSample()
   const Scalar start = inversionPilotQuantile(pilotSample, alpha_);
   const Scalar step = inversionPilotScale(pilotSample);
 
-  Point replicateEstimates(replicateCount_);
-  Sample history(0, 2);
-  UnsignedInteger totalEvaluationCount = 0;
-  UnsignedInteger totalIterationCount = 0;
-  Scalar unionLower = std::numeric_limits<Scalar>::max();
-  Scalar unionUpper = -std::numeric_limits<Scalar>::max();
-  Bool allConverged = true;
-  const Bool useConfidenceBounds = !hasFixedExperiment();
-  for (UnsignedInteger replicate = 0; replicate < replicateCount_; ++replicate)
+  const UnsignedInteger maximumValue = std::numeric_limits<UnsignedInteger>::max();
+  const auto saturatedAdd = [maximumValue](const UnsignedInteger left, const UnsignedInteger right)
   {
-    const Inversion inversion = invert(start, step, useConfidenceBounds);
-    replicateEstimates[replicate] = inversion.estimate;
-    totalEvaluationCount += inversion.probabilityEvaluationCount;
-    totalIterationCount += inversion.iterationCount;
-    unionLower = std::min(unionLower, inversion.bracket.getLowerBound()[0]);
-    unionUpper = std::max(unionUpper, inversion.bracket.getUpperBound()[0]);
-    if (!inversion.converged)
-      allConverged = false;
-    if (replicate == 0)
-      history = inversion.history;
-    else
-    {
-      // Keep a single evaluation index across replicates.
-      for (UnsignedInteger i = 0; i < inversion.history.getSize(); ++i)
-        history.add(Point({1.0 * (totalEvaluationCount - inversion.probabilityEvaluationCount + i + 1),
-                           inversion.history(i, 1)}));
-    }
-  }
+    return (right > maximumValue - left) ? maximumValue : left + right;
+  };
 
-  const Interval bracket(Point(1, unionLower), Point(1, unionUpper));
-  Scalar estimate = replicateEstimates[0];
+  Point replicateEstimates;
+  Sample history(0, 2);
+  UnsignedInteger totalProbabilityEvaluationCount = 0;
+  UnsignedInteger totalIterationCount = 0;
+  Scalar estimate = 0.0;
   Scalar standardError = 0.0;
-  Interval interval(Point(1, estimate), Point(1, estimate));
-  if (replicateCount_ >= 2)
-    interval = inversionReplicateInterval(replicateEstimates, beta_, estimate, standardError);
-  if (!allConverged)
+  Interval interval;
+  Interval bracket;
+  Scalar effectiveSampleSize = 0.0;
+  UnsignedInteger sampleSize = 0;
+
+  Sample fixedOutputs;
+  if (getFixedOutputs(fixedOutputs))
   {
-    // The confidence-bound bisection can stall when independent runs
-    // of the wrapped engine are used for successive thresholds.  The
-    // point estimate is still reported, but without any coverage
-    // guarantee.
-    estimate = 0.5 * (bracket.getLowerBound()[0] + bracket.getUpperBound()[0]);
-    standardError = 0.0;
+    // For a uniform fixed sample the empirical inverse is the exact
+    // order statistic at the shared rank.  No root search is needed and
+    // no threshold probe adds an observation.
+    const UnsignedInteger fixedSize = fixedOutputs.getSize();
+    for (UnsignedInteger i = 0; i < fixedSize; ++i)
+      if (!std::isfinite(fixedOutputs(i, 0)))
+        throw NotDefinedException(HERE)
+            << "The fixed experiment produced a non-finite output at index " << i;
+    const UnsignedInteger fixedRank = QuantileRank::UniformEmpiricalRank(fixedSize, alpha_);
+    const Sample sortedOutputs(fixedOutputs.sort());
+    estimate = sortedOutputs(fixedRank, 0);
+    replicateEstimates = Point(replicateCount_, estimate);
     interval = Interval(Point(1, estimate), Point(1, estimate));
+    if (replicateCount_ >= 2)
+      interval = inversionReplicateInterval(replicateEstimates, beta_, estimate, standardError);
+    bracket = Interval(Point(1, estimate), Point(1, estimate));
+    sampleSize = saturatedAdd(pilotSampleSize_, fixedSize);
+    effectiveSampleSize = 1.0 * fixedSize;
+  }
+  else
+  {
+    replicateEstimates = Point(replicateCount_);
+    UnsignedInteger totalModelEvaluationCount = 0;
+    Scalar unionLower = std::numeric_limits<Scalar>::max();
+    Scalar unionUpper = -std::numeric_limits<Scalar>::max();
+    Bool allConverged = true;
+    for (UnsignedInteger replicate = 0; replicate < replicateCount_; ++replicate)
+    {
+      const Inversion inversion = invert(start, step);
+      replicateEstimates[replicate] = inversion.estimate;
+      totalProbabilityEvaluationCount =
+          saturatedAdd(totalProbabilityEvaluationCount, inversion.probabilityEvaluationCount);
+      totalIterationCount = saturatedAdd(totalIterationCount, inversion.iterationCount);
+      totalModelEvaluationCount =
+          saturatedAdd(totalModelEvaluationCount, inversion.modelEvaluationCount);
+      unionLower = std::min(unionLower, inversion.bracket.getLowerBound()[0]);
+      unionUpper = std::max(unionUpper, inversion.bracket.getUpperBound()[0]);
+      if (!inversion.converged)
+        allConverged = false;
+      if (replicate == 0)
+        history = inversion.history;
+      else
+      {
+        // Keep a single evaluation index across replicates.
+        const UnsignedInteger historyOffset =
+            totalProbabilityEvaluationCount - inversion.probabilityEvaluationCount;
+        for (UnsignedInteger i = 0; i < inversion.history.getSize(); ++i)
+          history.add(Point({1.0 * (historyOffset + i + 1),
+                             inversion.history(i, 1)}));
+      }
+    }
+
+    bracket = Interval(Point(1, unionLower), Point(1, unionUpper));
+    estimate = replicateEstimates[0];
+    interval = Interval(Point(1, estimate), Point(1, estimate));
+    if (replicateCount_ >= 2)
+      interval = inversionReplicateInterval(replicateEstimates, beta_, estimate, standardError);
+    if (!allConverged)
+    {
+      // The confidence-bound bisection can stall when independent runs
+      // of the wrapped engine are used for successive thresholds.  The
+      // point estimate is still reported, but without any coverage
+      // guarantee.
+      estimate = QuantileRootSolver::midpoint(bracket.getLowerBound()[0],
+                                              bracket.getUpperBound()[0]);
+      standardError = 0.0;
+      interval = Interval(Point(1, estimate), Point(1, estimate));
+    }
+    sampleSize = saturatedAdd(pilotSampleSize_, totalModelEvaluationCount);
+    effectiveSampleSize = std::max(1.0, 1.0 * totalModelEvaluationCount);
   }
 
   // The generic adapter has no stream-injection capability in this
@@ -634,9 +628,6 @@ QuantileSimulationResult InverseProbabilityQuantile::runFixedSample()
   // when independent replicates provide a Student interval.
   const QuantileSimulationResultImplementation::CoverageType coverage =
       QuantileSimulationResultImplementation::COVERAGE_NONE;
-
-  const UnsignedInteger engineSampleSize = getNominalSampleSize();
-  const Scalar effectiveSampleSize = std::max(1.0, 1.0 * engineSampleSize * std::max<UnsignedInteger>(1, totalEvaluationCount));
 
   QuantileSimulationResult result(new QuantileSimulationResultImplementation(output_, alpha_, beta_));
   result.setQuantileEstimate(estimate);
@@ -646,16 +637,16 @@ QuantileSimulationResult InverseProbabilityQuantile::runFixedSample()
   result.setCoverageType(coverage);
   result.setRequiredCoverage(requiredCoverage_);
   result.setEffectiveSampleSize(effectiveSampleSize);
-  result.setSampleSize(engineSampleSize);
+  result.setSampleSize(sampleSize);
   result.setBlockLength(0);
   result.setIsFixedSample(true);
-  result.setOuterSampling(std::max<UnsignedInteger>(1, totalEvaluationCount));
+  result.setOuterSampling(std::max<UnsignedInteger>(1, totalProbabilityEvaluationCount));
   result.setBlockSize(std::max<UnsignedInteger>(1, algorithm_.getBlockSize()));
   result.setConvergenceHistory(history);
   result.setDirectionCount(0);
   result.setRootBracket(bracket);
   result.setRootIterationCount(totalIterationCount);
-  result.setProbabilityEvaluationCount(totalEvaluationCount);
+  result.setProbabilityEvaluationCount(totalProbabilityEvaluationCount);
   result.setRootSolverType(QuantileSimulationResultImplementation::BISECTION);
   result.setCommonRandomNumbers(false);
   result.setRandomStreamCapability(false);

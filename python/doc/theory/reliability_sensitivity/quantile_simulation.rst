@@ -902,19 +902,22 @@ which is reported with ``COVERAGE_NONE`` and is not a validated
 quantile.
 
 For a :class:`~openturns.FixedExperiment` with uniform weights, the
-wrapped estimate is a step function of the threshold with jumps at the
-observed values.  Equality is assigned to the upper side of the bracket,
-so bisection converges to the first crossing :math:`\inf\{t:
-\widehat{P}(t) \le p\}`, i.e. the empirical inverse
-:eq:`eq-empirical-inverse`.  A fixed experiment with non-uniform weights
-is rejected: the wrapped engine scales the indicators by those weights
-instead of averaging them, so the resulting probability is not a CDF
-increment.  Wrapped post-analytical importance-sampling engines are also
-rejected because replacing the event does not rebuild their cached
-standard-space event.  Only the empirical-inverse estimator is
-implemented; requesting interpolation raises before sampling.  The
-reported sample size is derived from the wrapped engine and refreshed
-when the engine is replaced unless the user explicitly set it.
+observed outputs are available, so the adapter returns the exact
+empirical-inverse order statistic :eq:`eq-empirical-inverse` directly
+with no threshold probes.  The reported bracket is the point interval at
+that order statistic, the root iteration and probability evaluation
+counts are zero, and the effective sample size is the fixed design size.
+A fixed experiment with non-uniform weights is rejected: the wrapped
+engine scales the indicators by those weights instead of averaging them,
+so the resulting probability is not a CDF increment.  Wrapped
+post-analytical importance-sampling engines are also rejected because
+replacing the event does not rebuild their cached standard-space event.
+Only the empirical-inverse estimator is implemented; requesting
+interpolation raises before sampling.  The result reports actual model
+evaluations separately from the number of root probability evaluations;
+the algorithm's nominal sample size is derived from the wrapped engine
+and refreshed when the engine is replaced unless the user explicitly set
+it.
 
 .. _quantile_theory_sequential:
 
