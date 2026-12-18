@@ -773,6 +773,47 @@ for rank_fixed in (ot.FixedExperiment(rank_sample),
     algo.run()
     assert algo.getResult().getQuantileEstimate() == 11.0
 
+# Check the empirical-CDF boundaries on both sides: alpha one ulp above
+# 1/3 is strictly above the first boundary and selects 10, while 1/3 and
+# one ulp below 1/3 keep the lower rank.  The comparison uses the rounded
+# boundary so that alpha = 0.9 stays on the lower rank below.
+boundary_sample = ot.Sample([[0.0], [10.0], [20.0]])
+for level, expected in [
+        (math.nextafter(1.0 / 3.0, 0.0), 0.0),
+        (1.0 / 3.0, 0.0),
+        (math.nextafter(1.0 / 3.0, 1.0), 10.0)]:
+    for boundary_fixed in (
+            ot.FixedExperiment(boundary_sample),
+            ot.FixedExperiment(boundary_sample, ot.Point(3, 1.0))):
+        algo = otexp.MonteCarloQuantileSimulation(
+            output, boundary_fixed, level, 0.95)
+        algo.run()
+        assert algo.getResult().getQuantileEstimate() == expected
+
+# A trailing zero-weight observation carries no probability mass: the
+# cumulative correction belongs to the last positive-weight row, so a
+# level just below one does not jump to the zero-weight value.
+plateau_sample = ot.Sample([[0.0], [1.0], [2.0], [3.0], [100.0]])
+plateau_fixed = ot.FixedExperiment(
+    plateau_sample, ot.Point([1.0, 4.0, 1.0, 1.0, 0.0]))
+algo = otexp.MonteCarloQuantileSimulation(
+    output, plateau_fixed, math.nextafter(1.0, 0.0), 0.95)
+algo.run()
+assert algo.getResult().getQuantileEstimate() == 3.0
+
+# A FixedExperiment carries its own design: resizing it would leave the
+# stored sample unchanged while reporting another size.
+fixed_five = ot.FixedExperiment(ot.Sample([[float(i)] for i in range(5)]))
+algo = otexp.MonteCarloQuantileSimulation(output, fixed_five, 0.5, 0.5)
+assert algo.getSampleSize() == 5
+with ott.assert_raises(TypeError):
+    algo.setSampleSize(6)
+assert algo.getSampleSize() == 5
+assert fixed_five.getSize() == 5
+algo.setSampleSize(5)
+algo.run()
+assert algo.getResult().getQuantileEstimate() == 2.0
+
 # Zero-weight observations carry no probability mass: they must neither
 # move the estimate nor widen the confidence interval beyond the support
 # of the weighted observations.
@@ -929,18 +970,43 @@ algo = otexp.MonteCarloQuantileSimulation(output, nan_fixed, 0.5, 0.5)
 with ott.assert_raises(TypeError):
     algo.run()
 
-# A failed coverage check must not replace the result of the previous run.
+# A failed coverage check must not replace the result of the previous run,
+# and the retained sample must still describe the published result.
+ot.RandomGenerator.SetSeed(20260422)
 algo = otexp.MonteCarloQuantileSimulation(output, 0.5, 0.5)
 algo.setSampleSize(100)
+algo.setKeepSample(True)
 algo.run()
 previous_estimate = algo.getResult().getQuantileEstimate()
 previous_coverage = algo.getResult().getCoverageType()
+previous_input = algo.getInputSample()
+previous_output = algo.getOutputSample()
+previous_weights = algo.getWeights()
 algo.setEstimatorType(INTERPOLATED)
 algo.setRequiredCoverage(COVERAGE_EXACT)
 with ott.assert_raises(TypeError):
     algo.run()
 assert algo.getResult().getQuantileEstimate() == previous_estimate
 assert algo.getResult().getCoverageType() == previous_coverage
+assert algo.getInputSample() == previous_input
+assert algo.getOutputSample() == previous_output
+assert algo.getWeights() == previous_weights
+
+# A failure before drawing keeps the retained sample as well.
+ot.RandomGenerator.SetSeed(20260423)
+staging_algo = otexp.MonteCarloQuantileSimulation(output, 0.5, 0.5)
+staging_algo.setSampleSize(20)
+staging_algo.setKeepSample(True)
+staging_algo.run()
+previous_input = staging_algo.getInputSample()
+previous_output = staging_algo.getOutputSample()
+previous_weights = staging_algo.getWeights()
+staging_algo.setExperiment(ot.LHSExperiment(ot.Normal(2), 20))
+with ott.assert_raises(TypeError):
+    staging_algo.run()
+assert staging_algo.getInputSample() == previous_input
+assert staging_algo.getOutputSample() == previous_output
+assert staging_algo.getWeights() == previous_weights
 
 # The public setters reject invalid values.
 with ott.assert_raises(TypeError):

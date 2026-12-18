@@ -30,9 +30,12 @@
 #include "openturns/SobolIndicesExperiment.hxx"
 #include "openturns/MonteCarloExperiment.hxx"
 #include "openturns/TensorProductExperiment.hxx"
+#include "openturns/FixedExperiment.hxx"
 #include "openturns/BlockIndependentDistribution.hxx"
 #include "openturns/DistFunc.hxx"
 #include "openturns/Log.hxx"
+
+#include "QuantileRank.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -130,8 +133,21 @@ WeightedSample prepareWeightedSample(const Sample & sample,
     result.cumulative[i] = cumulative;
     squareSum += weight * weight;
   }
-  // The last cumulative weight is exactly one up to round-off.
-  result.cumulative[size - 1] = 1.0;
+  // The cumulative weight of the last positive-weight observation is
+  // exactly one up to round-off.  Correct that row, not the last row of
+  // the sample: a trailing zero-weight observation carries no probability
+  // mass, so forcing its cumulative weight to one would assign the whole
+  // residual probability to it and move the empirical inverse beyond the
+  // support of the weighted sample.
+  UnsignedInteger lastPositive = size;
+  while ((lastPositive > 0) && !(result.weights[lastPositive - 1] > 0.0))
+    --lastPositive;
+  if (lastPositive > 0)
+  {
+    result.cumulative[lastPositive - 1] = 1.0;
+    for (UnsignedInteger i = lastPositive; i < size; ++i)
+      result.cumulative[i] = 1.0;
+  }
   result.squareSum = squareSum;
   return result;
 }
@@ -161,15 +177,7 @@ Scalar weightedQuantile(const WeightedSample & data, const Scalar p)
     return data.values[k - 1];
   }
   if (data.uniform)
-  {
-    const Scalar scalarIndex = std::ceil(1.0 * size * p);
-    UnsignedInteger k = (scalarIndex > 0.0)
-                        ? static_cast<UnsignedInteger>(scalarIndex) - 1
-                        : 0;
-    if (k >= size)
-      k = size - 1;
-    return data.values[k];
-  }
+    return data.values[QuantileRank::UniformEmpiricalRank(size, p)];
   UnsignedInteger k = 0;
   while ((k < size) && (data.cumulative[k] < p))
     ++k;
@@ -178,19 +186,25 @@ Scalar weightedQuantile(const WeightedSample & data, const Scalar p)
   return data.values[k];
 }
 
-/** Reject a resize of an experiment whose size is derived from its marginals. */
+/** Reject a resize of an experiment whose size is not controlled by the
+    algorithm. */
 void checkResizableExperiment(const WeightedExperiment & experiment,
                               const UnsignedInteger requestedSize)
 {
-  if ((requestedSize == 0)
-      || (experiment.getSize() == requestedSize)
-      || (dynamic_cast<const TensorProductExperiment *>(experiment.getImplementation().get()) == nullptr))
+  if ((requestedSize == 0) || (experiment.getSize() == requestedSize))
     return;
-  throw InvalidArgumentException(HERE)
-      << "The size of a TensorProductExperiment cannot be changed from "
-      << experiment.getSize() << " to " << requestedSize
-      << " because it is the product of its marginal designs. "
-      << "Set the size of each marginal experiment instead.";
+  if (dynamic_cast<const TensorProductExperiment *>(experiment.getImplementation().get()) != nullptr)
+    throw InvalidArgumentException(HERE)
+        << "The size of a TensorProductExperiment cannot be changed from "
+        << experiment.getSize() << " to " << requestedSize
+        << " because it is the product of its marginal designs. "
+        << "Set the size of each marginal experiment instead.";
+  if (dynamic_cast<const FixedExperiment *>(experiment.getImplementation().get()) != nullptr)
+    throw InvalidArgumentException(HERE)
+        << "The size of a FixedExperiment cannot be changed from "
+        << experiment.getSize() << " to " << requestedSize
+        << " because its sample and weights are fixed. "
+        << "Provide a FixedExperiment with the requested size instead.";
 }
 
 /** Weighted empirical CDF at a given value. */
@@ -342,12 +356,7 @@ Interval exactInterval(const Sample & sample,
   const QuantileConfidence quantileConfidence(alpha, beta);
   const Indices ranks(quantileConfidence.computeBilateralRank(size));
 
-  const Scalar scalarIndex = std::ceil(1.0 * size * alpha);
-  UnsignedInteger k = static_cast<UnsignedInteger>(scalarIndex);
-  if (k > 0)
-    --k;
-  if (k >= size)
-    k = size - 1;
+  const UnsignedInteger k = QuantileRank::UniformEmpiricalRank(size, alpha);
   estimate = values[k];
 
   UnsignedInteger lowerRank = ranks[0];
@@ -606,6 +615,9 @@ void MonteCarloQuantileSimulation::setKeepSample(const Bool keepSample)
     inputSample_ = Sample();
     outputSample_ = Sample();
     weights_ = Point();
+    pendingInputSample_ = Sample();
+    pendingOutputSample_ = Sample();
+    pendingWeights_ = Point();
   }
   keepSample_ = keepSample;
 }
@@ -633,6 +645,14 @@ Point MonteCarloQuantileSimulation::getWeights() const
   return weights_;
 }
 
+/* Publish the sample retained by an accepted run */
+void MonteCarloQuantileSimulation::publishRetainedSample()
+{
+  inputSample_ = pendingInputSample_;
+  outputSample_ = pendingOutputSample_;
+  weights_ = pendingWeights_;
+}
+
 /* Check the input parameters */
 void MonteCarloQuantileSimulation::checkInputs() const
 {
@@ -648,9 +668,9 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
   if (sampleSize_ == 0)
     throw InvalidArgumentException(HERE) << "The sample size must be set before running the algorithm";
 
-  inputSample_ = Sample();
-  outputSample_ = Sample();
-  weights_ = Point();
+  pendingInputSample_ = Sample();
+  pendingOutputSample_ = Sample();
+  pendingWeights_ = Point();
 
   WeightedExperiment experiment = experiment_;
   if (!isExperimentProvided_)
@@ -773,9 +793,9 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
     const Sample outputSample(output_.getFrozenSample(inputSample));
     if (keepSample_)
     {
-      inputSample_ = inputSample;
-      outputSample_ = outputSample;
-      weights_ = weights;
+      pendingInputSample_ = inputSample;
+      pendingOutputSample_ = outputSample;
+      pendingWeights_ = weights;
     }
     Scalar estimate = 0.0;
     Scalar standardError = 0.0;
@@ -821,9 +841,9 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
       const Sample outputSample(output_.getFrozenSample(inputSample));
       if (keepSample_ && (r == 0))
       {
-        inputSample_ = inputSample;
-        outputSample_ = outputSample;
-        weights_ = weights;
+        pendingInputSample_ = inputSample;
+        pendingOutputSample_ = outputSample;
+        pendingWeights_ = weights;
       }
       const WeightedSample data(prepareWeightedSample(outputSample, weights));
       const Scalar replicateEstimate = (estimatorType_ == QuantileSimulationResultImplementation::EMPIRICAL_INVERSE)
@@ -867,9 +887,9 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
     const Sample outputSample(output_.getFrozenSample(inputSample));
     if (keepSample_)
     {
-      inputSample_ = inputSample;
-      outputSample_ = outputSample;
-      weights_ = weights;
+      pendingInputSample_ = inputSample;
+      pendingOutputSample_ = outputSample;
+      pendingWeights_ = weights;
     }
     const WeightedSample data(prepareWeightedSample(outputSample, weights));
     const Scalar estimate = (estimatorType_ == QuantileSimulationResultImplementation::EMPIRICAL_INVERSE)
