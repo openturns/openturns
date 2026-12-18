@@ -18,6 +18,8 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <cmath>
+
 #include "openturns/Histogram.hxx"
 #include "openturns/Curve.hxx"
 #include "openturns/RandomGenerator.hxx"
@@ -58,6 +60,7 @@ Histogram::Histogram(const Scalar first,
   , cumulatedWidth_(0)
 {
   setName("Histogram");
+  if (std::isnan(first)) throw InvalidArgumentException(HERE) << "Error: the first bound must not be NaN";
   // This call set also the range.
   setData(width, height);
   setDimension(1);
@@ -470,6 +473,7 @@ Description Histogram::getParameterDescription() const
 /* First point accessor */
 void Histogram::setFirst(const Scalar first)
 {
+  if (std::isnan(first)) throw InvalidArgumentException(HERE) << "Error: the first bound must not be NaN";
   if (first != first_)
   {
     first_ = first;

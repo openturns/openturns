@@ -43,6 +43,8 @@ NonCentralStudent::NonCentralStudent(const Scalar nu,
   , gamma_(gamma)
 {
   setName("NonCentralStudent");
+  if (std::isnan(delta)) throw InvalidArgumentException(HERE) << "Delta MUST not be NaN";
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   // This call set also the range.
   setNu(nu);
   setDimension(1);
@@ -251,6 +253,7 @@ Scalar NonCentralStudent::getNu() const
 /* Delta accessor */
 void NonCentralStudent::setDelta(const Scalar delta)
 {
+  if (std::isnan(delta)) throw InvalidArgumentException(HERE) << "Delta MUST not be NaN";
   if (delta != delta_)
   {
     delta_ = delta;
@@ -269,6 +272,7 @@ Scalar NonCentralStudent::getDelta() const
 /* Gamma accessor */
 void NonCentralStudent::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

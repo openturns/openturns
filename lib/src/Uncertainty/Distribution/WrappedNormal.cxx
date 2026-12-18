@@ -687,6 +687,7 @@ Point WrappedNormal::getParameter() const
 
 void WrappedNormal::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: WrappedNormal parameter must not contain NaN";
   // Infer the dimension from the size d^2 + d + 1 of the parameter vector
   const UnsignedInteger size = parameter.getSize();
   const Scalar root = (std::sqrt((1.0 * (1 + 4 * (size - 1)))) - 1.0) / 2.0;
@@ -734,6 +735,7 @@ void WrappedNormal::setMu(const Point & mu)
   const UnsignedInteger d = dimension_;
   if (mu.getDimension() != d)
     throw InvalidArgumentException(HERE) << "in WrappedNormal::setMu: mu must have dimension " << d << ", got dimension=" << mu.getDimension();
+  if (SpecFunc::HasNaN(mu)) throw InvalidArgumentException(HERE) << "in WrappedNormal::setMu: mu must not contain NaN";
 
   if (mu != mu_)
   {

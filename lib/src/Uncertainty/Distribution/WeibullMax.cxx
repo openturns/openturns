@@ -53,6 +53,7 @@ WeibullMax::WeibullMax(const Scalar beta,
   , gamma_(gamma)
 {
   setName("WeibullMax");
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   setAlphaBeta(alpha, beta);
   setDimension(1);
 }
@@ -418,6 +419,7 @@ void WeibullMax::setAlphaBeta(const Scalar alpha,
 /* Gamma accessor */
 void WeibullMax::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

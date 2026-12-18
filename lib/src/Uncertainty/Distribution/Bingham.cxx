@@ -487,6 +487,7 @@ Point Bingham::getParameter() const
 
 void Bingham::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: Bingham parameter must not contain NaN";
   const UnsignedInteger n = getDimension();
   if (parameter.getSize() != n + n * n)
     throw InvalidArgumentException(HERE) << "Error: expected " << (n + n * n) << " values, got " << parameter.getSize();

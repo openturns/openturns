@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "openturns/ProductDistribution.hxx"
+#include "openturns/SpecFunc.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/UniVariateFunctionImplementation.hxx"
@@ -1116,6 +1117,7 @@ Point ProductDistribution::getParameter() const
 
 void ProductDistribution::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: ProductDistribution parameter must not contain NaN";
   const UnsignedInteger leftSize = p_left_->getParameterDimension();
   const UnsignedInteger rightSize = p_right_->getParameterDimension();
   if (parameter.getSize() != leftSize + rightSize)

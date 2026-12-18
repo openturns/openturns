@@ -273,7 +273,7 @@ Bool Bernoulli::isElliptical() const
 /* P accessor */
 void Bernoulli::setP(const Scalar p)
 {
-  if ((p < 0.0) || (p > 1.0)) throw InvalidArgumentException(HERE) << "P must be in [0, 1], here p=" << p;
+  if (!((p >= 0.0) && (p <= 1.0))) throw InvalidArgumentException(HERE) << "P must be in [0, 1], here p=" << p;
   if (p != p_)
   {
     p_ = p;
