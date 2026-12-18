@@ -160,6 +160,16 @@ Scalar weightedQuantile(const WeightedSample & data, const Scalar p)
       k = 1;
     return data.values[k - 1];
   }
+  if (data.uniform)
+  {
+    const Scalar scalarIndex = std::ceil(1.0 * size * p);
+    UnsignedInteger k = (scalarIndex > 0.0)
+                        ? static_cast<UnsignedInteger>(scalarIndex) - 1
+                        : 0;
+    if (k >= size)
+      k = size - 1;
+    return data.values[k];
+  }
   UnsignedInteger k = 0;
   while ((k < size) && (data.cumulative[k] < p))
     ++k;
