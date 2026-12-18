@@ -619,6 +619,15 @@ Scalar MaximumEntropyOrderStatisticsDistribution::computeCDF(const Point & point
 }
 
 
+/* Get the probability content of an interval */
+Scalar MaximumEntropyOrderStatisticsDistribution::computeProbability(const Interval & interval) const
+{
+  // The density is discontinuous on the boundary of the ordered support, where
+  // generic density integration does not resolve the kink. The inclusion-exclusion
+  // formula on the CDF only evaluates the CDF, which handles the support exactly.
+  return DistributionImplementation::computeProbabilityGeneral(interval);
+}
+
 /* Compute the PDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
 Scalar MaximumEntropyOrderStatisticsDistribution::computeConditionalPDF (const Scalar x,
     const Point & y) const

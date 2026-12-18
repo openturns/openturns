@@ -338,3 +338,26 @@ ott.assert_almost_equal(
     smallDist.getSpearmanCorrelation()[0, 1], 2.4402818707e-1, 1e-4, 0.0
 )
 ott.assert_almost_equal(smallDist.getKendallTau()[0, 1], 1.6629117670e-1, 1e-4, 0.0)
+
+# Fix #3498: box probabilities must use the CDF inclusion-exclusion, not the
+# generic integration of the density which is discontinuous on the diagonal.
+normalDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0)], False
+)
+for lower, upper in (
+    ([-1.0, 0.0], [0.5, 1.5]),
+    ([-0.5, 0.5], [1.0, 2.5]),
+    ([0.0, 0.0], [0.5, 1.5]),
+):
+    expected = (
+        normalDist.computeCDF(upper)
+        - normalDist.computeCDF([lower[0], upper[1]])
+        - normalDist.computeCDF([upper[0], lower[1]])
+        + normalDist.computeCDF(lower)
+    )
+    ott.assert_almost_equal(
+        normalDist.computeProbability(ot.Interval(lower, upper)),
+        expected,
+        1e-12,
+        0.0,
+    )
