@@ -21,6 +21,7 @@
 #include <cmath>
 #include "openturns/ClaytonCopulaFactory.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include "openturns/SpecFunc.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -62,6 +63,7 @@ ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Sample & sample) 
 {
   if (sample.getSize() == 0) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from an empty sample";
   if (sample.getDimension() != 2) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample of dimension not equal to 2";
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample containing NaN";
   Scalar tau = sample.computeKendallTau().operator()(0, 1);
   if (tau == 1) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample with Kendall tau equal to 1";
   const Scalar theta = 2.0 * tau / (1.0 - tau);

@@ -1535,3 +1535,37 @@ Examples
 --------
 >>> import openturns as ot
 >>> p = ot.SpecFunc.Clip(0.7, 1.5, 2.5)"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::SpecFunc::HasNaN
+R"RAW(Check whether a point or a sample contains a NaN component.
+
+Available usages:
+    HasNaN(*point*)
+
+    HasNaN(*sample*)
+
+Parameters
+----------
+point : sequence of float
+    Point to check.
+sample : sequence of sequence of float
+    Sample to check.
+
+Returns
+-------
+result : bool
+    True if at least one component is NaN, False otherwise. Infinite
+    components do not count as NaN, and an empty point or sample
+    returns False.
+
+Examples
+--------
+>>> import math
+>>> import openturns as ot
+>>> print(ot.SpecFunc.HasNaN([1.0, math.nan]))
+True
+>>> print(ot.SpecFunc.HasNaN([[1.0, 2.0], [3.0, 4.0]]))
+False
+)RAW"

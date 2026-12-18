@@ -23,6 +23,7 @@
 #include <iostream>
 
 #include "openturns/SpecFunc.hxx"
+#include "openturns/Sample.hxx"
 #include "openturns/BetaFunctions.hxx"
 #include "openturns/ExponentialIntegralFunctions.hxx"
 #include "openturns/Debye.hxx"
@@ -1528,6 +1529,26 @@ Scalar SpecFunc::Clip(const Scalar x, const Scalar a, const Scalar b)
 {
   if (!(a < b)) throw InvalidArgumentException(HERE) << "Expected a=" << a << " to be strictly less than b=" << b;
   return std::clamp(x, a, b);
+}
+
+// Whether the point contains a NaN component. Infinite components are not NaN.
+Bool SpecFunc::HasNaN(const Point & point)
+{
+  const UnsignedInteger size = point.getSize();
+  for (UnsignedInteger i = 0; i < size; ++i)
+    if (std::isnan(point[i])) return true;
+  return false;
+}
+
+// Whether the sample contains a NaN component. Infinite components are not NaN.
+Bool SpecFunc::HasNaN(const Sample & sample)
+{
+  const UnsignedInteger size = sample.getSize();
+  const UnsignedInteger dimension = sample.getDimension();
+  for (UnsignedInteger i = 0; i < size; ++i)
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      if (std::isnan(sample(i, j))) return true;
+  return false;
 }
 
 END_NAMESPACE_OPENTURNS

@@ -297,7 +297,7 @@ Bool LevelSet::contains(const Point & point) const
 {
   if (point.getDimension() != dimension_) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << dimension_ << ", got dimension=" << point.getDimension();
   // NaN belongs to no domain
-  for (UnsignedInteger i = 0; i < dimension_; ++i) if (std::isnan(point[i])) return false;
+  if (SpecFunc::HasNaN(point)) return false;
   // If a bounding box has been computed/provided
   if ((lowerBound_.getDimension() == dimension_) && (upperBound_.getDimension() == dimension_) && !Interval(lowerBound_, upperBound_).contains(point)) return false;
   return operator_(function_(point)[0], level_);

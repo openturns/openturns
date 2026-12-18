@@ -105,6 +105,17 @@ assert ot.SpecFunc.Clip(1.7, 1.5, 2.3) == 1.7
 assert ot.SpecFunc.Clip(1.2, 1.5, 2.3) == 1.5
 assert ot.SpecFunc.Clip(2.6, 1.5, 2.3) == 2.3
 
+# HasNaN: point and sample overloads; infinities are not NaN
+assert not ot.SpecFunc.HasNaN([])
+assert not ot.SpecFunc.HasNaN([1.0, -2.5])
+assert ot.SpecFunc.HasNaN([1.0, math.nan])
+assert ot.SpecFunc.HasNaN(ot.Point([math.nan]))
+assert not ot.SpecFunc.HasNaN([math.inf, -math.inf])
+assert not ot.SpecFunc.HasNaN(ot.Sample())
+assert not ot.SpecFunc.HasNaN([[1.0, 2.0], [3.0, 4.0]])
+assert ot.SpecFunc.HasNaN([[1.0, 2.0], [3.0, math.nan]])
+assert not ot.SpecFunc.HasNaN(ot.Sample([[math.inf], [1.0]]))
+
 # BesselInu/logBesselInu
 # Reference values from Maple
 # Check all the evaluation paths
