@@ -63,6 +63,7 @@ GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula(const Sample & sample) con
 {
   if (sample.getSize() == 0) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from an empty sample";
   if (sample.getDimension() != 2) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from a sample of dimension not equal to 2";
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from a sample containing NaN";
   const Scalar tau = sample.computeKendallTau().operator()(0, 1);
   if (!(tau >= 0.0)) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from a sample with negative Kendall tau (tau=" << tau << ")";
   if (!(tau <= 1.0 - SpecFunc::ScalarEpsilon)) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from a sample with Kendall tau equal to 1";

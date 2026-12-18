@@ -385,9 +385,8 @@ void OptimizationResult::store(const Point & x,
     for (UnsignedInteger j = 0; j < x.getDimension(); ++ j)
       if (!std::isfinite(x[j]))
         isNormal = false;
-    for (UnsignedInteger j = 0; j < y.getDimension(); ++ j)
-      if (std::isnan(y[j]))
-        isNormal = false;
+    if (SpecFunc::HasNaN(y))
+      isNormal = false;
 
     const Bool objectiveImproved = (!getOptimalValue().getDimension())
                                    || ((getProblem().isMinimization() && y[0] < getOptimalValue()[0]) || (!getProblem().isMinimization() && y[0] > getOptimalValue()[0]));
