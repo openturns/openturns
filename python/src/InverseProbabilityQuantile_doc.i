@@ -43,9 +43,11 @@ Only the ``EMPIRICAL_INVERSE`` estimator is implemented: selecting
 ``INTERPOLATED`` makes :meth:`run` raise.  A :class:`~openturns.FixedExperiment`
 with non-uniform weights is rejected because the wrapped engine scales
 the indicators by those weights instead of averaging them.  For a fixed
-experiment with uniform weights the survival function is a step function
-of the threshold, and equality is assigned to the upper side of the
-bracket so bisection returns the first empirical-CDF crossing.
+experiment with uniform weights the observed outputs are available, so
+the adapter returns the exact empirical-inverse order statistic directly
+with no root search and no threshold probe; the bracket is the point
+interval at that order statistic and the root iteration and probability
+evaluation counts are zero.  A non-finite fixed output raises.
 
 Parameters
 ----------
@@ -67,12 +69,17 @@ diagnostic and the random-stream capability.  A bracket failure raises an
 exception: a boundary root or a flat probability surface is never
 reported as a silent point estimate.
 
-The sample size is a reporting quantity: the wrapped engine decides how
-many points it draws for each probability evaluation.  Unless
-:meth:`setSampleSize` is called explicitly, it is derived from the
-wrapped engine's maximum outer sampling and block size and is refreshed
-when :meth:`setAlgorithm` replaces the engine.  An explicit
-:meth:`setSampleSize` override is preserved across engine replacement.
+The result reports the actual number of model evaluations in
+:meth:`QuantileSimulationResult.getSampleSize`, including the pilot, and
+the number of root probability evaluations in
+:meth:`QuantileSimulationResult.getProbabilityEvaluationCount`.  For a
+uniform fixed experiment the effective sample size is the fixed design
+size: threshold probes reuse the same observations and add none.  Unless
+:meth:`setSampleSize` is called explicitly, the algorithm's nominal
+sample size is derived from the wrapped engine's maximum outer sampling
+and block size and is refreshed when :meth:`setAlgorithm` replaces the
+engine.  An explicit :meth:`setSampleSize` override is preserved across
+engine replacement.
 
 The following :class:`~openturns.ResourceMap` keys are used:
 
@@ -142,16 +149,18 @@ R"RAW(Accessor to the sample size.
 Parameters
 ----------
 sampleSize : int
-    Reported sample size.  The value must be positive.  The wrapped
-    engine still decides how many points it draws for each probability
-    evaluation.
+    Nominal sample size.  The value must be positive.  For a plain Monte
+    Carlo engine delegated to direct extraction this is the sample size
+    of the delegated algorithm; otherwise it is a nominal reporting
+    value.
 
 Notes
 -----
 Calling this method records an explicit override that is preserved when
 :meth:`setAlgorithm` replaces the wrapped engine.  Without an override,
-the sample size is derived from the wrapped engine and refreshed on
-engine replacement.
+the nominal sample size is derived from the wrapped engine and refreshed
+on engine replacement.  The result returned by :meth:`run` reports the
+actual number of model evaluations separately.
 )RAW"
 
 // ---------------------------------------------------------------------

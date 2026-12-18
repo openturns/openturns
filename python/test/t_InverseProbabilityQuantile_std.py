@@ -109,9 +109,13 @@ assert result.getCoverageType() == COVERAGE_NONE
 assert not result.getDelegatedToDirectExtraction()
 assert not result.getCommonRandomNumbers()
 assert not result.getRandomStreamCapability()
-assert result.getRootIterationCount() > 0
-assert result.getProbabilityEvaluationCount() > 0
-assert bracket_width(result) < 1.0e-8
+assert result.getRootIterationCount() == 0
+assert result.getProbabilityEvaluationCount() == 0
+assert bracket_width(result) == 0.0
+# The pilot is drawn before the fixed design is inspected, while the
+# fixed observations are the only ones that inform the empirical inverse.
+assert result.getSampleSize() == 1000 + 201
+assert result.getEffectiveSampleSize() == 201.0
 
 lower_event = ot.ThresholdEvent(
     ot.CompositeRandomVector(ot.IdentityFunction(1), output),
@@ -250,7 +254,37 @@ algo = otexp.InverseProbabilityQuantile(fixed_engine, 0.5, 0.95)
 algo.setPilotSampleSize(10)
 algo.setRootTolerance(1.0e-10)
 algo.run()
-assert abs(algo.getResult().getQuantileEstimate() - 10.0) < 1.0e-8
+result = algo.getResult()
+assert abs(result.getQuantileEstimate() - 10.0) < 1.0e-8
+# Model evaluations and threshold probes are separate quantities: the
+# pilot and the four fixed rows are evaluated once, and the direct order
+# statistic needs no probe.
+assert result.getSampleSize() == 14
+assert result.getEffectiveSampleSize() == 4.0
+assert result.getProbabilityEvaluationCount() == 0
+assert result.getRootIterationCount() == 0
+# The fixed order statistic is returned even with a single iteration
+# budget, rather than a bisection midpoint.
+algo = otexp.InverseProbabilityQuantile(fixed_engine, 0.5, 0.95)
+algo.setPilotSampleSize(10)
+algo.setSampleSize(100)
+algo.setMaximumRootIteration(1)
+algo.run()
+result = algo.getResult()
+assert abs(result.getQuantileEstimate() - 10.0) < 1.0e-8
+assert result.getSampleSize() == 14
+assert result.getEffectiveSampleSize() == 4.0
+
+# The fixed crossing must not depend on geometric expansion from the
+# pilot: outputs far outside the pilot bracket are still exact.
+large_values = ot.Sample([[1.0e15] for _ in range(4)])
+large_engine = ot.ProbabilitySimulationAlgorithm(
+    fixed_event, ot.FixedExperiment(large_values)
+)
+algo = otexp.InverseProbabilityQuantile(large_engine, 0.5, 0.95)
+algo.setPilotSampleSize(10)
+algo.run()
+assert algo.getResult().getQuantileEstimate() == 1.0e15
 
 # A rejected replacement must preserve the installed orientation.
 algo = otexp.InverseProbabilityQuantile(fixed_engine, 0.5, 0.95)
@@ -281,7 +315,23 @@ algo.setRootTolerance(1.0e-10)
 algo.run()
 result = algo.getResult()
 assert abs(result.getQuantileEstimate() - 80.0) < 1.0e-8
-assert result.getRootIterationCount() > 0
+assert result.getRootIterationCount() == 0
+
+# Check both sides of an empirical-CDF boundary: 3 * alpha rounds to 1
+# for nextafter(1 / 3, 1), which must not select the first order statistic.
+three_values = ot.Sample([[0.0], [10.0], [20.0]])
+three_engine = ot.ProbabilitySimulationAlgorithm(
+    fixed_event, ot.FixedExperiment(three_values)
+)
+for alpha, expected in [
+    (math.nextafter(1.0 / 3.0, 0.0), 0.0),
+    (1.0 / 3.0, 0.0),
+    (math.nextafter(1.0 / 3.0, 1.0), 10.0),
+]:
+    algo = otexp.InverseProbabilityQuantile(three_engine, alpha, 0.95)
+    algo.setPilotSampleSize(10)
+    algo.run()
+    assert abs(algo.getResult().getQuantileEstimate() - expected) < 1.0e-12
 
 lower_grid_event = ot.ThresholdEvent(
     ot.CompositeRandomVector(ot.IdentityFunction(1), dirac_output),

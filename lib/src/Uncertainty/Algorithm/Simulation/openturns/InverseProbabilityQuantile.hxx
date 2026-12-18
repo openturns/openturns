@@ -123,6 +123,7 @@ private:
     Scalar tailProbability = 0.0;
     Scalar standardDeviation = -1.0;
     Bool hasStandardDeviation = false;
+    UnsignedInteger modelEvaluationCount = 0;
   };
 
   /** One complete inversion */
@@ -132,6 +133,7 @@ private:
     Interval bracket;
     UnsignedInteger iterationCount = 0;
     UnsignedInteger probabilityEvaluationCount = 0;
+    UnsignedInteger modelEvaluationCount = 0;
     Sample history;
     Bool converged = false;
   };
@@ -139,9 +141,8 @@ private:
   /** Whether the wrapped engine is a plain Monte Carlo simulation */
   Bool isPlainMonteCarlo() const;
 
-  /** Whether the wrapped engine evaluates a fixed sample, hence a
-      deterministic survival function */
-  Bool hasFixedExperiment() const;
+  /** Extract the outputs of a uniform FixedExperiment, if any */
+  Bool getFixedOutputs(Sample & fixedOutputs) const;
 
   /** Reject a fixed experiment whose weights are not uniform */
   void checkFixedExperimentWeights(const EventSimulation & algorithm) const;
@@ -152,11 +153,9 @@ private:
   /** Evaluate the wrapped engine at the given threshold */
   Evaluation evaluate(const Scalar threshold) const;
 
-  /** Invert the probability: sign bisection for a deterministic fixed
-      experiment, confidence-bound bisection otherwise */
+  /** Invert the probability by confidence-bound bisection */
   Inversion invert(const Scalar start,
-                   const Scalar step,
-                   const Bool useConfidenceBounds) const;
+                   const Scalar step) const;
 
   /** Delegate a plain Monte Carlo engine to direct extraction */
   QuantileSimulationResult runDelegated();
