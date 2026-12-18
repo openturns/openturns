@@ -50,6 +50,8 @@ The PDF, log-PDF, conditional CDF, conditional PDF and conditional quantile use 
 
 For integral distributions, probability masses are the mixed backward differences of the product of factor CDFs.
 They are evaluated exactly by variable elimination on a binary factor graph in log domain with a signed log-sum-exp [koller2009]_.
+An integral network also supports the support enumeration, the box probabilities, the atom probabilities and the moments.
+The support is obtained by taking, for each variable, the union of the projections of the factor supports and keeping the integer points of the queried interval with a non-zero joint mass; as for any discrete distribution, its cost grows with the size of the Cartesian product of the candidate atoms.
 Distributions mixing continuous and discrete factors support the CDF only; their PDF and conditional services raise a ``NotYetImplementedException`` unless the independent-copula shortcut applies.
 Sampling such a network when a variable is shared by several factors also requires conditional quantiles and raises a ``NotYetImplementedException``; networks whose factors do not share variables are sampled factor by factor.
 

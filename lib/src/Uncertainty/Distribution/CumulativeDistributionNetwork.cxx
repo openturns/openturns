@@ -26,6 +26,7 @@
 #include "openturns/Normal.hxx"
 #include "openturns/CovarianceMatrix.hxx"
 #include "openturns/Matrix.hxx"
+#include "openturns/Tuples.hxx"
 
 #include <algorithm>
 #include <cmath>
@@ -1490,6 +1491,82 @@ Scalar CumulativeDistributionNetwork::computeScalarQuantile(const Scalar prob,
     else upper = middle;
   }
   return 0.5 * (lower + upper);
+}
+
+/* Get the support of the distribution that intersects a given interval */
+Sample CumulativeDistributionNetwork::getSupport(const Interval & interval) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (interval.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given interval has dimension=" << interval.getDimension() << ", expected dimension=" << dimension;
+  if (!isDiscrete()) throw NotDefinedException(HERE) << "Error: the support is defined only for discrete distributions.";
+  if (!isIntegral()) throw NotYetImplementedException(HERE) << "Error: the support is implemented only for integral networks.";
+
+  // Collect the candidate atoms of each variable as the union of the
+  // projections of the factor supports on the variable. The support of a
+  // product of CDFs is not the intersection of the factor supports: for
+  // instance F1(x)F2(x) for two Dirac factors at 0 and 1 concentrates at 1,
+  // so the union is kept as a superset before filtering by the joint mass.
+  // The factor supports are not restricted by the queried interval: a factor
+  // owns several coordinates, and an atom of the query may be reached only
+  // through a bound of another coordinate which lies outside the query, as
+  // for the product of a Dirac factor at (0, 0) and a Dirac factor at 1
+  // queried at the single point (0, 1). Each candidate set is restricted by
+  // the interval of its own coordinate instead.
+  Collection<std::set<Scalar>> variableCandidates(dimension);
+  const UnsignedInteger factorCount = distributionCollection_.getSize();
+  for (UnsignedInteger c = 0; c < factorCount; ++c)
+  {
+    const Indices & variables = factorVariables_[c];
+    const UnsignedInteger localDimension = variables.getSize();
+    const Sample localSupport(distributionCollection_[c].getSupport());
+    for (UnsignedInteger i = 0; i < localSupport.getSize(); ++i)
+      for (UnsignedInteger j = 0; j < localDimension; ++j)
+        variableCandidates[variables[j]].insert(localSupport(i, j));
+  }
+  Collection<Point> variableAtoms(dimension);
+  Indices candidateSizes(dimension);
+  const Point lowerBound(interval.getLowerBound());
+  const Point upperBound(interval.getUpperBound());
+  // An unbounded side does not bound anything: the numeric placeholder it
+  // stores must not be compared with the atoms
+  const Interval::BoolCollection finiteLowerBound(interval.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpperBound(interval.getFiniteUpperBound());
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    Point atoms(0);
+    for (const Scalar candidate : variableCandidates[j])
+      if ((!finiteLowerBound[j] || (candidate >= lowerBound[j] - supportEpsilon_))
+          && (!finiteUpperBound[j] || (candidate <= upperBound[j] + supportEpsilon_)))
+        atoms.add(candidate);
+    if (atoms.getSize() == 0) return Sample(0, dimension);
+    variableAtoms[j] = atoms;
+    candidateSizes[j] = atoms.getSize();
+  }
+
+  // Enumerate the Cartesian product of the candidate atoms and keep the
+  // points of the interval with a non-zero joint mass, evaluated in log
+  // domain so that underflowing atoms are not discarded.
+  Tuples generator(candidateSizes);
+  const UnsignedInteger tuplesSize = generator.getSize();
+  Sample support(0, dimension);
+  for (UnsignedInteger i = 0; i < tuplesSize; ++i)
+  {
+    const Indices tuple(generator.generateNext());
+    Point point(dimension);
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      point[j] = variableAtoms[j][tuple[j]];
+    Bool isInside = true;
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      if ((finiteLowerBound[j] && (point[j] < lowerBound[j] - supportEpsilon_))
+          || (finiteUpperBound[j] && (point[j] > upperBound[j] + supportEpsilon_)))
+      {
+        isInside = false;
+        break;
+      }
+    if (isInside && (computeLogPDF(point) > -SpecFunc::Infinity))
+      support.add(point);
+  }
+  return support;
 }
 
 /* Get the quantile of Xi | X1, ..., Xi-1 */
