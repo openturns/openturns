@@ -763,6 +763,16 @@ for weights, empirical, interpolated in [
     algo.run()
     assert algo.getResult().getQuantileEstimate() == interpolated
 
+# Uniform weights carry no cumulative round-off: the empirical inverse
+# selects the order statistic of rank ceil(N * p) - 1, not the first
+# cumulative weight that happens to exceed p.
+rank_sample = ot.Sample([[float(i)] for i in range(20)])
+for rank_fixed in (ot.FixedExperiment(rank_sample),
+                   ot.FixedExperiment(rank_sample, ot.Point(20, 1.0))):
+    algo = otexp.MonteCarloQuantileSimulation(output, rank_fixed, 0.6, 0.95)
+    algo.run()
+    assert algo.getResult().getQuantileEstimate() == 11.0
+
 # Zero-weight observations carry no probability mass: they must neither
 # move the estimate nor widen the confidence interval beyond the support
 # of the weighted observations.
