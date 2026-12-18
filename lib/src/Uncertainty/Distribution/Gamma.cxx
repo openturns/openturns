@@ -55,6 +55,7 @@ Gamma::Gamma(const Scalar k,
   , normalizationFactor_(0.0)
 {
   setName("Gamma");
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   setKLambda(k, lambda);
   setDimension(1);
 }
@@ -145,6 +146,7 @@ void Gamma::setKLambda(const Scalar k,
 /* Gamma accessor */
 void Gamma::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

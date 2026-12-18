@@ -1641,6 +1641,7 @@ Point CumulativeDistributionNetwork::getParameter() const
 
 void CumulativeDistributionNetwork::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: CumulativeDistributionNetwork parameter must not contain NaN";
   // Check the size before updating any distribution: no partial update on error,
   // and no silently ignored extra values
   if (parameter.getSize() != getParameterDimension()) throw InvalidArgumentException(HERE) << "Error: expected " << getParameterDimension() << " values, got " << parameter.getSize();
