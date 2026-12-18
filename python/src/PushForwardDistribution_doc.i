@@ -181,8 +181,50 @@ quadrature rule when its input dimension does not exceed
 iterated quadrature becomes too expensive and the moments are estimated from a
 ``PushForwardDistribution-SampleSize`` sample instead. This includes nonlinear
 maps with :math:`\outputDim < \inputDim`: their moments are available,
-including the cases whose density is not implemented. The range is still
-estimated from a sample, as it has no closed form in general.
+including the cases whose density is not implemented.
+
+The numerical range is computed in one of three modes selected by
+:meth:`~openturns.experimental.PushForwardDistribution.setRangeMode` and read
+by :meth:`~openturns.experimental.PushForwardDistribution.getRangeMode`:
+
+- ``PushForwardDistribution.OPTIMIZATION`` (the default): the lower and upper
+  extremum of each output marginal is sought by a multi-start optimization
+  algorithm over the finite search box of the antecedent. The box is the
+  support of the antecedent when all its bounds are finite, and is clipped at
+  the marginal quantiles at ``Distribution-DefaultQuantileEpsilon`` otherwise.
+  The starting sample contains exactly
+  ``PushForwardDistribution-MaximumMultiStart`` points: a Sobol sequence whose
+  last two points are replaced by the two opposite corners of the box when at
+  least two starts are requested. The local solver is
+  ``PushForwardDistribution-OptimizationAlgorithm`` applied to coordinates
+  rescaled to the unit box. No margin is added. A bound is flagged as
+  non-finite when the extremum is reached on a face of the box clipped beyond
+  the support of the antecedent, within
+  ``PushForwardDistribution-RangeBoundaryTolerance`` in normalized
+  coordinates, or when a non-finite value of the function is encountered; the
+  numerical bound is then the best finite value found.
+  This check is a numerical indication, not a proof: a local solver can miss
+  the global extremum, so a bound flagged as finite may still belong to an
+  unbounded support. Increasing ``PushForwardDistribution-MaximumMultiStart``
+  reduces this risk at the cost of more function evaluations.
+- ``PushForwardDistribution.SAMPLING``: the range is estimated from a
+  ``PushForwardDistribution-SampleSize`` sample of the antecedent, with a
+  relative margin ``PushForwardDistribution-RangeMargin`` added to each
+  marginal span, and both bounds are flagged as finite. It requires a single
+  vectorized sample of fixed size and does not call an optimizer, but the
+  margin can extend the range beyond the true support and the finite flags do
+  not account for unsampled tails.
+- ``PushForwardDistribution.USER``: the range is the interval supplied by
+  :meth:`~openturns.experimental.PushForwardDistribution.setRange`, which also
+  switches to this mode. Switching to ``USER`` before calling ``setRange``
+  raises an exception. This mode gives full control over the integration
+  bounds, in particular when the support is known analytically or has a
+  singular boundary.
+
+In ``OPTIMIZATION`` mode the cost grows with the number of output marginals,
+the dimension of the antecedent and the number of starting points, so
+``SAMPLING`` or ``USER`` can be preferable for costly functions or repeated
+constructions with a known range.
 
 Parameters
 ----------
@@ -214,7 +256,7 @@ The following :class:`~openturns.ResourceMap` keys are used:
    * - ``PushForwardDistribution-SampleSize``
      - ``UnsignedInteger``
      - ``10000``
-     - Number of Monte-Carlo realizations used to estimate the range and the moments of nonlinear maps above ``PushForwardDistribution-MomentsMaximumDimension``.
+     - Number of Monte-Carlo realizations used to estimate the range in ``SAMPLING`` mode and the moments of nonlinear maps above ``PushForwardDistribution-MomentsMaximumDimension``.
    * - ``PushForwardDistribution-MomentsMaximumDimension``
      - ``UnsignedInteger``
      - ``4``
@@ -282,7 +324,19 @@ The following :class:`~openturns.ResourceMap` keys are used:
    * - ``PushForwardDistribution-RangeMargin``
      - ``Scalar``
      - ``0.025``
-     - Relative margin added to each marginal span when the numerical range is estimated from a sample.
+     - Relative margin added to each marginal span when the numerical range is estimated from a sample in ``SAMPLING`` mode.
+   * - ``PushForwardDistribution-OptimizationAlgorithm``
+     - ``String``
+     - ``Cobyla``
+     - Optimization algorithm used for each local search of the range optimization in ``OPTIMIZATION`` mode.
+   * - ``PushForwardDistribution-MaximumMultiStart``
+     - ``UnsignedInteger``
+     - ``16``
+     - Number of starting points used by the multi-start range optimization in ``OPTIMIZATION`` mode: a Sobol sequence whose last two points are replaced by the two opposite corners of the box when at least two starts are requested.
+   * - ``PushForwardDistribution-RangeBoundaryTolerance``
+     - ``Scalar``
+     - ``1.0e-7``
+     - Tolerance on the normalized search box coordinates below which an optimized extremum is considered to lie on a clipped face of the box.
    * - ``PushForwardDistribution-DegenerateSearchIntervalHalfWidth``
      - ``Scalar``
      - ``1.0``
@@ -407,4 +461,51 @@ Parameters
 ----------
 solver : :class:`~openturns.Solver`
     The solver used to invert the function in PDF computations.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::PushForwardDistribution::getRangeMode
+R"RAW(Range computation mode accessor.
+
+Returns
+-------
+rangeMode : int
+    The range computation mode: ``PushForwardDistribution.OPTIMIZATION``
+    (default), ``PushForwardDistribution.SAMPLING`` or
+    ``PushForwardDistribution.USER``.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::PushForwardDistribution::setRangeMode
+R"RAW(Range computation mode accessor.
+
+Parameters
+----------
+rangeMode : int
+    The range computation mode:
+
+    - ``PushForwardDistribution.OPTIMIZATION`` (default): multi-start
+      optimization of each marginal extremum over the finite search box.
+    - ``PushForwardDistribution.SAMPLING``: minimum and maximum of a sample
+      with a relative margin.
+    - ``PushForwardDistribution.USER``: the interval supplied by
+      :meth:`~openturns.experimental.PushForwardDistribution.setRange`.
+
+    Switching to ``USER`` before a range has been supplied raises an exception.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::PushForwardDistribution::setRange
+R"RAW(Set the numerical range of the distribution.
+
+This switches the range mode to ``PushForwardDistribution.USER``.
+
+Parameters
+----------
+range : :class:`~openturns.Interval`
+    The numerical range of the distribution; its dimension must match the
+    output dimension of the function.
 )RAW"

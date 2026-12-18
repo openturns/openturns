@@ -32,6 +32,7 @@
 #include "openturns/ComposedFunction.hxx"
 #include "openturns/ConstantFunction.hxx"
 #include "openturns/EvaluationImplementation.hxx"
+#include "openturns/Exception.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/IdentityFunction.hxx"
@@ -40,6 +41,9 @@
 #include "openturns/LeastSquaresEquationsSolver.hxx"
 #include "openturns/LevelSetContinuation.hxx"
 #include "openturns/LinearFunction.hxx"
+#include "openturns/MultiStart.hxx"
+#include "openturns/OptimizationAlgorithm.hxx"
+#include "openturns/OptimizationProblem.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/Sample.hxx"
 #include "openturns/SimplicialCubature.hxx"
@@ -629,6 +633,129 @@ private:
   Scalar constraintTolerance_;
 }; // CoAreaBoundFunction
 
+struct RangeOptimizationState
+{
+  Scalar bestFiniteObjective_ = SpecFunc::MaxScalar;
+  Point bestNormalizedPoint_;
+  Bool hasFiniteValue_ = false;
+  Bool nonFiniteValue_ = false;
+};
+
+/**
+ * Objective of the range optimization in OPTIMIZATION mode: it maps a point of
+ * the unit box to the search box of the antecedent and returns sign times one
+ * output coordinate of the pushed-forward image. Non-finite function values or
+ * evaluation failures are replaced by a finite penalty so that the solver is
+ * not interrupted, while the state records that the image bound is not proven
+ * finite and keeps the best finite value seen.
+ */
+class PushForwardRangeEvaluation : public EvaluationImplementation
+{
+public:
+  PushForwardRangeEvaluation(const Function & function,
+                             const Interval & searchInterval,
+                             const UnsignedInteger outputIndex,
+                             const Scalar sign,
+                             const std::shared_ptr<RangeOptimizationState> & state)
+    : EvaluationImplementation()
+    , function_(function)
+    , searchInterval_(searchInterval)
+    , outputIndex_(outputIndex)
+    , sign_(sign)
+    , state_(state)
+  {
+    // Nothing to do
+  }
+
+  PushForwardRangeEvaluation * clone() const override
+  {
+    return new PushForwardRangeEvaluation(*this);
+  }
+
+  UnsignedInteger getInputDimension() const override
+  {
+    return searchInterval_.getDimension();
+  }
+
+  UnsignedInteger getOutputDimension() const override
+  {
+    return 1;
+  }
+
+  Point operator()(const Point & normalizedPoint) const override
+  {
+    const UnsignedInteger dimension = searchInterval_.getDimension();
+    const Point lowerBound(searchInterval_.getLowerBound());
+    const Point upperBound(searchInterval_.getUpperBound());
+    Point normalizedCandidate(dimension);
+    Point candidate(dimension);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      // Derivative-free solvers may evaluate trial points slightly outside the
+      // bounds before their constraint penalty takes effect. Clamp them to the
+      // search box so that values recorded from out-of-bounds trials cannot
+      // contaminate the finite bound read from the state.
+      const Scalar parameter = std::min(1.0, std::max(0.0, normalizedPoint[i]));
+      normalizedCandidate[i] = parameter;
+      candidate[i] = lowerBound[i] + parameter * (upperBound[i] - lowerBound[i]);
+    }
+    Scalar imageValue = 0.0;
+    Bool isFinite = false;
+    try
+    {
+      const Point image(function_(candidate));
+      if ((outputIndex_ < image.getDimension()) && std::isfinite(image[outputIndex_]))
+      {
+        imageValue = image[outputIndex_];
+        isFinite = true;
+      }
+    }
+    catch (const InterruptionException &)
+    {
+      throw;
+    }
+    catch (const Exception &)
+    {
+      // An evaluation failure is handled like a non-finite value below.
+    }
+    if (!isFinite)
+    {
+      state_->nonFiniteValue_ = true;
+      return Point(1, std::sqrt(SpecFunc::MaxScalar));
+    }
+    const Scalar objective = sign_ * imageValue;
+    if (!state_->hasFiniteValue_ || (objective < state_->bestFiniteObjective_))
+    {
+      state_->bestFiniteObjective_ = objective;
+      state_->bestNormalizedPoint_ = normalizedCandidate;
+      state_->hasFiniteValue_ = true;
+    }
+    return Point(1, objective);
+  }
+
+private:
+  Function function_;
+  Interval searchInterval_;
+  UnsignedInteger outputIndex_;
+  Scalar sign_;
+  std::shared_ptr<RangeOptimizationState> state_;
+};
+
+String rangeModeToString(const PushForwardDistribution::RangeMode rangeMode)
+{
+  switch (rangeMode)
+  {
+    case PushForwardDistribution::SAMPLING:
+      return "SAMPLING";
+    case PushForwardDistribution::OPTIMIZATION:
+      return "OPTIMIZATION";
+    case PushForwardDistribution::USER:
+      return "USER";
+    default:
+      return "UNKNOWN";
+  }
+}
+
 } // namespace PushForwardDistributionFunctions
 
 /* Default constructor */
@@ -640,6 +767,9 @@ PushForwardDistribution::PushForwardDistribution()
                                         ResourceMap::GetAsScalar("Solver-DefaultRelativeError"),
                                         ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance"),
                                         ResourceMap::GetAsUnsignedInteger("Solver-DefaultMaximumFunctionEvaluation")))
+  , rangeMode_(OPTIMIZATION)
+  , userRange_()
+  , hasUserRange_(false)
 {
   setFunctionAndAntecedent(function_, antecedent_);
 }
@@ -654,6 +784,9 @@ PushForwardDistribution::PushForwardDistribution(const Function & function,
                                         ResourceMap::GetAsScalar("Solver-DefaultRelativeError"),
                                         ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance"),
                                         ResourceMap::GetAsUnsignedInteger("Solver-DefaultMaximumFunctionEvaluation")))
+  , rangeMode_(OPTIMIZATION)
+  , userRange_()
+  , hasUserRange_(false)
 {
   setFunctionAndAntecedent(function, antecedent);
 }
@@ -662,7 +795,10 @@ PushForwardDistribution::PushForwardDistribution(const Function & function,
 Bool PushForwardDistribution::operator ==(const PushForwardDistribution & other) const
 {
   if (this == &other) return true;
-  return (function_ == other.function_) && (antecedent_ == other.antecedent_);
+  if ((function_ != other.function_) || (antecedent_ != other.antecedent_)) return false;
+  if ((rangeMode_ != other.rangeMode_) || (hasUserRange_ != other.hasUserRange_)) return false;
+  if (hasUserRange_ && !(userRange_ == other.userRange_)) return false;
+  return true;
 }
 
 Bool PushForwardDistribution::equals(const DistributionImplementation & other) const
@@ -679,7 +815,10 @@ String PushForwardDistribution::__repr__() const
       << " name=" << getName()
       << " function=" << function_
       << " antecedent=" << antecedent_
-      << " solver=" << solver_;
+      << " solver=" << solver_
+      << " rangeMode=" << PushForwardDistributionFunctions::rangeModeToString(rangeMode_);
+  if (hasUserRange_)
+    oss << " userRange=" << userRange_;
   return oss;
 }
 
@@ -706,6 +845,8 @@ void PushForwardDistribution::setFunctionAndAntecedent(const Function & function
     throw InvalidArgumentException(HERE) << "Error: the function must have an input dimension equal to the dimension of the antecedent, here input dimension=" << inputDimension << " and dimension of the antecedent=" << antecedent.getDimension();
   if (!antecedent.isContinuous())
     throw InvalidArgumentException(HERE) << "Error: the antecedent must be absolutely continuous, here isContinuous()=" << antecedent.isContinuous();
+  if ((rangeMode_ == USER) && hasUserRange_ && (userRange_.getDimension() != outputDimension))
+    throw InvalidArgumentException(HERE) << "Error: the user-supplied range has dimension=" << userRange_.getDimension() << " whereas the function output dimension is=" << outputDimension;
   // A nonlinear co-area map is accepted for sampling, range and moments: these
   // operations only need evaluations of the function or integrals over the
   // input space. The co-area density itself needs an implicit fibre and is
@@ -756,6 +897,43 @@ Solver PushForwardDistribution::getSolver() const
   return solver_;
 }
 
+/* Range computation mode accessor */
+void PushForwardDistribution::setRangeMode(const RangeMode rangeMode)
+{
+  if (rangeMode == rangeMode_) return;
+  if ((rangeMode == USER) && !hasUserRange_)
+    throw InvalidArgumentException(HERE) << "Error: cannot switch to USER range mode before setting a range with setRange()";
+  const RangeMode previousMode = rangeMode_;
+  const Interval previousRange(getRange());
+  rangeMode_ = rangeMode;
+  try
+  {
+    computeRange();
+  }
+  catch (...)
+  {
+    // Keep the object consistent with its previous range and mode if the
+    // range computation fails, for example with an invalid ResourceMap entry
+    rangeMode_ = previousMode;
+    DistributionImplementation::setRange(previousRange);
+    throw;
+  }
+}
+
+PushForwardDistribution::RangeMode PushForwardDistribution::getRangeMode() const
+{
+  return rangeMode_;
+}
+
+/* User supplied range accessor, switches to USER mode */
+void PushForwardDistribution::setRange(const Interval & range)
+{
+  DistributionImplementation::setRange(range);
+  userRange_ = range;
+  hasUserRange_ = true;
+  rangeMode_ = USER;
+}
+
 /* Get one realization of the distribution */
 Point PushForwardDistribution::getRealization() const
 {
@@ -764,6 +942,29 @@ Point PushForwardDistribution::getRealization() const
 
 /* Compute the numerical range of the distribution given the parameters values */
 void PushForwardDistribution::computeRange()
+{
+  switch (rangeMode_)
+  {
+    case SAMPLING:
+      computeRangeBySampling();
+      break;
+    case OPTIMIZATION:
+      computeRangeByOptimization();
+      break;
+    case USER:
+      if (!hasUserRange_)
+        throw InvalidArgumentException(HERE) << "Error: no user-supplied range has been set in USER range mode";
+      if (userRange_.getDimension() != function_.getOutputDimension())
+        throw InvalidArgumentException(HERE) << "Error: the user-supplied range has dimension=" << userRange_.getDimension() << " whereas the function output dimension is=" << function_.getOutputDimension();
+      DistributionImplementation::setRange(userRange_);
+      break;
+    default:
+      throw InvalidArgumentException(HERE) << "Error: unknown range mode=" << static_cast<UnsignedInteger>(rangeMode_);
+  }
+}
+
+/* Compute the numerical range of the distribution in SAMPLING mode */
+void PushForwardDistribution::computeRangeBySampling()
 {
   const UnsignedInteger outputDimension = function_.getOutputDimension();
   const UnsignedInteger sampleSize = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-SampleSize");
@@ -783,7 +984,108 @@ void PushForwardDistribution::computeRange()
   }
   const Interval::BoolCollection finiteLowerBound(outputDimension, true);
   const Interval::BoolCollection finiteUpperBound(outputDimension, true);
-  setRange(Interval(marginedLowerBound, marginedUpperBound, finiteLowerBound, finiteUpperBound));
+  DistributionImplementation::setRange(Interval(marginedLowerBound, marginedUpperBound, finiteLowerBound, finiteUpperBound));
+}
+
+/* Compute the numerical range of the distribution in OPTIMIZATION mode */
+void PushForwardDistribution::computeRangeByOptimization()
+{
+  const UnsignedInteger outputDimension = function_.getOutputDimension();
+  const UnsignedInteger inputDimension = antecedent_.getDimension();
+  const Interval searchInterval(searchInterval_);
+  const Interval antecedentRange(antecedent_.getRange());
+  const Interval::BoolCollection antecedentFiniteLowerBound(antecedentRange.getFiniteLowerBound());
+  const Interval::BoolCollection antecedentFiniteUpperBound(antecedentRange.getFiniteUpperBound());
+  const UnsignedInteger maximumMultiStart = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart");
+  if (maximumMultiStart == 0)
+    throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-MaximumMultiStart must be positive";
+  const String solverName = ResourceMap::GetAsString("PushForwardDistribution-OptimizationAlgorithm");
+  const Scalar boundaryTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-RangeBoundaryTolerance");
+  if (!(boundaryTolerance >= 0.0))
+    throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-RangeBoundaryTolerance must be non-negative";
+
+  // Deterministic low-discrepancy starting points in the unit box, with both
+  // opposite corners explicitly present so that linear or boundary extrema
+  // are reached even when the local solver stops early
+  SobolSequence sequence(inputDimension);
+  Sample normalizedStartingSample(0, inputDimension);
+  for (UnsignedInteger k = 0; k < maximumMultiStart; ++k)
+  {
+    Point normalizedPoint(sequence.generate());
+    if (maximumMultiStart > 1)
+    {
+      if (k + 2 == maximumMultiStart)
+        normalizedPoint = Point(inputDimension, 0.0);
+      else if (k + 1 == maximumMultiStart)
+        normalizedPoint = Point(inputDimension, 1.0);
+    }
+    normalizedStartingSample.add(normalizedPoint);
+  }
+
+  Point lowerBound(outputDimension);
+  Point upperBound(outputDimension);
+  Interval::BoolCollection finiteLowerBound(outputDimension, true);
+  Interval::BoolCollection finiteUpperBound(outputDimension, true);
+  for (UnsignedInteger outputIndex = 0; outputIndex < outputDimension; ++outputIndex)
+  {
+    for (UnsignedInteger side = 0; side < 2; ++side)
+    {
+      const Scalar sign = (side == 0) ? 1.0 : -1.0;
+      const std::shared_ptr<PushForwardDistributionFunctions::RangeOptimizationState> state = std::make_shared<PushForwardDistributionFunctions::RangeOptimizationState>();
+      const Function objective(new PushForwardDistributionFunctions::PushForwardRangeEvaluation(function_, searchInterval, outputIndex, sign, state));
+      OptimizationProblem problem(objective);
+      problem.setBounds(Interval(inputDimension));
+      OptimizationAlgorithm solver(OptimizationAlgorithm::GetByName(solverName));
+      solver.setProblem(problem);
+      MultiStart multiStart(solver, normalizedStartingSample);
+      try
+      {
+        multiStart.run();
+      }
+      catch (const InterruptionException &)
+      {
+        throw;
+      }
+      catch (const Exception & ex)
+      {
+        throw InternalException(HERE) << "Error: the range optimization failed for output marginal " << outputIndex << " in " << (side == 0 ? "minimization" : "maximization") << " mode: " << ex;
+      }
+      if (!state->hasFiniteValue_)
+        throw InternalException(HERE) << "Error: the range optimization found no finite value for output marginal " << outputIndex;
+      const Scalar bound = sign * state->bestFiniteObjective_;
+      Bool isUnbounded = state->nonFiniteValue_;
+      // Use the point that realized the best finite objective rather than the
+      // solver result, which may come from a different start when some starts
+      // failed or ended on the penalty value
+      const Point bestNormalizedPoint(state->bestNormalizedPoint_);
+      if (bestNormalizedPoint.getDimension() == inputDimension)
+        for (UnsignedInteger j = 0; j < inputDimension; ++j)
+        {
+          // The search box is clipped beyond the support of the antecedent: an
+          // extremum reached on a clipped face may continue to improve outside
+          // the numerical box, so the corresponding image bound is not proven
+          // finite
+          const Scalar normalizedCoordinate = std::min(1.0, std::max(0.0, bestNormalizedPoint[j]));
+          if (!antecedentFiniteLowerBound[j] && (normalizedCoordinate <= boundaryTolerance))
+            isUnbounded = true;
+          if (!antecedentFiniteUpperBound[j] && (normalizedCoordinate >= 1.0 - boundaryTolerance))
+            isUnbounded = true;
+        }
+      if (side == 0)
+      {
+        lowerBound[outputIndex] = bound;
+        finiteLowerBound[outputIndex] = !isUnbounded;
+      }
+      else
+      {
+        upperBound[outputIndex] = bound;
+        finiteUpperBound[outputIndex] = !isUnbounded;
+      }
+    }
+    if (!(lowerBound[outputIndex] <= upperBound[outputIndex]))
+      throw InternalException(HERE) << "Error: inconsistent optimized range for output marginal " << outputIndex << ": lower bound=" << lowerBound[outputIndex] << " is greater than upper bound=" << upperBound[outputIndex];
+  }
+  DistributionImplementation::setRange(Interval(lowerBound, upperBound, finiteLowerBound, finiteUpperBound));
 }
 
 /* Build the finite search box in the support of the antecedent */
@@ -2541,6 +2843,9 @@ void PushForwardDistribution::save(Advocate & adv) const
   adv.saveAttribute("function_", function_);
   adv.saveAttribute("antecedent_", antecedent_);
   adv.saveAttribute("solver_", solver_);
+  adv.saveAttribute("rangeMode_", static_cast<UnsignedInteger>(rangeMode_));
+  adv.saveAttribute("userRange_", userRange_);
+  adv.saveAttribute("hasUserRange_", hasUserRange_);
 }
 
 /* Method load() reloads the object from the StorageManager */
@@ -2550,6 +2855,24 @@ void PushForwardDistribution::load(Advocate & adv)
   adv.loadAttribute("function_", function_);
   adv.loadAttribute("antecedent_", antecedent_);
   adv.loadAttribute("solver_", solver_);
+  // Archives written before the range modes used the sampling range, whose
+  // saved value has just been restored by DistributionImplementation::load()
+  if (adv.hasAttribute("rangeMode_"))
+  {
+    UnsignedInteger rangeMode = OPTIMIZATION;
+    adv.loadAttribute("rangeMode_", rangeMode);
+    if (rangeMode > USER)
+      throw InvalidArgumentException(HERE) << "Error: invalid saved range mode=" << rangeMode;
+    rangeMode_ = static_cast<RangeMode>(rangeMode);
+  }
+  else
+    rangeMode_ = SAMPLING;
+  if (adv.hasAttribute("hasUserRange_"))
+    adv.loadAttribute("hasUserRange_", hasUserRange_);
+  if (adv.hasAttribute("userRange_"))
+    adv.loadAttribute("userRange_", userRange_);
+  if ((rangeMode_ == USER) && !hasUserRange_)
+    throw InvalidArgumentException(HERE) << "Error: USER range mode loaded without a user-supplied range";
 }
 
 END_NAMESPACE_OPENTURNS
