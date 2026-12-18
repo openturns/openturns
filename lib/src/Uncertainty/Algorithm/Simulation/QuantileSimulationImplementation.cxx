@@ -202,8 +202,12 @@ void QuantileSimulationImplementation::run()
   result.setTimeDuration(std::chrono::duration<Scalar>(t1 - t0).count());
   checkCoverage(result);
   // Publish the result only after the coverage check: a failed run must
-  // not replace the result of the previous successful run.
+  // not replace the result of the previous successful run.  The sample
+  // retained by the algorithm follows the same rule: it is published
+  // only once the result is accepted, so a failed run leaves the retained
+  // sample consistent with the published result.
   result_ = result;
+  publishRetainedSample();
 }
 
 /* Run a fixed-sample experiment */
@@ -247,6 +251,12 @@ void QuantileSimulationImplementation::checkCoverage(const QuantileSimulationRes
         << "The required coverage (" << coverageDescription(requiredCoverage_)
         << ") cannot be satisfied by the achieved coverage ("
         << coverageDescription(result.getCoverageType()) << ")";
+}
+
+/* Publish the sample retained by an accepted run */
+void QuantileSimulationImplementation::publishRetainedSample()
+{
+  // Nothing to do
 }
 
 /* Result accessor */

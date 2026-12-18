@@ -104,6 +104,9 @@ protected:
   /** Check the required coverage against the achieved coverage */
   virtual void checkCoverage(const QuantileSimulationResult & result) const;
 
+  /** Publish the sample retained by an accepted run */
+  virtual void publishRetainedSample();
+
   RandomVector output_;
   Scalar alpha_ = 0.95;
   Scalar beta_ = 0.95;
