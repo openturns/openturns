@@ -41,6 +41,64 @@ def block_values(result):
     return [point[i] for i in range(point.getSize())]
 
 
+def combination_value(values, kind, trimming):
+    if kind == MEAN:
+        return sum(values) / len(values)
+    ordered = sorted(values)
+    size = len(ordered)
+    if kind == MEDIAN:
+        if size % 2 == 1:
+            return ordered[size // 2]
+        return 0.5 * (ordered[size // 2 - 1] + ordered[size // 2])
+    trimmed = int(math.floor(trimming * size))
+    retained = ordered[trimmed:size - trimmed]
+    return sum(retained) / len(retained)
+
+
+def combination_stderr(values, kind, trimming):
+    size = len(values)
+    if size < 2:
+        return 0.0
+    error = stdev(values) / math.sqrt(size)
+    if kind == MEDIAN:
+        return math.sqrt(0.5 * math.pi) * error
+    if kind == TRIMMED_MEAN:
+        ordered = sorted(values)
+        trimmed = int(math.floor(trimming * size))
+        winsorized = list(ordered)
+        for i in range(trimmed):
+            winsorized[i] = ordered[trimmed]
+            winsorized[size - 1 - i] = ordered[size - 1 - trimmed]
+        retained_fraction = float(size - 2 * trimmed) / size
+        return stdev(winsorized) / (retained_fraction * math.sqrt(size))
+    return error
+
+
+def assert_student_history(result, kind, trimming, beta=0.95):
+    history = result.getConvergenceHistory()
+    values = block_values(result)
+    assert history.getDimension() == 4
+    for i in range(len(values)):
+        prefix = values[:i + 1]
+        estimate = combination_value(prefix, kind, trimming)
+        ott.assert_almost_equal(history[i, 0], float((i + 1) * result.getBlockLength()), 1.0e-12, 1.0e-12)
+        ott.assert_almost_equal(history[i, 1], estimate, 1.0e-12, 1.0e-12)
+        if i == 0:
+            lower = estimate
+            upper = estimate
+        else:
+            error = combination_stderr(prefix, kind, trimming)
+            factor = ot.DistFunc.qStudent(i, 0.5 * (1.0 + beta))
+            lower = estimate - factor * error
+            upper = estimate + factor * error
+        ott.assert_almost_equal(history[i, 2], lower, 1.0e-12, 1.0e-12)
+        ott.assert_almost_equal(history[i, 3], upper, 1.0e-12, 1.0e-12)
+    assert history[len(values) - 1, 1] == result.getQuantileEstimate()
+    interval = result.getConfidenceInterval()
+    ott.assert_almost_equal(history[len(values) - 1, 2], interval.getLowerBound()[0], 1.0e-12, 1.0e-12)
+    ott.assert_almost_equal(history[len(values) - 1, 3], interval.getUpperBound()[0], 1.0e-12, 1.0e-12)
+
+
 # ---------------------------------------------------------------------
 # 1. Default asymptotic policy
 # ---------------------------------------------------------------------
@@ -73,6 +131,7 @@ assert result.getBiasToStandardErrorRatio() == 0.0
 assert result.getCoverageType() == COVERAGE_ASYMPTOTIC
 assert result.getConvergenceHistory().getSize() == result.getBlockCount()
 assert result.drawQuantileConvergence().getDrawables().getSize() == 3
+assert_student_history(result, MEAN, 0.1)
 assert result.isFixedSample()
 
 values = block_values(result)
@@ -141,7 +200,9 @@ result = algo.getResult()
 assert result.getBlockLength() == 200
 assert result.getBlockCount() == 30
 assert result.getSampleSize() == 6000
-assert result.getCoverageType() == COVERAGE_ASYMPTOTIC
+# A fixed block length does not by itself guarantee the growth condition
+# b >> sqrt(N), so the interval stays a diagnostic without coverage.
+assert result.getCoverageType() == COVERAGE_NONE
 assert result.getBlockLengthPolicyDescription().startswith("Fixed")
 values = block_values(result)
 sorted_values = sorted(values)
@@ -158,6 +219,7 @@ expected_error = math.sqrt(0.5 * math.pi) * stdev(values) / math.sqrt(len(values
 ott.assert_almost_equal(result.getStandardError(), expected_error, 1.0e-12, 1.0e-12)
 assert result.getCombinationType() == MEDIAN
 assert result.getCombinationDescription() == "Median"
+assert_student_history(result, MEDIAN, 0.1)
 
 # Trimmed mean and its Tukey-McLaughlin winsorized standard error.
 algo.setCombinationType(TRIMMED_MEAN)
@@ -181,6 +243,34 @@ ott.assert_almost_equal(result.getStandardError(), expected_error, 1.0e-12, 1.0e
 assert result.getCombinationType() == TRIMMED_MEAN
 assert result.getTrimmingFraction() == 0.2
 assert result.getCombinationDescription().startswith("Trimmed mean")
+assert_student_history(result, TRIMMED_MEAN, 0.2)
+
+# The reported peak includes the trimmed-mean interval workspace
+# (block quantiles, four history columns, sorted and winsorized copies).
+algo.setSampleSize(40)
+algo.setBlockLength(2)
+algo.setCombinationType(TRIMMED_MEAN)
+algo.run()
+result = algo.getResult()
+assert result.getBlockCount() == 20
+assert result.getPeakMemory() == 7 * 20 == 140
+
+# The history records the configured estimator, not the running mean:
+# block quantiles [0, 0, 3] have median 0 at every prefix while their
+# running mean would be 1 at the last row.
+finite_discrete = ot.RandomVector(
+    ot.FiniteDiscreteDistribution(ot.Sample([[0.0], [3.0]]), ot.Point([2.0 / 3.0, 1.0 / 3.0])))
+ot.RandomGenerator.SetSeed(1)
+algo = otexp.BatchQuantileSimulation(finite_discrete, 0.5, 0.95)
+algo.setSampleSize(3)
+algo.setBlockLength(1)
+algo.setCombinationType(MEDIAN)
+algo.run()
+result = algo.getResult()
+assert block_values(result) == [0.0, 0.0, 3.0]
+assert result.getQuantileEstimate() == 0.0
+history = result.getConvergenceHistory()
+assert history[history.getSize() - 1, 1] == result.getQuantileEstimate()
 
 # ---------------------------------------------------------------------
 # 4. Memory-bound policy
@@ -199,7 +289,8 @@ assert result.getPeakMemory() == 3 * result.getBlockLength() + 5 * result.getBlo
 assert result.getPeakMemory() <= algo.getMemoryBudget()
 assert result.getBlockCount() >= algo.getMinimumBlockCount(), "the block count floor is enforced"
 assert result.getBlockLength() > math.sqrt(result.getSampleSize())
-assert result.getCoverageType() == COVERAGE_ASYMPTOTIC
+# The memory-bound rule is not the asymptotic N^(2/3) sizing rule.
+assert result.getCoverageType() == COVERAGE_NONE
 assert result.getBlockLengthPolicyDescription().startswith("Memory bound")
 
 # A budget below the sizing lower bound cannot host a block estimator.
@@ -224,6 +315,33 @@ assert result.getBlockLength() == 7
 assert result.getBlockCount() == 2
 assert result.getPeakMemory() == 3 * 7 + 5 * 2 == 31
 assert result.getPeakMemory() <= algo.getMemoryBudget()
+
+# The combination and interval workspaces are part of the same peak.
+# With scalar input, 20 blocks and budget 103, b=1 fits the mean but not
+# the median (120 values) or trimmed mean (140 values); the trimmed-mean
+# run must fail before drawing any block.
+for combination, trimming in [(MEDIAN, 0.1), (TRIMMED_MEAN, 0.2)]:
+    algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
+    algo.setSampleSize(20)
+    algo.setMinimumBlockCount(20)
+    algo.setMemoryBudget(103)
+    algo.setBlockLengthPolicy(MEMORY_BOUND)
+    algo.setCombinationType(combination)
+    algo.setTrimmingFraction(trimming)
+    with ott.assert_raises(TypeError):
+        algo.run()
+
+algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(20)
+algo.setMinimumBlockCount(20)
+algo.setMemoryBudget(103)
+algo.setBlockLengthPolicy(MEMORY_BOUND)
+algo.setCombinationType(MEAN)
+algo.run()
+result = algo.getResult()
+assert result.getBlockLength() == 1
+assert result.getBlockCount() == 20
+assert result.getPeakMemory() == 103
 
 # The percentile bootstrap workspace must fit the memory budget before
 # any block is drawn.
@@ -313,6 +431,12 @@ algo.setBootstrapSize(200)
 algo.run()
 result = algo.getResult()
 assert algo.getBootstrapSize() == 200
+# The bootstrap history keeps the configured estimator and omits
+# per-prefix percentile bounds rather than showing Student bounds.
+history = result.getConvergenceHistory()
+assert history.getDimension() == 2
+assert result.drawQuantileConvergence().getDrawables().getSize() == 1
+assert history[history.getSize() - 1, 1] == result.getQuantileEstimate()
 assert result.getStandardError() >= 0.0
 assert math.isfinite(result.getStandardError())
 interval = result.getConfidenceInterval()
@@ -350,10 +474,9 @@ assert interval.getLowerBound()[0] <= result.getQuantileEstimate()
 assert result.getQuantileEstimate() <= interval.getUpperBound()[0]
 
 # The bootstrap also needs enough resamples: 50 is below the floor even with
-# 20 blocks, while 100 supports the label.
+# 20 blocks under the asymptotic sizing rule, while 100 supports the label.
 algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
-algo.setSampleSize(800)
-algo.setBlockLength(40)
+algo.setSampleSize(8000)
 algo.setBootstrapSize(50)
 algo.run()
 result = algo.getResult()

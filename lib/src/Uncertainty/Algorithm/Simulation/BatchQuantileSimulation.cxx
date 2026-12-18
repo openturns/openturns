@@ -21,6 +21,7 @@
 #include <cmath>
 #include <algorithm>
 #include <limits>
+#include <set>
 
 #include "openturns/BatchQuantileSimulation.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
@@ -29,6 +30,8 @@
 #include "openturns/DistFunc.hxx"
 #include "openturns/RandomGenerator.hxx"
 #include "openturns/ResourceMap.hxx"
+
+#include "QuantileRank.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -112,19 +115,213 @@ UnsignedInteger computeAsymptoticBlockLength(const UnsignedInteger sampleSize)
   return static_cast<UnsignedInteger>(std::ceil(std::pow(1.0 * sampleSize, 2.0 / 3.0)));
 }
 
+UnsignedInteger combinationScratchSize(const QuantileSimulationResultImplementation::CombinationType type)
+{
+  // combine() sorts a copy of the block quantiles for the median and the
+  // trimmed mean.
+  return (type == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
+}
+
 UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
                                   const UnsignedInteger blockLength,
                                   const UnsignedInteger blockCount,
-                                  const UnsignedInteger bootstrapSize)
+                                  const UnsignedInteger bootstrapSize,
+                                  const QuantileSimulationResultImplementation::CombinationType combinationType)
 {
   const UnsignedInteger blockPhase = (inputDimension + 2) * blockLength + 5 * blockCount;
+  // The combination and interval workspace is live beside the block
+  // quantiles and the four-column history: one sorted copy for the median
+  // and trimmed mean, plus a second winsorized copy for the trimmed-mean
+  // standard error.  The mean needs no extra vector.
+  const UnsignedInteger combinationPhase =
+      (5 + combinationScratchSize(combinationType)
+       + ((combinationType == QuantileSimulationResultImplementation::TRIMMED_MEAN) ? 1 : 0)) * blockCount;
+  const UnsignedInteger noBootstrapPhase = std::max(blockPhase, combinationPhase);
   if (bootstrapSize == 0)
-    return blockPhase;
+    return noBootstrapPhase;
   // During the percentile bootstrap, the block quantiles and the
-  // four-column history remain live while the resampled block vector and
-  // two vectors of bootstrap estimates are allocated.
-  const UnsignedInteger bootstrapPhase = 6 * blockCount + 2 * bootstrapSize;
-  return std::max(blockPhase, bootstrapPhase);
+  // four-column history remain live while the resampled block vector, a
+  // bootstrap-estimate vector and, for the median and trimmed mean, the
+  // sorted copy made by combine() are allocated.  After the resampling
+  // loop, the bootstrap estimates are sorted into a second vector.
+  const UnsignedInteger bootstrapLoopPhase =
+      (6 + combinationScratchSize(combinationType)) * blockCount + bootstrapSize;
+  const UnsignedInteger bootstrapSortPhase = 6 * blockCount + 2 * bootstrapSize;
+  return std::max(noBootstrapPhase, std::max(bootstrapLoopPhase, bootstrapSortPhase));
+}
+
+class BlockPrefixStatistics
+{
+public:
+  BlockPrefixStatistics(const QuantileSimulationResultImplementation::CombinationType type,
+                        const Scalar trimmingFraction)
+    : type_(type),
+      trimmingFraction_(trimmingFraction),
+      size_(0),
+      mean_(0.0),
+      sumSquare_(0.0),
+      middleSum_(0.0),
+      middleSumSquare_(0.0)
+  {
+    // Nothing to do
+  }
+
+  void add(const Scalar value, Scalar & estimate, Scalar & standardError)
+  {
+    ++size_;
+    const Scalar delta = value - mean_;
+    mean_ += delta / (1.0 * size_);
+    sumSquare_ += delta * (value - mean_);
+    estimate = mean_;
+    standardError = 0.0;
+    if (type_ == QuantileSimulationResultImplementation::MEAN)
+    {
+      if (size_ >= 2)
+        standardError = std::sqrt(std::max(0.0, sumSquare_ / (1.0 * (size_ - 1)))) / std::sqrt(1.0 * size_);
+      return;
+    }
+    if (type_ == QuantileSimulationResultImplementation::MEDIAN)
+    {
+      if (lowerMedian_.empty() || (value <= *std::prev(lowerMedian_.end())))
+        lowerMedian_.insert(value);
+      else
+        upperMedian_.insert(value);
+      while (lowerMedian_.size() > upperMedian_.size())
+      {
+        const std::multiset<Scalar>::iterator it = std::prev(lowerMedian_.end());
+        const Scalar moved = *it;
+        lowerMedian_.erase(it);
+        upperMedian_.insert(moved);
+      }
+      while (lowerMedian_.size() + 1 < upperMedian_.size())
+      {
+        const std::multiset<Scalar>::iterator it = upperMedian_.begin();
+        const Scalar moved = *it;
+        upperMedian_.erase(it);
+        lowerMedian_.insert(moved);
+      }
+      if (size_ % 2 == 0)
+        estimate = 0.5 * (*std::prev(lowerMedian_.end()) + *upperMedian_.begin());
+      else
+        estimate = *upperMedian_.begin();
+      if (size_ >= 2)
+        standardError = std::sqrt(0.5 * M_PI) * std::sqrt(std::max(0.0, sumSquare_ / (1.0 * (size_ - 1)))) / std::sqrt(1.0 * size_);
+      return;
+    }
+    middleTrimmed_.insert(value);
+    middleSum_ += value;
+    middleSumSquare_ += value * value;
+    while (!lowerTrimmed_.empty() && (*middleTrimmed_.begin() < *std::prev(lowerTrimmed_.end())))
+    {
+      const std::multiset<Scalar>::iterator itLower = std::prev(lowerTrimmed_.end());
+      const Scalar lowerValue = *itLower;
+      const std::multiset<Scalar>::iterator itMiddle = middleTrimmed_.begin();
+      const Scalar middleValue = *itMiddle;
+      lowerTrimmed_.erase(itLower);
+      middleTrimmed_.erase(itMiddle);
+      lowerTrimmed_.insert(middleValue);
+      middleTrimmed_.insert(lowerValue);
+      middleSum_ += lowerValue - middleValue;
+      middleSumSquare_ += lowerValue * lowerValue - middleValue * middleValue;
+    }
+    while (!upperTrimmed_.empty() && (*std::prev(middleTrimmed_.end()) > *upperTrimmed_.begin()))
+    {
+      const std::multiset<Scalar>::iterator itMiddle = std::prev(middleTrimmed_.end());
+      const Scalar middleValue = *itMiddle;
+      const std::multiset<Scalar>::iterator itUpper = upperTrimmed_.begin();
+      const Scalar upperValue = *itUpper;
+      middleTrimmed_.erase(itMiddle);
+      upperTrimmed_.erase(itUpper);
+      middleTrimmed_.insert(upperValue);
+      upperTrimmed_.insert(middleValue);
+      middleSum_ += upperValue - middleValue;
+      middleSumSquare_ += upperValue * upperValue - middleValue * middleValue;
+    }
+    const UnsignedInteger trimmed = static_cast<UnsignedInteger>(std::floor(trimmingFraction_ * (1.0 * size_)));
+    while (lowerTrimmed_.size() < trimmed)
+    {
+      const std::multiset<Scalar>::iterator it = middleTrimmed_.begin();
+      const Scalar moved = *it;
+      middleTrimmed_.erase(it);
+      lowerTrimmed_.insert(moved);
+      middleSum_ -= moved;
+      middleSumSquare_ -= moved * moved;
+    }
+    while (upperTrimmed_.size() < trimmed)
+    {
+      const std::multiset<Scalar>::iterator it = std::prev(middleTrimmed_.end());
+      const Scalar moved = *it;
+      middleTrimmed_.erase(it);
+      upperTrimmed_.insert(moved);
+      middleSum_ -= moved;
+      middleSumSquare_ -= moved * moved;
+    }
+    const Scalar middleSize = 1.0 * middleTrimmed_.size();
+    estimate = middleSum_ / middleSize;
+    if (size_ >= 2)
+    {
+      const Scalar lowerBound = *middleTrimmed_.begin();
+      const Scalar upperBound = *std::prev(middleTrimmed_.end());
+      const Scalar trimmedCount = 1.0 * trimmed;
+      const Scalar winsorizedMean =
+          (trimmedCount * lowerBound + middleSum_ + trimmedCount * upperBound) / (1.0 * size_);
+      const Scalar winsorizedSumSquare =
+          trimmedCount * lowerBound * lowerBound + middleSumSquare_
+          + trimmedCount * upperBound * upperBound
+          - 1.0 * size_ * winsorizedMean * winsorizedMean;
+      const Scalar retainedFraction = middleSize / (1.0 * size_);
+      standardError =
+          std::sqrt(std::max(0.0, winsorizedSumSquare / (1.0 * (size_ - 1))))
+          / (retainedFraction * std::sqrt(1.0 * size_));
+    }
+  }
+
+private:
+  QuantileSimulationResultImplementation::CombinationType type_;
+  Scalar trimmingFraction_;
+  UnsignedInteger size_;
+  Scalar mean_;
+  Scalar sumSquare_;
+  Scalar middleSum_;
+  Scalar middleSumSquare_;
+  std::multiset<Scalar> lowerMedian_;
+  std::multiset<Scalar> upperMedian_;
+  std::multiset<Scalar> lowerTrimmed_;
+  std::multiset<Scalar> middleTrimmed_;
+  std::multiset<Scalar> upperTrimmed_;
+};
+
+Scalar computeCombinationStandardError(const Point & values,
+                                       const QuantileSimulationResultImplementation::CombinationType type,
+                                       const Scalar trimmingFraction)
+{
+  const UnsignedInteger size = values.getSize();
+  if (size < 2)
+    return 0.0;
+  Scalar standardError = computeStandardDeviation(values) / std::sqrt(1.0 * size);
+  if (type == QuantileSimulationResultImplementation::MEDIAN)
+    standardError *= std::sqrt(0.5 * M_PI);
+  else if (type == QuantileSimulationResultImplementation::TRIMMED_MEAN)
+  {
+    const UnsignedInteger trimmed = static_cast<UnsignedInteger>(std::floor(trimmingFraction * (1.0 * size)));
+    Point sortedValues(values);
+    std::sort(sortedValues.begin(), sortedValues.end());
+    // Tukey, J. W. and McLaughlin, D. H., Less vulnerable confidence and
+    // significance procedures for location based on a single sample:
+    // trimming/winsorization 1, Sankhya A, 25(3):331-352, 1963: the
+    // standard error of the trimmed mean is the standard deviation of the
+    // winsorized block quantiles divided by the retained fraction and the
+    // square root of the full block count.
+    Point winsorized(sortedValues);
+    for (UnsignedInteger i = 0; i < trimmed; ++i)
+    {
+      winsorized[i] = sortedValues[trimmed];
+      winsorized[size - 1 - i] = sortedValues[size - 1 - trimmed];
+    }
+    const Scalar retainedFraction = 1.0 * (size - 2 * trimmed) / (1.0 * size);
+    standardError = computeStandardDeviation(winsorized) / (retainedFraction * std::sqrt(1.0 * size));
+  }
+  return standardError;
 }
 
 String computeCombinationDescription(const QuantileSimulationResultImplementation::CombinationType type,
@@ -432,14 +629,7 @@ Scalar BatchQuantileSimulation::blockQuantile(const Sample & block) const
   std::sort(values.begin(), values.end());
 
   if (estimatorType_ == QuantileSimulationResultImplementation::EMPIRICAL_INVERSE)
-  {
-    UnsignedInteger index = static_cast<UnsignedInteger>(std::ceil(1.0 * size * alpha_));
-    if (index > 0)
-      --index;
-    if (index >= size)
-      index = size - 1;
-    return values[index];
-  }
+    return values[QuantileRank::UniformEmpiricalRank(size, alpha_)];
 
   // Type-5 interpolation, consistent with Sample::computeQuantile on
   // uniform weights.
@@ -642,7 +832,17 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
             if (dimensionFactor * candidateBlockLength
                 + retainedFactor * (1.0 * candidateBlockCount) <= budget)
             {
-              blockLength = candidateBlockLength;
+              const UnsignedInteger candidatePeakMemory = computePeakMemory(
+                  inputDimension, candidateBlockLength, candidateBlockCount,
+                  bootstrapSize_, combinationType_);
+              if (1.0 * candidatePeakMemory <= budget)
+              {
+                blockLength = candidateBlockLength;
+                break;
+              }
+              // The block-drawing phase fits, but the combination or
+              // bootstrap workspace does not.  Reducing the block length
+              // increases the block count and therefore that workspace.
               break;
             }
             if (candidateBlockLength == 1)
@@ -662,20 +862,16 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
       if (blockLength > maximumBlockLength)
         blockLength = maximumBlockLength;
       // The clamp above can reduce the block length below the smaller root of
-      // (d + 2)*b + 5*B = budget, in which case the budget is no longer respected.
+      // the drawing-phase model, in which case the budget is no longer respected.
       const UnsignedInteger blockCount = sampleSize / blockLength;
-      if (dimensionFactor * blockLength + retainedFactor * (1.0 * blockCount) > budget)
-        throw InvalidArgumentException(HERE)
-            << "The memory budget (" << memoryBudget_ << " values) cannot host at least "
-            << blockCountFloor << " blocks for a sample size of " << sampleSize
-            << " and an input dimension of " << inputDimension
-            << ". Increase the budget or reduce the minimum block count.";
-      const UnsignedInteger peakMemory = computePeakMemory(inputDimension, blockLength, blockCount, bootstrapSize_);
+      const UnsignedInteger peakMemory = computePeakMemory(inputDimension, blockLength, blockCount, bootstrapSize_, combinationType_);
       if (1.0 * peakMemory > budget)
         throw InvalidArgumentException(HERE)
-            << "The memory budget (" << memoryBudget_ << " values) cannot host the bootstrap workspace ("
-            << peakMemory << " values) for " << blockCount << " blocks and bootstrap size "
-            << bootstrapSize_ << ". Increase the budget, reduce the bootstrap size or use fewer blocks.";
+            << "The memory budget (" << memoryBudget_ << " values) cannot host the retained quantile workspace ("
+            << peakMemory << " values) for " << blockCount << " blocks, "
+            << computeCombinationDescription(combinationType_, trimmingFraction_)
+            << " combination and bootstrap size " << bootstrapSize_
+            << ". Increase the budget, reduce the bootstrap size or use fewer blocks.";
       break;
     }
     case BIAS_TARGET:
@@ -825,31 +1021,37 @@ QuantileSimulationResult BatchQuantileSimulation::runFixedSample()
   const UnsignedInteger totalSize = blockCount * blockLength;
 
   Point blockQuantiles(blockCount);
-  Sample history(blockCount, 4);
-  Scalar runningMean = 0.0;
-  Scalar runningSumSquare = 0.0;
+  // Without bootstrap the history also reports Student bounds of the
+  // configured combination estimator.  When a percentile bootstrap is
+  // enabled, resampling each prefix separately would be quadratic in the
+  // block count and would consume the bootstrap random stream, so the
+  // history keeps the estimator alone and its final row matches the
+  // reported percentile interval through the final estimate.
+  const Bool bootstrapHistory = bootstrapSize_ > 0;
+  Sample history(blockCount, bootstrapHistory ? 2 : 4);
+  BlockPrefixStatistics prefixStatistics(combinationType_, trimmingFraction_);
   for (UnsignedInteger i = 0; i < blockCount; ++i)
   {
     const Sample block(drawBlock(experiment, blockLength));
     blockQuantiles[i] = blockQuantile(block);
-    const Scalar count = 1.0 * (i + 1);
-    const Scalar delta = blockQuantiles[i] - runningMean;
-    runningMean += delta / count;
-    runningSumSquare += delta * (blockQuantiles[i] - runningMean);
+    Scalar prefixEstimate = 0.0;
+    Scalar prefixStandardError = 0.0;
+    prefixStatistics.add(blockQuantiles[i], prefixEstimate, prefixStandardError);
     history(i, 0) = 1.0 * (i + 1) * blockLength;
-    history(i, 1) = runningMean;
-    if (i == 0)
+    history(i, 1) = prefixEstimate;
+    if (!bootstrapHistory)
     {
-      history(i, 2) = blockQuantiles[i];
-      history(i, 3) = blockQuantiles[i];
-    }
-    else
-    {
-      const Scalar variance = runningSumSquare / (1.0 * i);
-      const Scalar standardError = std::sqrt(std::max(0.0, variance) / count);
-      const Scalar t = DistFunc::qStudent(1.0 * i, 0.5 * (1.0 + beta_));
-      history(i, 2) = runningMean - t * standardError;
-      history(i, 3) = runningMean + t * standardError;
+      if (i == 0)
+      {
+        history(i, 2) = prefixEstimate;
+        history(i, 3) = prefixEstimate;
+      }
+      else
+      {
+        const Scalar t = DistFunc::qStudent(1.0 * i, 0.5 * (1.0 + beta_));
+        history(i, 2) = prefixEstimate - t * prefixStandardError;
+        history(i, 3) = prefixEstimate + t * prefixStandardError;
+      }
     }
   }
 
@@ -862,39 +1064,27 @@ QuantileSimulationResult BatchQuantileSimulation::runFixedSample()
   }
   else
   {
-    standardError = computeStandardDeviation(blockQuantiles) / std::sqrt(1.0 * blockCount);
-    if (combinationType_ == QuantileSimulationResultImplementation::MEDIAN)
-      standardError *= std::sqrt(0.5 * M_PI);
-    else if (combinationType_ == QuantileSimulationResultImplementation::TRIMMED_MEAN)
-    {
-      const UnsignedInteger trimmed = static_cast<UnsignedInteger>(std::floor(trimmingFraction_ * (1.0 * blockCount)));
-      Point sortedValues(blockQuantiles);
-      std::sort(sortedValues.begin(), sortedValues.end());
-      // Tukey, J. W. and McLaughlin, D. H., Less vulnerable confidence and
-      // significance procedures for location based on a single sample:
-      // trimming/winsorization 1, Sankhya A, 25(3):331-352, 1963: the
-      // standard error of the trimmed mean is the standard deviation of the
-      // winsorized block quantiles divided by the retained fraction and the
-      // square root of the full block count.
-      Point winsorized(sortedValues);
-      for (UnsignedInteger i = 0; i < trimmed; ++i)
-      {
-        winsorized[i] = sortedValues[trimmed];
-        winsorized[blockCount - 1 - i] = sortedValues[blockCount - 1 - trimmed];
-      }
-      const Scalar retainedFraction = 1.0 * (blockCount - 2 * trimmed) / (1.0 * blockCount);
-      standardError = computeStandardDeviation(winsorized) / (retainedFraction * std::sqrt(1.0 * blockCount));
-    }
+    standardError = computeCombinationStandardError(blockQuantiles, combinationType_, trimmingFraction_);
     const Scalar t = DistFunc::qStudent(1.0 * (blockCount - 1), 0.5 * (1.0 + beta_));
     interval = Interval(estimate - t * standardError, estimate + t * standardError);
   }
+  // Make the last history row exactly match the published result.
+  history(blockCount - 1, 1) = estimate;
+  if (!bootstrapHistory)
+  {
+    history(blockCount - 1, 2) = interval.getLowerBound()[0];
+    history(blockCount - 1, 3) = interval.getUpperBound()[0];
+  }
 
   // Coverage label.  The block interval is asymptotic in B and requires
-  // b to dominate sqrt(N).  The label assumes a smooth output
+  // b to grow faster than sqrt(N).  Only the ASYMPTOTIC sizing rule,
+  // b ~ N^(2/3), guarantees that growth rate.  FIXED, SQRT_N,
+  // MEMORY_BOUND, BIAS_TARGET and ADAPTIVE leave the bias uncontrolled at
+  // that scale, so their interval is a diagnostic and they are reported
+  // without coverage.  The label also assumes a smooth output
   // distribution with a positive density at the quantile; a known
   // discrete output distribution is reported with COVERAGE_NONE.  An
   // arbitrary atomic output cannot be detected from a finite sample.
-  // SQRT_N is always reported without coverage.
   // The percentile bootstrap resamples the block quantiles, so it needs
   // enough blocks and enough resamples for its tails to be resolved.  Below
   // these floors the resampled distribution is too coarse: measured coverage
@@ -921,13 +1111,11 @@ QuantileSimulationResult BatchQuantileSimulation::runFixedSample()
   }
   QuantileSimulationResultImplementation::CoverageType coverageType
     = QuantileSimulationResultImplementation::COVERAGE_NONE;
-  const Scalar sqrtSize = std::sqrt(1.0 * totalSize);
   const Scalar asymptoticLength = computeAsymptoticBlockLength(totalSize);
   if (smoothOutput
       && bootstrapCoverageSupported
-      && (blockLengthPolicy_ != SQRT_N)
-      && (1.0 * blockLength > sqrtSize)
-      && ((blockLengthPolicy_ != ASYMPTOTIC) || (1.0 * blockLength >= asymptoticLength)))
+      && (blockLengthPolicy_ == ASYMPTOTIC)
+      && (1.0 * blockLength >= asymptoticLength))
     coverageType = QuantileSimulationResultImplementation::COVERAGE_ASYMPTOTIC;
 
   QuantileSimulationResult result(new QuantileSimulationResultImplementation(output_, alpha_, beta_));
@@ -948,7 +1136,7 @@ QuantileSimulationResult BatchQuantileSimulation::runFixedSample()
   // Peak storage: the input sample, the output sample and the weight vector
   // of the block being drawn, plus the block quantiles and the four-column
   // convergence history, or the bootstrap workspace when it is larger.
-  result.setPeakMemory(computePeakMemory(inputDimension, blockLength, blockCount, bootstrapSize_));
+  result.setPeakMemory(computePeakMemory(inputDimension, blockLength, blockCount, bootstrapSize_, combinationType_));
   if (std::isfinite(biasEstimate))
     result.setBiasEstimate(biasEstimate);
   result.setIsFixedSample(true);
