@@ -50,6 +50,7 @@ Gumbel::Gumbel(const Scalar beta,
   , gamma_(gamma)
 {
   setName("Gumbel");
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   setBeta(beta);
   setDimension( 1 );
 }
@@ -330,6 +331,7 @@ Scalar Gumbel::getBeta() const
 
 void Gumbel::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

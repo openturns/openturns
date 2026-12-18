@@ -2993,6 +2993,7 @@ Point LinearCombinationDistribution::getParameter() const
 
 void LinearCombinationDistribution::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: LinearCombinationDistribution parameter must not contain NaN";
   if (parameter.getSize() != getParameter().getSize()) throw InvalidArgumentException(HERE) << "Error: expected " << getParameter().getSize() << " values, got " << parameter.getSize();
   const UnsignedInteger size = distributionCollection_.getSize();
   DistributionCollection newDistributions(size);

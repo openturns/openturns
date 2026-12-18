@@ -248,7 +248,7 @@ Description Polya::getParameterDescription() const
 /* P accessor */
 void Polya::setP(const Scalar p)
 {
-  if ((p <= 0.0) || (p >= 1.0)) throw InvalidArgumentException(HERE) << "Error: p must be in (0, 1), here p=" << p;
+  if (!(p > 0.0) || !(p < 1.0)) throw InvalidArgumentException(HERE) << "Error: p must be in (0, 1), here p=" << p;
   if (p != p_)
   {
     p_ = p;

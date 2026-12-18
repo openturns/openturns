@@ -239,7 +239,7 @@ Point InverseNormal::getKurtosis() const
 void InverseNormal::setMuLambda(const Scalar mu,
                                 const Scalar lambda)
 {
-  if ( (lambda <= 0.0) || (mu <= 0.0) ) throw InvalidArgumentException(HERE) << "lambda and mu MUST be positive";
+  if (!(lambda > 0.0) || !(mu > 0.0)) throw InvalidArgumentException(HERE) << "lambda and mu MUST be positive";
   if ((lambda_ != lambda) || (mu_ != mu))
   {
     lambda_ = lambda;

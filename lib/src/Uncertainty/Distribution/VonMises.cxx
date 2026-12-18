@@ -98,6 +98,7 @@ String VonMises::__str__(const String & ) const
 /* Mu accessor */
 void VonMises::setMu(const Scalar mu)
 {
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   if (mu != mu_)
   {
     mu_ = mu;

@@ -369,6 +369,7 @@ Scalar Frechet::getBeta() const
 /* Gamma accessor */
 void Frechet::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Error: Frechet gamma parameter must not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

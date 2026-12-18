@@ -51,6 +51,44 @@ for factory in factories:
             print(weird + ":", "ok" if ok else "fail")
             assert ok, str(factory) + " vs " + weird
 
+    # check if raises on nan parameter
+    parameters = factory.build().getParameter()
+    for i in range(len(parameters)):
+        badParameters = list(parameters)
+        badParameters[i] = float("nan")
+        ok = False
+        try:
+            factory.build().setParameter(badParameters)
+        except Exception:
+            ok = True
+        print(f"nan parameter {i}:", "ok" if ok else "fail")
+        assert ok, str(factory) + " vs nan parameter " + str(i)
+
+# check that representative constructors reject NaN parameters
+nan = float("nan")
+for buildNan in [
+    lambda: ot.Normal(nan, 1.0),
+    lambda: ot.Exponential(1.0, nan),
+    lambda: ot.Gamma(1.0, 1.0, nan),
+    lambda: ot.Laplace(nan, 1.0),
+    lambda: ot.Uniform(nan, 1.0),
+    lambda: ot.Bernoulli(nan),
+    lambda: ot.Trapezoidal(nan, 0.0, 1.0, 2.0),
+    lambda: ot.GeneralizedPareto(1.0, nan, 0.0),
+    lambda: ot.InverseNormal(nan, 1.0),
+    lambda: ot.LogNormal(nan, 1.0, 0.0),
+]:
+    with ott.assert_raises(TypeError):
+        buildNan()
+
+# check that composite distributions reject NaN parameters
+jointParameters = ot.JointDistribution([ot.Normal(), ot.Normal()]).getParameter()
+for i in range(len(jointParameters)):
+    badParameters = list(jointParameters)
+    badParameters[i] = float("nan")
+    with ott.assert_raises(TypeError):
+        ot.JointDistribution([ot.Normal(), ot.Normal()]).setParameter(badParameters)
+
 factory = ot.DistributionFactory.GetByName("PoissonFactory")
 print(factory)
 assert factory.getImplementation().__class__.__name__ == "PoissonFactory", "wrong name"

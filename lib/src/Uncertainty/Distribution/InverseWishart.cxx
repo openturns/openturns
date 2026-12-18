@@ -48,7 +48,7 @@ InverseWishart::InverseWishart(const CovarianceMatrix & v,
   , nu_(-1.0) // implies nu_ != nu: see setNu
 {
   setName("InverseWishart");
-  if (nu + 1 <= v.getDimension()) throw InvalidArgumentException(HERE) << "Error: the number of degrees of freedom nu=" << nu << "is not greater than dimension-1=" << static_cast< SignedInteger > (v.getDimension()) - 1;
+  if (!(nu + 1.0 > 1.0 * v.getDimension())) throw InvalidArgumentException(HERE) << "Error: the number of degrees of freedom nu=" << nu << "is not greater than dimension-1=" << static_cast< SignedInteger > (v.getDimension()) - 1;
   setV(v);
   setNu(nu);
 }
@@ -460,7 +460,7 @@ CovarianceMatrix InverseWishart::getV() const
 /* Nu accessor */
 void InverseWishart::setNu(const Scalar nu)
 {
-  if (nu + 1.0 <= cholesky_.getDimension()) throw InvalidArgumentException(HERE) << "Error: nu must be greater than V dimension - 1";
+  if (!(nu + 1.0 > 1.0 * cholesky_.getDimension())) throw InvalidArgumentException(HERE) << "Error: nu must be greater than V dimension - 1";
   if (nu != nu_)
   {
     nu_ = nu;
