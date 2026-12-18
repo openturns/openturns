@@ -114,6 +114,38 @@ assert not result.getDelegatedToDirectExtraction()
 assert result.isFixedSample()
 
 # ---------------------------------------------------------------------
+# 2b. Bisection iteration count and final-width convergence
+# ---------------------------------------------------------------------
+# A tolerance larger than the initial bracket needs no bisection.
+ot.RandomGenerator.SetSeed(20260422)
+algo = otexp.PostAnalyticalQuantile(output, 0.95, 0.95)
+algo.setMaximumRootIteration(1)
+algo.setRootTolerance(1.0e6)
+algo.run()
+result = algo.getResult()
+assert result.getRootIterationCount() == 0
+bracket = result.getRootBracket()
+lower = bracket.getLowerBound()[0]
+upper = bracket.getUpperBound()[0]
+scale = max(1.0, abs(lower), abs(upper))
+tolerance = 0.75 * (upper - lower) / scale
+
+# One bisection halves the initial bracket and meets this tolerance even
+# though it is the last permitted iteration.
+ot.RandomGenerator.SetSeed(20260422)
+algo = otexp.PostAnalyticalQuantile(output, 0.95, 0.95)
+algo.setMaximumRootIteration(1)
+algo.setRootTolerance(tolerance)
+algo.run()
+result = algo.getResult()
+assert result.getRootIterationCount() == 1
+bracket = result.getRootBracket()
+lower = bracket.getLowerBound()[0]
+upper = bracket.getUpperBound()[0]
+scale = max(1.0, abs(lower), abs(upper))
+assert upper - lower <= tolerance * scale
+
+# ---------------------------------------------------------------------
 # 3. SORM quantile on the same linear limit state
 # ---------------------------------------------------------------------
 algo = otexp.PostAnalyticalQuantile(output, 0.95, 0.95)
