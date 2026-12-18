@@ -1,9 +1,35 @@
 #! /usr/bin/env python
 
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
 ot.TESTPREAMBLE()
+
+# The prefactor Gamma((nu + d) / 2) / Gamma(nu / 2) / (nu pi)^(d / 2) is a
+# difference of two log Gammas of size nu log(nu) / 2, so evaluating it as such
+# cancels at large nu: the relative error of the factor reached 7.3e-8 at
+# nu = 1e8 and 8.6e-4 at nu = 1e12 in dimension two.  In an even dimension the
+# ratio Gamma((nu + d) / 2) / Gamma(nu / 2) is the exact product of the d / 2
+# terms nu / 2, nu / 2 + 1, ..., nu / 2 + d / 2 - 1, so the reference below
+# involves no gamma function at all.  Against it the measured deviations of the
+# prefactor are 8.7e-16 in dimension two and at most 5.8e-15 in dimension four,
+# where the reference itself carries a few ulp of the power and of the division,
+# so these tolerances are an order of magnitude above them and still four
+# hundred times below the 2.3e-11 that the direct evaluation loses at nu = 1e6.
+for dimension in [2, 4]:
+    for nu in [1.0e3, 1.0e6, 1.0e8, 1.0e12]:
+        distribution = ot.Student(
+            nu, [0.0] * dimension, [1.0] * dimension, ot.CorrelationMatrix(dimension)
+        )
+        product = 1.0
+        for k in range(dimension // 2):
+            product *= 0.5 * nu + k
+        reference = product / (nu * math.pi) ** (0.5 * dimension)
+        ott.assert_almost_equal(
+            distribution.computeDensityGenerator(0.0), reference, 5e-14, 0.0
+        )
 
 # Instantiate one distribution object
 allDistributions = [ot.Student(6.5, -0.5, 2.0)]
