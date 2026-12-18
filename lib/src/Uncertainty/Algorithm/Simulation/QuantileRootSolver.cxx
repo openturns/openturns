@@ -168,9 +168,9 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
 
   iterationCount = 0;
   converged = false;
-  Scalar midpoint = 0.5 * (lowerBound + upperBound);
-  Scalar midpointValue = 0.0;
-  Bool hasMidpointValue = false;
+  Scalar lastEvaluatedMidpoint = 0.0;
+  Scalar lastEvaluatedValue = 0.0;
+  Bool hasLastEvaluatedValue = false;
   while (iterationCount < maximumIteration_)
   {
     const Scalar scale = std::max(1.0, std::max(std::abs(lowerBound), std::abs(upperBound)));
@@ -179,15 +179,17 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
       converged = true;
       break;
     }
-    midpoint = 0.5 * (lowerBound + upperBound);
+    const Scalar midpoint = QuantileRootSolver::midpoint(lowerBound, upperBound);
     // The bracket cannot be narrowed below the floating-point resolution.
     if ((midpoint == lowerBound) || (midpoint == upperBound))
     {
       converged = true;
       break;
     }
-    midpointValue = function(midpoint);
-    hasMidpointValue = true;
+    const Scalar midpointValue = function(midpoint);
+    lastEvaluatedMidpoint = midpoint;
+    lastEvaluatedValue = midpointValue;
+    hasLastEvaluatedValue = true;
     ++iterationCount;
     if (!std::isfinite(midpointValue))
       throw NotDefinedException(HERE)
@@ -212,18 +214,28 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
     if ((upperBound - lowerBound) <= tolerance_ * finalScale)
       converged = true;
   }
-  const Scalar estimate = 0.5 * (lowerBound + upperBound);
+  const Scalar estimate = QuantileRootSolver::midpoint(lowerBound, upperBound);
   // Evaluate the residual at the returned estimate.  It is an extra
   // evaluation but it detects discontinuous probability surfaces, for
   // which the bracket converges to a jump instead of a root.  It is not
-  // a bisection iteration.
-  if (!hasMidpointValue || (midpoint != estimate))
-  {
-    midpointValue = function(estimate);
-  }
-  residual = midpointValue;
+  // a bisection iteration.  Reuse the cached value only when the cached
+  // midpoint is exactly the returned estimate.
+  const Scalar residualValue =
+      (hasLastEvaluatedValue && (lastEvaluatedMidpoint == estimate))
+      ? lastEvaluatedValue
+      : function(estimate);
+  if (!std::isfinite(residualValue))
+    throw NotDefinedException(HERE)
+        << "The root-finding objective is not finite at the returned estimate " << estimate;
+  residual = residualValue;
   bracket = Interval(lowerBound, upperBound);
   return estimate;
+}
+
+/* Overflow-safe midpoint of a finite bracket */
+Scalar QuantileRootSolver::midpoint(const Scalar lowerBound, const Scalar upperBound)
+{
+  return 0.5 * lowerBound + 0.5 * upperBound;
 }
 
 /* String converter */
