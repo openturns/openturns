@@ -242,7 +242,14 @@ static Scalar bd0(const UnsignedInteger k,
       s = s1;
     }
   }
-  return k * std::log(k / np) - kmnp;
+  // This is the large deviation branch. The ratio k / np is formed whenever it
+  // does not overflow, so that the accuracy of log(k / np) is preserved; it is
+  // replaced by a difference of logarithms when np is below about 1e-308, where
+  // the ratio overflows to infinity while the binomial probability itself may
+  // still be a representable subnormal number, as for dBinomial(2, 1e-320, 1)
+  const Scalar ratio = 1.0 * k / np;
+  const Scalar logRatio = std::isfinite(ratio) ? std::log(ratio) : (std::log(1.0 * k) - std::log(np));
+  return (1.0 * k) * logRatio - kmnp;
 }
 
 /* Probability distribution function

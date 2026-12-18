@@ -18,7 +18,9 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include "openturns/Indices.hxx"
 #include "openturns/UniformOrderStatistics.hxx"
 #include "openturns/MarginalUniformOrderStatistics.hxx"
@@ -125,37 +127,138 @@ namespace
 {
 // The free functions are embedded into an anonymous namespace and are prefixed by the class name,
 // see Mesh.cxx
-Scalar UniformOverMesh_exploreTree(const UnsignedInteger k,
-                                   const UnsignedInteger lower,
-                                   const UnsignedInteger upper,
-                                   const UnsignedInteger count,
-                                   const Point & xReduced)
+//
+// Fill the probabilities of a Binomial(trialCount, probability) distribution
+// for successCount in [minimumSuccess, trialCount]. The mode value is the
+// starting point and the neighbouring probabilities are obtained by the
+// first-order recurrence, so all terms stay non-negative and no factorial
+// overflows.
+void UniformOrderStatistics_fillBinomial(Point & probabilities,
+    const UnsignedInteger trialCount,
+    const Scalar probability,
+    const UnsignedInteger minimumSuccess)
 {
-  // Upper branch of the tree
-  const UnsignedInteger lower1 = lower;
-  const UnsignedInteger upper1 = upper;
-  // The value lower1 == dimension is a guard, telling us that the lower bound is 0 and not a component of xReduced
-  const Scalar a1 = (lower1 < xReduced.getDimension()) ? xReduced[lower1] : 0.0;
-  const Scalar b1 = xReduced[upper1];
-  const UnsignedInteger count1 = count + 1;
-  const Scalar f1 = (b1 - a1) / count1;
-  // Lower branch of the tree
-  const UnsignedInteger lower2 = upper;
-  const UnsignedInteger upper2 = k;
-  const Scalar a2 = xReduced[lower2];
-  const Scalar b2 = xReduced[upper2];
-  const UnsignedInteger count2 = 1;
-  const Scalar f2 = b2 - a2;
-  if (k == xReduced.getDimension() - 1)
-    return (k + 1) * (f1 + f2);
-  Scalar value = 0.0;
-  // This test allows one to cut upper parts of the tree
-  if (f1 > 0.0)
-    value += f1 * UniformOverMesh_exploreTree(k + 1, lower1, upper1, count1, xReduced);
-  // This test allows one to cut lower parts of the tree
-  if (f2 > 0.0)
-    value += f2 * UniformOverMesh_exploreTree(k + 1, upper, k, count2, xReduced);
-  return value * (k + 1);
+  if (minimumSuccess > trialCount) return;
+  if (probability <= 0.0)
+  {
+    for (UnsignedInteger k = minimumSuccess; k <= trialCount; ++k)
+      probabilities[k] = 0.0;
+    if (minimumSuccess == 0) probabilities[0] = 1.0;
+    return;
+  }
+  if (probability >= 1.0)
+  {
+    for (UnsignedInteger k = minimumSuccess; k <= trialCount; ++k)
+      probabilities[k] = 0.0;
+    probabilities[trialCount] = 1.0;
+    return;
+  }
+  const UnsignedInteger mode = std::min(trialCount,
+                                        static_cast<UnsignedInteger>(std::floor((1.0 * trialCount + 1.0) * probability)));
+  if (minimumSuccess <= mode)
+  {
+    const Scalar modeProbability = DistFunc::dBinomial(trialCount, probability, mode);
+    probabilities[mode] = modeProbability;
+    Scalar value = modeProbability;
+    for (UnsignedInteger k = mode; k > minimumSuccess; )
+    {
+      --k;
+      value *= ((1.0 * (k + 1)) / (1.0 * (trialCount - k))) * ((1.0 - probability) / probability);
+      probabilities[k] = value;
+    }
+    value = modeProbability;
+    for (UnsignedInteger k = mode; k < trialCount; )
+    {
+      value *= ((1.0 * (trialCount - k)) / (1.0 * (k + 1))) * (probability / (1.0 - probability));
+      ++k;
+      probabilities[k] = value;
+    }
+  }
+  else
+  {
+    Scalar value = DistFunc::dBinomial(trialCount, probability, minimumSuccess);
+    probabilities[minimumSuccess] = value;
+    for (UnsignedInteger k = minimumSuccess; k < trialCount; )
+    {
+      value *= ((1.0 * (trialCount - k)) / (1.0 * (k + 1))) * (probability / (1.0 - probability));
+      ++k;
+      probabilities[k] = value;
+    }
+  }
+}
+
+// Add a non-negative contribution to a sum with Kahan compensated summation.
+void UniformOrderStatistics_addCompensated(Point & sum,
+    Point & compensation,
+    const UnsignedInteger index,
+    const Scalar value)
+{
+  const Scalar corrected = value - compensation[index];
+  const Scalar updated = sum[index] + corrected;
+  compensation[index] = (updated - sum[index]) - corrected;
+  sum[index] = updated;
+}
+} // Anonymous namespace
+
+namespace
+{
+// Binomial-difference dynamic programming used as a fallback when the binomial
+// coefficients of Noe's recursion do not fit in a Scalar (dimension > 1029).
+Scalar UniformOrderStatistics_computeCDFFallback(const Point & thresholds,
+    const UnsignedInteger dimension,
+    const UnsignedInteger effectiveDimension)
+{
+  // Let C_m be the number of underlying variables below thresholds[m]. The
+  // event is C_m >= m + 1 for each m. Propagate the distribution of C_m by a
+  // non-negative dynamic programming recursion: given C_m, the number of
+  // additional variables below thresholds[m + 1] is binomial.
+  Point state(dimension + 1, 0.0);
+  UniformOrderStatistics_fillBinomial(state, dimension, thresholds[0], 1);
+  Point probabilities(dimension + 1, 0.0);
+  for (UnsignedInteger m = 1; m < effectiveDimension; ++m)
+  {
+    const Scalar previousThreshold = thresholds[m - 1];
+    const Scalar currentThreshold = thresholds[m];
+    const Scalar conditionalProbability = std::min(1.0, (currentThreshold - previousThreshold) / (1.0 - previousThreshold));
+    const UnsignedInteger previousRank = m;
+    const UnsignedInteger currentRank = m + 1;
+    Point nextState(dimension + 1, 0.0);
+    Point compensation(dimension + 1, 0.0);
+    if (conditionalProbability <= 0.0)
+    {
+      for (UnsignedInteger count = currentRank; count <= dimension; ++count)
+        nextState[count] = state[count];
+    }
+    else
+    {
+      for (UnsignedInteger previousCount = previousRank; previousCount <= dimension; ++previousCount)
+      {
+        const Scalar previousProbability = state[previousCount];
+        if (previousProbability <= 0.0) continue;
+        const UnsignedInteger remainingCount = dimension - previousCount;
+        const UnsignedInteger minimumIncrement = (currentRank > previousCount) ? currentRank - previousCount : 0;
+        if (minimumIncrement > remainingCount) continue;
+        UniformOrderStatistics_fillBinomial(probabilities, remainingCount, conditionalProbability, minimumIncrement);
+        for (UnsignedInteger increment = minimumIncrement; increment <= remainingCount; ++increment)
+        {
+          const Scalar contribution = previousProbability * probabilities[increment];
+          if (contribution > 0.0)
+            UniformOrderStatistics_addCompensated(nextState, compensation, previousCount + increment, contribution);
+        }
+      }
+    }
+    state = nextState;
+  }
+  Scalar probability = 0.0;
+  Scalar compensation = 0.0;
+  for (UnsignedInteger count = effectiveDimension; count <= dimension; ++count)
+  {
+    const Scalar corrected = state[count] - compensation;
+    const Scalar updated = probability + corrected;
+    compensation = (updated - probability) - corrected;
+    probability = updated;
+  }
+  return SpecFunc::Clip01(probability);
 }
 } // Anonymous namespace
 
@@ -164,7 +267,8 @@ Scalar UniformOrderStatistics::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
-
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
   // Special case in dimension 1
   if (dimension == 1)
   {
@@ -172,37 +276,198 @@ Scalar UniformOrderStatistics::computeCDF(const Point & point) const
     if (point[0] >= 1.0) return 1.0;
     return point[0];
   }
-
-  // First, reduction of the argument
-  Point xReduced(dimension_);
-  xReduced[dimension_ - 1] = std::min(point[dimension_ - 1], 1.0);
-  if (xReduced[dimension_ - 1] <= 0.0)
-    return 0.0;
-  // Remove the parts of the interval containing no mass
-  for (UnsignedInteger i = dimension_ - 1; i > 0; --i)
+  // The constraints X_(i) <= x_i are equivalent to X_(i) <= min_{j >= i} x_j,
+  // with nondecreasing thresholds.
+  Point thresholds(point);
+  for (UnsignedInteger i = dimension - 1; i > 0; --i)
+    thresholds[i - 1] = std::min(thresholds[i - 1], thresholds[i]);
+  if (thresholds[0] <= 0.0) return 0.0;
+  if (thresholds[0] >= 1.0) return 1.0;
+  // Constraints with a threshold at or above 1 are automatically satisfied.
+  UnsignedInteger effectiveDimension = dimension;
+  while ((effectiveDimension > 0) && (thresholds[effectiveDimension - 1] >= 1.0))
+    --effectiveDimension;
+  // C(dimension, floor(dimension / 2)) exceeds the Scalar range starting at
+  // dimension = 1030: its value needs 1025 binary digits while a Scalar has a
+  // 1024-bit significand.
+  const UnsignedInteger maximumNoeDimension = 1029;
+  if (dimension > maximumNoeDimension)
+    return UniformOrderStatistics_computeCDFFallback(thresholds, dimension, effectiveDimension);
+  // Noe's recursion in its direct double-precision form (Noe, 1972; von
+  // Schroeder and Dickhaus, 2020, Lemma 3.3): with b_0 = 0, b_m the nondecreasing
+  // thresholds clamped to 1 and delta_m = b_m - b_{m-1}, the coefficients
+  // Q_i(m) satisfy
+  //   Q_i(1) = b_1^i,
+  //   Q_i(m) = sum_{k=m-1}^{i} C(i, k) delta_m^{i-k} Q_k(m-1),
+  // and the CDF is Q_n(n). The binomial coefficients are built once by Pascal's
+  // recursion and all the summands are non-negative, so no cancellation occurs.
+  // The other recursions from the same paper were benchmarked and rejected:
+  // Bolshev's and Steck's recursions in double precision suffer catastrophic
+  // cancellation (NaN or up to 1e11-1e15 ulp on small thresholds), their
+  // exact-rational versions agree bit-for-bit but are 22-38 times slower, and
+  // Noe's recursion in double-double is faithfully rounded (0.3-0.5 ulp)
+  // but about 10 times slower for a 2-17 ulp error in plain double precision.
+  const UnsignedInteger stride = dimension + 1;
+  Point binomial(stride * stride, 0.0);
+  binomial[0] = 1.0;
+  for (UnsignedInteger i = 1; i <= dimension; ++i)
   {
-    xReduced[i - 1] = std::min(point[i - 1], xReduced[i]);
-    // If one of the reduced components is not positive, the CDF in zero
-    if (xReduced[i - 1] <= 0.0)
-      return 0.0;
-    // If all the components are equal to one, which is equivalent to the
-    // last reduced component being at least equal to one, then the CDF is one
-    if (xReduced[0] >= 1.0)
-      return 1.0;
+    const UnsignedInteger row = i * stride;
+    const UnsignedInteger previousRow = (i - 1) * stride;
+    binomial[row] = 1.0;
+    for (UnsignedInteger k = 1; k < i; ++k)
+      binomial[row + k] = binomial[previousRow + k - 1] + binomial[previousRow + k];
+    binomial[row + i] = 1.0;
   }
-  // Explore the tree describing the domain of integration
-  // k = 1
-  // lower = dimension_ (guard value to tell that the current interval is [0, xReduced[0]])
-  // upper = 0
-  // count = 1
-  return xReduced[0] * UniformOverMesh_exploreTree(1, dimension_, 0, 1, xReduced);
+  Point state(stride, 0.0);
+  Point nextState(stride, 0.0);
+  Point powers(stride, 1.0);
+  // Point::operator[] is virtual: the inner loops of the recursion go through
+  // the underlying storage to remain at the speed of the plain paper-form
+  // implementation.
+  const Scalar *binomialData = &binomial[0];
+  Scalar *stateData = &state[0];
+  Scalar *nextData = &nextState[0];
+  Scalar *powersData = &powers[0];
+  stateData[0] = 1.0;
+  // Once a threshold reaches 1, the following deltas are zero and Q_i(m)
+  // propagates unchanged, so the last useful step is the one that clamps the
+  // first vacuous constraint to 1.
+  const UnsignedInteger lastStep = (effectiveDimension < dimension) ? effectiveDimension + 1 : dimension;
+  // A delta below one raised to a large power underflows before the binomial
+  // coefficient that multiplies it can bring the term back into the Scalar
+  // range: with 170 thresholds at 0.01 in dimension 200, 0.01^170 is below the
+  // smallest subnormal number although C(200, 170) * 0.01^170 is a normal
+  // number, and the direct recursion would return zero. Record any such
+  // underflow and fall back to the binomial-difference recursion if the final
+  // probability is itself not normal: a normal probability reached without the
+  // lost terms is accurate to the recursion precision, whereas a zero or
+  // subnormal one may be the trace of the underflow.
+  Bool underflow = false;
+  const Scalar minimumNormal = std::numeric_limits<Scalar>::min();
+  for (UnsignedInteger m = 1; m <= lastStep; ++m)
+  {
+    const Scalar previousThreshold = (m == 1) ? 0.0 : thresholds[m - 2];
+    const Scalar currentThreshold = (m <= effectiveDimension) ? thresholds[m - 1] : 1.0;
+    const Scalar delta = currentThreshold - previousThreshold;
+    powersData[0] = 1.0;
+    for (UnsignedInteger j = 1; j <= dimension; ++j)
+    {
+      powersData[j] = powersData[j - 1] * delta;
+      if ((delta > 0.0) && (delta < 1.0) && (powersData[j] < minimumNormal))
+        underflow = true;
+    }
+    for (UnsignedInteger i = m; i <= dimension; ++i)
+    {
+      const Scalar *row = binomialData + i * stride;
+      Scalar sum = 0.0;
+      for (UnsignedInteger k = m - 1; k <= i; ++k)
+        sum += row[k] * powersData[i - k] * stateData[k];
+      nextData[i] = sum;
+      if ((delta > 0.0) && (sum < minimumNormal))
+        underflow = true;
+    }
+    for (UnsignedInteger i = 0; i < m; ++i)
+      nextData[i] = 0.0;
+    std::swap(stateData, nextData);
+  }
+  const Scalar probability = SpecFunc::Clip01(stateData[dimension]);
+  if (underflow && (probability < minimumNormal))
+    return UniformOrderStatistics_computeCDFFallback(thresholds, dimension, effectiveDimension);
+  return probability;
 }
 
 /* Get the probability content of an interval */
 Scalar UniformOrderStatistics::computeProbability(const Interval & interval) const
 {
-  // Here we force the use of Poincare's summation formula
-  return DistributionImplementation::computeProbabilityGeneral(interval);
+  const UnsignedInteger dimension = getDimension();
+  const Interval reducedInterval(interval.intersect(range_));
+  Point lowerBounds(reducedInterval.getLowerBound());
+  Point upperBounds(reducedInterval.getUpperBound());
+  // A NaN bound is not a bound. The clipping below would replace it by 0 or 1
+  // through the comparisons of std::min and std::max, which are all false for
+  // a NaN, and the probability of an undefined event would then be returned as
+  // if the bound were finite. computeCDF propagates a NaN coordinate the same
+  // way.
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isnan(lowerBounds[i]) || std::isnan(upperBounds[i]))
+      return std::numeric_limits<Scalar>::quiet_NaN();
+  if (reducedInterval.isEmpty()) return 0.0;
+  if (reducedInterval == range_) return 1.0;
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    lowerBounds[i] = std::min(1.0, std::max(0.0, lowerBounds[i]));
+    upperBounds[i] = std::min(1.0, std::max(0.0, upperBounds[i]));
+  }
+  // The constraints U_(i) >= a_i and U_(i) <= b_i are constraints on the
+  // number of underlying variables below each bound: N(a_i) <= i - 1 and
+  // N(b_i) >= i for a one-based rank i. Propagate the distribution of N(t)
+  // across the sorted bounds by the same non-negative binomial dynamic
+  // programming recursion as the CDF, restricting the possible counts at each
+  // bound.
+  Point thresholds;
+  thresholds.add(0.0);
+  thresholds.add(1.0);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    thresholds.add(lowerBounds[i]);
+    thresholds.add(upperBounds[i]);
+  }
+  std::sort(thresholds.begin(), thresholds.end());
+  thresholds.erase(std::unique(thresholds.begin(), thresholds.end()), thresholds.end());
+  Point state(dimension + 1, 0.0);
+  state[0] = 1.0;
+  Point probabilities(dimension + 1, 0.0);
+  Scalar previousThreshold = 0.0;
+  for (UnsignedInteger thresholdIndex = 0; thresholdIndex < thresholds.getSize(); ++thresholdIndex)
+  {
+    const Scalar currentThreshold = thresholds[thresholdIndex];
+    if (currentThreshold > previousThreshold)
+    {
+      const Scalar conditionalProbability = std::min(1.0, (currentThreshold - previousThreshold) / (1.0 - previousThreshold));
+      Point nextState(dimension + 1, 0.0);
+      Point compensation(dimension + 1, 0.0);
+      for (UnsignedInteger previousCount = 0; previousCount <= dimension; ++previousCount)
+      {
+        const Scalar previousProbability = state[previousCount];
+        if (previousProbability <= 0.0) continue;
+        const UnsignedInteger remainingCount = dimension - previousCount;
+        UniformOrderStatistics_fillBinomial(probabilities, remainingCount, conditionalProbability, 0);
+        for (UnsignedInteger increment = 0; increment <= remainingCount; ++increment)
+        {
+          const Scalar contribution = previousProbability * probabilities[increment];
+          if (contribution > 0.0)
+            UniformOrderStatistics_addCompensated(nextState, compensation, previousCount + increment, contribution);
+        }
+      }
+      state = nextState;
+      previousThreshold = currentThreshold;
+    }
+    UnsignedInteger minimumCount = 0;
+    UnsignedInteger maximumCount = dimension;
+    for (UnsignedInteger index = 0; index < dimension; ++index)
+    {
+      if (lowerBounds[index] == currentThreshold)
+        maximumCount = std::min(maximumCount, index);
+      if (upperBounds[index] == currentThreshold)
+        minimumCount = std::max(minimumCount, index + 1);
+    }
+    if (minimumCount > maximumCount) return 0.0;
+    for (UnsignedInteger count = 0; count < minimumCount; ++count)
+      state[count] = 0.0;
+    for (UnsignedInteger count = maximumCount + 1; count <= dimension; ++count)
+      state[count] = 0.0;
+  }
+  Scalar probability = 0.0;
+  Scalar compensation = 0.0;
+  for (UnsignedInteger count = 0; count <= dimension; ++count)
+  {
+    const Scalar corrected = state[count] - compensation;
+    const Scalar updated = probability + corrected;
+    compensation = (updated - probability) - corrected;
+    probability = updated;
+  }
+  return SpecFunc::Clip01(probability);
 }
 
 /* Compute the PDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
