@@ -113,11 +113,36 @@ x_star = runWithBounds(mixed, [1.0] * n)
 assert x_star in mixed, "optimal point not in mixed bounds"
 ott.assert_almost_equal(x_star, p_ref)
 
-# active lower bound: optimum pushed to the bound, check feasibility
+# active lower bound: optimum pushed to the bound, check feasibility and value
 activeLower = ot.Interval([3.0, 0.0, 0.0], [1.0] * n)
 activeLower.setFiniteUpperBound([False] * n)
 x_star = runWithBounds(activeLower, [4.0, 1.0, 1.0])
 assert x_star in activeLower, "optimal point not in active lower bounds"
+ott.assert_almost_equal(x_star, [3.0, p_ref[1], p_ref[2]])
+
+# active upper bound: optimum pushed to the bound, check feasibility and value
+upperActive = ot.Interval([0.0] * n, [2.5, 8.0, 19.0])
+x_star = runWithBounds(upperActive, [1.0] * n)
+assert x_star in upperActive, "optimal point not in active upper bounds"
+ott.assert_almost_equal(x_star, [2.5, p_ref[1], p_ref[2]])
+
+# starting point on the active upper bound still converges to it
+x_star = runWithBounds(upperActive, [2.5, 1.0, 1.0])
+assert x_star in upperActive, "optimal point not in active upper bounds"
+ott.assert_almost_equal(x_star, [2.5, p_ref[1], p_ref[2]])
+
+# optimum close to (but inside) a bound is not projected onto it
+nearResidual = ot.SymbolicFunction(
+    ["x0", "x1", "x2"], ["x0-2.4999", "x1-1.2", "x2-0.5"]
+)
+nearProblem = ot.LeastSquaresProblem(nearResidual)
+nearProblem.setBounds(ot.Interval([0.0] * n, [2.5, 8.0, 19.0]))
+nearAlgo = ot.CMinpack(nearProblem)
+nearAlgo.setStartingPoint([1.0] * n)
+nearAlgo.run()
+ott.assert_almost_equal(
+    nearAlgo.getResult().getOptimalPoint(), [2.4999, p_ref[1], p_ref[2]]
+)
 
 # starting point on the bound is moved inside and still converges to the optimum
 x_star = runWithBounds(lowerOnly, [0.0, 1.0, 1.0])

@@ -24,6 +24,8 @@
 #include "openturns/Log.hxx"
 #include "openturns/SpecFunc.hxx"
 
+#include <cmath> // for HUGE_VAL
+
 #ifdef OPENTURNS_HAVE_CMINPACK
 # include <cminpack.h>
 #endif
@@ -64,8 +66,10 @@ void CMinpack::checkProblem(const OptimizationProblem & problem) const
   if (!(problem.getResidualFunction().getInputDimension() <= problem.getResidualFunction().getOutputDimension()))
     throw InvalidArgumentException(HERE) << getClassName() << " does not support underdetermined least squares problems";
 
-  // all bound configurations are supported via variable transformation
-  // (unbounded, half-bounded, box-bounded), nothing to reject here
+  // all bound configurations are supported (unbounded, half-bounded,
+  // box-bounded, fixed variables): natively by lmder_bc when
+  // CMinpack >= 1.4.0 is available, otherwise via variable transformation
+  // (which cannot attain a bound exactly, and cannot fix a variable)
 
   if (problem.hasInequalityConstraint() || problem.hasEqualityConstraint())
     throw InvalidArgumentException(HERE) << getClassName() << " does not support constraints";
@@ -82,7 +86,13 @@ void CMinpack::checkProblem(const OptimizationProblem & problem) const
 
 void CMinpack::Transform(Point & x, int n, const Interval & bounds, Point & jacfac)
 {
-  // Unconstrained to bounded variable transformation to handle bound constraints.
+  // Unconstrained to bounded variable transformation to handle bound
+  // constraints. Only used when lmder_bc is unavailable (CMinpack < 1.4.0):
+  // lmder_bc instead changes MINPACK's iteration itself (freezing variables
+  // on a bound, shortening and snapping steps into the box, projected
+  // Cauchy safeguard) in the original variables, so it can reach a bound
+  // exactly and never evaluates outside the box, unlike this transformation
+  // which only approaches a bound asymptotically.
   // Doubly-bounded variables use a tanh mapping, half-bounded variables an
   // exponential mapping, unbounded variables the identity. These are standard
   // bound-to-unconstrained transformations, see e.g.
@@ -187,7 +197,14 @@ int CMinpack::ComputeObjectiveJacobian(void *p, int m, int n, const Scalar *x, S
   Point inP(n);
   std::copy(x, x + n, inP.begin());
   Point jacfac;
-  if (algorithm->getProblem().hasBounds())
+#if defined(OPENTURNS_HAVE_CMINPACK_140)
+  // lmder_bc iterates in the original variables: no transformation then
+  const Bool useTransform = false;
+#else
+  // older CMinpack: x is in the transformed (unconstrained) space
+  const Bool useTransform = algorithm->getProblem().hasBounds();
+#endif
+  if (useTransform)
   {
     Transform(inP, n, algorithm->getProblem().getBounds(), jacfac);
   }
@@ -225,7 +242,7 @@ int CMinpack::ComputeObjectiveJacobian(void *p, int m, int n, const Scalar *x, S
       jacobian = algorithm->getProblem().getResidualFunction().gradient(inP).transpose();
       ++ algorithm->gradientCallsNumber_;
       algorithm->result_.setGradientCallsNumber(algorithm->gradientCallsNumber_);
-      if (algorithm->getProblem().hasBounds())
+      if (useTransform)
       {
         for (int j = 0; j < n; ++ j)
           for (int i = 0; i < m; ++ i)
@@ -442,16 +459,59 @@ void CMinpack::run()
   Point wa2(n);
   Point wa3(n);
   Point wa4(m);
-  if (getProblem().hasBounds())
+  // Delegate bounds to lmder_bc when available (CMinpack >= 1.4.0);
+  // the bounded iteration is internal to the solver (same MINPACK
+  // Levenberg-Marquardt iteration, modified in the original variables:
+  // freezing of variables on a bound pushed outward by the gradient,
+  // steps shortened and snapped into the box, projected-gradient (Cauchy)
+  // safeguard; see Devernay, F., "Bound-constrained least squares in
+  // cminpack", cminpack 1.4.0 documentation, 2026, and More, J. J., "The
+  // Levenberg-Marquardt algorithm: implementation and theory", Numerical
+  // Analysis, Lecture Notes in Mathematics 630, Springer, 1978, pp. 105-116,
+  // for the underlying unbounded algorithm). It does not match the variable
+  // transformation used below for older versions, which never attains a
+  // bound: reproducing the internal iteration from this wrapper is not
+  // feasible without reimplementing the solver, so older versions keep the
+  // transformation fallback.
+  Bool useBc = false;
+#if defined(OPENTURNS_HAVE_CMINPACK_140)
+  useBc = getProblem().hasBounds();
+#endif
+  if (getProblem().hasBounds() && !useBc)
   {
     InverseTransform(x, n, bounds);
   }
   t0_ = std::chrono::steady_clock::now();
   stopReason_ = 0;
 
-  info = lmder(&CMinpack::ComputeObjectiveJacobian, this, m, n, &x[0], &fvec[0], &fjac[0], ldfjac, ftol, xtol, gtol,
-               maxfev, &diag[0], mode, factor, nprint, &nfev, &njev,
-               &ipvt[0], &qtf[0], &wa1[0], &wa2[0], &wa3[0], &wa4[0]);
+  if (useBc)
+  {
+#if defined(OPENTURNS_HAVE_CMINPACK_140)
+    // finite bounds as-is, infinite sides as -HUGE_VAL / HUGE_VAL;
+    // lb[j] == ub[j] keeps x[j] fixed; wab is a work array of length 3*n
+    Point lowerBound(bounds.getLowerBound());
+    Point upperBound(bounds.getUpperBound());
+    const Interval::BoolCollection finiteLower(bounds.getFiniteLowerBound());
+    const Interval::BoolCollection finiteUpper(bounds.getFiniteUpperBound());
+    for (int j = 0; j < n; ++j)
+    {
+      if (!finiteLower[j])
+        lowerBound[j] = -HUGE_VAL;
+      if (!finiteUpper[j])
+        upperBound[j] = HUGE_VAL;
+    }
+    Point wab(3 * n);
+    info = lmder_bc(&CMinpack::ComputeObjectiveJacobian, this, m, n, &x[0], &lowerBound[0], &upperBound[0], &fvec[0], &fjac[0], ldfjac, ftol, xtol, gtol,
+                    maxfev, &diag[0], mode, factor, nprint, &nfev, &njev,
+                    &ipvt[0], &qtf[0], &wa1[0], &wa2[0], &wa3[0], &wa4[0], &wab[0]);
+#endif
+  }
+  else
+  {
+    info = lmder(&CMinpack::ComputeObjectiveJacobian, this, m, n, &x[0], &fvec[0], &fjac[0], ldfjac, ftol, xtol, gtol,
+                 maxfev, &diag[0], mode, factor, nprint, &nfev, &njev,
+                 &ipvt[0], &qtf[0], &wa1[0], &wa2[0], &wa3[0], &wa4[0]);
+  }
 
   result_ = OptimizationResult(getProblem());
   std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
