@@ -6,6 +6,8 @@
 
 ==== New classes ====
 
+ * SCIP mixed-integer nonlinear solver (openturns.experimental), with its evaluation and node budgets set through the SCIP-DefaultMaximumCallsNumber and SCIP-DefaultMaximumIterationNumber keys
+
 ==== API changes ====
 
  * HiGHS moved out of experimental
