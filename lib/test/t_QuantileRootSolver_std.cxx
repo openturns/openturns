@@ -1,0 +1,154 @@
+//                                               -*- C++ -*-
+/**
+ *  @brief The test file of class QuantileRootSolver for standard methods
+ *
+ *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
+ *
+ *  This library is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU Lesser General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This library is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU Lesser General Public License for more details.
+ *
+ *  You should have received a copy of the GNU Lesser General Public License
+ *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+#include <cmath>
+#include <limits>
+
+#include "openturns/OT.hxx"
+#include "openturns/OTtestcode.hxx"
+#include "openturns/QuantileRootSolver.hxx"
+
+using namespace OT;
+using namespace OT::Test;
+
+namespace
+{
+
+void checkCond(const Bool condition, const String & message)
+{
+  if (!condition)
+    throw TestFailed(OSS() << message);
+}
+
+} // anonymous namespace
+
+int main(int, char *[])
+{
+  TESTPREAMBLE;
+
+  try
+  {
+    // Overflow-safe midpoint: 0.5 * (9e307 + 1e308) overflows.
+    {
+      const Scalar lowerBound = 9.0e307;
+      const Scalar upperBound = 1.0e308;
+      const QuantileRootSolver solver(1.0e-12, 200);
+      const QuantileRootSolver::FunctionType objective =
+          [](const Scalar threshold) { return 9.5e307 - threshold; };
+      const Scalar lowerValue = objective(lowerBound);
+      const Scalar upperValue = objective(upperBound);
+      Scalar residual = 0.0;
+      Interval bracket;
+      UnsignedInteger iterationCount = 0;
+      Bool converged = false;
+      const Scalar estimate = solver.solveBisection(objective, lowerBound, upperBound,
+                                                    lowerValue, upperValue, residual,
+                                                    bracket, iterationCount, converged);
+      checkCond(std::isfinite(estimate), "The overflow-safe midpoint must stay finite");
+      checkCond(converged, "The large finite bracket must converge");
+      checkCond(std::isfinite(residual), "The final residual must be finite");
+      checkCond(std::abs(estimate - 9.5e307) <= 1.0e-11 * 9.5e307, "The estimate must be near 9.5e307");
+    }
+
+    // The cached residual must match the returned estimate, not the previous
+    // evaluated midpoint when rounding rounds the next midpoint to an endpoint.
+    {
+      const Scalar lowerBound = 1.0;
+      const Scalar padding = std::nextafter(1.0, 2.0) - 1.0;
+      const Scalar upperBound = std::nextafter(std::nextafter(1.0, 2.0), 2.0);
+      const Scalar firstMidpoint = 1.0 + padding;
+      Scalar lastThreshold = lowerBound;
+      UnsignedInteger callCount = 0;
+      const QuantileRootSolver::FunctionType objective =
+          [&lastThreshold, &callCount, firstMidpoint](const Scalar threshold) -> Scalar
+      {
+        lastThreshold = threshold;
+        ++callCount;
+        return (threshold <= firstMidpoint) ? 1.0 : -1.0;
+      };
+      const QuantileRootSolver solver(1.0e-20, 10);
+      Scalar residual = 0.0;
+      Interval bracket;
+      UnsignedInteger iterationCount = 0;
+      Bool converged = false;
+      const Scalar estimate = solver.solveBisection(objective, lowerBound, upperBound,
+                                                    1.0, -1.0, residual, bracket,
+                                                    iterationCount, converged);
+      checkCond(converged, "The floating-point-limited bracket must converge");
+      checkCond(estimate == upperBound, "The estimate must round to the upper endpoint");
+      checkCond(lastThreshold == estimate, "The last callback must use the returned estimate");
+      checkCond(residual == -1.0, "The residual must be evaluated at the returned estimate");
+      checkCond(callCount == 2, "Expected one bisection evaluation and one final residual evaluation");
+    }
+
+    // A non-finite residual at the returned estimate must be rejected even
+    // when the bracket already meets the tolerance.
+    {
+      const QuantileRootSolver solver(1.0, 10);
+      const QuantileRootSolver::FunctionType objective =
+          [](const Scalar threshold) -> Scalar
+      {
+        return (threshold == 0.5) ? std::numeric_limits<Scalar>::quiet_NaN() : -threshold;
+      };
+      Scalar residual = 0.0;
+      Interval bracket;
+      UnsignedInteger iterationCount = 0;
+      Bool converged = false;
+      Bool raised = false;
+      try
+      {
+        solver.solveBisection(objective, 0.0, 1.0, 1.0, -1.0, residual, bracket,
+                              iterationCount, converged);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A non-finite residual at the returned estimate must raise");
+      checkCond(iterationCount == 0, "The residual check must not add a bisection iteration");
+    }
+
+    // A finite residual at the returned estimate returns without an extra
+    // bisection iteration.
+    {
+      const QuantileRootSolver solver(1.0, 10);
+      const QuantileRootSolver::FunctionType objective =
+          [](const Scalar threshold) { return threshold - 0.5; };
+      Scalar residual = 0.0;
+      Interval bracket;
+      UnsignedInteger iterationCount = 0;
+      Bool converged = false;
+      const Scalar estimate = solver.solveBisection(objective, 0.0, 1.0, 1.0, -1.0,
+                                                    residual, bracket, iterationCount,
+                                                    converged);
+      checkCond(converged, "The wide-tolerance bracket must converge");
+      checkCond(iterationCount == 0, "The wide-tolerance bracket needs no iteration");
+      checkCond(estimate == 0.5, "The estimate must be the bracket midpoint");
+      checkCond(residual == 0.0, "The residual must be evaluated at the returned estimate");
+    }
+  }
+  catch (const TestFailed & ex)
+  {
+    std::cerr << ex << std::endl;
+    return ExitCode::Error;
+  }
+
+  return ExitCode::Success;
+}

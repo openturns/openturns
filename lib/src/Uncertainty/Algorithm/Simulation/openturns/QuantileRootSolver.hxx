@@ -75,6 +75,9 @@ public:
                         UnsignedInteger & iterationCount,
                         Bool & converged) const;
 
+  /** Overflow-safe midpoint of a finite bracket */
+  static Scalar midpoint(const Scalar lowerBound, const Scalar upperBound);
+
   /** Tolerance accessor */
   void setTolerance(const Scalar tolerance);
   Scalar getTolerance() const;
