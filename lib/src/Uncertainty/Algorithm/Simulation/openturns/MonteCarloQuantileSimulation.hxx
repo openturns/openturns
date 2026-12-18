@@ -99,6 +99,9 @@ protected:
   /** Check the input parameters */
   void checkInputs() const override;
 
+  /** Publish the sample retained by an accepted run */
+  void publishRetainedSample() override;
+
 private:
   WeightedExperiment experiment_;
   Bool isExperimentProvided_ = false;
@@ -107,6 +110,12 @@ private:
   Sample inputSample_;
   Sample outputSample_;
   Point weights_;
+  // Buffers staged by the current run and published only once the base
+  // class accepts the result, so a failed run never exposes a sample that
+  // does not describe the published result.
+  Sample pendingInputSample_;
+  Sample pendingOutputSample_;
+  Point pendingWeights_;
 
 }; /* class MonteCarloQuantileSimulation */
 
