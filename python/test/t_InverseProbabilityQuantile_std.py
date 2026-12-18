@@ -201,6 +201,15 @@ algo.setSampleSize(5000)
 algo.setAlgorithm(small_engine)
 assert algo.getSampleSize() == 5000
 
+# A rejected sample size must not mark the default as overridden.
+algo = otexp.InverseProbabilityQuantile(small_engine, 0.95, 0.95)
+assert algo.getSampleSize() == 100
+with ott.assert_raises(TypeError):
+    algo.setSampleSize(0)
+assert algo.getSampleSize() == 100
+algo.setAlgorithm(large_engine)
+assert algo.getSampleSize() == 10000
+
 weighted_fixed = ot.FixedExperiment(
     ot.Sample([[0.0], [10.0], [20.0], [30.0]]),
     ot.Point([0.125, 0.125, 0.25, 0.5]),
@@ -238,6 +247,51 @@ fixed_engine = ot.ProbabilitySimulationAlgorithm(
     fixed_event, ot.FixedExperiment(fixed_values)
 )
 algo = otexp.InverseProbabilityQuantile(fixed_engine, 0.5, 0.95)
+algo.setPilotSampleSize(10)
+algo.setRootTolerance(1.0e-10)
+algo.run()
+assert abs(algo.getResult().getQuantileEstimate() - 10.0) < 1.0e-8
+
+# A rejected replacement must preserve the installed orientation.
+algo = otexp.InverseProbabilityQuantile(fixed_engine, 0.5, 0.95)
+algo.setPilotSampleSize(10)
+algo.setRootTolerance(1.0e-10)
+weighted_less_event = ot.ThresholdEvent(
+    ot.CompositeRandomVector(ot.IdentityFunction(1), dirac_output),
+    ot.Less(),
+    0.0,
+)
+weighted_less_engine = ot.ProbabilitySimulationAlgorithm(
+    weighted_less_event, weighted_fixed
+)
+with ott.assert_raises(TypeError):
+    algo.setAlgorithm(weighted_less_engine)
+algo.run()
+assert abs(algo.getResult().getQuantileEstimate() - 10.0) < 1.0e-8
+
+# Exact order-statistic ranks avoid the 1 - alpha rounding error: the
+# 0.9 quantile of [0, 10, ..., 90] is 80, not 90.
+fixed_grid = ot.Sample([[10.0 * i] for i in range(10)])
+grid_engine = ot.ProbabilitySimulationAlgorithm(
+    fixed_event, ot.FixedExperiment(fixed_grid)
+)
+algo = otexp.InverseProbabilityQuantile(grid_engine, 0.9, 0.95)
+algo.setPilotSampleSize(10)
+algo.setRootTolerance(1.0e-10)
+algo.run()
+result = algo.getResult()
+assert abs(result.getQuantileEstimate() - 80.0) < 1.0e-8
+assert result.getRootIterationCount() > 0
+
+lower_grid_event = ot.ThresholdEvent(
+    ot.CompositeRandomVector(ot.IdentityFunction(1), dirac_output),
+    ot.Less(),
+    0.0,
+)
+lower_grid_engine = ot.ProbabilitySimulationAlgorithm(
+    lower_grid_event, ot.FixedExperiment(fixed_grid)
+)
+algo = otexp.InverseProbabilityQuantile(lower_grid_engine, 0.2, 0.95)
 algo.setPilotSampleSize(10)
 algo.setRootTolerance(1.0e-10)
 algo.run()
