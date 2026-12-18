@@ -17,8 +17,15 @@ quantile is computed from each block, and the :math:`B` block quantiles
 are combined into a single estimate.  Only the :math:`b` input vectors,
 the :math:`b` scalar outputs and the :math:`b` weights of one block, plus
 the :math:`B` block quantiles and the :math:`4B` convergence-history
-values, are kept in memory, so the peak storage is
+values, are kept in memory, so the block-drawing peak storage is
 :math:`(d+2)b + 5B` scalar values for an input dimension :math:`d`.
+When a percentile bootstrap is enabled, its workspace keeps the
+:math:`B` block quantiles, the :math:`4B` convergence-history values,
+the :math:`B` resampled block vector and two vectors of
+:math:`n_{\\mathrm{boot}}` bootstrap estimates, for a bootstrap-phase
+peak of :math:`6B + 2n_{\\mathrm{boot}}` scalar values.  The reported
+peak memory is the larger of the two phases, and the ``MEMORY_BOUND``
+budget check also includes the bootstrap workspace.
 
 The combination rule is selected by :meth:`setCombinationType`: mean,
 median or trimmed mean.  The mean is the default because it has the
@@ -46,7 +53,8 @@ The statistical block length :math:`b` is selected by
 - ``MEMORY_BOUND``: the largest length compatible with the budget set
   by :meth:`setMemoryBudget`, capped at :math:`N` divided by
   :meth:`getMinimumBlockCount`; the policy throws when the budget
-  cannot host that many blocks;
+  cannot host that many blocks or, when a bootstrap is enabled, its
+  workspace;
 - ``ADAPTIVE``: a pilot-based length with the bias-to-standard-error
   target ``BatchQuantileSimulation-DefaultAdaptiveTolerance`` (0.1 by
   default), subject to the same lower and upper clamps as
@@ -85,15 +93,18 @@ Stratified, quasi-Monte Carlo and importance-sampling designs are
 rejected because their blocks would not be identically distributed.
 
 The coverage label is ``COVERAGE_ASYMPTOTIC`` when the block length
-dominates :math:`\sqrt N`, and ``COVERAGE_NONE`` otherwise.  The
-``SQRT_N`` policy always reports ``COVERAGE_NONE`` because its bias and
-standard error are of the same order.  The asymptotic label assumes a
-smooth output distribution with a positive density at the quantile.
-For a discrete or atomic output the block quantiles need not converge
-to the quantile, so the label is not a coverage guarantee.  The label is
-selected from the block-length policy.  A known discrete output
-distribution is reported with ``COVERAGE_NONE``; a general atomic output
-cannot be detected from a finite sample.
+dominates :math:`\sqrt N` (and reaches the asymptotic block length when
+the ``ASYMPTOTIC`` policy is selected).  When a percentile bootstrap is
+enabled, the label also requires at least 20 blocks and at least 100
+resamples.  Configurations that do not meet these conditions yield
+``COVERAGE_NONE``; in particular the ``SQRT_N`` policy always reports
+``COVERAGE_NONE`` because its bias and standard error are of the same
+order.  The asymptotic label assumes a smooth output distribution with a
+positive density at the quantile.  For a discrete or atomic output the
+block quantiles need not converge to the quantile, so the label is not a
+coverage guarantee.  A known discrete output distribution is reported
+with ``COVERAGE_NONE``; a general atomic output cannot be detected from
+a finite sample.
 
 The block sample contains :math:`Bb` evaluations, reported as the
 effective sample size.  The reported sample size also counts the pilot
