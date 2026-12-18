@@ -18,21 +18,95 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #include "openturns/MarginalUniformOrderStatistics.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
-#include "openturns/SimplicialCubature.hxx"
-#include "openturns/CubaIntegration.hxx"
-#include "openturns/GaussLegendre.hxx"
 #include "openturns/IntervalMesher.hxx"
 #include "openturns/UniformOrderStatistics.hxx"
 #include "openturns/DistFunc.hxx"
-#include "openturns/PlatformInfo.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
 CLASSNAMEINIT(MarginalUniformOrderStatistics)
 
 static const Factory<MarginalUniformOrderStatistics> Factory_MarginalUniformOrderStatistics;
+
+namespace
+{
+// Fill the probabilities of a Binomial(trialCount, probability) distribution
+// for successCount in [minimumSuccess, trialCount]. The mode value is the
+// starting point and the neighbouring probabilities are obtained by the
+// first-order recurrence, so all terms stay non-negative and no factorial
+// overflows.
+void MarginalUniformOrderStatistics_fillBinomial(Point & probabilities,
+    const UnsignedInteger trialCount,
+    const Scalar probability,
+    const UnsignedInteger minimumSuccess)
+{
+  if (minimumSuccess > trialCount) return;
+  if (probability <= 0.0)
+  {
+    for (UnsignedInteger k = minimumSuccess; k <= trialCount; ++k)
+      probabilities[k] = 0.0;
+    if (minimumSuccess == 0) probabilities[0] = 1.0;
+    return;
+  }
+  if (probability >= 1.0)
+  {
+    for (UnsignedInteger k = minimumSuccess; k <= trialCount; ++k)
+      probabilities[k] = 0.0;
+    probabilities[trialCount] = 1.0;
+    return;
+  }
+  const UnsignedInteger mode = std::min(trialCount,
+                                        static_cast<UnsignedInteger>(std::floor((1.0 * trialCount + 1.0) * probability)));
+  if (minimumSuccess <= mode)
+  {
+    const Scalar modeProbability = DistFunc::dBinomial(trialCount, probability, mode);
+    probabilities[mode] = modeProbability;
+    Scalar value = modeProbability;
+    for (UnsignedInteger k = mode; k > minimumSuccess; )
+    {
+      --k;
+      value *= ((1.0 * (k + 1)) / (1.0 * (trialCount - k))) * ((1.0 - probability) / probability);
+      probabilities[k] = value;
+    }
+    value = modeProbability;
+    for (UnsignedInteger k = mode; k < trialCount; )
+    {
+      value *= ((1.0 * (trialCount - k)) / (1.0 * (k + 1))) * (probability / (1.0 - probability));
+      ++k;
+      probabilities[k] = value;
+    }
+  }
+  else
+  {
+    Scalar value = DistFunc::dBinomial(trialCount, probability, minimumSuccess);
+    probabilities[minimumSuccess] = value;
+    for (UnsignedInteger k = minimumSuccess; k < trialCount; )
+    {
+      value *= ((1.0 * (trialCount - k)) / (1.0 * (k + 1))) * (probability / (1.0 - probability));
+      ++k;
+      probabilities[k] = value;
+    }
+  }
+}
+
+// Add a non-negative contribution to a sum with Kahan compensated summation.
+void MarginalUniformOrderStatistics_addCompensated(Point & sum,
+    Point & compensation,
+    const UnsignedInteger index,
+    const Scalar value)
+{
+  const Scalar corrected = value - compensation[index];
+  const Scalar updated = sum[index] + corrected;
+  compensation[index] = (updated - sum[index]) - corrected;
+  sum[index] = updated;
+}
+} // Anonymous namespace
 
 
 /* Default constructor */
@@ -108,29 +182,82 @@ Scalar MarginalUniformOrderStatistics::computeLogPDF(const Point & point) const
 /* Get the CDF of the distribution */
 Scalar MarginalUniformOrderStatistics::computeCDF(const Point & point) const
 {
-  if (point.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << getDimension() << ", here dimension=" << point.getDimension();
-  // If the marginal distribution is a permutation of the underlying distribution
-  if (getN() == dimension_) return MarginalDistribution::computeCDF(point);
+  const UnsignedInteger dimension = getDimension();
+  if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
   // 1D case is trivial
-  if (dimension_ == 1)
-    return DistFunc::pBeta(indices_[0] + 1.0, getN() - indices_[0], point[0]);
-  // Large N case leads to a stack overflow
-  if (getN() > ResourceMap::GetAsUnsignedInteger("MarginalUniformOrderStatistics-LargeCaseCDF"))
+  if (dimension == 1)
   {
-    if (PlatformInfo::HasFeature("cuba"))
+    const Scalar x = point[0];
+    if (x <= 0.0) return 0.0;
+    if (x >= 1.0) return 1.0;
+    return DistFunc::pBeta(1.0 * indices_[0] + 1.0, 1.0 * (getN() - indices_[0]), x);
+  }
+  // The constraints X_(i) <= x_i are equivalent to X_(i) <= min_{j >= i} x_j,
+  // with nondecreasing thresholds.
+  Point thresholds(point);
+  for (UnsignedInteger i = dimension - 1; i > 0; --i)
+    thresholds[i - 1] = std::min(thresholds[i - 1], thresholds[i]);
+  if (thresholds[0] <= 0.0) return 0.0;
+  if (thresholds[0] >= 1.0) return 1.0;
+  // Constraints with a threshold at or above 1 are automatically satisfied.
+  UnsignedInteger effectiveDimension = dimension;
+  while ((effectiveDimension > 0) && (thresholds[effectiveDimension - 1] >= 1.0))
+    --effectiveDimension;
+  // Let C_m be the number of underlying variables below thresholds[m]. The
+  // event is C_m >= indices_[m] + 1 for each m. Propagate the distribution of
+  // C_m by a non-negative dynamic programming recursion (Noe, 1972): given C_m,
+  // the number of additional variables below thresholds[m + 1] is binomial.
+  const UnsignedInteger sampleSize = getN();
+  Point state(sampleSize + 1, 0.0);
+  MarginalUniformOrderStatistics_fillBinomial(state, sampleSize, thresholds[0], indices_[0] + 1);
+  Point probabilities(sampleSize + 1, 0.0);
+  for (UnsignedInteger m = 1; m < effectiveDimension; ++m)
+  {
+    const Scalar previousThreshold = thresholds[m - 1];
+    const Scalar currentThreshold = thresholds[m];
+    const Scalar conditionalProbability = std::min(1.0, (currentThreshold - previousThreshold) / (1.0 - previousThreshold));
+    const UnsignedInteger previousRank = indices_[m - 1] + 1;
+    const UnsignedInteger currentRank = indices_[m] + 1;
+    Point nextState(sampleSize + 1, 0.0);
+    Point compensation(sampleSize + 1, 0.0);
+    if (conditionalProbability <= 0.0)
     {
-      const CubaIntegration algo("cuhre");
-      return SpecFunc::Clip01(algo.integrate(Function(PDFWrapper(this)), Interval(Point(dimension_), point))[0]);
-    } // cuba
+      for (UnsignedInteger count = currentRank; count <= sampleSize; ++count)
+        nextState[count] = state[count];
+    }
     else
     {
-      SimplicialCubature algo;
-      algo.setMaximumCallsNumber(ResourceMap::GetAsUnsignedInteger("MarginalUniformOrderStatistics-MaximumCallsNumber"));
-      const Mesh domain(simplex_.getVertices() * point, simplex_.getSimplices());
-      return SpecFunc::Clip01(algo.integrate(Function(PDFWrapper(this)), domain)[0]);
-    } // simplicial
-  } // large case
-  return MarginalDistribution::computeCDF(point);
+      for (UnsignedInteger previousCount = previousRank; previousCount <= sampleSize; ++previousCount)
+      {
+        const Scalar previousProbability = state[previousCount];
+        if (previousProbability <= 0.0) continue;
+        const UnsignedInteger remainingCount = sampleSize - previousCount;
+        const UnsignedInteger minimumIncrement = (currentRank > previousCount) ? currentRank - previousCount : 0;
+        if (minimumIncrement > remainingCount) continue;
+        MarginalUniformOrderStatistics_fillBinomial(probabilities, remainingCount, conditionalProbability, minimumIncrement);
+        for (UnsignedInteger increment = minimumIncrement; increment <= remainingCount; ++increment)
+        {
+          const Scalar contribution = previousProbability * probabilities[increment];
+          if (contribution > 0.0)
+            MarginalUniformOrderStatistics_addCompensated(nextState, compensation, previousCount + increment, contribution);
+        }
+      }
+    }
+    state = nextState;
+  }
+  Scalar probability = 0.0;
+  Scalar compensation = 0.0;
+  const UnsignedInteger lastRank = indices_[effectiveDimension - 1] + 1;
+  for (UnsignedInteger count = lastRank; count <= sampleSize; ++count)
+  {
+    const Scalar corrected = state[count] - compensation;
+    const Scalar updated = probability + corrected;
+    compensation = (updated - probability) - corrected;
+    probability = updated;
+  }
+  return SpecFunc::Clip01(probability);
 }
 
 /* Get the distribution of the marginal distribution corresponding to indices dimensions */
