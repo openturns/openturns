@@ -112,6 +112,21 @@ UnsignedInteger computeAsymptoticBlockLength(const UnsignedInteger sampleSize)
   return static_cast<UnsignedInteger>(std::ceil(std::pow(1.0 * sampleSize, 2.0 / 3.0)));
 }
 
+UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
+                                  const UnsignedInteger blockLength,
+                                  const UnsignedInteger blockCount,
+                                  const UnsignedInteger bootstrapSize)
+{
+  const UnsignedInteger blockPhase = (inputDimension + 2) * blockLength + 5 * blockCount;
+  if (bootstrapSize == 0)
+    return blockPhase;
+  // During the percentile bootstrap, the block quantiles and the
+  // four-column history remain live while the resampled block vector and
+  // two vectors of bootstrap estimates are allocated.
+  const UnsignedInteger bootstrapPhase = 6 * blockCount + 2 * bootstrapSize;
+  return std::max(blockPhase, bootstrapPhase);
+}
+
 String computeCombinationDescription(const QuantileSimulationResultImplementation::CombinationType type,
                                      const Scalar trimmingFraction)
 {
@@ -593,22 +608,57 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
         throw InvalidArgumentException(HERE)
             << "The MEMORY_BOUND block-length policy requires a positive memory budget";
       const Scalar budget = 1.0 * memoryBudget_;
-      const Scalar discriminant = budget * budget - 4.0 * dimensionFactor * retainedFactor * (1.0 * sampleSize);
-      if (!(discriminant >= 0.0))
+      const UnsignedInteger blockCountFloor = std::max<UnsignedInteger>(2, minimumBlockCount_);
+      const UnsignedInteger maximumBlockLength = std::max<UnsignedInteger>(1, sampleSize / blockCountFloor);
+      // The continuous model replaces floor(sampleSize / b) by the larger
+      // sampleSize / b, so it overestimates the memory by less than
+      // retainedFactor = 5 values.  An integer block length b can therefore
+      // fit the budget only when
+      //   (d + 2)*b + 5*sampleSize/b < budget + 5,
+      // i.e. between the roots of the shifted continuous model, whether or
+      // not the unshifted discriminant is positive.  Start from the larger
+      // root and scan down to the first feasible integer, which is the
+      // largest one.
+      const Scalar shiftedBudget = budget + retainedFactor;
+      const Scalar shiftedDiscriminant = shiftedBudget * shiftedBudget
+                                         - 4.0 * dimensionFactor * retainedFactor * (1.0 * sampleSize);
+      if (shiftedDiscriminant >= 0.0)
+      {
+        const Scalar root = std::sqrt(shiftedDiscriminant);
+        const Scalar lowerCandidate = (shiftedBudget - root) / (2.0 * dimensionFactor);
+        const Scalar upperCandidate = (shiftedBudget + root) / (2.0 * dimensionFactor);
+        const Scalar boundedUpper = std::min<Scalar>(1.0 * maximumBlockLength, upperCandidate);
+        if ((boundedUpper >= 1.0) && (lowerCandidate < 1.0 * maximumBlockLength))
+        {
+          UnsignedInteger candidateBlockLength = static_cast<UnsignedInteger>(std::floor(boundedUpper));
+          if (candidateBlockLength > maximumBlockLength)
+            candidateBlockLength = maximumBlockLength;
+          const UnsignedInteger searchLower = (lowerCandidate <= 1.0)
+                                              ? 1
+                                              : static_cast<UnsignedInteger>(std::floor(lowerCandidate)) + 1;
+          while (candidateBlockLength >= searchLower)
+          {
+            const UnsignedInteger candidateBlockCount = sampleSize / candidateBlockLength;
+            if (dimensionFactor * candidateBlockLength
+                + retainedFactor * (1.0 * candidateBlockCount) <= budget)
+            {
+              blockLength = candidateBlockLength;
+              break;
+            }
+            if (candidateBlockLength == 1)
+              break;
+            --candidateBlockLength;
+          }
+        }
+      }
+      if (blockLength == 0)
         throw InvalidArgumentException(HERE)
             << "The memory budget (" << memoryBudget_ << " values) is too small for a sample size of "
             << sampleSize << " and an input dimension of " << inputDimension
-            << ": the continuous memory model requires at least 2*sqrt((inputDimension + 2)*5*sampleSize) = "
+            << ": no integer block length fits the memory model (d + 2)*b + 5*floor(N/b), "
+            << "whose continuous minimum is 2*sqrt((d + 2)*5*N) = "
             << 2.0 * std::sqrt(dimensionFactor * retainedFactor * (1.0 * sampleSize)) << " values";
-      Scalar candidate = 0.5 * (budget + std::sqrt(discriminant)) / dimensionFactor;
-      blockLength = static_cast<UnsignedInteger>(std::floor(candidate));
-      while ((blockLength > 1)
-             && (dimensionFactor * blockLength
-                 + retainedFactor * (1.0 * (sampleSize / blockLength)) > budget))
-        --blockLength;
       // Keep at least the minimum number of blocks requested by the user.
-      const UnsignedInteger blockCountFloor = std::max<UnsignedInteger>(2, minimumBlockCount_);
-      const UnsignedInteger maximumBlockLength = std::max<UnsignedInteger>(1, sampleSize / blockCountFloor);
       if (blockLength > maximumBlockLength)
         blockLength = maximumBlockLength;
       // The clamp above can reduce the block length below the smaller root of
@@ -620,6 +670,12 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
             << blockCountFloor << " blocks for a sample size of " << sampleSize
             << " and an input dimension of " << inputDimension
             << ". Increase the budget or reduce the minimum block count.";
+      const UnsignedInteger peakMemory = computePeakMemory(inputDimension, blockLength, blockCount, bootstrapSize_);
+      if (1.0 * peakMemory > budget)
+        throw InvalidArgumentException(HERE)
+            << "The memory budget (" << memoryBudget_ << " values) cannot host the bootstrap workspace ("
+            << peakMemory << " values) for " << blockCount << " blocks and bootstrap size "
+            << bootstrapSize_ << ". Increase the budget, reduce the bootstrap size or use fewer blocks.";
       break;
     }
     case BIAS_TARGET:
@@ -891,8 +947,8 @@ QuantileSimulationResult BatchQuantileSimulation::runFixedSample()
   result.setBlockLengthPolicyDescription(getBlockLengthPolicyDescription());
   // Peak storage: the input sample, the output sample and the weight vector
   // of the block being drawn, plus the block quantiles and the four-column
-  // convergence history.
-  result.setPeakMemory((inputDimension + 2) * blockLength + 5 * blockCount);
+  // convergence history, or the bootstrap workspace when it is larger.
+  result.setPeakMemory(computePeakMemory(inputDimension, blockLength, blockCount, bootstrapSize_));
   if (std::isfinite(biasEstimate))
     result.setBiasEstimate(biasEstimate);
   result.setIsFixedSample(true);

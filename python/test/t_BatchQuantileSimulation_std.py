@@ -210,6 +210,32 @@ algo.setBlockLengthPolicy(MEMORY_BOUND)
 with ott.assert_raises(TypeError):
     algo.run()
 
+# A negative continuous discriminant does not prove the budget is too
+# small: the estimator uses floor(N/b) blocks, and block length 7 fits
+# two blocks of size 7 in 33 values (3*7 + 5*2 = 31).
+algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(20)
+algo.setMinimumBlockCount(2)
+algo.setMemoryBudget(33)
+algo.setBlockLengthPolicy(MEMORY_BOUND)
+algo.run()
+result = algo.getResult()
+assert result.getBlockLength() == 7
+assert result.getBlockCount() == 2
+assert result.getPeakMemory() == 3 * 7 + 5 * 2 == 31
+assert result.getPeakMemory() <= algo.getMemoryBudget()
+
+# The percentile bootstrap workspace must fit the memory budget before
+# any block is drawn.
+algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(6000)
+algo.setMinimumBlockCount(30)
+algo.setMemoryBudget(750)
+algo.setBlockLengthPolicy(MEMORY_BOUND)
+algo.setBootstrapSize(1000000)
+with ott.assert_raises(TypeError):
+    algo.run()
+
 # The retained block quantiles and history alone can exhaust a budget that
 # the old block-buffer accounting used to accept.
 algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
@@ -292,6 +318,21 @@ assert math.isfinite(result.getStandardError())
 interval = result.getConfidenceInterval()
 assert interval.getLowerBound()[0] <= result.getQuantileEstimate()
 assert result.getQuantileEstimate() <= interval.getUpperBound()[0]
+block_phase_memory = 3 * result.getBlockLength() + 5 * result.getBlockCount()
+bootstrap_phase_memory = 6 * result.getBlockCount() + 2 * algo.getBootstrapSize()
+assert result.getPeakMemory() == max(block_phase_memory, bootstrap_phase_memory)
+
+# The bootstrap workspace dominates the reported peak once it holds more
+# resampled estimates than the block-drawing phase.
+ot.RandomGenerator.SetSeed(20260107)
+algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(6000)
+algo.setBlockLength(200)
+algo.setBootstrapSize(1000)
+algo.run()
+result = algo.getResult()
+assert result.getBlockCount() == 30
+assert result.getPeakMemory() == 6 * 30 + 2 * 1000 == 2180
 
 # The percentile bootstrap resamples the block quantiles: two blocks give a
 # resampled distribution that is too coarse for the coverage label, so the
