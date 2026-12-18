@@ -1346,3 +1346,31 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     mixed_1d.computeProbability(ot.Interval([-1.0], [0.0])), 0.25
 )
+
+# ---------------------------------------------------------------------------
+# Many connected components and long chains: the log-PDF is linear in the
+# number of factors for both discrete variable elimination and message passing
+# ---------------------------------------------------------------------------
+for size in [50, 300]:
+    independent = ot.CumulativeDistributionNetwork(
+        [ot.Bernoulli(0.5)] * size, ot.BipartiteGraph([[j] for j in range(size)])
+    )
+    ott.assert_almost_equal(
+        independent.computeLogPDF([0.0] * size),
+        -size * math.log(2.0),
+        1e-12,
+        1e-12,
+    )
+    factors = [
+        ot.JointDistribution([ot.Bernoulli(0.5), ot.Bernoulli(0.5)])
+        for _ in range(size)
+    ]
+    chain = ot.CumulativeDistributionNetwork(
+        factors, ot.BipartiteGraph([[i, i + 1] for i in range(size)])
+    )
+    ott.assert_almost_equal(
+        chain.computeLogPDF([0.0] * (size + 1)),
+        -2.0 * size * math.log(2.0),
+        1e-12,
+        1e-12,
+    )
