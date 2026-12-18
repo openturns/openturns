@@ -450,11 +450,14 @@ discrete or atomic output the block quantile need not converge to
 :math:`\Prob{Y=0}=\Prob{Y=1}=1/2`, :math:`\alpha=1/2` and an odd block
 length, each block median is 0 or 1 with equal probability, and the mean
 combination converges to :math:`1/2` rather than to the lower quantile
-0.  The ``COVERAGE_ASYMPTOTIC`` label is selected from the block length
-under this smoothness assumption; a known discrete output distribution
-is reported with ``COVERAGE_NONE``, but a general atomic output cannot
-be detected from a finite sample, so the label is not a coverage
-guarantee in that case.
+0.  Under this smoothness assumption, the ``COVERAGE_ASYMPTOTIC``
+label is assigned only by the ``ASYMPTOTIC`` sizing rule with its
+:math:`N^{2/3}` block length; the other policies leave the bias
+uncontrolled at the scale of the standard error, keep their interval as
+a diagnostic and report ``COVERAGE_NONE``.  A known discrete output
+distribution is also reported with ``COVERAGE_NONE``, but a general
+atomic output cannot be detected from a finite sample, so the label is
+not a coverage guarantee in that case.
 
 The default confidence interval is the Student interval
 
@@ -484,6 +487,14 @@ negligible: the result must carry ``COVERAGE_NONE`` for that policy.  Choosing :
 makes the bias :math:`o(N^{-1/2})` and is the usual choice when a
 coverage statement is wanted.  A percentile bootstrap interval is
 available as an alternative to :eq:`eq-block-t`.
+
+The convergence history has one row per block with the cumulative
+sample size, the configured combination estimator on the prefix and,
+without bootstrap, the Student bounds of that prefix.  When a
+percentile bootstrap is enabled, the history keeps only the first two
+columns because resampling every prefix would be quadratic in the
+number of blocks; its last estimate still matches the reported point
+estimate.
 
 The standard error :math:`s_q/\sqrt{B}` in :eq:`eq-block-t` is the one
 of the mean combination.  For the median, it is multiplied by
