@@ -257,58 +257,59 @@ algo.setRootTolerance(1.0e-6)
 algo.run()
 result = algo.getResult()
 
-path = "post_analytical_quantile.xml"
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.add("result", result)
-study.add("algo", algo)
-study.save()
+if ot.PlatformInfo.HasFeature("libxml2"):
+    path = "post_analytical_quantile.xml"
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.add("result", result)
+    study.add("algo", algo)
+    study.save()
 
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.load()
-loaded_algo = otexp.PostAnalyticalQuantile()
-study.fillObject("algo", loaded_algo)
-loaded_result = otexp.QuantileSimulationResult()
-study.fillObject("result", loaded_result)
-os.remove(path)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.load()
+    loaded_algo = otexp.PostAnalyticalQuantile()
+    study.fillObject("algo", loaded_algo)
+    loaded_result = otexp.QuantileSimulationResult()
+    study.fillObject("result", loaded_result)
+    os.remove(path)
 
-assert loaded_algo.getAnalyticalMethod() == SORM_APPROXIMATION
-assert loaded_algo.getSORMFormula() == TVEDT
-assert loaded_algo.getRefinementEnabled()
-assert loaded_algo.getReplicateCount() == 5
-assert loaded_algo.getSampleSize() == 500
-assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
-assert loaded_result.getCoverageType() == result.getCoverageType()
-assert (
-    loaded_result.getAnalyticalProbability()
-    == result.getAnalyticalProbability()
-)
-assert loaded_result.getDesignPoint() == result.getDesignPoint()
-assert loaded_result.getReliabilityIndex() == result.getReliabilityIndex()
-assert (
-    loaded_result.hasCurvatureCorrection()
-    == result.hasCurvatureCorrection()
-)
-assert (
-    loaded_result.getCurvatureCorrection()
-    == result.getCurvatureCorrection()
-)
-assert loaded_result.hasRefinedProbability()
-assert (
-    loaded_result.getRefinedProbability()
-    == result.getRefinedProbability()
-)
-assert (
-    loaded_result.getRefinementStandardError()
-    == result.getRefinementStandardError()
-)
-assert loaded_result.getReplicateCount() == result.getReplicateCount()
-assert (
-    loaded_result.getReplicateEstimates()
-    == result.getReplicateEstimates()
-)
-assert loaded_result.getRootBracket() == result.getRootBracket()
+    assert loaded_algo.getAnalyticalMethod() == SORM_APPROXIMATION
+    assert loaded_algo.getSORMFormula() == TVEDT
+    assert loaded_algo.getRefinementEnabled()
+    assert loaded_algo.getReplicateCount() == 5
+    assert loaded_algo.getSampleSize() == 500
+    assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
+    assert loaded_result.getCoverageType() == result.getCoverageType()
+    assert (
+        loaded_result.getAnalyticalProbability()
+        == result.getAnalyticalProbability()
+    )
+    assert loaded_result.getDesignPoint() == result.getDesignPoint()
+    assert loaded_result.getReliabilityIndex() == result.getReliabilityIndex()
+    assert (
+        loaded_result.hasCurvatureCorrection()
+        == result.hasCurvatureCorrection()
+    )
+    assert (
+        loaded_result.getCurvatureCorrection()
+        == result.getCurvatureCorrection()
+    )
+    assert loaded_result.hasRefinedProbability()
+    assert (
+        loaded_result.getRefinedProbability()
+        == result.getRefinedProbability()
+    )
+    assert (
+        loaded_result.getRefinementStandardError()
+        == result.getRefinementStandardError()
+    )
+    assert loaded_result.getReplicateCount() == result.getReplicateCount()
+    assert (
+        loaded_result.getReplicateEstimates()
+        == result.getReplicateEstimates()
+    )
+    assert loaded_result.getRootBracket() == result.getRootBracket()
 
 copied = otexp.PostAnalyticalQuantile(algo)
 assert copied.getAnalyticalMethod() == SORM_APPROXIMATION
