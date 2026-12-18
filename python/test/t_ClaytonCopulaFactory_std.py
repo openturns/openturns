@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import openturns as ot
+import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
@@ -22,3 +23,7 @@ estimatedClaytonCopula = factory.buildAsClaytonCopula()
 print("Default claytonCopula=", estimatedClaytonCopula)
 estimatedClaytonCopula = factory.buildAsClaytonCopula(distribution.getParameter())
 print("ClaytonCopula from parameters=", estimatedClaytonCopula)
+
+# A NaN anywhere in the sample is rejected (Kendall's tau alone would stay finite)
+with ott.assert_raises(TypeError):
+    factory.build(ot.Sample([[0.5, 0.5], [float("nan"), 0.5], [0.2, 0.3]]))

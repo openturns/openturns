@@ -28,6 +28,8 @@
 
 BEGIN_NAMESPACE_OPENTURNS
 
+class Sample;
+
 namespace SpecFunc
 {
 
@@ -286,6 +288,12 @@ OT_API Scalar Clip01(const Scalar prob, const Bool tail = false);
 
 // clip value on [a, b]
 OT_API Scalar Clip(const Scalar x, const Scalar a, const Scalar b);
+
+// whether the point contains a NaN component
+OT_API Bool HasNaN(const Point & point);
+
+// whether the sample contains a NaN component
+OT_API Bool HasNaN(const Sample & sample);
 
 } /* SpecFunc */
 

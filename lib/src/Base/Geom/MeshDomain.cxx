@@ -21,6 +21,7 @@
 #include "openturns/MeshDomain.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/EnclosingSimplexAlgorithm.hxx"
+#include "openturns/SpecFunc.hxx"
 #include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -103,7 +104,7 @@ String MeshDomain::__str__(const String & ) const
 Bool MeshDomain::contains(const Point & point) const
 {
   // NaN belongs to no domain
-  for (UnsignedInteger i = 0; i < point.getDimension(); ++i) if (std::isnan(point[i])) return false;
+  if (SpecFunc::HasNaN(point)) return false;
   return enclosingSimplex_.query(point) < mesh_.getSimplicesNumber();
 }
 

@@ -22,6 +22,7 @@
 #include "openturns/Domain.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Exception.hxx"
+#include "openturns/SpecFunc.hxx"
 #include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -70,7 +71,7 @@ String DomainComplement::__str__(const String & ) const
 Bool DomainComplement::contains(const Point & point) const
 {
   // NaN belongs to no domain, including complements
-  for (UnsignedInteger i = 0; i < point.getDimension(); ++i) if (std::isnan(point[i])) return false;
+  if (SpecFunc::HasNaN(point)) return false;
   return !domain_.contains(point);
 }
 
