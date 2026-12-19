@@ -333,7 +333,10 @@ Scalar Multinomial::computeCDF(const Point & point) const
       kPoint = std::min(static_cast<UnsignedInteger>(point[0]), n_);
     if (p_[0] == 1.0) return (kPoint >= n_ ? 1.0 : 0.0);
     if (kPoint >= n_) return 1.0;
-    return DistFunc::pBeta(1.0 * n_ - 1.0 * kPoint, 1.0 * kPoint + 1.0, 1.0 - p_[0]);
+    // The first beta parameter is the integer difference n_ - kPoint, converted
+    // to Scalar after subtraction so that n_ > 2**53 does not round both
+    // operands to the same value. The preceding guard guarantees kPoint < n_.
+    return DistFunc::pBeta(1.0 * (n_ - kPoint), 1.0 * kPoint + 1.0, 1.0 - p_[0]);
   }
   // First, check the boarding cases
   Indices indices(0);

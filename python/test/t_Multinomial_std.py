@@ -400,6 +400,25 @@ if struct.calcsize("L") == 8:
     dist_exact = ot.Multinomial(exactN, [1.0, 0.0, 0.0])
     assert dist_exact.computeCDF([2.0**54, 0.0, 0.0]) == 1.0
     assert math.isnan(dist_exact.computeCDF([math.nan, 0.0, 0.0]))
+    # The first beta parameter subtracts the coordinate in integer space before
+    # converting to Scalar: rounding n and k separately made both operands
+    # 2**53 and returned 1.0 instead of 1 - exp(-1).
+    previous_cdf_epsilon = ot.ResourceMap.GetAsScalar(
+        "Distribution-DefaultCDFEpsilon"
+    )
+    try:
+        ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", 1e-18)
+        dist_rounded = ot.Multinomial(2**53 + 1, [1.0 - 2.0**-53])
+        rounded_reference = 1.0 - math.exp(
+            (2**53 + 1) * math.log1p(-2.0**-53)
+        )
+        ott.assert_almost_equal(
+            dist_rounded.computeCDF([2.0**53]), rounded_reference, 1e-12, 0.0
+        )
+    finally:
+        ot.ResourceMap.SetAsScalar(
+            "Distribution-DefaultCDFEpsilon", previous_cdf_epsilon
+        )
 
 # Regression: a coordinate at or above the support carries no mass beyond it
 # and must be clamped before the conversion to an integer, not truncated.
