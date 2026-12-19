@@ -1326,17 +1326,30 @@ UnsignedInteger SpecFunc::IPow(const UnsignedInteger m, const UnsignedInteger n)
 {
   if (n == 0) return 1;
   if (m == 0) return 0;
-  Scalar res = 1;
+  // Saturate at the largest representable value instead of wrapping around: a
+  // power which does not fit in an UnsignedInteger is used as a budget, and a
+  // wrapped value would silently cancel the effort it is meant to bound (the
+  // iteration budget 10000^dimension of the CDF of a unimodal distribution
+  // becomes 0 from dimension 5 on). Squaring the factor is protected as well.
+  const UnsignedInteger maxValue = std::numeric_limits<UnsignedInteger>::max();
+  UnsignedInteger value = 1;
   UnsignedInteger exponent = n;
-  Scalar factor = m;
+  UnsignedInteger factor = m;
   while (exponent)
   {
     if (exponent & 1)
-      res *= factor;
+    {
+      if (value > maxValue / factor) return maxValue;
+      value *= factor;
+    }
     exponent >>= 1;
-    factor *= factor;
+    if (exponent)
+    {
+      if (factor > maxValue / factor) factor = maxValue;
+      else factor *= factor;
+    }
   }
-  return res;
+  return value;
 }
 
 // Integer root
