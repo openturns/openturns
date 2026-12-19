@@ -140,6 +140,8 @@ void Cobyla::run()
   {
     const std::exception_ptr interruption = interruption_;
     interruption_ = std::exception_ptr();
+    result_.setStatus(OptimizationResult::INTERRUPTION);
+    result_.setStatusMessage("Cobyla optimization interrupted");
     std::rethrow_exception(interruption);
   }
 

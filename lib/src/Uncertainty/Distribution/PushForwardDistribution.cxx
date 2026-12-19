@@ -33,6 +33,7 @@
 #include "openturns/ConstantFunction.hxx"
 #include "openturns/EvaluationImplementation.hxx"
 #include "openturns/Exception.hxx"
+#include "openturns/GradientImplementation.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/IdentityFunction.hxx"
@@ -743,6 +744,89 @@ private:
   std::shared_ptr<RangeOptimizationState> state_;
 };
 
+/**
+ * Gradient of the range optimization objective.  It maps the normalized
+ * coordinates through the search box and applies the chain rule to the
+ * gradient of the pushed-forward function.  Supplying it explicitly avoids a
+ * centered finite-difference gradient of the clamped objective, whose flat
+ * extension outside the box makes the gradient inexact at the box boundary
+ * and can prevent the bounded solver from converging in moderate dimension.
+ */
+class PushForwardRangeGradient : public GradientImplementation
+{
+public:
+  PushForwardRangeGradient(const Function & function,
+                           const Interval & searchInterval,
+                           const UnsignedInteger outputIndex,
+                           const Scalar sign)
+    : GradientImplementation()
+    , function_(function)
+    , searchInterval_(searchInterval)
+    , outputIndex_(outputIndex)
+    , sign_(sign)
+  {
+    // Nothing to do
+  }
+
+  PushForwardRangeGradient * clone() const override
+  {
+    return new PushForwardRangeGradient(*this);
+  }
+
+  UnsignedInteger getInputDimension() const override
+  {
+    return searchInterval_.getDimension();
+  }
+
+  UnsignedInteger getOutputDimension() const override
+  {
+    return 1;
+  }
+
+  Matrix gradient(const Point & normalizedPoint) const override
+  {
+    const UnsignedInteger dimension = searchInterval_.getDimension();
+    const Point lowerBound(searchInterval_.getLowerBound());
+    const Point upperBound(searchInterval_.getUpperBound());
+    Point candidate(dimension);
+    Indices active(dimension);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      const Scalar rawParameter = normalizedPoint[i];
+      active[i] = (rawParameter >= 0.0) && (rawParameter <= 1.0);
+      const Scalar parameter = std::min(1.0, std::max(0.0, rawParameter));
+      candidate[i] = lowerBound[i] + parameter * (upperBound[i] - lowerBound[i]);
+    }
+    Matrix result(dimension, 1, 0.0);
+    try
+    {
+      const Matrix functionGradient(function_.gradient(candidate));
+      if ((functionGradient.getNbRows() == dimension) && (outputIndex_ < functionGradient.getNbColumns()))
+      {
+        for (UnsignedInteger i = 0; i < dimension; ++i)
+          if (active[i])
+            result(i, 0) = sign_ * (upperBound[i] - lowerBound[i]) * functionGradient(i, outputIndex_);
+      }
+    }
+    catch (const InterruptionException &)
+    {
+      throw;
+    }
+    catch (const Exception &)
+    {
+      // Match operator(): an evaluation failure leaves a zero slope so that
+      // the solver moves away from the non-finite point instead of failing.
+    }
+    return result;
+  }
+
+private:
+  Function function_;
+  Interval searchInterval_;
+  UnsignedInteger outputIndex_;
+  Scalar sign_;
+};
+
 String rangeModeToString(const PushForwardDistribution::RangeMode rangeMode)
 {
   switch (rangeMode)
@@ -1007,7 +1091,8 @@ void PushForwardDistribution::computeRangeByOptimization()
   const UnsignedInteger maximumMultiStart = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart");
   if (maximumMultiStart == 0)
     throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-MaximumMultiStart must be positive";
-  const String solverName = ResourceMap::GetAsString("PushForwardDistribution-OptimizationAlgorithm");
+  const String configuredSolverName = ResourceMap::GetAsString("PushForwardDistribution-OptimizationAlgorithm");
+  const UnsignedInteger cobylaMaximumDimension = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CobylaMaximumDimension");
   const Scalar boundaryTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-RangeBoundaryTolerance");
   if (!(boundaryTolerance >= 0.0))
     throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-RangeBoundaryTolerance must be non-negative";
@@ -1043,9 +1128,17 @@ void PushForwardDistribution::computeRangeByOptimization()
     {
       const Scalar sign = (side == 0) ? 1.0 : -1.0;
       const std::shared_ptr<PushForwardDistributionFunctions::RangeOptimizationState> state = std::make_shared<PushForwardDistributionFunctions::RangeOptimizationState>();
-      const Function objective(new PushForwardDistributionFunctions::PushForwardRangeEvaluation(function_, searchInterval, outputIndex, sign, state));
+      Function objective(new PushForwardDistributionFunctions::PushForwardRangeEvaluation(function_, searchInterval, outputIndex, sign, state));
+      objective.setGradient(Gradient(new PushForwardDistributionFunctions::PushForwardRangeGradient(function_, searchInterval, outputIndex, sign)));
       OptimizationProblem problem(objective);
       problem.setBounds(Interval(inputDimension));
+      // Cobyla turns the two box bounds of each coordinate into linear
+      // constraints, and its dense simplex updates then grow cubically with
+      // the input dimension. Above the configured dimension, use TNC instead
+      // as it handles bounds directly.
+      String solverName(configuredSolverName);
+      if ((configuredSolverName == "Cobyla") && (inputDimension > cobylaMaximumDimension))
+        solverName = "TNC";
       OptimizationAlgorithm solver(OptimizationAlgorithm::GetByName(solverName));
       solver.setProblem(problem);
       MultiStart multiStart(solver, normalizedStartingSample);

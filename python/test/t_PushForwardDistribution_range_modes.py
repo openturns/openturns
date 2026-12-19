@@ -311,16 +311,14 @@ ott.assert_almost_equal(
 os.remove(savedSearchFile)
 
 # Above the Sobol maximum dimension the starting points fall back to Halton
-# instead of rejecting the distribution. Use TNC here because the default
-# Cobyla call budget cannot initialize its simplex in this dimension; the test
-# targets the start-generation fallback.
+# instead of rejecting the distribution, and the default Cobyla solver hands
+# over to TNC above its maximum dimension.
 highDimension = ot.SobolSequence.MaximumDimension + 1
 highAntecedent = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * highDimension)
 highFunction = ot.LinearFunction(
     [0.0] * highDimension, [0.0], ot.Matrix(1, highDimension, [1.0] * highDimension)
 )
 ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 2)
-ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "TNC")
 highDistribution = otexp.PushForwardDistribution(highFunction, highAntecedent)
 ott.assert_almost_equal(
     highDistribution.getRange().getLowerBound(), [0.0], 0.0, 1e-8
@@ -328,7 +326,6 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     highDistribution.getRange().getUpperBound(), [float(highDimension)], 0.0, 1e-8
 )
-ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla")
 ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16)
 
 # The optimization ResourceMap keys are read and their configuration is used.

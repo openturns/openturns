@@ -199,7 +199,11 @@ by :meth:`~openturns.experimental.PushForwardDistribution.getRangeMode`:
   ``SobolSequence.MaximumDimension``; above this limit a Halton sequence
   provides the interior starting points. The local solver is
   ``PushForwardDistribution-OptimizationAlgorithm`` applied to coordinates
-  rescaled to the unit box. No margin is added. A bound is flagged as
+  rescaled to the unit box; when that algorithm is ``Cobyla`` and the input
+  dimension exceeds ``PushForwardDistribution-CobylaMaximumDimension``,
+  ``TNC`` is used instead because Cobyla turns each box bound into a linear
+  constraint and its simplex linear algebra then grows cubically with the
+  dimension. No margin is added. A bound is flagged as
   non-finite when the extremum is reached on a face of the box clipped beyond
   the support of the antecedent, within
   ``PushForwardDistribution-RangeBoundaryTolerance`` in normalized
@@ -331,6 +335,10 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - ``String``
      - ``Cobyla``
      - Optimization algorithm used for each local search of the range optimization in ``OPTIMIZATION`` mode.
+   * - ``PushForwardDistribution-CobylaMaximumDimension``
+     - ``UnsignedInteger``
+     - ``100``
+     - Largest input dimension for which the configured ``Cobyla`` solver is used in ``OPTIMIZATION`` mode; above it, ``TNC`` is substituted.
    * - ``PushForwardDistribution-MaximumMultiStart``
      - ``UnsignedInteger``
      - ``16``

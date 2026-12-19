@@ -823,6 +823,7 @@
   <PushForwardDistribution-MaximumMultiStart         value_int="16" />
   <PushForwardDistribution-RangeBoundaryTolerance    value_float="1.0e-7" />
   <PushForwardDistribution-OptimizationAlgorithm     value_str="Cobyla" />
+  <PushForwardDistribution-CobylaMaximumDimension    value_int="100" />
   <PushForwardDistribution-DegenerateSearchIntervalHalfWidth value_float="1.0" />
   <PushForwardDistribution-SampleSize                value_int="10000" />
   <PushForwardDistribution-MomentsMaximumDimension   value_int="4" />
