@@ -250,7 +250,21 @@ Scalar InverseWishart::computeLogPDF(const CovarianceMatrix & m) const
   }
 }
 
-/* Get the CDF of the distribution */
+/* Get the CDF of the distribution.  The inverse Wishart distribution and the
+   matrix-variate identity relating it to the Wishart distribution are given in:
+     J. Wishart, "The Generalised Product Moment Distribution in Samples from
+     a Normal Multivariate Population", Biometrika, 20A(1/2), 32-52, 1928,
+     DOI: 10.1093/biomet/20a.1-2.32;
+     A. P. Dawid, "Some matrix-variate distribution theory: Notational
+     considerations and a Bayesian application", Biometrika, 68(1), 265-274,
+     1981, DOI: 10.1093/biomet/68.1.265.
+   In dimension one the CDF reduces to a complementary gamma CDF.  In
+   dimension two the CDF is evaluated by the generic cell exploration
+   DistributionImplementation::computeCDFUnimodal, which has no published
+   algorithmic source and is an implementation-specific box exploration with
+   nested Gauss-Kronrod quadrature over the d = p(p + 1) / 2 = 3 flattened
+   entries; larger scale matrices raise NotYetImplementedException because
+   that exploration becomes intractable. */
 Scalar InverseWishart::computeCDF(const Point & point) const
 {
   if (point.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << getDimension() << ", here dimension=" << point.getDimension();

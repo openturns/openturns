@@ -252,7 +252,18 @@ Scalar Wishart::computeLogPDF(const CovarianceMatrix & m) const
   }
 }
 
-/* Get the CDF of the distribution */
+/* Get the CDF of the distribution.  The Wishart product-moment distribution
+   is defined in:
+     J. Wishart, "The Generalised Product Moment Distribution in Samples from
+     a Normal Multivariate Population", Biometrika, 20A(1/2), 32-52, 1928,
+     DOI: 10.1093/biomet/20a.1-2.32.
+   In dimension one the CDF reduces to a gamma CDF.  In dimension two the
+   CDF is evaluated by the generic cell exploration
+   DistributionImplementation::computeCDFUnimodal, which has no published
+   algorithmic source and is an implementation-specific box exploration with
+   nested Gauss-Kronrod quadrature over the d = p(p + 1) / 2 = 3 flattened
+   entries; larger scale matrices raise NotYetImplementedException because
+   that exploration becomes intractable. */
 Scalar Wishart::computeCDF(const Point & point) const
 {
   if (point.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << getDimension() << ", here dimension=" << point.getDimension();
