@@ -143,6 +143,145 @@ int main(int, char *[])
       checkCond(estimate == 0.5, "The estimate must be the bracket midpoint");
       checkCond(residual == 0.0, "The residual must be evaluated at the returned estimate");
     }
+
+    // Bracket expansion stays inside the finite scalar range and rejects an
+    // endpoint whose finite value still has the wrong sign without probing
+    // infinity.
+    {
+      const QuantileRootSolver solver(1.0e-12, 200);
+      const Scalar maxFinite = std::numeric_limits<Scalar>::max();
+
+      Bool sawNonFinite = false;
+      const QuantileRootSolver::FunctionType upperObjective =
+          [&sawNonFinite](const Scalar threshold) -> Scalar
+      {
+        if (!std::isfinite(threshold))
+          sawNonFinite = true;
+        return 1.7e308 - threshold;
+      };
+      Scalar lowerBound = 0.0;
+      Scalar upperBound = 0.0;
+      Scalar lowerValue = 0.0;
+      Scalar upperValue = 0.0;
+      solver.bracket(upperObjective, 1.6e308, lowerBound, upperBound,
+                     lowerValue, upperValue, 2.0e307);
+      checkCond(!sawNonFinite, "Upper expansion must stay finite");
+      checkCond(lowerBound == 1.6e308, "The upper bracket must keep the start value");
+      checkCond(upperBound == maxFinite, "The upper bracket must reach the largest finite scalar");
+      checkCond(lowerValue > 0.0 && upperValue <= 0.0, "The upper bracket must enclose the root");
+
+      sawNonFinite = false;
+      const QuantileRootSolver::FunctionType lowerObjective =
+          [&sawNonFinite](const Scalar threshold) -> Scalar
+      {
+        if (!std::isfinite(threshold))
+          sawNonFinite = true;
+        return -1.7e308 - threshold;
+      };
+      solver.bracket(lowerObjective, -1.6e308, lowerBound, upperBound,
+                     lowerValue, upperValue, 2.0e307);
+      checkCond(!sawNonFinite, "Lower expansion must stay finite");
+      checkCond(upperBound == -1.6e308, "The lower bracket must keep the start value");
+      checkCond(lowerBound == -maxFinite, "The lower bracket must reach the smallest finite scalar");
+      checkCond(lowerValue > 0.0 && upperValue <= 0.0, "The lower bracket must enclose the root");
+
+      Bool raised = false;
+      sawNonFinite = false;
+      const QuantileRootSolver::FunctionType constantPositive =
+          [&sawNonFinite](const Scalar threshold) -> Scalar
+      {
+        if (!std::isfinite(threshold))
+          sawNonFinite = true;
+        return 1.0;
+      };
+      try
+      {
+        solver.bracket(constantPositive, 1.0, lowerBound, upperBound,
+                       lowerValue, upperValue, 1.0e308);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A positive finite endpoint must fail the upper bracket");
+      checkCond(!sawNonFinite, "A failed upper bracket must not call infinity");
+
+      raised = false;
+      sawNonFinite = false;
+      const QuantileRootSolver::FunctionType constantNegative =
+          [&sawNonFinite](const Scalar threshold) -> Scalar
+      {
+        if (!std::isfinite(threshold))
+          sawNonFinite = true;
+        return -1.0;
+      };
+      try
+      {
+        solver.bracket(constantNegative, 1.0, lowerBound, upperBound,
+                       lowerValue, upperValue, 1.0e308);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A negative finite endpoint must fail the lower bracket");
+      checkCond(!sawNonFinite, "A failed lower bracket must not call infinity");
+    }
+
+    // Relative width must be normalized by the bracket scale to avoid
+    // overflowing both sides of the comparison.
+    {
+      checkCond(!QuantileRootSolver::isBracketResolved(-1.5e308, 1.5e308, 1.5),
+                "A relative width of two must not meet tolerance 1.5");
+      checkCond(QuantileRootSolver::isBracketResolved(-1.5e308, 1.5e308, 2.0),
+                "A relative width of two must meet tolerance 2");
+      const QuantileRootSolver solver(1.5, 10);
+      const QuantileRootSolver::FunctionType objective =
+          [](const Scalar threshold) { return -threshold; };
+      Scalar residual = 0.0;
+      Interval bracket;
+      UnsignedInteger iterationCount = 0;
+      Bool converged = false;
+      const Scalar estimate = solver.solveBisection(objective, -1.5e308, 1.5e308,
+                                                    1.5e308, -1.5e308, residual,
+                                                    bracket, iterationCount, converged);
+      checkCond(converged, "The normalized-width bracket must converge");
+      checkCond(iterationCount == 1, "The normalized-width bracket needs one iteration");
+      checkCond(std::isfinite(estimate), "The normalized-width estimate must be finite");
+      checkCond(std::isfinite(residual), "The normalized-width residual must be finite");
+    }
+
+    // The final floating-point resolution check must apply after the last
+    // allowed update, so budgets of one and two bisections agree.
+    {
+      const Scalar lowerBound = 1.0;
+      const Scalar firstMidpoint = std::nextafter(lowerBound, 2.0);
+      const Scalar upperBound = std::nextafter(firstMidpoint, 2.0);
+      const QuantileRootSolver::FunctionType objective =
+          [firstMidpoint](const Scalar threshold) -> Scalar
+      {
+        return (threshold <= firstMidpoint) ? 1.0 : -1.0;
+      };
+      Scalar previousEstimate = 0.0;
+      for (UnsignedInteger maximumIteration = 1; maximumIteration <= 2; ++maximumIteration)
+      {
+        const QuantileRootSolver solver(1.0e-20, maximumIteration);
+        Scalar residual = 0.0;
+        Interval bracket;
+        UnsignedInteger iterationCount = 0;
+        Bool converged = false;
+        const Scalar estimate = solver.solveBisection(objective, lowerBound, upperBound,
+                                                      1.0, -1.0, residual, bracket,
+                                                      iterationCount, converged);
+        checkCond(converged, "The resolution-limited bracket must converge for either budget");
+        checkCond(iterationCount == 1, "The resolution-limited bracket must use one bisection");
+        checkCond(std::isfinite(residual), "The resolution-limited residual must be finite");
+        if (maximumIteration == 1)
+          previousEstimate = estimate;
+        else
+          checkCond(estimate == previousEstimate, "Both budgets must return the same estimate");
+      }
+    }
   }
   catch (const TestFailed & ex)
   {

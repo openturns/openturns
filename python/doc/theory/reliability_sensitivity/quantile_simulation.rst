@@ -99,8 +99,10 @@ with the obvious clamping at the boundaries.  The empirical inverse is
 an order statistic and therefore admits the exact distribution-free
 interval recalled below.  The interpolated estimator is intended to
 reduce the leading bias on smooth densities, but the reduction is not
-universal; it is not an order statistic and the exact binomial interval
-does not apply verbatim.
+universal.  On an i.i.d. uniform-weight sample the interval can still be
+the exact order-statistic interval built from the binomial ranks, which
+covers the quantile regardless of the point estimator; on other designs
+the Woodruff or replicate interval is used instead.
 
 The coverage vocabulary used by
 :class:`~openturns.experimental.QuantileSimulationResult` distinguishes
@@ -109,8 +111,9 @@ four guarantees:
 - **Exact coverage.**  For every supported sample size :math:`N`,
   :math:`\Prob{q_\alpha\in\CI}\ge\beta` unconditionally, with
   no asymptotic approximation.  This requires an i.i.d. sample, uniform
-  weights, the empirical inverse and a sample size fixed before the
-  observations are drawn.
+  weights and a sample size fixed before the observations are drawn; the
+  order-statistic interval depends only on those conditions and not on
+  the choice of point estimator.
 - **Asymptotic coverage.**
   :math:`\Prob{q_\alpha\in\CI}\to\beta` as the relevant sample
   size, number of blocks, number of replicates or number of directions
@@ -355,13 +358,12 @@ weighted Woodruff interval, according to the design.
 The confidence interval and the coverage label depend on the
 experiment:
 
-- i.i.d. sampling with uniform weights and the empirical inverse: the
-  exact binomial order-statistic interval :eq:`eq-exact-coverage`,
-  with coverage ``COVERAGE_EXACT``;
-- i.i.d. sampling with uniform weights and the interpolated estimator:
-  the Woodruff interval :eq:`eq-weighted-woodruff`, with coverage
-  ``COVERAGE_ASYMPTOTIC``, because the interpolated value is not an
-  order statistic and the exact binomial interval does not apply;
+- i.i.d. sampling with uniform weights, with either point estimator:
+  the exact binomial order-statistic interval
+  :eq:`eq-exact-coverage`, with coverage ``COVERAGE_EXACT``.  With the
+  interpolated estimator the point value is interpolated while the
+  interval remains the exact order-statistic interval and may be wider
+  than the meta-interval around that point;
 - a randomized uniform-weight design that is not i.i.d., for example a
   randomized low-discrepancy sequence or a Latin hypercube design:
   :math:`R` independent replicates and the Student interval
@@ -891,25 +893,28 @@ When the wrapped engine is a plain Monte Carlo engine with a
 :class:`~openturns.experimental.MonteCarloQuantileSimulation` and returns
 the exact order-statistic interval.  Other engines are inverted by a
 confidence-bound bisection: an endpoint is discarded only when its whole
-confidence bound lies on one side of the target, and the iteration stops
-when the bracket is narrow or when the bound straddles the target.  The
-adapter cannot claim common random numbers unless the wrapped engine
-exposes an injectable random stream; in the absence of such a stream the
-result carries ``COVERAGE_NONE``.  A bracket failure raises an
-exception.  A flat probability surface is not detected as a bracket
-failure: the solver can bisect the plateau and return a point estimate,
-which is reported with ``COVERAGE_NONE`` and is not a validated
-quantile.
+confidence bound lies on one side of the target.  The iteration succeeds
+when the bracket is narrow and stalls when the bound straddles the
+target; a stalled inversion returns the midpoint of the remaining
+bracket with a point interval labelled ``COVERAGE_NONE``.  The adapter
+cannot claim common random numbers unless the wrapped engine exposes an
+injectable random stream; in the absence of such a stream the result
+carries ``COVERAGE_NONE``.  A bracket failure raises an exception.  A
+flat probability surface is not detected as a bracket failure: the
+solver can bisect the plateau and return a point estimate, which is
+reported with ``COVERAGE_NONE`` and is not a validated quantile.
 
-For a :class:`~openturns.FixedExperiment` with uniform weights, the
-observed outputs are available, so the adapter returns the exact
-empirical-inverse order statistic :eq:`eq-empirical-inverse` directly
-with no threshold probes.  The reported bracket is the point interval at
-that order statistic, the root iteration and probability evaluation
-counts are zero, and the effective sample size is the fixed design size.
-A fixed experiment with non-uniform weights is rejected: the wrapped
-engine scales the indicators by those weights instead of averaging them,
-so the resulting probability is not a CDF increment.  Wrapped
+Any wrapped experiment with non-uniform weights is rejected: the engine
+scales the indicators by those weights instead of averaging them, so the
+resulting probability is not a CDF increment.  For a
+:class:`~openturns.FixedExperiment` whose finite strictly positive
+weights are all equal, the observed outputs are available directly and
+the adapter returns the exact empirical-inverse order statistic
+:eq:`eq-empirical-inverse` with no threshold probes.  The reported
+bracket and confidence interval are the point interval at that order
+statistic, the standard error is zero, the root iteration and
+probability evaluation counts are zero, and the effective sample size is
+the fixed design size, whatever the replicate count.  Wrapped
 post-analytical importance-sampling engines are also rejected because
 replacing the event does not rebuild their cached standard-space event.
 Only the empirical-inverse estimator is implemented; requesting
@@ -917,7 +922,9 @@ interpolation raises before sampling.  The result reports actual model
 evaluations separately from the number of root probability evaluations;
 the algorithm's nominal sample size is derived from the wrapped engine
 and refreshed when the engine is replaced unless the user explicitly set
-it.
+it.  An explicit override is not increased: delegating to plain Monte
+Carlo requires at least two draws and rejects a sample size of one at
+run time.
 
 .. _quantile_theory_sequential:
 

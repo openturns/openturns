@@ -27,27 +27,40 @@ A plain Monte Carlo engine configured with a
 delegates to :class:`~openturns.experimental.MonteCarloQuantileSimulation` and returns
 the exact order-statistic interval.  Other engines are inverted by a
 confidence-bound bisection: an endpoint is discarded only when its whole
-confidence bound is on one side of the target, and the iteration stops
-when the bracket is narrow or when the bound straddles the target.
+confidence bound is on one side of the target.  The iteration stops
+successfully when the bracket is narrow, or stalls when the bound
+straddles the target; a stalled inversion returns the midpoint of the
+remaining bracket as a point interval labelled ``COVERAGE_NONE``.
 
 The adapter never saves or restores the process-wide random generator
 state.  It also cannot claim common random numbers unless the wrapped
 engine exposes an injectable random stream.  In this release no such
 stream capability is available, so a non-delegated result is always
 labelled ``COVERAGE_NONE``.  When :meth:`setReplicateCount` is greater
-than one, the reported interval is the Student interval on the
-independent replicate estimates, but it remains labelled
+than one and every replicate succeeds, the reported interval is the
+Student interval on the independent replicate estimates, but it remains
+labelled ``COVERAGE_NONE``.  If any replicate stalls because its
+confidence bound straddles the target, the interval falls back to a point
+interval at the midpoint of the combined bracket and also reports
 ``COVERAGE_NONE``.
 
 Only the ``EMPIRICAL_INVERSE`` estimator is implemented: selecting
-``INTERPOLATED`` makes :meth:`run` raise.  A :class:`~openturns.FixedExperiment`
-with non-uniform weights is rejected because the wrapped engine scales
-the indicators by those weights instead of averaging them.  For a fixed
-experiment with uniform weights the observed outputs are available, so
-the adapter returns the exact empirical-inverse order statistic directly
-with no root search and no threshold probe; the bracket is the point
-interval at that order statistic and the root iteration and probability
-evaluation counts are zero.  A non-finite fixed output raises.
+``INTERPOLATED`` makes :meth:`run` raise.  Any experiment with
+non-uniform weights is rejected because the wrapped engine scales the
+indicators by those weights instead of averaging them.  A
+:class:`~openturns.FixedExperiment` is accepted when its finite strictly
+positive weights are all equal; a common positive weight scale does not
+change the selected rank because the engine is not run.  For such a fixed
+experiment the observed outputs are available, so the adapter returns the
+exact empirical-inverse order statistic directly with no root search and
+no threshold probe; the bracket and confidence interval are the point
+interval at that order statistic, the standard error is zero and the root
+iteration and probability evaluation counts are zero, whatever the
+replicate count.  A non-finite fixed output raises.
+
+Once :meth:`setAlgorithm` has installed a wrapped engine, its threshold
+event owns the scalar output random vector, so :meth:`setOutput` rejects
+an independent replacement on the composite-output path.
 
 Parameters
 ----------
@@ -62,12 +75,15 @@ beta : float, optional
 
 Notes
 -----
-The result returned by :meth:`run` stores the wrapped algorithm
-description, the final bracket, the root iteration count, the number of
-probability evaluations, the replicate estimates, the common-random-number
-diagnostic and the random-stream capability.  A bracket failure raises an
-exception: a boundary root or a flat probability surface is never
-reported as a silent point estimate.
+:meth:`run` performs the computation and does not return the result; call
+:meth:`getResult` afterwards, as in the example below.  The result stores
+the wrapped algorithm description, the final bracket, the root iteration
+count, the number of probability evaluations, the replicate estimates,
+the common-random-number diagnostic and the random-stream capability.  A
+bracket failure raises an exception: a boundary root or a flat probability
+surface is never reported as a silent point estimate.  A stalled
+inversion is reported as the midpoint of the remaining bracket, with a
+point confidence interval and ``COVERAGE_NONE``.
 
 The result reports the actual number of model evaluations in
 :meth:`QuantileSimulationResult.getSampleSize`, including the pilot, and
@@ -79,7 +95,9 @@ size: threshold probes reuse the same observations and add none.  Unless
 sample size is derived from the wrapped engine's maximum outer sampling
 and block size and is refreshed when :meth:`setAlgorithm` replaces the
 engine.  An explicit :meth:`setSampleSize` override is preserved across
-engine replacement.
+engine replacement and is not silently increased: a value of one is
+accepted by the setter but the plain Monte Carlo delegation requires at
+least two draws and rejects it at run time.
 
 The following :class:`~openturns.ResourceMap` keys are used:
 
@@ -132,8 +150,9 @@ algorithm : :class:`~openturns.EventSimulation`
     vector.  :class:`~openturns.PostAnalyticalImportanceSampling` and
     :class:`~openturns.PostAnalyticalControlledImportanceSampling` are
     rejected because replacing the event does not rebuild their cached
-    standard-space event.  A :class:`~openturns.FixedExperiment` is
-    accepted only with uniform weights.
+    standard-space event.  An experiment with non-uniform weights is
+    rejected; a :class:`~openturns.FixedExperiment` is accepted when its
+    finite strictly positive weights are all equal.
 
 Notes
 -----
@@ -151,8 +170,8 @@ Parameters
 sampleSize : int
     Nominal sample size.  The value must be positive.  For a plain Monte
     Carlo engine delegated to direct extraction this is the sample size
-    of the delegated algorithm; otherwise it is a nominal reporting
-    value.
+    of the delegated algorithm and must be at least two when :meth:`run`
+    is called; otherwise it is a nominal reporting value.
 
 Notes
 -----
@@ -277,7 +296,10 @@ Returns
 -------
 replicateCount : int
     Number of independent complete inversions used to build the
-    Student interval.
+    Student interval.  If a replicate stalls, the result reports a point
+    interval at the combined bracket midpoint and ``COVERAGE_NONE``.
+    For a fixed design the point interval at the exact order statistic is
+    returned for every replicate count.
 )RAW"
 
 // ---------------------------------------------------------------------
@@ -290,5 +312,8 @@ Parameters
 replicateCount : int
     Number of independent complete inversions used to build the
     Student interval.  It must be positive.  Default is 1, which
-    reports a degenerate interval.
+    reports a degenerate interval.  If any replicate stalls, the result
+    falls back to a point interval at the combined bracket midpoint with
+    ``COVERAGE_NONE``; a fixed design always returns its exact
+    order-statistic point interval.
 )RAW"

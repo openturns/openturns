@@ -172,13 +172,52 @@ algo.setKeepSample(True)
 algo.run()
 result = algo.getResult()
 assert result.getEstimatorType() == INTERPOLATED
-assert result.getCoverageType() == COVERAGE_ASYMPTOTIC
+assert result.getCoverageType() == COVERAGE_EXACT
 retained = sorted(sample_values(algo.getOutputSample()))
 scalar_index = alpha * size - 0.5
 index = int(math.floor(scalar_index))
 fraction = scalar_index - index
 expected = (1.0 - fraction) * retained[index] + fraction * retained[index + 1]
 ott.assert_almost_equal(result.getQuantileEstimate(), expected, 1.0e-12, 1.0e-12)
+# The exact interval is the order-statistic interval of the same ranks,
+# independent of the interpolated point value.
+lower = result.getConfidenceInterval().getLowerBound()[0]
+upper = result.getConfidenceInterval().getUpperBound()[0]
+rank1 = bisect.bisect_left(retained, lower)
+rank2 = bisect.bisect_right(retained, upper) - 1
+assert retained[rank1] == lower and retained[rank2] == upper
+assert binomial_coverage(size, alpha, rank1, rank2) >= beta - 1.0e-12
+
+# At a discrete quantile boundary the interpolated estimate can select the
+# upper mass while the target quantile is the lower mass.  The exact
+# order-statistic interval must still cover the target.  Draw independent
+# Bernoulli samples until the lower-median boundary case (49 zeros out of
+# 100) occurs.
+bernoulli = ot.Bernoulli(0.5)
+bernoulli_output = ot.RandomVector(bernoulli)
+boundary_algo = otexp.MonteCarloQuantileSimulation(
+    bernoulli_output, ot.MonteCarloExperiment(bernoulli, 100), 0.5, 0.95)
+boundary_algo.setEstimatorType(INTERPOLATED)
+boundary_algo.setKeepSample(True)
+boundary_found = False
+for seed in range(1000):
+    ot.RandomGenerator.SetSeed(seed)
+    boundary_algo.run()
+    boundary_result = boundary_algo.getResult()
+    values = sample_values(boundary_algo.getOutputSample())
+    if values.count(0.0) == 49:
+        boundary_found = True
+        break
+assert boundary_found, "no 49-zero Bernoulli draw found"
+assert boundary_result.getCoverageType() == COVERAGE_EXACT
+assert boundary_result.getQuantileEstimate() == 1.0
+boundary_interval = boundary_result.getConfidenceInterval()
+assert boundary_interval.getLowerBound()[0] <= 0.0
+assert boundary_interval.getUpperBound()[0] >= 0.0
+assert not (
+    boundary_interval.getLowerBound()[0] == 1.0
+    and boundary_interval.getUpperBound()[0] == 1.0
+)
 
 # ---------------------------------------------------------------------
 # 4. Experiment dispatch: LHS, randomized QMC, deterministic QMC, IS
@@ -200,6 +239,10 @@ assert result.getOuterSampling() == 20
 assert result.getConvergenceHistory().getSize() == 20
 assert result.getConfidenceInterval().getLowerBound()[0] <= result.getQuantileEstimate()
 assert result.getQuantileEstimate() <= result.getConfidenceInterval().getUpperBound()[0]
+assert result.getReplicateCount() == 20
+replicate_estimates = result.getReplicateEstimates()
+assert replicate_estimates.getSize() == 20
+assert all(math.isfinite(replicate_estimates[i]) for i in range(20))
 
 # A Latin hypercube that reuses its shuffle gives correlated replicates:
 # the replicate interval is rejected instead of reporting a false coverage.
@@ -779,9 +822,9 @@ for rank_fixed in (ot.FixedExperiment(rank_sample),
 # boundary so that alpha = 0.9 stays on the lower rank below.
 boundary_sample = ot.Sample([[0.0], [10.0], [20.0]])
 for level, expected in [
-        (math.nextafter(1.0 / 3.0, 0.0), 0.0),
+        (1.0 / 3.0 - 2.0 ** -54, 0.0),
         (1.0 / 3.0, 0.0),
-        (math.nextafter(1.0 / 3.0, 1.0), 10.0)]:
+        (1.0 / 3.0 + 2.0 ** -54, 10.0)]:
     for boundary_fixed in (
             ot.FixedExperiment(boundary_sample),
             ot.FixedExperiment(boundary_sample, ot.Point(3, 1.0))):
@@ -797,7 +840,7 @@ plateau_sample = ot.Sample([[0.0], [1.0], [2.0], [3.0], [100.0]])
 plateau_fixed = ot.FixedExperiment(
     plateau_sample, ot.Point([1.0, 4.0, 1.0, 1.0, 0.0]))
 algo = otexp.MonteCarloQuantileSimulation(
-    output, plateau_fixed, math.nextafter(1.0, 0.0), 0.95)
+    output, plateau_fixed, 1.0 - 2.0 ** -53, 0.95)
 algo.run()
 assert algo.getResult().getQuantileEstimate() == 3.0
 
@@ -813,6 +856,16 @@ assert fixed_five.getSize() == 5
 algo.setSampleSize(5)
 algo.run()
 assert algo.getResult().getQuantileEstimate() == 2.0
+
+# A FixedExperiment resized before being passed keeps metadata matching the
+# algorithm but still draws its original rows: reject the mismatch instead
+# of reporting evaluations that did not happen.
+mismatched_fixed = ot.FixedExperiment(ot.Sample([[float(i)] for i in range(5)]))
+mismatched_fixed.setSize(6)
+algo = otexp.MonteCarloQuantileSimulation(output, mismatched_fixed, 0.5, 0.5)
+assert algo.getSampleSize() == 6
+with ott.assert_raises(TypeError):
+    algo.run()
 
 # Zero-weight observations carry no probability mass: they must neither
 # move the estimate nor widen the confidence interval beyond the support
@@ -1009,6 +1062,11 @@ previous_coverage = algo.getResult().getCoverageType()
 previous_input = algo.getInputSample()
 previous_output = algo.getOutputSample()
 previous_weights = algo.getWeights()
+# Switch to a deterministic fixed design, which can only achieve
+# COVERAGE_NONE, while requiring exact coverage from the interpolated
+# i.i.d. estimator, which is now supported.
+algo.setExperiment(
+    ot.FixedExperiment(ot.Sample([[float(i)] for i in range(100)])))
 algo.setEstimatorType(INTERPOLATED)
 algo.setRequiredCoverage(COVERAGE_EXACT)
 with ott.assert_raises(TypeError):

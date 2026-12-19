@@ -57,7 +57,7 @@ public:
   QuantileSimulationImplementation * clone() const override;
 
   /** Output random vector accessor */
-  void setOutput(const RandomVector & output);
+  virtual void setOutput(const RandomVector & output);
   RandomVector getOutput() const;
 
   /** Quantile level accessor */

@@ -78,6 +78,12 @@ public:
   /** Overflow-safe midpoint of a finite bracket */
   static Scalar midpoint(const Scalar lowerBound, const Scalar upperBound);
 
+  /** Whether a finite bracket meets the relative tolerance or the
+      floating-point resolution of its endpoints */
+  static Bool isBracketResolved(const Scalar lowerBound,
+                                const Scalar upperBound,
+                                const Scalar tolerance);
+
   /** Tolerance accessor */
   void setTolerance(const Scalar tolerance);
   Scalar getTolerance() const;

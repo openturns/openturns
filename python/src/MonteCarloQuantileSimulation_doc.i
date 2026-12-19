@@ -28,9 +28,11 @@ and the reference intervals are defined in
 The confidence interval and the coverage label depend on the
 experiment:
 
-- i.i.d. sampling with uniform weights and the empirical-inverse
-  estimator: exact binomial order-statistic interval, coverage
-  ``COVERAGE_EXACT``;
+- i.i.d. sampling with uniform weights, with either the empirical-inverse
+  or the interpolated point estimator: exact binomial order-statistic
+  interval, coverage ``COVERAGE_EXACT``.  With the interpolated estimator
+  the point value is interpolated but the interval remains the exact
+  order-statistic interval;
 - randomized uniform-weight design that is not i.i.d. (for example a
   randomized low-discrepancy sequence or a Latin hypercube design):
   independent replicates and a Student :math:`t` interval on the
@@ -38,8 +40,8 @@ experiment:
   estimates the expectation of the replicate estimator, and the
   finite-design bias does not vanish as the replicate count grows, so
   it is a diagnostic rather than a quantile coverage guarantee;
-- all other designs, including i.i.d. sampling with the interpolated
-  estimator, weighted importance sampling and deterministic designs:
+- all other designs, including weighted importance sampling and
+  deterministic designs:
   weighted Woodruff interval on the single design.  The variance
   estimator assumes independent draws, so the coverage is
   ``COVERAGE_ASYMPTOTIC`` for i.i.d. draws from the proposal, as in
@@ -50,7 +52,11 @@ experiment:
 The replicate count only affects the randomized uniform-weight
 non-i.i.d. branch.  It must be at least 2 and defaults to the value of
 the :class:`~openturns.ResourceMap` key
-``MonteCarloQuantileSimulation-DefaultReplicateCount`` (30).
+``MonteCarloQuantileSimulation-DefaultReplicateCount`` (30).  That branch
+stores the replicate count and replicate estimates in the result; other
+branches leave those diagnostics at their defaults.  Every draw is
+checked against the configured sample size so a mismatched experiment
+raises instead of reporting evaluations it did not perform.
 
 Parameters
 ----------

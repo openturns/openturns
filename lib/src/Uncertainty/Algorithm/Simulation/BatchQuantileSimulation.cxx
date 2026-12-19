@@ -64,15 +64,25 @@ static const Factory<BatchQuantileSimulation> Factory_BatchQuantileSimulation;
 namespace
 {
 
+Scalar computeScaledMean(const Point & values, const UnsignedInteger begin, const UnsignedInteger end)
+{
+  const UnsignedInteger count = end - begin;
+  if (count == 0)
+    return 0.0;
+  Scalar scale = 0.0;
+  for (UnsignedInteger i = begin; i < end; ++i)
+    scale = std::max(scale, std::abs(values[i]));
+  if (scale == 0.0)
+    return 0.0;
+  Scalar sum = 0.0;
+  for (UnsignedInteger i = begin; i < end; ++i)
+    sum += values[i] / scale;
+  return (sum / (1.0 * count)) * scale;
+}
+
 Scalar computeMean(const Point & values)
 {
-  Scalar mean = 0.0;
-  const UnsignedInteger size = values.getSize();
-  for (UnsignedInteger i = 0; i < size; ++i)
-    mean += values[i];
-  if (size > 0)
-    mean /= 1.0 * size;
-  return mean;
+  return computeScaledMean(values, 0, values.getSize());
 }
 
 Scalar computeStandardDeviation(const Point & values)
@@ -80,15 +90,161 @@ Scalar computeStandardDeviation(const Point & values)
   const UnsignedInteger size = values.getSize();
   if (size < 2)
     return 0.0;
-  const Scalar mean = computeMean(values);
-  Scalar sumSquare = 0.0;
+  Scalar scale = 0.0;
   for (UnsignedInteger i = 0; i < size; ++i)
-  {
-    const Scalar delta = values[i] - mean;
-    sumSquare += delta * delta;
-  }
-  return std::sqrt(std::max(0.0, sumSquare / (1.0 * (size - 1))));
+    scale = std::max(scale, std::abs(values[i]));
+  if (scale == 0.0)
+    return 0.0;
+  Scalar normalizedMean = 0.0;
+  for (UnsignedInteger i = 0; i < size; ++i)
+    normalizedMean += values[i] / scale;
+  normalizedMean /= 1.0 * size;
+  // Accumulating the deviation norm with std::hypot keeps the squared
+  // deviations from overflowing for large finite values.
+  Scalar norm = 0.0;
+  for (UnsignedInteger i = 0; i < size; ++i)
+    norm = std::hypot(norm, values[i] / scale - normalizedMean);
+  return (norm / std::sqrt(1.0 * (size - 1))) * scale;
 }
+
+/* Centered moments stored on a shifted and power-of-two scaled axis so that
+   neither the mean accumulation nor the squared deviations overflow. */
+class ScaledMoments
+{
+public:
+  ScaledMoments()
+    : size_(0),
+      origin_(0.0),
+      scale_(1.0),
+      mean_(0.0),
+      sumSquare_(0.0)
+  {
+    // Nothing to do
+  }
+
+  void add(const Scalar value)
+  {
+    const Scalar normalizedValue = prepare(value);
+    ++size_;
+    const Scalar delta = normalizedValue - mean_;
+    mean_ += delta / (1.0 * size_);
+    sumSquare_ += delta * (normalizedValue - mean_);
+    if (sumSquare_ < 0.0)
+      sumSquare_ = 0.0;
+  }
+
+  void remove(const Scalar value)
+  {
+    if (size_ == 0)
+      return;
+    const Scalar normalizedValue = coordinate(value);
+    if (size_ == 1)
+    {
+      size_ = 0;
+      mean_ = 0.0;
+      sumSquare_ = 0.0;
+      return;
+    }
+    const Scalar delta = normalizedValue - mean_;
+    const Scalar newMean = (1.0 * size_ * mean_ - normalizedValue) / (1.0 * (size_ - 1));
+    sumSquare_ -= delta * (normalizedValue - newMean);
+    if (sumSquare_ < 0.0)
+      sumSquare_ = 0.0;
+    mean_ = newMean;
+    --size_;
+  }
+
+  UnsignedInteger getSize() const
+  {
+    return size_;
+  }
+
+  Scalar getScale() const
+  {
+    return scale_;
+  }
+
+  Scalar getNormalizedMean() const
+  {
+    return mean_;
+  }
+
+  Scalar getNormalizedSumSquare() const
+  {
+    return sumSquare_;
+  }
+
+  Scalar getMean() const
+  {
+    if (size_ == 0)
+      return 0.0;
+    return (origin_ / scale_ + mean_) * scale_;
+  }
+
+  Scalar getNormalizedStandardDeviation() const
+  {
+    if (size_ < 2)
+      return 0.0;
+    return std::sqrt(std::max(0.0, sumSquare_ / (1.0 * (size_ - 1))));
+  }
+
+  Scalar coordinate(const Scalar value) const
+  {
+    if (size_ == 0)
+      return 0.0;
+    const Scalar delta = value - origin_;
+    if (std::isfinite(delta))
+      return delta / scale_;
+    return value / scale_ - origin_ / scale_;
+  }
+
+private:
+  Scalar prepare(const Scalar value)
+  {
+    if (size_ == 0)
+    {
+      origin_ = value;
+      scale_ = 1.0;
+      mean_ = 0.0;
+      sumSquare_ = 0.0;
+      return 0.0;
+    }
+    const Scalar delta = value - origin_;
+    if (!std::isfinite(delta))
+    {
+      const Scalar magnitude = std::max(std::abs(value), std::abs(origin_));
+      growScale(scaleForMagnitude(magnitude));
+      return value / scale_ - origin_ / scale_;
+    }
+    const Scalar magnitude = std::abs(delta);
+    if (magnitude > scale_)
+      growScale(scaleForMagnitude(magnitude));
+    return delta / scale_;
+  }
+
+  static Scalar scaleForMagnitude(const Scalar magnitude)
+  {
+    int exponent = 0;
+    std::frexp(magnitude, &exponent);
+    return std::ldexp(1.0, exponent - 1);
+  }
+
+  void growScale(const Scalar newScale)
+  {
+    if (!(newScale > scale_))
+      return;
+    const Scalar ratio = scale_ / newScale;
+    mean_ *= ratio;
+    sumSquare_ *= ratio * ratio;
+    scale_ = newScale;
+  }
+
+  UnsignedInteger size_;
+  Scalar origin_;
+  Scalar scale_;
+  Scalar mean_;
+  Scalar sumSquare_;
+};
 
 Scalar percentile(const Point & sortedValues, const Scalar probability)
 {
@@ -122,31 +278,41 @@ UnsignedInteger combinationScratchSize(const QuantileSimulationResultImplementat
   return (type == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
 }
 
+UnsignedInteger prefixStatisticsSize(const QuantileSimulationResultImplementation::CombinationType type)
+{
+  // BlockPrefixStatistics retains one scalar per block in its multisets
+  // for the median and the trimmed mean.  The mean keeps a single moment.
+  return (type == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
+}
+
 UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
                                   const UnsignedInteger blockLength,
                                   const UnsignedInteger blockCount,
                                   const UnsignedInteger bootstrapSize,
                                   const QuantileSimulationResultImplementation::CombinationType combinationType)
 {
-  const UnsignedInteger blockPhase = (inputDimension + 2) * blockLength + 5 * blockCount;
+  const UnsignedInteger retainedPrefix = prefixStatisticsSize(combinationType);
+  const UnsignedInteger blockPhase = (inputDimension + 2) * blockLength + (5 + retainedPrefix) * blockCount;
   // The combination and interval workspace is live beside the block
-  // quantiles and the four-column history: one sorted copy for the median
-  // and trimmed mean, plus a second winsorized copy for the trimmed-mean
-  // standard error.  The mean needs no extra vector.
+  // quantiles, the four-column history and the retained prefix
+  // statistics: one sorted copy for the median and trimmed mean, plus a
+  // second winsorized copy for the trimmed-mean standard error.  The mean
+  // needs no extra vector.
   const UnsignedInteger combinationPhase =
-      (5 + combinationScratchSize(combinationType)
+      (5 + retainedPrefix + combinationScratchSize(combinationType)
        + ((combinationType == QuantileSimulationResultImplementation::TRIMMED_MEAN) ? 1 : 0)) * blockCount;
   const UnsignedInteger noBootstrapPhase = std::max(blockPhase, combinationPhase);
   if (bootstrapSize == 0)
     return noBootstrapPhase;
-  // During the percentile bootstrap, the block quantiles and the
-  // four-column history remain live while the resampled block vector, a
-  // bootstrap-estimate vector and, for the median and trimmed mean, the
-  // sorted copy made by combine() are allocated.  After the resampling
-  // loop, the bootstrap estimates are sorted into a second vector.
+  // During the percentile bootstrap, the block quantiles, the four-column
+  // history and the retained prefix statistics remain live while the
+  // resampled block vector, a bootstrap-estimate vector and, for the
+  // median and trimmed mean, the sorted copy made by combine() are
+  // allocated.  After the resampling loop, the bootstrap estimates are
+  // sorted into a second vector.
   const UnsignedInteger bootstrapLoopPhase =
-      (6 + combinationScratchSize(combinationType)) * blockCount + bootstrapSize;
-  const UnsignedInteger bootstrapSortPhase = 6 * blockCount + 2 * bootstrapSize;
+      (6 + retainedPrefix + combinationScratchSize(combinationType)) * blockCount + bootstrapSize;
+  const UnsignedInteger bootstrapSortPhase = (6 + retainedPrefix) * blockCount + 2 * bootstrapSize;
   return std::max(noBootstrapPhase, std::max(bootstrapLoopPhase, bootstrapSortPhase));
 }
 
@@ -156,28 +322,22 @@ public:
   BlockPrefixStatistics(const QuantileSimulationResultImplementation::CombinationType type,
                         const Scalar trimmingFraction)
     : type_(type),
-      trimmingFraction_(trimmingFraction),
-      size_(0),
-      mean_(0.0),
-      sumSquare_(0.0),
-      middleSum_(0.0),
-      middleSumSquare_(0.0)
+      trimmingFraction_(trimmingFraction)
   {
     // Nothing to do
   }
 
   void add(const Scalar value, Scalar & estimate, Scalar & standardError)
   {
-    ++size_;
-    const Scalar delta = value - mean_;
-    mean_ += delta / (1.0 * size_);
-    sumSquare_ += delta * (value - mean_);
-    estimate = mean_;
+    allMoments_.add(value);
+    const UnsignedInteger size = allMoments_.getSize();
+    estimate = allMoments_.getMean();
     standardError = 0.0;
     if (type_ == QuantileSimulationResultImplementation::MEAN)
     {
-      if (size_ >= 2)
-        standardError = std::sqrt(std::max(0.0, sumSquare_ / (1.0 * (size_ - 1)))) / std::sqrt(1.0 * size_);
+      if (size >= 2)
+        standardError = (allMoments_.getNormalizedStandardDeviation() / std::sqrt(1.0 * size))
+                        * allMoments_.getScale();
       return;
     }
     if (type_ == QuantileSimulationResultImplementation::MEDIAN)
@@ -200,17 +360,18 @@ public:
         upperMedian_.erase(it);
         lowerMedian_.insert(moved);
       }
-      if (size_ % 2 == 0)
-        estimate = 0.5 * (*std::prev(lowerMedian_.end()) + *upperMedian_.begin());
+      if (size % 2 == 0)
+        estimate = 0.5 * (*std::prev(lowerMedian_.end())) + 0.5 * (*upperMedian_.begin());
       else
         estimate = *upperMedian_.begin();
-      if (size_ >= 2)
-        standardError = std::sqrt(0.5 * M_PI) * std::sqrt(std::max(0.0, sumSquare_ / (1.0 * (size_ - 1)))) / std::sqrt(1.0 * size_);
+      if (size >= 2)
+        standardError = std::sqrt(0.5 * M_PI)
+                        * (allMoments_.getNormalizedStandardDeviation() / std::sqrt(1.0 * size))
+                        * allMoments_.getScale();
       return;
     }
     middleTrimmed_.insert(value);
-    middleSum_ += value;
-    middleSumSquare_ += value * value;
+    middleMoments_.add(value);
     while (!lowerTrimmed_.empty() && (*middleTrimmed_.begin() < *std::prev(lowerTrimmed_.end())))
     {
       const std::multiset<Scalar>::iterator itLower = std::prev(lowerTrimmed_.end());
@@ -221,8 +382,8 @@ public:
       middleTrimmed_.erase(itMiddle);
       lowerTrimmed_.insert(middleValue);
       middleTrimmed_.insert(lowerValue);
-      middleSum_ += lowerValue - middleValue;
-      middleSumSquare_ += lowerValue * lowerValue - middleValue * middleValue;
+      middleMoments_.remove(middleValue);
+      middleMoments_.add(lowerValue);
     }
     while (!upperTrimmed_.empty() && (*std::prev(middleTrimmed_.end()) > *upperTrimmed_.begin()))
     {
@@ -234,18 +395,17 @@ public:
       upperTrimmed_.erase(itUpper);
       middleTrimmed_.insert(upperValue);
       upperTrimmed_.insert(middleValue);
-      middleSum_ += upperValue - middleValue;
-      middleSumSquare_ += upperValue * upperValue - middleValue * middleValue;
+      middleMoments_.remove(middleValue);
+      middleMoments_.add(upperValue);
     }
-    const UnsignedInteger trimmed = static_cast<UnsignedInteger>(std::floor(trimmingFraction_ * (1.0 * size_)));
+    const UnsignedInteger trimmed = static_cast<UnsignedInteger>(std::floor(trimmingFraction_ * (1.0 * size)));
     while (lowerTrimmed_.size() < trimmed)
     {
       const std::multiset<Scalar>::iterator it = middleTrimmed_.begin();
       const Scalar moved = *it;
       middleTrimmed_.erase(it);
       lowerTrimmed_.insert(moved);
-      middleSum_ -= moved;
-      middleSumSquare_ -= moved * moved;
+      middleMoments_.remove(moved);
     }
     while (upperTrimmed_.size() < trimmed)
     {
@@ -253,44 +413,53 @@ public:
       const Scalar moved = *it;
       middleTrimmed_.erase(it);
       upperTrimmed_.insert(moved);
-      middleSum_ -= moved;
-      middleSumSquare_ -= moved * moved;
+      middleMoments_.remove(moved);
     }
     const Scalar middleSize = 1.0 * middleTrimmed_.size();
-    estimate = middleSum_ / middleSize;
-    if (size_ >= 2)
+    estimate = middleMoments_.getMean();
+    if (size >= 2)
     {
       const Scalar lowerBound = *middleTrimmed_.begin();
       const Scalar upperBound = *std::prev(middleTrimmed_.end());
       const Scalar trimmedCount = 1.0 * trimmed;
+      const Scalar totalSize = 1.0 * size;
+      // Work with the centered moments of the retained middle values in the
+      // scaled coordinates of middleMoments_, and add the clamped tails
+      // around the winsorized mean.  Raw sums and squares would lose all
+      // digits for a large common offset.
+      const Scalar middleMean = middleMoments_.getNormalizedMean();
+      const Scalar lowerCoordinate = middleMoments_.coordinate(lowerBound);
+      const Scalar upperCoordinate = middleMoments_.coordinate(upperBound);
       const Scalar winsorizedMean =
-          (trimmedCount * lowerBound + middleSum_ + trimmedCount * upperBound) / (1.0 * size_);
+          (middleSize * middleMean + trimmedCount * lowerCoordinate + trimmedCount * upperCoordinate)
+          / totalSize;
+      const Scalar middleDelta = middleMean - winsorizedMean;
+      const Scalar lowerDelta = lowerCoordinate - winsorizedMean;
+      const Scalar upperDelta = upperCoordinate - winsorizedMean;
       const Scalar winsorizedSumSquare =
-          trimmedCount * lowerBound * lowerBound + middleSumSquare_
-          + trimmedCount * upperBound * upperBound
-          - 1.0 * size_ * winsorizedMean * winsorizedMean;
-      const Scalar retainedFraction = middleSize / (1.0 * size_);
-      standardError =
-          std::sqrt(std::max(0.0, winsorizedSumSquare / (1.0 * (size_ - 1))))
-          / (retainedFraction * std::sqrt(1.0 * size_));
+          middleMoments_.getNormalizedSumSquare()
+          + middleSize * middleDelta * middleDelta
+          + trimmedCount * lowerDelta * lowerDelta
+          + trimmedCount * upperDelta * upperDelta;
+      const Scalar retainedFraction = middleSize / totalSize;
+      const Scalar winsorizedDeviation =
+          std::sqrt(std::max(0.0, winsorizedSumSquare / (1.0 * (size - 1))));
+      standardError = (winsorizedDeviation / (retainedFraction * std::sqrt(1.0 * size)))
+                      * middleMoments_.getScale();
     }
   }
 
 private:
   QuantileSimulationResultImplementation::CombinationType type_;
   Scalar trimmingFraction_;
-  UnsignedInteger size_;
-  Scalar mean_;
-  Scalar sumSquare_;
-  Scalar middleSum_;
-  Scalar middleSumSquare_;
+  ScaledMoments allMoments_;
+  ScaledMoments middleMoments_;
   std::multiset<Scalar> lowerMedian_;
   std::multiset<Scalar> upperMedian_;
   std::multiset<Scalar> lowerTrimmed_;
   std::multiset<Scalar> middleTrimmed_;
   std::multiset<Scalar> upperTrimmed_;
 };
-
 Scalar computeCombinationStandardError(const Point & values,
                                        const QuantileSimulationResultImplementation::CombinationType type,
                                        const Scalar trimmingFraction)
@@ -662,7 +831,7 @@ Scalar BatchQuantileSimulation::combine(const Point & blockQuantiles) const
   {
     if (size % 2 == 1)
       return sortedValues[size / 2];
-    return 0.5 * (sortedValues[size / 2 - 1] + sortedValues[size / 2]);
+    return 0.5 * sortedValues[size / 2 - 1] + 0.5 * sortedValues[size / 2];
   }
 
   const UnsignedInteger trimmed = static_cast<UnsignedInteger>(std::floor(trimmingFraction_ * (1.0 * size)));
@@ -671,10 +840,7 @@ Scalar BatchQuantileSimulation::combine(const Point & blockQuantiles) const
     throw InvalidArgumentException(HERE)
         << "The trimming fraction " << trimmingFraction_
         << " leaves no block quantile for combination";
-  Scalar mean = 0.0;
-  for (UnsignedInteger i = trimmed; i < size - trimmed; ++i)
-    mean += sortedValues[i];
-  return mean / (1.0 * retained);
+  return computeScaledMean(sortedValues, trimmed, size - trimmed);
 }
 
 /* Estimate the bias constant from a pilot sample */

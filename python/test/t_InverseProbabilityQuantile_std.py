@@ -112,9 +112,9 @@ assert not result.getRandomStreamCapability()
 assert result.getRootIterationCount() == 0
 assert result.getProbabilityEvaluationCount() == 0
 assert bracket_width(result) == 0.0
-# The pilot is drawn before the fixed design is inspected, while the
-# fixed observations are the only ones that inform the empirical inverse.
-assert result.getSampleSize() == 1000 + 201
+# The direct fixed extraction evaluates only the fixed observations: no
+# pilot is drawn and no threshold probe is evaluated.
+assert result.getSampleSize() == 201
 assert result.getEffectiveSampleSize() == 201.0
 
 lower_event = ot.ThresholdEvent(
@@ -222,6 +222,93 @@ weighted_engine = ot.ProbabilitySimulationAlgorithm(event, weighted_fixed)
 with ott.assert_raises(TypeError):
     otexp.InverseProbabilityQuantile(weighted_engine, 0.95, 0.95)
 
+# Equal positive weights on a fixed design only rescale the weights: the
+# direct extraction does not run the engine, so the common scale is accepted.
+scaled_fixed = ot.FixedExperiment(
+    ot.Sample([[0.0], [10.0], [20.0], [30.0]]),
+    ot.Point(4, 1.0),
+)
+scaled_engine = ot.ProbabilitySimulationAlgorithm(event, scaled_fixed)
+algo = otexp.InverseProbabilityQuantile(scaled_engine, 0.5, 0.95)
+algo.setPilotSampleSize(10)
+algo.run()
+result = algo.getResult()
+assert abs(result.getQuantileEstimate() - 10.0) < 1.0e-8
+assert result.getStandardError() == 0.0
+assert result.getConfidenceInterval().getLowerBound()[0] == 10.0
+assert result.getConfidenceInterval().getUpperBound()[0] == 10.0
+assert result.getSampleSize() == 4
+
+# Any other wrapped experiment whose weights are non-uniform is rejected:
+# the engine multiplies the indicators by such weights.
+nonuniform_gauss = ot.GaussProductExperiment(ot.Normal(), [3])
+nonuniform_engine = ot.ProbabilitySimulationAlgorithm(event, nonuniform_gauss)
+with ott.assert_raises(TypeError):
+    otexp.InverseProbabilityQuantile(nonuniform_engine, 0.95, 0.95)
+
+# Once an engine owns the event output, an independent output replacement
+# is rejected and leaves the installed output untouched.
+fixed_engine = ot.ProbabilitySimulationAlgorithm(
+    event, ot.FixedExperiment(ot.Sample([[0.0], [10.0], [20.0], [30.0]]))
+)
+algo = otexp.InverseProbabilityQuantile(fixed_engine, 0.5, 0.95)
+with ott.assert_raises(TypeError):
+    algo.setOutput(ot.RandomVector(ot.Normal()))
+algo.setPilotSampleSize(10)
+algo.run()
+assert abs(algo.getResult().getQuantileEstimate() - 10.0) < 1.0e-8
+
+# An explicit sample size of one is preserved and rejected by the delegated
+# estimator rather than silently raised to two.  The derived default still
+# has the minimum of two required by the base simulation counter.
+single_engine = ot.ProbabilitySimulationAlgorithm(event)
+single_engine.setBlockSize(1)
+single_engine.setMaximumOuterSampling(1)
+algo = otexp.InverseProbabilityQuantile(single_engine, 0.95, 0.95)
+assert algo.getSampleSize() == 2
+algo.setSampleSize(1)
+assert algo.getSampleSize() == 1
+with ott.assert_raises(TypeError):
+    algo.run()
+
+# Repeating a fixed design repeats the same exact order statistic: the
+# estimate is not averaged over the copies, and the standard error stays 0.
+precise_values = ot.Sample([[0.1]] * 4)
+precise_engine = ot.ProbabilitySimulationAlgorithm(
+    event, ot.FixedExperiment(precise_values)
+)
+algo = otexp.InverseProbabilityQuantile(precise_engine, 0.5, 0.95)
+algo.setPilotSampleSize(10)
+algo.setReplicateCount(3)
+algo.setRootTolerance(1.0e-10)
+algo.run()
+result = algo.getResult()
+assert result.getQuantileEstimate() == 0.1
+assert result.getStandardError() == 0.0
+assert result.getConfidenceInterval().getLowerBound()[0] == 0.1
+assert result.getConfidenceInterval().getUpperBound()[0] == 0.1
+assert result.getReplicateCount() == 3
+assert result.getReplicateEstimates() == ot.Point(3, 0.1)
+assert result.getCoverageType() == COVERAGE_NONE
+
+# The pilot is not evaluated on the direct fixed path.  The simulated
+# antecedent is Dirac(0), so a pilot output would evaluate 1/x at zero and
+# fail, whereas every positive fixed row can be evaluated.
+dirac_output = ot.RandomVector(ot.Dirac(0.0))
+trap_function = ot.SymbolicFunction(["x"], ["1.0 / x"])
+trap_output = ot.CompositeRandomVector(trap_function, dirac_output)
+trap_event = ot.ThresholdEvent(trap_output, ot.Greater(), 0.0)
+trap_values = ot.Sample([[10.0], [20.0], [30.0], [40.0]])
+trap_engine = ot.ProbabilitySimulationAlgorithm(
+    trap_event, ot.FixedExperiment(trap_values)
+)
+algo = otexp.InverseProbabilityQuantile(trap_engine, 0.5, 0.95)
+algo.setPilotSampleSize(10)
+algo.run()
+result = algo.getResult()
+assert abs(result.getQuantileEstimate() - 1.0 / 30.0) < 1.0e-12
+assert result.getSampleSize() == 4
+
 form_event = ot.ThresholdEvent(
     ot.CompositeRandomVector(ot.IdentityFunction(1), output),
     ot.Greater(),
@@ -256,10 +343,9 @@ algo.setRootTolerance(1.0e-10)
 algo.run()
 result = algo.getResult()
 assert abs(result.getQuantileEstimate() - 10.0) < 1.0e-8
-# Model evaluations and threshold probes are separate quantities: the
-# pilot and the four fixed rows are evaluated once, and the direct order
-# statistic needs no probe.
-assert result.getSampleSize() == 14
+# Only the four fixed rows are evaluated, and the direct order statistic
+# needs no probe.
+assert result.getSampleSize() == 4
 assert result.getEffectiveSampleSize() == 4.0
 assert result.getProbabilityEvaluationCount() == 0
 assert result.getRootIterationCount() == 0
@@ -272,7 +358,7 @@ algo.setMaximumRootIteration(1)
 algo.run()
 result = algo.getResult()
 assert abs(result.getQuantileEstimate() - 10.0) < 1.0e-8
-assert result.getSampleSize() == 14
+assert result.getSampleSize() == 4
 assert result.getEffectiveSampleSize() == 4.0
 
 # The fixed crossing must not depend on geometric expansion from the
@@ -324,9 +410,9 @@ three_engine = ot.ProbabilitySimulationAlgorithm(
     fixed_event, ot.FixedExperiment(three_values)
 )
 for alpha, expected in [
-    (math.nextafter(1.0 / 3.0, 0.0), 0.0),
+    (1.0 / 3.0 - 2.0 ** -54, 0.0),
     (1.0 / 3.0, 0.0),
-    (math.nextafter(1.0 / 3.0, 1.0), 10.0),
+    (1.0 / 3.0 + 2.0 ** -54, 10.0),
 ]:
     algo = otexp.InverseProbabilityQuantile(three_engine, alpha, 0.95)
     algo.setPilotSampleSize(10)
