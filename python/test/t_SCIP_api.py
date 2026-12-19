@@ -1,5 +1,7 @@
 #!/usr/bin/env python
 
+import os
+
 import openturns as ot
 import openturns.experimental as otexp
 import openturns.testing as ott
@@ -46,10 +48,27 @@ lsProblem = ot.LeastSquaresProblem(ot.SymbolicFunction(["x"], ["x^2"]))
 with ott.assert_raises(Exception):
     otexp.SCIP(lsProblem)
 
+# Constructor from a supported problem, clone through OptimizationAlgorithm
+# and string conversion are available in both configurations
+problem = ot.OptimizationProblem(ot.SymbolicFunction(["x"], ["x^2"]))
+algo = otexp.SCIP(problem)
+cloned = ot.OptimizationAlgorithm(algo)
+assert "SCIP" in repr(cloned)
+assert str(algo).startswith("class=SCIP")
+
+# Save and load round trip
+study = ot.Study()
+study.setStorageManager(ot.XMLStorageManager("scip_api.xml"))
+study.add("algo", algo)
+study.save()
+loadedStudy = ot.Study()
+loadedStudy.setStorageManager(ot.XMLStorageManager("scip_api.xml"))
+loadedStudy.load()
+assert loadedStudy.hasObject("algo")
+os.remove("scip_api.xml")
+
 # Without SCIP the solver reports the missing support instead of failing later
 if not hasSCIP:
-    problem = ot.OptimizationProblem(ot.SymbolicFunction(["x"], ["x^2"]))
-    algo = otexp.SCIP(problem)
     try:
         algo.run()
     except Exception as exc:
