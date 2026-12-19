@@ -210,7 +210,7 @@ Scalar mvn_genz(
     if (!(L(i, i) > 0.0)) return SpecFunc::LowestScalar;
     const Scalar ai = (a[i] - y[i]) / L(i, i);
     const Scalar bi = (b[i] - y[i]) / L(i, i);
-    const bool drawPoint = WithPoint || (i < d - 1);
+    const Bool drawPoint = WithPoint || (i < d - 1);
     Scalar zi = 0.0;
     Scalar width;
     if (ai >= 0.0)
@@ -237,7 +237,7 @@ Scalar mvn_genz(
     }
     if (!(width > 0.0)) return SpecFunc::LowestScalar;
     logProbability += std::log(width);
-    if constexpr (WithPoint)
+    if (WithPoint)
     {
       meanDeviation[i] = y[i] + L(i, i) * zi;
     }
