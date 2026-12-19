@@ -185,6 +185,14 @@ private:
       supported; the fibre may have any dimension n - p >= 1 */
   Scalar computePDFByCoArea(const Point & point) const;
 
+  /** Compute the PDF for an affine function when the output dimension is
+      greater than or equal to the input dimension: the constant Jacobian
+      matrix is decomposed once by a full SVD to solve the preimage system
+      directly, check membership of the image and handle rank deficient maps
+      through the affine fibre. The density is the change-of-variables ratio
+      for the unique preimage when the Jacobian has full column rank */
+  Scalar computePDFByLinearPreimage(const Point & point) const;
+
   /** Compute the PDF in the scalar nonlinear co-area case
       f: R^2 -> R, by triangulating the search box, locating the level set
       f(x) = point through its crossings of the mesh edges, and integrating

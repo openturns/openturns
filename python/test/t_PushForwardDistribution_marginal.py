@@ -77,6 +77,22 @@ with ott.assert_raises(Exception):
 ott.assert_almost_equal(marginal_0.getMean(), [mean_full[0]], 1e-12, 1e-12)
 expected_var_0 = (linear[0, 0] ** 2 + linear[0, 1] ** 2) / 3.0
 ott.assert_almost_equal(marginal_0.getCovariance()[0, 0], expected_var_0, 1e-12, 1e-12)
+# Intrinsic affine map R^2 -> R^3: the full PDF solves the linear preimage
+# system directly through the SVD of the constant Jacobian
+squared_jacobian = sum(linear[i, 0] ** 2 for i in range(output_dimension)) * sum(
+    linear[i, 1] ** 2 for i in range(output_dimension)
+) - sum(linear[i, 0] * linear[i, 1] for i in range(output_dimension)) ** 2
+ott.assert_almost_equal(
+    distribution.computePDF(mean_full),
+    0.25 / math.sqrt(squared_jacobian),
+    1e-12,
+    1e-12,
+)
+off_image_point = ot.Point(mean_full)
+off_image_point[2] += 0.1
+assert distribution.computePDF(off_image_point) == 0.0
+outside_support_point = function(ot.Point([2.0, 1.0]))
+assert distribution.computePDF(outside_support_point) == 0.0
 # Y0 = 1 + X0 + 2 X1 with independent uniforms: trapezoidal sum density
 ott.assert_almost_equal(marginal_0.computePDF([0.5]), 0.0625, 1e-8, 1e-8)
 ott.assert_almost_equal(marginal_0.computePDF([1.0]), 0.125, 1e-8, 1e-8)

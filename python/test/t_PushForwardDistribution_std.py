@@ -169,6 +169,110 @@ ott.assert_almost_equal(uniformDistribution.computePDF([0.5]), 0.25, 1e-4, 0.0)
 ott.assert_almost_equal(uniformDistribution.computePDF([3.0]), 0.0, 0.0, 1e-12)
 ott.assert_almost_equal(uniformDistribution.computePDF([-3.0]), 0.0, 0.0, 1e-12)
 
+# Affine square map: the constant Jacobian is solved directly by a full SVD.
+# The non-zero center and shift check that the preimage uses f(mean), not the
+# raw linear term.
+affineSquareMatrix = ot.Matrix([[2.0, 1.0], [1.0, 3.0]])
+affineSquareFunction = ot.LinearFunction(
+    ot.Point([1.0, -1.0]), ot.Point([0.5, -0.25]), affineSquareMatrix
+)
+affineSquareAntecedent = ot.JointDistribution(
+    [ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)]
+)
+affineSquareDistribution = otexp.PushForwardDistribution(
+    affineSquareFunction, affineSquareAntecedent
+)
+affinePreimage = ot.Point([0.2, -0.4])
+ott.assert_almost_equal(
+    affineSquareDistribution.computePDF(affineSquareFunction(affinePreimage)),
+    affineSquareAntecedent.computePDF(affinePreimage) / 5.0,
+    1e-12,
+    1e-12,
+)
+assert (
+    affineSquareDistribution.computePDF(affineSquareFunction(ot.Point([2.0, 0.0])))
+    == 0.0
+)
+
+# Affine intrinsic map R^2 -> R^3: the overdetermined preimage system is solved
+# by the same SVD, the residual rejects points outside the image, and the
+# product of singular values gives sqrt(det(J^T J))
+affineIntrinsicMatrix = ot.Matrix(3, 2)
+affineIntrinsicMatrix[0, 0] = 1.0
+affineIntrinsicMatrix[0, 1] = 2.0
+affineIntrinsicMatrix[1, 0] = 3.0
+affineIntrinsicMatrix[1, 1] = -1.0
+affineIntrinsicMatrix[2, 0] = -0.5
+affineIntrinsicMatrix[2, 1] = 4.0
+affineIntrinsicFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point([1.0, -2.0, 0.5]), affineIntrinsicMatrix
+)
+affineIntrinsicAntecedent = ot.JointDistribution(
+    [ot.Uniform(-1.0, 1.0), ot.Uniform(0.0, 2.0)]
+)
+affineIntrinsicDistribution = otexp.PushForwardDistribution(
+    affineIntrinsicFunction, affineIntrinsicAntecedent
+)
+affineIntrinsicPreimage = ot.Point([0.2, 1.3])
+affineIntrinsicPoint = affineIntrinsicFunction(affineIntrinsicPreimage)
+expectedIntrinsicPDF = affineIntrinsicAntecedent.computePDF(
+    affineIntrinsicPreimage
+) / math.sqrt(206.25)
+ott.assert_almost_equal(
+    affineIntrinsicDistribution.computePDF(affineIntrinsicPoint),
+    expectedIntrinsicPDF,
+    1e-12,
+    1e-12,
+)
+affineOffImagePoint = ot.Point(affineIntrinsicPoint)
+affineOffImagePoint[2] += 0.1
+assert affineIntrinsicDistribution.computePDF(affineOffImagePoint) == 0.0
+assert (
+    affineIntrinsicDistribution.computePDF(
+        affineIntrinsicFunction(ot.Point([2.0, 1.0]))
+    )
+    == 0.0
+)
+
+# Rank deficient affine square map: the image is a line, the density is
+# singular where the fibre meets the support and zero elsewhere
+singularSquareMatrix = ot.Matrix([[1.0, 1.0], [0.0, 0.0]])
+singularSquareFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), singularSquareMatrix
+)
+singularSquareDistribution = otexp.PushForwardDistribution(
+    singularSquareFunction,
+    ot.JointDistribution([ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)]),
+)
+assert math.isinf(singularSquareDistribution.computePDF([0.5, 0.0]))
+assert singularSquareDistribution.computePDF([0.5, 1.0]) == 0.0
+assert singularSquareDistribution.computePDF([3.0, 0.0]) == 0.0
+
+# Rank deficient affine intrinsic map R^2 -> R^3
+singularIntrinsicMatrix = ot.Matrix(3, 2)
+singularIntrinsicMatrix[0, 0] = 1.0
+singularIntrinsicMatrix[1, 0] = 1.0
+singularIntrinsicFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(3), singularIntrinsicMatrix
+)
+singularIntrinsicDistribution = otexp.PushForwardDistribution(
+    singularIntrinsicFunction,
+    ot.JointDistribution([ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)]),
+)
+assert math.isinf(singularIntrinsicDistribution.computePDF([0.5, 0.5, 0.0]))
+assert singularIntrinsicDistribution.computePDF([0.5, 0.5, 0.1]) == 0.0
+assert singularIntrinsicDistribution.computePDF([2.0, 2.0, 0.0]) == 0.0
+
+# Rank zero affine map in dimension one
+zeroAffineFunction = ot.LinearFunction(
+    ot.Point(1), ot.Point(1), ot.Matrix(1, 1, [0.0])
+)
+zeroAffineDistribution = otexp.PushForwardDistribution(
+    zeroAffineFunction, ot.Uniform(-1.0, 1.0)
+)
+assert math.isinf(zeroAffineDistribution.computePDF([0.0]))
+assert zeroAffineDistribution.computePDF([1.0]) == 0.0
+
 # Accessors
 fPrime = ot.SymbolicFunction(["x"], ["3.0 * x"])
 distribution.setFunction(fPrime)

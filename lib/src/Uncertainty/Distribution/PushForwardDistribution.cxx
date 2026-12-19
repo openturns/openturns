@@ -1669,6 +1669,120 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
   return NestedQuadrature(algorithm).integrate(Function(integrand), tMin, tMax, lowerBounds, upperBounds)[0];
 }
 
+/* Compute the PDF for an affine function in the square or intrinsic case,
+   i.e. when the output dimension is greater than or equal to the input
+   dimension. The Jacobian matrix is constant and the preimage of a point is
+   the solution of a linear system, so there is no need for the generic
+   Newton or multi-start least squares search. A full SVD of the Jacobian
+   handles both the unique full column rank preimage and the rank deficient
+   cases consistently with the affine co-area path. */
+Scalar PushForwardDistribution::computePDFByLinearPreimage(const Point & point) const
+{
+  const UnsignedInteger inputDimension = antecedent_.getDimension();
+  const UnsignedInteger outputDimension = function_.getOutputDimension();
+  // The gradient matrix returned by the function has the input dimension as
+  // rows and the output dimension as columns: it is the transpose of the
+  // outputDimension x inputDimension Jacobian matrix. Being affine, the
+  // function has a constant gradient evaluated once at the mean of the
+  // antecedent.
+  const Point mean(antecedent_.getMean());
+  const Matrix gradientMatrix(function_.gradient(mean));
+  if ((gradientMatrix.getNbRows() != inputDimension) || (gradientMatrix.getNbColumns() != outputDimension))
+    throw InternalException(HERE) << "Error: the given function has no actual gradient. Consider using finite differences.";
+  const Point meanImage(function_(mean));
+  // Full SVD of the inputDimension x outputDimension gradient matrix
+  // G = J^T = U Sigma V^T. The outputDimension x inputDimension Jacobian is
+  // J = V Sigma^T U^T: its right singular vectors spanning the image of J are
+  // the first columns of V, stored as rows of V^T, and its left singular
+  // vectors spanning the input space are the columns of U. The remaining
+  // columns of U span the kernel of J when the Jacobian is rank deficient.
+  Matrix leftFactor;
+  Matrix rightFactorTransposed;
+  const Point singularValues(gradientMatrix.computeSVD(leftFactor, rightFactorTransposed, true));
+  // A singular value below this threshold is numerically zero, as in the
+  // affine co-area path
+  const Scalar rankTolerance = inputDimension * SpecFunc::ScalarEpsilon * singularValues[0];
+  UnsignedInteger rank = 0;
+  Scalar jacobian = 1.0;
+  for (UnsignedInteger singularIndex = 0; singularIndex < inputDimension; ++singularIndex)
+  {
+    if (singularValues[singularIndex] > rankTolerance)
+    {
+      jacobian *= singularValues[singularIndex];
+      ++rank;
+    }
+  }
+  // Solve J * delta = point - f(mean) in the least squares sense, keeping the
+  // minimum norm solution, so that origin = mean + delta is the point of the
+  // fibre closest to the mean of the antecedent. The residual in the output
+  // directions not spanned by the columns of J tells whether the point
+  // belongs to the image of the affine map.
+  const Point target(point - meanImage);
+  Point delta(inputDimension, 0.0);
+  Scalar imageResidual = 0.0;
+  for (UnsignedInteger outputIndex = 0; outputIndex < outputDimension; ++outputIndex)
+  {
+    Scalar projection = 0.0;
+    for (UnsignedInteger i = 0; i < outputDimension; ++i)
+      projection += rightFactorTransposed(outputIndex, i) * target[i];
+    if ((outputIndex < inputDimension) && (singularValues[outputIndex] > rankTolerance))
+    {
+      const Scalar scaledProjection = projection / singularValues[outputIndex];
+      for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+        delta[inputIndex] += scaledProjection * leftFactor(inputIndex, outputIndex);
+    }
+    else
+      imageResidual += projection * projection;
+  }
+  // As in the affine co-area path, membership of a lower dimensional image is
+  // a measure zero condition tested with the CDF epsilon of the distribution
+  if (std::sqrt(imageResidual) > cdfEpsilon_ * std::max(1.0, target.norm()))
+    return 0.0;
+  const Point origin(mean + delta);
+  if (rank < inputDimension)
+  {
+    // The image of the affine map is a lower dimensional affine subspace: the
+    // density is singular on it, provided that the fibre meets the support of
+    // the antecedent. The last inputDimension - rank columns of U form an
+    // orthonormal basis of the kernel of J, and the support test is the same
+    // as for a rank deficient affine co-area map.
+    Matrix kernel(inputDimension, inputDimension - rank);
+    UnsignedInteger kernelIndex = 0;
+    for (UnsignedInteger singularIndex = 0; singularIndex < inputDimension; ++singularIndex)
+      if (singularValues[singularIndex] <= rankTolerance)
+      {
+        for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+          kernel(inputIndex, kernelIndex) = leftFactor(inputIndex, singularIndex);
+        ++kernelIndex;
+      }
+    const Interval antecedentRange(antecedent_.getRange());
+    const Scalar constraintTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaConstraintTolerance");
+    const Scalar feasibilityTolerance = constraintTolerance * std::max(1.0, (searchInterval_.getUpperBound() - searchInterval_.getLowerBound()).norm());
+    if (!PushForwardDistributionFunctions::checkCoAreaSupport(kernel, origin,
+        antecedentRange.getLowerBound(),
+        antecedentRange.getUpperBound(),
+        antecedentRange.getFiniteLowerBound(),
+        antecedentRange.getFiniteUpperBound(),
+        feasibilityTolerance,
+        constraintTolerance))
+      // The fibre does not meet the support of the antecedent
+      return 0.0;
+    return SpecFunc::Infinity;
+  }
+  const Interval antecedentRange(antecedent_.getRange());
+  if (!antecedentRange.contains(origin))
+    return 0.0;
+  const Scalar numerator = antecedent_.computePDF(origin);
+  if (!(numerator > 0.0))
+    return 0.0;
+  // The p-dimensional Jacobian is the product of the singular values of J,
+  // equal to |det J| in the square case and to sqrt(det(J^T J)) in the
+  // intrinsic case
+  if (!std::isfinite(jacobian) || !(jacobian > 0.0))
+    return SpecFunc::Infinity;
+  return numerator / jacobian;
+}
+
 /* Compute the PDF in the scalar nonlinear co-area case f: R^3 -> R. The
    tetrahedral mesh of the search box supplies the topology of the level
    surface: a tetrahedron is crossed when its vertices are not all on the same
@@ -2848,6 +2962,11 @@ Scalar PushForwardDistribution::computePDF(const Point & point) const
     }
     return computePDFByCoArea(point);
   }
+  // In the square and intrinsic cases an affine map has a constant Jacobian
+  // matrix: its preimage is the solution of a linear system, obtained directly
+  // by a full SVD instead of the nonlinear preimage search below
+  if (function_.isLinear())
+    return computePDFByLinearPreimage(point);
   // The preimages of the point are the roots of the residual function
   // r(u) = f(u) - point
   const Function residualFunction(function_ - ConstantFunction(inputDimension, point));

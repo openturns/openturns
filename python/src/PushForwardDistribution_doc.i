@@ -31,7 +31,19 @@ the Lebesgue measure of the tangent space:
     f_{\outputRV}(\outputReal) = \frac{f_{\inputRV}(\inputReal)}{\sqrt{\det(J_f(\inputReal)^T J_f(\inputReal))}},
     \quad \outputReal = f(\inputReal)
 
-In the square case :math:`\outputDim = \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
+For an affine function, indicated by :meth:`~openturns.Function.isLinear`,
+the Jacobian matrix is constant and, when :math:`\outputDim \geq \inputDim`,
+the preimages are obtained directly by a full SVD of this matrix instead of
+the numerical searches described below. In the square case with an invertible
+Jacobian the preimage is unique; in the intrinsic case the minimum-norm
+solution is retained and a relative image residual above
+``Distribution-DefaultCDFEpsilon`` rejects a point outside the image. When the
+Jacobian is rank deficient, membership of the image and of the support of the
+antecedent are tested through the same SVD and affine fibre as in the co-area
+case: a point on the image whose fibre meets the support has the singular
+density `+inf`, and all other points have density zero.
+
+For a nonlinear function, in the square case :math:`\outputDim = \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
 are sought numerically by a damped Newton solver with step control, which
 finds all of them: it attempts to be comprehensive in dimension one through a
 decomposition of the support of :math:`\inputRV` into sign-change intervals of the
@@ -44,7 +56,7 @@ functions are supported:
 
     f_{\outputRV}(\outputReal) = \sum_{\inputReal : f(\inputReal) = \outputReal} \frac{f_{\inputRV}(\inputReal)}{|\det J_f(\inputReal)|}
 
-In the intrinsic case :math:`\outputDim > \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
+For a nonlinear function, in the intrinsic case :math:`\outputDim > \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
 are sought numerically with a multi-start least squares solver over the
 finite search box plus the mean of :math:`\inputRV`, deduplicated by
 distance, and their contributions are summed.
