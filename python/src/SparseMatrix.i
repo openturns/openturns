@@ -39,11 +39,14 @@ namespace OT {
 %extend SparseMatrix {
 
   PyObject * __getitem__(PyObject * key) const {
-    Py_ssize_t rowIndex = 0;
-    Py_ssize_t columnIndex = 0;
+    long long rowIndex = 0;
+    long long columnIndex = 0;
     if (!PyTuple_Check(key))
       throw OT::InvalidArgumentException(HERE) << "The coefficient index must be a (row, column) tuple";
-    if (!PyArg_ParseTuple(key, "nn:SparseMatrix.__getitem__", &rowIndex, &columnIndex))
+    // "L" (long long) instead of "n" (Py_ssize_t): on 32-bit platforms a
+    // valid Python index such as 2^32 would overflow Py_ssize_t in the
+    // parsing itself (OverflowError) before the bounds check below.
+    if (!PyArg_ParseTuple(key, "LL:SparseMatrix.__getitem__", &rowIndex, &columnIndex))
       return NULL;
     const OT::UnsignedInteger row = SparseMatrixNormalizeIndex(rowIndex, self->getNbRows());
     const OT::UnsignedInteger column = SparseMatrixNormalizeIndex(columnIndex, self->getNbColumns());
@@ -51,11 +54,11 @@ namespace OT {
   }
 
   PyObject * __setitem__(PyObject * key, PyObject * valueObject) {
-    Py_ssize_t rowIndex = 0;
-    Py_ssize_t columnIndex = 0;
+    long long rowIndex = 0;
+    long long columnIndex = 0;
     if (!PyTuple_Check(key))
       throw OT::InvalidArgumentException(HERE) << "The coefficient index must be a (row, column) tuple";
-    if (!PyArg_ParseTuple(key, "nn:SparseMatrix.__setitem__", &rowIndex, &columnIndex))
+    if (!PyArg_ParseTuple(key, "LL:SparseMatrix.__setitem__", &rowIndex, &columnIndex))
       return NULL;
     const OT::UnsignedInteger row = SparseMatrixNormalizeIndex(rowIndex, self->getNbRows());
     const OT::UnsignedInteger column = SparseMatrixNormalizeIndex(columnIndex, self->getNbColumns());
