@@ -310,7 +310,7 @@ Complex Multinomial::computeLocalPhi(const Complex & z,
 
 /* Get the CDF of the distribution
    Algorithm described in:
-   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, submitted (2011).
+   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8.
 */
 Scalar Multinomial::computeCDF(const Point & point) const
 {
@@ -405,7 +405,8 @@ Scalar Multinomial::computeCDF(const Point & point) const
   n_, r_, normalizationCDF_, getClassName());
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval using the spectral algorithm of:
+   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8. */
 Scalar Multinomial::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();
