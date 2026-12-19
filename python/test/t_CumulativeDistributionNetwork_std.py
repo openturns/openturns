@@ -1345,7 +1345,6 @@ ott.assert_almost_equal(
 )
 ott.assert_almost_equal(
     mixed_1d.computeProbability(ot.Interval([-1.0], [0.0])), 0.25
-
 )
 
 # ---------------------------------------------------------------------------

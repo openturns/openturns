@@ -736,3 +736,98 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# Continuous marginal bounds outside a bounded support map to an empty
+# core image on the excluded side
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([2e-20], [3e-20])), 0.0
+)
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([-2e-20], [-1e-20])), 0.0
+)
+
+# An independent mixed marginal in the core uses its algebraic probability
+mixedInner = ot.JointDistribution([mixedMarginal])
+mixedCoreJoint = ot.JointDistribution([ot.Uniform(0.0, 1.0)], mixedInner)
+ott.assert_almost_equal(
+    mixedCoreJoint.computeProbability(ot.Interval([0.0], [0.5])), 1.0
+)
+gapMarginal = ot.Mixture(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(2.0, 3.0)], [0.5, 0.5]
+)
+gapMixedJoint = ot.JointDistribution([gapMarginal], mixedInner)
+ott.assert_almost_equal(
+    gapMixedJoint.computeProbability(ot.Interval([1.2], [2.5])), 0.0
+)
+
+# Independent blocks of the core evaluate box probabilities block by block
+ott.assert_almost_equal(
+    blockOuter.computeProbability(ot.Interval([0.0] * 1100, [1.0] * 1100)), 1.0
+)
+
+# A correlated discrete core enumerates its support to evaluate the box
+discCore = ot.JointDistribution(
+    [ot.Bernoulli(0.5)] * 2, ot.FarlieGumbelMorgensternCopula(0.7)
+)
+discOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 2, discCore)
+discMass = discOuter.computePDF([1.0, 1.0])
+assert discMass > 0.0
+ott.assert_almost_equal(
+    discOuter.computeProbability(ot.Interval([1.0, 1.0], [1.0, 1.0])), discMass
+)
+ott.assert_almost_equal(discOuter.computeLogPDF([1.0, 1.0]), math.log(discMass))
+
+# A mixed core with open faces evaluates the inclusion-exclusion over the
+# corners of its box
+mixedCore = ot.JointDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Bernoulli(0.5)],
+    ot.FarlieGumbelMorgensternCopula(0.7),
+)
+gappedMixedOuter = ot.JointDistribution(
+    [gapMarginal, ot.Uniform(0.0, 1.0)], mixedCore
+)
+gappedMixedProb = gappedMixedOuter.computeProbability(
+    ot.Interval([1.2, 0.0], [2.5, 0.4])
+)
+assert 0.0 <= gappedMixedProb <= 1.0
+
+# The log-PMF path of a mixed core delegates to its box probability
+mixedLogOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 2, mixedCore)
+mixedLogPdf = mixedLogOuter.computePDF([0.0, 0.0])
+assert mixedLogPdf > 0.0
+ott.assert_almost_equal(
+    mixedLogOuter.computeLogPDF([0.0, 0.0]), math.log(mixedLogPdf)
+)
+
+# A mixture core accumulates the component log-probabilities, skipping
+# components whose box mass vanishes
+mixtureLogCore = ot.Mixture(
+    [
+        ot.JointDistribution([ot.Uniform(0.0, 1e-20), ot.Uniform(0.0, 1.0)]),
+        ot.Dirac([7.5e-21, 0.75]),
+    ],
+    [0.5, 0.5],
+)
+mixtureLogOuter = ot.JointDistribution(
+    [ot.Bernoulli(0.5)] * 2, mixtureLogCore
+)
+mixtureLogPdf = mixtureLogOuter.computePDF([0.0, 0.0])
+ott.assert_almost_equal(
+    mixtureLogOuter.computeLogPDF([0.0, 0.0]), math.log(mixtureLogPdf), 1e-12
+)
+
+# A mixed core beyond the inclusion-exclusion shift capacity is rejected
+# before allocating the corner expansion
+wideCorr = ot.CorrelationMatrix(64)
+wideCorr[0, 1] = 0.1
+wideMixedCore = ot.JointDistribution(
+    [ot.Uniform(0.0, 1.0)] + [ot.Bernoulli(0.5)] * 63,
+    ot.NormalCopula(wideCorr),
+)
+wideMixedOuter = ot.JointDistribution(
+    [gapMarginal] + [ot.Uniform(0.0, 1.0)] * 63, wideMixedCore
+)
+with ott.assert_raises(RuntimeError):
+    wideMixedOuter.computeProbability(
+        ot.Interval([1.2] + [0.0] * 63, [2.5] + [0.5] * 63)
+    )
