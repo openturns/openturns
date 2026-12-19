@@ -24,6 +24,7 @@
 
 === Miscellaneous ===
 
+ * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
 
 
 == 1.28 release (2026-11-18) == #release-1.28
