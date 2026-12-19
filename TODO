@@ -24,4 +24,3 @@ Remove LinearProblem alias in some future version
 Remove QuadraticProblem alias in some future version
 Remove IteratedQuadrature alias in some future version
 Remove deprecated OptimizationResult.drawErrorHistory/getAbsoluteErrorHistory/getRelativeErrorHistory/getResidualErrorHistory/getConstraintErrorHistory in some future version
-Remove deprecated WrappedNormal-GaussHermiteMaximumPoints ResourceMap key in some future version
