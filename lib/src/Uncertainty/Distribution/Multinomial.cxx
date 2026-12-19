@@ -197,25 +197,39 @@ Scalar Multinomial::computePDF(const Point & point) const
   const UnsignedInteger dimension = getDimension();
   if (point.getSize() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getSize();
 
-  UnsignedInteger k = 0;
-  // First, check the validity of the input
-  UnsignedInteger sumX = 0;
+  // First, check the validity of the input. A non-finite or out-of-range
+  // coordinate has no atom and must not reach the unsigned conversion.
+  const Scalar largestConvertibleCoordinate = std::ldexp(1.0, std::numeric_limits<UnsignedInteger>::digits);
   Indices x(dimension);
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     const Scalar xRounded = round(point[i]);
-    if ((xRounded < 0.0) || (std::abs(xRounded - point[i]) > supportEpsilon_)) return 0.0;
+    if (!(xRounded >= 0.0) || !(xRounded < largestConvertibleCoordinate)
+        || (std::abs(xRounded - point[i]) > supportEpsilon_)) return 0.0;
     x[i] = static_cast< UnsignedInteger >(xRounded);
-    k = x[i];
-    // Early exit if the given point is not in the support of the distribution
-    if (k > n_) return 0.0;
-    sumX += k;
   }
-  if (sumX > n_) return 0.0;
+  return computePDFForAtom(x);
+}
+
+/* Compute the PDF of an atom from its integer coordinates */
+Scalar Multinomial::computePDFForAtom(const Indices & x) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (x.getSize() != dimension) throw InvalidArgumentException(HERE) << "Error: the atom must have dimension=" << dimension << ", here dimension=" << x.getSize();
+  UnsignedInteger sumX = 0;
+  Bool sumAboveN = false;
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    const UnsignedInteger k = x[i];
+    if (k > n_) return 0.0;
+    if (sumAboveN || (sumX > n_ - k)) sumAboveN = true;
+    else sumX += k;
+  }
+  if (sumAboveN) return 0.0;
   if ((sumP_ == 1.0) && (sumX < n_)) return 0.0;
   Scalar sumP = sumP_;
   UnsignedInteger sumK = 0;
-  k = n_ - sumX;
+  UnsignedInteger k = n_ - sumX;
   Scalar pdf = 1.0;
   // If the multinomial distribution has been defined as X_1+...+X_d<=N, add a X_0 with value N-(X_1+...+X_d) and probability 1-sumP
   if (sumP < 1.0)
@@ -225,7 +239,7 @@ Scalar Multinomial::computePDF(const Point & point) const
   }
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
-    // Here we know that round(point[i]) >= 0
+    // Here we know that x[i] <= n_
     k = x[i];
     if (sumP > 0.0)
       pdf *= DistFunc::dBinomial(n_ - sumK, p_[i] / sumP, k);
@@ -299,7 +313,7 @@ Complex Multinomial::computeLocalPhi(const Complex & z,
 
 /* Get the CDF of the distribution
    Algorithm described in:
-   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, submitted (2011).
+   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8.
 */
 Scalar Multinomial::computeCDF(const Point & point) const
 {
@@ -308,11 +322,18 @@ Scalar Multinomial::computeCDF(const Point & point) const
   // Early exit for 1D case
   if (dimension == 1)
   {
+    if (std::isnan(point[0])) return std::numeric_limits<Scalar>::quiet_NaN();
     if (point[0] < -supportEpsilon_) return 0.0;
-    if (point[0] > n_ + supportEpsilon_) return 1.0;
-    const Indices kPoint(point.begin(), point.end());
-    if (p_[0] == 1.0) return (kPoint[0] >= n_ ? 1.0 : 0.0);
-    return DistFunc::pBeta(n_ - kPoint[0], kPoint[0] + 1, 1.0 - p_[0]);
+    if (point[0] > 1.0 * n_ + supportEpsilon_) return 1.0;
+    const Scalar largestConvertibleCoordinate = std::ldexp(1.0, std::numeric_limits<UnsignedInteger>::digits);
+    UnsignedInteger kPoint = 0;
+    if (point[0] >= largestConvertibleCoordinate)
+      kPoint = n_;
+    else if (point[0] > 0.0)
+      kPoint = std::min(static_cast<UnsignedInteger>(point[0]), n_);
+    if (p_[0] == 1.0) return (kPoint >= n_ ? 1.0 : 0.0);
+    if (kPoint >= n_) return 1.0;
+    return DistFunc::pBeta(1.0 * n_ - 1.0 * kPoint, 1.0 * kPoint + 1.0, 1.0 - p_[0]);
   }
   // First, check the boarding cases
   Indices indices(0);
@@ -326,20 +347,49 @@ Scalar Multinomial::computeCDF(const Point & point) const
     if (point[i] < n_ - supportEpsilon_) indices.add(i);
     allZero = allZero && (point[i] <= supportEpsilon_);
   }
-  // Now we know all components are non-negative, so conversion is safe
-  const Indices kPoint(point.begin(), point.end());
+  // Now we know all components are non-negative. A coordinate at or above the
+  // support upper bound carries no mass beyond it, and the cast to
+  // UnsignedInteger is only defined below 2**digits: clamp the coordinates in
+  // integer space, so that n_ is kept exact when it exceeds 2**53 and is not
+  // representable as a Scalar, and an infinite coordinate does not convert to 0
+  // and turn the CDF into the mass of a single atom
+  const Scalar largestConvertibleCoordinate = std::ldexp(1.0, std::numeric_limits<UnsignedInteger>::digits);
+  Indices kPoint(dimension);
   for (UnsignedInteger i = 0; i < dimension; ++i)
-    sumX += kPoint[i];
+  {
+    const Scalar coordinate = point[i];
+    if (std::isnan(coordinate)) return std::numeric_limits<Scalar>::quiet_NaN();
+    if (coordinate >= largestConvertibleCoordinate) kPoint[i] = n_;
+    else kPoint[i] = std::min(static_cast<UnsignedInteger>(coordinate), n_);
+  }
+  // The coordinates are non-negative and bounded by n_, so their sum is
+  // accumulated without relying on the wrap-around: a partial sum above n_ is
+  // all that is needed to tell the sums below, equal and above n_ apart, and
+  // n_ itself may be close to the largest UnsignedInteger
+  Bool sumAboveN = false;
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    const UnsignedInteger k = kPoint[i];
+    if (sumX > n_ - k) sumAboveN = true;
+    else sumX += k;
+  }
   // If we are at the origin, CDF = probability of the zero vector
   if (allZero) return std::pow(1.0 - sumP_, static_cast<int>(n_));
+  // When the probabilities sum to one, every atom satisfies sum(x) = n_, so a
+  // point whose coordinates sum to less than n_ contains no atom at all. The
+  // defective case has to keep the spectral route: the remaining mass sits on
+  // the rest category, and such a point then has a positive probability. The
+  // simplex classification is stored in sumP_, which setP() sets to exactly one
+  // when the probabilities are normalized, and not in supportEpsilon_, which is
+  // the tolerance used to round a point onto the support.
+  if ((sumP_ == 1.0) && (!sumAboveN) && (sumX < n_)) return 0.0;
   // If the atoms with non zero probability sum to N
-  if ((std::abs(sumP_ - 1.0) < supportEpsilon_) && (sumX == n_))
+  if ((sumP_ == 1.0) && (!sumAboveN) && (sumX == n_))
   {
-    // Only the atom floor(point) lies inside the box, so we return
-    // PDF(floor(point)) rather than PDF(point)
-    Point integerPoint(dimension);
-    std::copy(kPoint.begin(), kPoint.end(), integerPoint.begin());
-    return computePDF(integerPoint);
+    // Only the atom floor(point) lies inside the box, so we return its
+    // probability from its integer coordinates rather than through a Point,
+    // whose Scalar coordinates cannot represent n_ beyond 2**53
+    return computePDFForAtom(kPoint);
   }
   // If the point covers the whole support of the distribution, return 1.0
   const UnsignedInteger size = indices.getSize();
@@ -365,7 +415,8 @@ Scalar Multinomial::computeCDF(const Point & point) const
   n_, r_, normalizationCDF_, getClassName());
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval using the spectral algorithm of:
+   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8. */
 Scalar Multinomial::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -431,14 +482,9 @@ Scalar Multinomial::computeProbability(const Interval & interval) const
   if (sigmaB == n_) return computePDF(bP);
   // Here we know that 0 <= a[j] < b[j] <= h[j]
   const UnsignedInteger nA = n_ - sigmaA;
-  Scalar r = 1.0;
-  Scalar logCoefNorm = 0.0;
   // Here r is not necessarily equal to r_ as nA can allow for a reduction
-  if (eta_ > 0.0)
-  {
-    r = std::pow(eta_, 1.0 / (2.0 * nA));
-    logCoefNorm = nA * std::log(r);
-  }
+  const Scalar r = PoissonFormula::dampingRadius(eta_, nA);
+  const Scalar logCoefNorm = (1.0 * nA) * std::log(r);
   // Diametral term
   const Scalar poisLogPDF = DistFunc::logdPoisson(n_, n_);
   return PoissonFormula::computeProbability([&](const Complex & z)
@@ -792,8 +838,8 @@ void Multinomial::setN(const UnsignedInteger n)
   {
     n_ = n;
     // Best overall performance for Poisson's formula, see reference
-    r_ = std::pow(eta_, 1.0 / (2.0 * n));
-    normalizationCDF_ = std::exp(lgamma(n + 1.0) - n * std::log(1.0 * n) + n - std::log(2.0 * n) - 0.5 * std::log(eta_));
+    r_ = PoissonFormula::dampingRadius(eta_, n_);
+    normalizationCDF_ = PoissonFormula::cdfNormalization(r_, n_, DistFunc::logdPoisson(1.0 * n_, n_));
     isAlreadyComputedMean_ = false;
     isAlreadyComputedCovariance_ = false;
     isAlreadyCreatedGeneratingFunction_ = false;
@@ -827,8 +873,8 @@ void Multinomial::setEta(const Scalar eta)
   {
     eta_ = eta;
     // Best overall performance for Poisson's formula, see reference
-    r_ = std::pow(eta_, 1.0 / (2.0 * n_));
-    normalizationCDF_ = std::exp(lgamma(n_ + 1.0) - n_ * std::log(1.0 * n_) + n_ - std::log(2.0 * n_) - 0.5 * std::log(eta_));
+    r_ = PoissonFormula::dampingRadius(eta_, n_);
+    normalizationCDF_ = PoissonFormula::cdfNormalization(r_, n_, DistFunc::logdPoisson(1.0 * n_, n_));
   }
 }
 
