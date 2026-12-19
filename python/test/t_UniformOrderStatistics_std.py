@@ -221,3 +221,50 @@ for nanBox in [
     ot.Interval([0.0, 0.0], [math.nan, 1.0]),
 ]:
     assert math.isnan(ot.UniformOrderStatistics(2).computeProbability(nanBox))
+
+# Subnormal terms must be combined in scaled arithmetic before the final
+# rounding: the three-dimensional event U_(0) <= 8e-163, U_(1) <= 1.3e-162 has
+# probability 4.32e-324, which rounds to 5e-324, whereas each leading term
+# rounds to zero on its own. The CDF and the box must agree, and the marginal
+# recursion uses the same scaled arithmetic.
+subnormalX = 8e-163
+subnormalY = 1.3e-162
+three = ot.UniformOrderStatistics(3)
+ott.assert_almost_equal(
+    three.computeCDF([subnormalX, subnormalY, 1.0]), 5e-324, 0.0, 0.0
+)
+ott.assert_almost_equal(
+    three.computeProbability(
+        ot.Interval([0.0, 0.0, 0.0], [subnormalX, subnormalY, 1.0])
+    ),
+    5e-324,
+    0.0,
+    0.0,
+)
+
+# Intermediate powers entering the subnormal range lose relative precision
+# that the binomial coefficient later scales back up: the direct Noe recursion
+# gave a decreasing CDF for these two thresholds, 4.10669e-283 and 4.10354e-283,
+# instead of the reference values below.
+normalized = ot.UniformOrderStatistics(200)
+lowerY = 0.01018
+upperY = 0.0102
+lowerCDF = normalized.computeCDF([0.01] * 161 + [lowerY] + [1.0] * 38)
+upperCDF = normalized.computeCDF([0.01] * 161 + [upperY] + [1.0] * 38)
+ott.assert_almost_equal(lowerCDF, 3.2711266641470006e-283, 1e-10, 0.0)
+ott.assert_almost_equal(upperCDF, 3.540333368475549e-283, 1e-10, 0.0)
+assert lowerCDF <= upperCDF
+
+# The conditional transition near one must use the failure probability
+# (1 - b) / (1 - a): the success ratio (b - a) / (1 - a) rounds to 1 - 2**-52
+# and doubles the probability of the narrow tail box.
+transitionA = 2.0**-54
+transitionB = 1.0 - 2.0**-53
+ott.assert_almost_equal(
+    ot.UniformOrderStatistics(2).computeProbability(
+        ot.Interval([transitionA, transitionB], [transitionB, 1.0])
+    ),
+    2.0 * (transitionB - transitionA) * (1.0 - transitionB),
+    1e-12,
+    0.0,
+)

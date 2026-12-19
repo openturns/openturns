@@ -88,6 +88,9 @@ private:
   /** Set the distribution and the indices in one shot */
   void setDistributionAndIndices(const Distribution & distribution,
                                  const Indices & indices);
+
+  /** Refresh the bounds, range and copula flag from the underlying distribution */
+  void updateMarginalState();
 public:
 
   /* Here is the interface that all derived class must implement */
