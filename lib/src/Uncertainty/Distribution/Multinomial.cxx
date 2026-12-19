@@ -197,12 +197,15 @@ Scalar Multinomial::computePDF(const Point & point) const
   const UnsignedInteger dimension = getDimension();
   if (point.getSize() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getSize();
 
-  // First, check the validity of the input
+  // First, check the validity of the input. A non-finite or out-of-range
+  // coordinate has no atom and must not reach the unsigned conversion.
+  const Scalar largestConvertibleCoordinate = std::ldexp(1.0, std::numeric_limits<UnsignedInteger>::digits);
   Indices x(dimension);
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     const Scalar xRounded = round(point[i]);
-    if ((xRounded < 0.0) || (std::abs(xRounded - point[i]) > supportEpsilon_)) return 0.0;
+    if (!(xRounded >= 0.0) || !(xRounded < largestConvertibleCoordinate)
+        || (std::abs(xRounded - point[i]) > supportEpsilon_)) return 0.0;
     x[i] = static_cast< UnsignedInteger >(xRounded);
   }
   return computePDFForAtom(x);
@@ -319,11 +322,18 @@ Scalar Multinomial::computeCDF(const Point & point) const
   // Early exit for 1D case
   if (dimension == 1)
   {
+    if (std::isnan(point[0])) return std::numeric_limits<Scalar>::quiet_NaN();
     if (point[0] < -supportEpsilon_) return 0.0;
-    if (point[0] > n_ + supportEpsilon_) return 1.0;
-    const Indices kPoint(point.begin(), point.end());
-    if (p_[0] == 1.0) return (kPoint[0] >= n_ ? 1.0 : 0.0);
-    return DistFunc::pBeta(n_ - kPoint[0], kPoint[0] + 1, 1.0 - p_[0]);
+    if (point[0] > 1.0 * n_ + supportEpsilon_) return 1.0;
+    const Scalar largestConvertibleCoordinate = std::ldexp(1.0, std::numeric_limits<UnsignedInteger>::digits);
+    UnsignedInteger kPoint = 0;
+    if (point[0] >= largestConvertibleCoordinate)
+      kPoint = n_;
+    else if (point[0] > 0.0)
+      kPoint = std::min(static_cast<UnsignedInteger>(point[0]), n_);
+    if (p_[0] == 1.0) return (kPoint >= n_ ? 1.0 : 0.0);
+    if (kPoint >= n_) return 1.0;
+    return DistFunc::pBeta(1.0 * n_ - 1.0 * kPoint, 1.0 * kPoint + 1.0, 1.0 - p_[0]);
   }
   // First, check the boarding cases
   Indices indices(0);

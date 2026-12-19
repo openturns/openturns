@@ -206,6 +206,12 @@ ott.assert_almost_equal(cond_degen.computeConditionalCDF(2.0, [2.0]), 0.0)
 pdf_neg = ot.Multinomial(2, [0.5, 0.5])
 ott.assert_almost_equal(pdf_neg.computePDF([-1.0, 2.0]), 0.0)
 ott.assert_almost_equal(pdf_neg.computePDF([0.5, 1.5]), 0.0)
+# Out-of-range, infinite and NaN coordinates must not be converted to unsigned
+# integers before the support check
+ott.assert_almost_equal(ot.Multinomial(2, [0.5, 0.5]).computePDF([3.0, 1e100]), 0.0)
+ott.assert_almost_equal(ot.Multinomial(2, [0.5, 0.5]).computePDF([0.0, ot.SpecFunc.Infinity]), 0.0)
+assert ot.Multinomial(2, [0.5, 0.5]).computePDF([math.nan, 0.0]) == 0.0
+assert math.isnan(ot.Multinomial(5, [0.5]).computeCDF([math.nan]))
 ott.assert_almost_equal(cond_degen.computeConditionalPDF(-2.0, [1.0]), 0.0)
 
 # Exhaustive coverage against brute force
