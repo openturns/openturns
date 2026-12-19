@@ -786,7 +786,15 @@ The following :class:`~openturns.ResourceMap` keys are used:
   the exact overlap test, instead of an exhaustive scan.
 - ``Mesh-WeldEpsilon`` (``Scalar``, default: ``1.0e-12``): relative tolerance
   used to weld coincident vertices of the intersection, applied to the vertex
-  range plus the largest vertex coordinate magnitude."
+  range plus the largest vertex coordinate magnitude.
+
+In dimension 2 the historical triangle-overlay algorithm above is used.  In
+any other dimension, when both meshes are flagged as convex and have full
+intrinsic dimension, the intersection of their convex hulls is computed: a
+double-precision incremental clipping is used first, and ambiguous geometric
+decisions trigger an exact rational fallback.  A zero-volume intersection is
+returned as an empty mesh.  Other meshes of dimension other than 2 are not
+supported yet."
 
 // ---------------------------------------------------------------------
 

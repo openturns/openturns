@@ -38,6 +38,7 @@
 #include "openturns/SpecFunc.hxx"
 #include "openturns/KDTree.hxx"
 #include "openturns/PlatformInfo.hxx"
+#include "ConvexIntersection.hxx"
 
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -1246,7 +1247,18 @@ Mesh Mesh::intersect(const Mesh & other) const
   if (getDimension() != other.getDimension())
     throw InvalidArgumentException(HERE) << "Expected a mesh of dimension " << getDimension() << " got " << other.getDimension();
   if (getDimension() != 2)
+  {
+    // The dimension-agnostic path handles the intersection of two
+    // full-dimensional convex meshes.  The historical two-dimensional
+    // triangle-overlay path below is kept unchanged for all dimension-2
+    // meshes, convex or not, to preserve its output and behavior.
+    if (isConvex() && other.isConvex()
+        && (getDimension() >= 1)
+        && (getIntrinsicDimension() == getDimension())
+        && (other.getIntrinsicDimension() == getDimension()))
+      return ConvexIntersection::Intersect(*this, other);
     throw NotYetImplementedException(HERE) << "Cannot compute intersection of a Mesh of dimension != 2";
+  }
 
   // Sutherland-Hodgman clip of a convex subject polygon by the half-planes
   // of a CCW clip triangle, on raw doubles (no allocation in the hot loop).
