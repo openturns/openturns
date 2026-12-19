@@ -18,10 +18,14 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "openturns/JointDistribution.hxx"
+#include "openturns/BlockIndependentDistribution.hxx"
 #include "openturns/EllipticalDistribution.hxx"
+#include "openturns/Mixture.hxx"
 #include "openturns/MarginalTransformationEvaluation.hxx"
 #include "openturns/MarginalTransformationGradient.hxx"
 #include "openturns/MarginalTransformationHessian.hxx"
@@ -46,6 +50,7 @@
 #include "openturns/Exception.hxx"
 #include "openturns/OSS.hxx"
 #include "openturns/Tuples.hxx"
+#include "DistributionHelpers.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -498,6 +503,444 @@ Point JointDistribution::computeDDF(const Point & point) const
   return ddf;
 }
 
+/* Whether a continuous marginal excludes the lower core endpoint F(x) of
+   a closed interval [x, ...].  The generalized inverse maps x to the left
+   end of its level set {y: F(y) >= F(x)}, so the endpoint is excluded when
+   F(x) is attained strictly below x, i.e. when the CDF is flat immediately
+   left of x because of a support gap. */
+static Bool IsContinuousLowerImageExcluded(const Distribution & marginal,
+                                           const Scalar x,
+                                           const Scalar cdfValue)
+{
+  const Interval range(marginal.getRange());
+  if (!(cdfValue > 0.0))
+    return (!range.getFiniteLowerBound()[0]) || (range.getLowerBound()[0] < x);
+  if (!(cdfValue < 1.0))
+    return range.getFiniteUpperBound()[0] && (range.getUpperBound()[0] < x);
+  // Probe the immediate predecessor of x: a support gap left of x keeps the
+  // CDF constant at its level, whereas a positive density distinguishes a
+  // flat CDF from the rounding plateau of a strictly increasing CDF.
+  const Scalar probe = std::nextafter(x, -std::numeric_limits<Scalar>::infinity());
+  if (!(probe < x)) return false;
+  return (marginal.computeCDF(probe) == cdfValue) && !(marginal.computePDF(probe) > 0.0);
+}
+
+/* Whether a continuous marginal excludes the upper core endpoint F(x) of a
+   closed interval [..., x].  The endpoint is excluded only when F(x) has
+   fallen to an empty level set below the support, or has reached one above
+   the support because of rounding. */
+static Bool IsContinuousUpperImageExcluded(const Distribution & marginal,
+                                           const Scalar x,
+                                           const Scalar cdfValue)
+{
+  const Interval range(marginal.getRange());
+  if (!(cdfValue > 0.0))
+    return range.getFiniteLowerBound()[0] && (range.getLowerBound()[0] > x);
+  if (!(cdfValue < 1.0))
+    return range.getFiniteUpperBound()[0] && (range.getUpperBound()[0] > x);
+  return false;
+}
+
+/* Numerical tolerance for comparing a quantile with the bound it should
+   reproduce.  Discrete distributions identify a support value with any point
+   closer than their support epsilon, whereas a mixed distribution must keep
+   its scale: a tiny atom is not identified with a point 1e-14 away. */
+static Scalar EndpointComparisonTolerance(const Distribution & marginal,
+                                          const Scalar bound,
+                                          const Scalar quantile)
+{
+  const Scalar relative = 8.0 * std::numeric_limits<Scalar>::epsilon()
+                          * std::max(std::abs(bound), std::abs(quantile));
+  if (!marginal.isDiscrete()) return relative;
+  return std::max(relative, DistributionHelpers::GetSupportEpsilon(marginal));
+}
+
+/* Whether the lower core endpoint maps to a value at or above the lower
+   bound.  A discrete marginal maps its first support value to the core value
+   zero, so that face is closed, while an interior atom keeps its lower image
+   open: the core value F(x-) maps to the previous support point. */
+static Bool IsLowerCoreEndpointIncluded(const Distribution & marginal,
+                                        const Scalar bound,
+                                        const Scalar coreValue)
+{
+  const Scalar quantile = marginal.computeScalarQuantile(coreValue);
+  return quantile + EndpointComparisonTolerance(marginal, bound, quantile) >= bound;
+}
+
+/* Whether the upper core endpoint maps to a value at or below the upper
+   bound. */
+static Bool IsUpperCoreEndpointIncluded(const Distribution & marginal,
+                                        const Scalar bound,
+                                        const Scalar coreValue)
+{
+  const Scalar quantile = marginal.computeScalarQuantile(coreValue);
+  return quantile <= bound + EndpointComparisonTolerance(marginal, bound, quantile);
+}
+
+/* Whether a scalar core box (lower, upper) is empty, honouring its open
+   faces. */
+static Bool IsScalarBoxEmpty(const Scalar lower,
+                             const Scalar upper,
+                             const Bool lowerOpen,
+                             const Bool upperOpen)
+{
+  if (lower > upper) return true;
+  return (lower == upper) && (lowerOpen || upperOpen);
+}
+
+/* Probability content of a scalar core box, honouring its open faces.  A
+   discrete marginal sums the masses of the included atoms, which avoids the
+   cancellation of two rounded CDF values for a tiny atom. */
+static Scalar ComputeScalarBoxProbability(const Distribution & marginal,
+                                          const Scalar lower,
+                                          const Scalar upper,
+                                          const Bool lowerOpen,
+                                          const Bool upperOpen)
+{
+  if (IsScalarBoxEmpty(lower, upper, lowerOpen, upperOpen)) return 0.0;
+  if (marginal.isDiscrete())
+  {
+    const Interval box(Point(1, lower), Point(1, upper));
+    const Sample support(marginal.getSupport(box));
+    Scalar probability = 0.0;
+    for (UnsignedInteger k = 0; k < support.getSize(); ++k)
+    {
+      const Scalar value = support(k, 0);
+      if (lowerOpen && !(value > lower)) continue;
+      if (upperOpen && !(value < upper)) continue;
+      probability += marginal.computePDF(support[k]);
+    }
+    return SpecFunc::Clip01(probability);
+  }
+  if (marginal.isContinuous())
+    return SpecFunc::Clip01(marginal.computeProbability(Interval(Point(1, lower), Point(1, upper))));
+  const Scalar cdfUpper = upperOpen
+                          ? DistributionHelpers::ComputeCDFLeftLimit(marginal, upper)
+                          : marginal.computeCDF(upper);
+  const Scalar cdfLower = lowerOpen
+                          ? marginal.computeCDF(lower)
+                          : DistributionHelpers::ComputeCDFLeftLimit(marginal, lower);
+  return SpecFunc::Clip01(cdfUpper - cdfLower);
+}
+
+/* Logarithm of the probability content of a scalar core box.  For a discrete
+   marginal the atom masses are summed in the log domain, so a tiny mass such
+   as Bernoulli(1e-20) keeps a finite logarithm. */
+static Scalar ComputeScalarBoxLogProbability(const Distribution & marginal,
+                                             const Scalar lower,
+                                             const Scalar upper,
+                                             const Bool lowerOpen,
+                                             const Bool upperOpen)
+{
+  if (IsScalarBoxEmpty(lower, upper, lowerOpen, upperOpen)) return SpecFunc::LowestScalar;
+  if (marginal.isDiscrete())
+  {
+    const Interval box(Point(1, lower), Point(1, upper));
+    const Sample support(marginal.getSupport(box));
+    Point logMasses(0);
+    for (UnsignedInteger k = 0; k < support.getSize(); ++k)
+    {
+      const Scalar value = support(k, 0);
+      if (lowerOpen && !(value > lower)) continue;
+      if (upperOpen && !(value < upper)) continue;
+      const Scalar logMass = marginal.computeLogPDF(support[k]);
+      if (logMass != SpecFunc::LowestScalar) logMasses.add(logMass);
+    }
+    return SpecFunc::LogSumExp(logMasses);
+  }
+  const Scalar probability = ComputeScalarBoxProbability(marginal, lower, upper, lowerOpen, upperOpen);
+  return (probability > 0.0) ? std::log(probability) : SpecFunc::LowestScalar;
+}
+
+/* Map a discrete point to the core box of the atoms it represents.  The
+   lower image is F(x-) and the upper image F(x); each face is closed exactly
+   when the marginal quantile at the core value maps back to x, which keeps
+   the core value zero for the first support point and the interior face open
+   for the atom at one. */
+static void ComputeDiscretePointCoreBox(const JointDistribution::DistributionCollection & marginals,
+                                        const Point & point,
+                                        Point & lowerCore,
+                                        Point & upperCore,
+                                        Interval::BoolCollection & lowerOpen,
+                                        Interval::BoolCollection & upperOpen)
+{
+  const UnsignedInteger dimension = point.getDimension();
+  lowerCore = Point(dimension);
+  upperCore = Point(dimension);
+  lowerOpen = Interval::BoolCollection(dimension, false);
+  upperOpen = Interval::BoolCollection(dimension, false);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    lowerCore[i] = DistributionHelpers::ComputeCDFLeftLimit(marginals[i], point[i]);
+    upperCore[i] = marginals[i].computeCDF(point[i]);
+    lowerOpen[i] = !IsLowerCoreEndpointIncluded(marginals[i], point[i], lowerCore[i]);
+    upperOpen[i] = !IsUpperCoreEndpointIncluded(marginals[i], point[i], upperCore[i]);
+  }
+}
+
+/* Probability that the core falls in the product of intervals with lower
+   bound i open at lowerCore[i] when lowerOpen[i] is set and upper bound i
+   open at upperCore[i] when upperOpen[i] is set.  A continuous core carries
+   no mass on the box boundary, so the inclusion of the faces only matters
+   for a discrete or mixed core.  The inclusion-exclusion identity over the
+   corners of the box is the standard expression for a rectangular probability
+   in terms of a joint CDF; the copula representation it is applied to follows:
+     R. B. Nelsen, "An Introduction to Copulas", 2nd edition, Springer Series
+     in Statistics, Springer, New York, 2006, DOI: 10.1007/0-387-28678-0. */
+static Scalar ComputeCoreBoxProbability(const Distribution & core,
+                                        const Point & lowerCore,
+                                        const Point & upperCore,
+                                        const Interval::BoolCollection & finiteLower,
+                                        const Interval::BoolCollection & lowerOpen,
+                                        const Interval::BoolCollection & upperOpen)
+{
+  const UnsignedInteger dimension = core.getDimension();
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (IsScalarBoxEmpty(lowerCore[i], upperCore[i], lowerOpen[i], upperOpen[i]))
+      return 0.0;
+  // A mixture is evaluated component by component: a mixed component cannot
+  // be represented by a single shifted corner without dropping the continuous
+  // mass close to the bound.
+  const Mixture * coreMixture = dynamic_cast<const Mixture *>(core.getImplementation().get());
+  if (coreMixture)
+  {
+    const Mixture::DistributionCollection components(coreMixture->getDistributionCollection());
+    const Point weights(coreMixture->getWeights());
+    Scalar probability = 0.0;
+    for (UnsignedInteger k = 0; k < components.getSize(); ++k)
+    {
+      if (!(weights[k] > 0.0)) continue;
+      probability += weights[k] * ComputeCoreBoxProbability(components[k], lowerCore, upperCore, finiteLower, lowerOpen, upperOpen);
+    }
+    return SpecFunc::Clip01(probability);
+  }
+  // Independent blocks are factored before any expansion: an assembly of
+  // thousands of independent blocks would otherwise reach the dimension cap
+  // or enumerate an exponential support.
+  const BlockIndependentDistribution * blockDistribution = dynamic_cast<const BlockIndependentDistribution *>(core.getImplementation().get());
+  if (blockDistribution)
+  {
+    const BlockIndependentDistribution::DistributionCollection blocks(blockDistribution->getDistributionCollection());
+    Scalar probability = 1.0;
+    UnsignedInteger shift = 0;
+    for (UnsignedInteger blockIndex = 0; blockIndex < blocks.getSize(); ++blockIndex)
+    {
+      const UnsignedInteger blockDimension = blocks[blockIndex].getDimension();
+      Point blockLower(blockDimension);
+      Point blockUpper(blockDimension);
+      Interval::BoolCollection blockFiniteLower(blockDimension, false);
+      Interval::BoolCollection blockLowerOpen(blockDimension, false);
+      Interval::BoolCollection blockUpperOpen(blockDimension, false);
+      for (UnsignedInteger j = 0; j < blockDimension; ++j)
+      {
+        blockLower[j] = lowerCore[shift + j];
+        blockUpper[j] = upperCore[shift + j];
+        blockFiniteLower[j] = finiteLower[shift + j];
+        blockLowerOpen[j] = lowerOpen[shift + j];
+        blockUpperOpen[j] = upperOpen[shift + j];
+      }
+      const Scalar blockProbability = ComputeCoreBoxProbability(blocks[blockIndex], blockLower, blockUpper, blockFiniteLower, blockLowerOpen, blockUpperOpen);
+      if (!(blockProbability > 0.0)) return 0.0;
+      probability *= blockProbability;
+      shift += blockDimension;
+    }
+    return SpecFunc::Clip01(probability);
+  }
+  // An independent core factors into one-dimensional masses, each with its
+  // own open or closed face rule.
+  if (core.hasIndependentCopula())
+  {
+    Scalar probability = 1.0;
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      const Distribution marginal(core.getMarginal(i));
+      const Scalar marginalProbability = ComputeScalarBoxProbability(marginal, lowerCore[i], upperCore[i], lowerOpen[i], upperOpen[i]);
+      if (!(marginalProbability > 0.0)) return 0.0;
+      probability *= marginalProbability;
+    }
+    return SpecFunc::Clip01(probability);
+  }
+  if (core.isContinuous())
+    return core.computeProbability(Interval(lowerCore, upperCore));
+  if (core.isDiscrete())
+  {
+    const Interval coreBox(lowerCore, upperCore);
+    const Sample support(core.getSupport(coreBox));
+    Scalar probability = 0.0;
+    for (UnsignedInteger k = 0; k < support.getSize(); ++k)
+    {
+      const Point candidate(support[k]);
+      Bool inside = true;
+      for (UnsignedInteger j = 0; j < dimension; ++j)
+      {
+        if (lowerOpen[j] && !(candidate[j] > lowerCore[j]))
+        {
+          inside = false;
+          break;
+        }
+        if (upperOpen[j] && !(candidate[j] < upperCore[j]))
+        {
+          inside = false;
+          break;
+        }
+      }
+      if (inside) probability += core.computePDF(candidate);
+    }
+    return SpecFunc::Clip01(probability);
+  }
+  // A closed box is a plain interval of the core: delegate it before any
+  // corner expansion, keeping the open-face calculation for boundary atoms.
+  Bool allFacesClosed = true;
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (lowerOpen[i] || upperOpen[i])
+    {
+      allFacesClosed = false;
+      break;
+    }
+  if (allFacesClosed)
+    return core.computeProbability(Interval(lowerCore, upperCore));
+  if (dimension >= static_cast<UnsignedInteger>(std::numeric_limits<UnsignedInteger>::digits))
+    throw InternalException(HERE) << "Error: dimension too large for inclusion-exclusion probability computation";
+  Point lowerCorner(dimension);
+  Point upperCorner(dimension);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    const Distribution coreMarginal(core.getMarginal(i));
+    lowerCorner[i] = (finiteLower[i] && lowerOpen[i])
+                     ? lowerCore[i]
+                     : DistributionHelpers::GetLeftLimitPoint(coreMarginal, lowerCore[i]);
+    upperCorner[i] = upperOpen[i]
+                     ? DistributionHelpers::GetLeftLimitPoint(coreMarginal, upperCore[i])
+                     : upperCore[i];
+  }
+  const UnsignedInteger numberOfCorners = static_cast<UnsignedInteger>(1) << dimension;
+  Point probabilities(numberOfCorners);
+  for (UnsignedInteger index = 0; index < numberOfCorners; ++index)
+  {
+    Bool evenLower = true;
+    Point corner(upperCorner);
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+    {
+      const UnsignedInteger mask = static_cast<UnsignedInteger>(1) << j;
+      if (index & mask)
+      {
+        corner[j] = lowerCorner[j];
+        evenLower = !evenLower;
+      }
+    }
+    const Scalar cdf = core.computeCDF(corner);
+    probabilities[index] = (evenLower ? cdf : -cdf);
+  }
+  return SpecFunc::Clip01(SpecFunc::AccurateSum(probabilities));
+}
+
+/* Logarithm of the probability that the core falls in the same box.  The
+   independent blocks are summed in the log domain before any product, so a
+   high-dimensional assembly keeps a finite log-PMF. */
+static Scalar ComputeCoreBoxLogProbability(const Distribution & core,
+                                           const Point & lowerCore,
+                                           const Point & upperCore,
+                                           const Interval::BoolCollection & finiteLower,
+                                           const Interval::BoolCollection & lowerOpen,
+                                           const Interval::BoolCollection & upperOpen)
+{
+  const UnsignedInteger dimension = core.getDimension();
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (IsScalarBoxEmpty(lowerCore[i], upperCore[i], lowerOpen[i], upperOpen[i]))
+      return SpecFunc::LowestScalar;
+  const Mixture * coreMixture = dynamic_cast<const Mixture *>(core.getImplementation().get());
+  if (coreMixture)
+  {
+    const Mixture::DistributionCollection components(coreMixture->getDistributionCollection());
+    const Point weights(coreMixture->getWeights());
+    Point logProbabilities(0);
+    for (UnsignedInteger k = 0; k < components.getSize(); ++k)
+    {
+      if (!(weights[k] > 0.0)) continue;
+      const Scalar componentLogProbability = ComputeCoreBoxLogProbability(components[k], lowerCore, upperCore, finiteLower, lowerOpen, upperOpen);
+      if (componentLogProbability != SpecFunc::LowestScalar)
+        logProbabilities.add(std::log(weights[k]) + componentLogProbability);
+    }
+    return SpecFunc::LogSumExp(logProbabilities);
+  }
+  const BlockIndependentDistribution * blockDistribution = dynamic_cast<const BlockIndependentDistribution *>(core.getImplementation().get());
+  if (blockDistribution)
+  {
+    const BlockIndependentDistribution::DistributionCollection blocks(blockDistribution->getDistributionCollection());
+    Scalar sumLogProbability = 0.0;
+    UnsignedInteger shift = 0;
+    for (UnsignedInteger blockIndex = 0; blockIndex < blocks.getSize(); ++blockIndex)
+    {
+      const UnsignedInteger blockDimension = blocks[blockIndex].getDimension();
+      Point blockLower(blockDimension);
+      Point blockUpper(blockDimension);
+      Interval::BoolCollection blockFiniteLower(blockDimension, false);
+      Interval::BoolCollection blockLowerOpen(blockDimension, false);
+      Interval::BoolCollection blockUpperOpen(blockDimension, false);
+      for (UnsignedInteger j = 0; j < blockDimension; ++j)
+      {
+        blockLower[j] = lowerCore[shift + j];
+        blockUpper[j] = upperCore[shift + j];
+        blockFiniteLower[j] = finiteLower[shift + j];
+        blockLowerOpen[j] = lowerOpen[shift + j];
+        blockUpperOpen[j] = upperOpen[shift + j];
+      }
+      const Scalar blockLogProbability = ComputeCoreBoxLogProbability(blocks[blockIndex], blockLower, blockUpper, blockFiniteLower, blockLowerOpen, blockUpperOpen);
+      if (blockLogProbability == SpecFunc::LowestScalar) return SpecFunc::LowestScalar;
+      sumLogProbability += blockLogProbability;
+      shift += blockDimension;
+    }
+    return sumLogProbability;
+  }
+  if (core.hasIndependentCopula())
+  {
+    Scalar sumLogProbability = 0.0;
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      const Distribution marginal(core.getMarginal(i));
+      const Scalar marginalLogProbability = ComputeScalarBoxLogProbability(marginal, lowerCore[i], upperCore[i], lowerOpen[i], upperOpen[i]);
+      if (marginalLogProbability == SpecFunc::LowestScalar) return SpecFunc::LowestScalar;
+      sumLogProbability += marginalLogProbability;
+    }
+    return sumLogProbability;
+  }
+  if (core.isContinuous())
+  {
+    const Scalar probability = core.computeProbability(Interval(lowerCore, upperCore));
+    return (probability > 0.0) ? std::log(probability) : SpecFunc::LowestScalar;
+  }
+  if (core.isDiscrete())
+  {
+    const Interval coreBox(lowerCore, upperCore);
+    const Sample support(core.getSupport(coreBox));
+    Point logMasses(0);
+    for (UnsignedInteger k = 0; k < support.getSize(); ++k)
+    {
+      const Point candidate(support[k]);
+      Bool inside = true;
+      for (UnsignedInteger j = 0; j < dimension; ++j)
+      {
+        if (lowerOpen[j] && !(candidate[j] > lowerCore[j]))
+        {
+          inside = false;
+          break;
+        }
+        if (upperOpen[j] && !(candidate[j] < upperCore[j]))
+        {
+          inside = false;
+          break;
+        }
+      }
+      if (!inside) continue;
+      const Scalar logMass = core.computeLogPDF(candidate);
+      if (logMass != SpecFunc::LowestScalar) logMasses.add(logMass);
+    }
+    return SpecFunc::LogSumExp(logMasses);
+  }
+  const Scalar probability = ComputeCoreBoxProbability(core, lowerCore, upperCore, finiteLower, lowerOpen, upperOpen);
+  return (probability > 0.0) ? std::log(probability) : SpecFunc::LowestScalar;
+}
+
 /* Get the PDF of the JointDistribution */
 Scalar JointDistribution::computePDF(const Point & point) const
 {
@@ -506,6 +949,20 @@ Scalar JointDistribution::computePDF(const Point & point) const
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
   if (!core_.isCopula() || !hasIndependentCopula())
   {
+    // A discrete distribution has an atom at each support point: its PMF is the
+    // measure by the core of the box delimited by the marginal left limits, not
+    // the core density at the CDF values (a continuous core density vanishes on
+    // the boundary of the unit cube, where atoms at the upper support lie).
+    if (isDiscrete())
+    {
+      Point uLower;
+      Point uUpper;
+      Interval::BoolCollection lowerOpen;
+      Interval::BoolCollection upperOpen;
+      ComputeDiscretePointCoreBox(distributionCollection_, point, uLower, uUpper, lowerOpen, upperOpen);
+      const Interval::BoolCollection finiteLowerBound(dimension, true);
+      return ComputeCoreBoxProbability(core_, uLower, uUpper, finiteLowerBound, lowerOpen, upperOpen);
+    }
     // General case
     Point uPoint(dimension);
     Point component(1);
@@ -633,6 +1090,18 @@ Scalar JointDistribution::computeLogPDF(const Point & point) const
 
   if (!core_.isCopula() || !hasIndependentCopula())
   {
+    // See computePDF: a discrete distribution uses the core measure of the box
+    // delimited by the marginal left limits.
+    if (isDiscrete())
+    {
+      Point uLower;
+      Point uUpper;
+      Interval::BoolCollection lowerOpen;
+      Interval::BoolCollection upperOpen;
+      ComputeDiscretePointCoreBox(distributionCollection_, point, uLower, uUpper, lowerOpen, upperOpen);
+      const Interval::BoolCollection finiteLowerBound(dimension, true);
+      return ComputeCoreBoxLogProbability(core_, uLower, uUpper, finiteLowerBound, lowerOpen, upperOpen);
+    }
     // General case
     Point uPoint(dimension);
     Point component(1);
@@ -700,7 +1169,12 @@ Scalar JointDistribution::computeSurvivalFunction(const Point & point) const
   return productSurvival;
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval.  The closed box is mapped
+   to the core through the marginal CDFs (probability integral transform) and
+   its probability is evaluated by inclusion-exclusion in ComputeCoreBoxProbability,
+   following the copula representation:
+     R. B. Nelsen, "An Introduction to Copulas", 2nd edition, Springer Series
+     in Statistics, Springer, New York, 2006, DOI: 10.1007/0-387-28678-0. */
 Scalar JointDistribution::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -712,16 +1186,46 @@ Scalar JointDistribution::computeProbability(const Interval & interval) const
   const Point upper(interval.getUpperBound());
   const Interval::BoolCollection finiteLower(interval.getFiniteLowerBound());
   const Interval::BoolCollection finiteUpper(interval.getFiniteUpperBound());
+  /* Map the closed box to the core through the marginal CDFs.  A
+     discontinuous marginal maps it to the interval (F(a-), F(b)].  A
+     continuous marginal maps it to [F(a), F(b)] unless its CDF is flat just
+     left of a (support gap), in which case the lower image is open at F(a). */
   Point lowerCore(dimension);
   Point upperCore(dimension);
+  Interval::BoolCollection lowerOpen(dimension, false);
+  Interval::BoolCollection upperOpen(dimension, false);
+  const Bool coreIsContinuous = core_.isContinuous();
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
-    if (finiteLower[i]) lowerCore[i] = distributionCollection_[i].computeCDF(lower[i]);
-    else lowerCore[i] = 0.0;
-    if (finiteUpper[i]) upperCore[i] = distributionCollection_[i].computeCDF(upper[i]);
+    if (finiteLower[i])
+    {
+      if (distributionCollection_[i].isContinuous())
+      {
+        lowerCore[i] = distributionCollection_[i].computeCDF(lower[i]);
+        lowerOpen[i] = (!coreIsContinuous) && IsContinuousLowerImageExcluded(distributionCollection_[i], lower[i], lowerCore[i]);
+      }
+      else
+      {
+        lowerCore[i] = DistributionHelpers::ComputeCDFLeftLimit(distributionCollection_[i], lower[i]);
+        lowerOpen[i] = (!coreIsContinuous) && !IsLowerCoreEndpointIncluded(distributionCollection_[i], lower[i], lowerCore[i]);
+      }
+    }
+    else
+    {
+      lowerCore[i] = 0.0;
+      lowerOpen[i] = false;
+    }
+    if (finiteUpper[i])
+    {
+      upperCore[i] = distributionCollection_[i].computeCDF(upper[i]);
+      if (!coreIsContinuous)
+        upperOpen[i] = distributionCollection_[i].isContinuous()
+                       ? IsContinuousUpperImageExcluded(distributionCollection_[i], upper[i], upperCore[i])
+                       : !IsUpperCoreEndpointIncluded(distributionCollection_[i], upper[i], upperCore[i]);
+    }
     else upperCore[i] = 1.0;
   }
-  return core_.computeProbability(Interval(lowerCore, upperCore));
+  return ComputeCoreBoxProbability(core_, lowerCore, upperCore, finiteLower, lowerOpen, upperOpen);
 }
 
 /* Get the PDF gradient of the distribution */
