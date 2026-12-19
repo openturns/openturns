@@ -758,12 +758,14 @@ public:
   PushForwardRangeGradient(const Function & function,
                            const Interval & searchInterval,
                            const UnsignedInteger outputIndex,
-                           const Scalar sign)
+                           const Scalar sign,
+                           const std::shared_ptr<RangeOptimizationState> & state)
     : GradientImplementation()
     , function_(function)
     , searchInterval_(searchInterval)
     , outputIndex_(outputIndex)
     , sign_(sign)
+    , state_(state)
   {
     // Nothing to do
   }
@@ -877,9 +879,11 @@ private:
   {
     const UnsignedInteger dimension = parameter.getDimension();
     Point candidate(dimension);
+    Point normalizedCandidate(dimension);
     for (UnsignedInteger i = 0; i < dimension; ++i)
     {
       const Scalar clampedParameter = std::min(1.0, std::max(0.0, parameter[i]));
+      normalizedCandidate[i] = clampedParameter;
       candidate[i] = lowerBound[i] + clampedParameter * (upperBound[i] - lowerBound[i]);
     }
     try
@@ -888,6 +892,13 @@ private:
       if ((outputIndex_ < image.getDimension()) && std::isfinite(image[outputIndex_]))
       {
         value = image[outputIndex_];
+        const Scalar objective = sign_ * value;
+        if (!state_->hasFiniteValue_ || (objective < state_->bestFiniteObjective_))
+        {
+          state_->bestFiniteObjective_ = objective;
+          state_->bestNormalizedPoint_ = normalizedCandidate;
+          state_->hasFiniteValue_ = true;
+        }
         return true;
       }
     }
@@ -899,6 +910,9 @@ private:
     {
       // An evaluation failure is reported as an unavailable finite difference.
     }
+    // Record the non-finite or failed evaluation inside the search box so that
+    // the bound is not reported as proven finite.
+    state_->nonFiniteValue_ = true;
     return false;
   }
 
@@ -906,6 +920,7 @@ private:
   Interval searchInterval_;
   UnsignedInteger outputIndex_;
   Scalar sign_;
+  std::shared_ptr<RangeOptimizationState> state_;
 };
 
 String rangeModeToString(const PushForwardDistribution::RangeMode rangeMode)
@@ -1210,7 +1225,7 @@ void PushForwardDistribution::computeRangeByOptimization()
       const Scalar sign = (side == 0) ? 1.0 : -1.0;
       const std::shared_ptr<PushForwardDistributionFunctions::RangeOptimizationState> state = std::make_shared<PushForwardDistributionFunctions::RangeOptimizationState>();
       Function objective(new PushForwardDistributionFunctions::PushForwardRangeEvaluation(function_, searchInterval, outputIndex, sign, state));
-      objective.setGradient(Gradient(new PushForwardDistributionFunctions::PushForwardRangeGradient(function_, searchInterval, outputIndex, sign)));
+      objective.setGradient(Gradient(new PushForwardDistributionFunctions::PushForwardRangeGradient(function_, searchInterval, outputIndex, sign, state)));
       OptimizationProblem problem(objective);
       problem.setBounds(Interval(inputDimension));
       // Cobyla turns the two box bounds of each coordinate into linear

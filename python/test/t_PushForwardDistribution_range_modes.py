@@ -352,7 +352,32 @@ ott.assert_almost_equal(parabolaRange.getUpperBound(), [0.25], 0.0, 1e-6)
 ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16)
 ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla")
 
-# The optimization ResourceMap keys are read and their configuration is used.
+
+# A non-finite or failed evaluation encountered while the fallback finite
+# differences probe the box must also be recorded so that the bound is not
+# reported as proven finite.
+def rejectingSqrt(x):
+    value = float(x[0])
+    square = (value - 0.5) * (value - 0.5001)
+    return [math.sqrt(square) if square >= 0.0 else float("nan")]
+
+
+def unavailableGradient(x):
+    raise NotImplementedError("no analytical gradient")
+
+
+ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "TNC")
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 1)
+sqrtDistribution = otexp.PushForwardDistribution(
+    ot.PythonFunction(1, 1, rejectingSqrt, gradient=unavailableGradient),
+    ot.Uniform(0.0, 1.0),
+)
+sqrtRange = sqrtDistribution.getRange()
+assert list(sqrtRange.getFiniteLowerBound()) == [0]
+assert list(sqrtRange.getFiniteUpperBound()) == [0]
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16)
+ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla")
+
 ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 4)
 ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla")
 ot.ResourceMap.SetAsScalar("PushForwardDistribution-RangeBoundaryTolerance", 1.0e-6)
