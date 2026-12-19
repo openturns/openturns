@@ -1257,10 +1257,11 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("Dirichlet-CDFMaximumBoxDimension", 7);
   addAsUnsignedInteger("Dirichlet-CDFMaximumQuadratureDimension", 10);
   addAsUnsignedInteger("Dirichlet-CDFMaximumIntegerBeta", 128);
-  addAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 20000000);
+  addAsUnsignedInteger("Dirichlet-CDFMaximumTensorNodes", 160000000);
   addAsScalar("Dirichlet-CDFBoxTolerance", 1.0e-10);
   addAsScalar("Dirichlet-CDFExtonMaximumCancellation", 1.0e4);
   addAsScalar("Dirichlet-CDFUpperMaximumCancellation", 1.0e13);
+  addAsScalar("Dirichlet-CDFUpperQuadratureTolerance", 1.0e-6);
   addAsScalar("Dirichlet-CDFNormalMinimumTotal", 1.0e5);
   addAsScalar("Dirichlet-CDFNormalMinimumShape", 100.0);
   addAsScalar("Dirichlet-CDFNormalMinimumProbability", 1.0e-12);
@@ -1400,10 +1401,15 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("PolyaFactory-MaximumIteration", 50);
 
   // Normal parameters //
+  addAsUnsignedInteger("Normal-ConditionedQuadratureMaximumDimension", 4);
   addAsScalar("Normal-MinimumCDFEpsilon", 5.0e-2);
   addAsUnsignedInteger("Normal-MarginalIntegrationNodesNumber", 16);
   addAsUnsignedInteger("Normal-MaximumNumberOfPoints", 10000000);
   addAsUnsignedInteger("Normal-MinimumNumberOfPoints", 100000);
+  addAsUnsignedInteger("Normal-QuadratureMaximumNodeNumber", 20000000);
+  addAsScalar("Normal-QuadratureMaximumWidth", 9.0);
+  addAsScalar("Normal-QuadratureMinimumEigenvalue", 0.1);
+  addAsScalar("Normal-QuadratureMinimumEigenvalueDimension6", 0.3);
   addAsString("Normal-RectangularProbabilityAlgorithm", "Genz", {"Genz", "Ridgway"});
   addAsUnsignedInteger("Normal-SmallDimension", 6);
 

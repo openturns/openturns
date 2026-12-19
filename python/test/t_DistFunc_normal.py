@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -53,6 +55,42 @@ print(
 print(
     f"pNormal3D(-1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 0.5, 0.2, 0.0)={ot.DistFunc.pNormal3D(-1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 0.5, 0.2, 0.0):.6g}"
 )
+
+# Independent upper-tail intervals: the two lower-tail CDFs of the first
+# coordinate round to the same value, so the independent shortcut subtracts
+# survival probabilities when the lower bound is nonnegative. The reference is
+# the normal density times the interval width, exact up to O(width^2).
+width = 1e-10
+tail = ot.DistFunc.pNormal3D(
+    5.0, -math.inf, -math.inf, 5.0 + width, 0.0, 0.0, 0.0, 0.0, 0.0
+)
+tail_reference = (
+    0.25 * math.exp(-0.5 * 5.0**2) / math.sqrt(2.0 * math.pi) * width
+)
+ott.assert_almost_equal(tail, tail_reference, 1e-5, 0.0)
+
+# A narrow interval crossing zero has positive mass even though both marginal
+# CDF values round to one half; the other two coordinates are half-lines.
+crossing = ot.DistFunc.pNormal3D(
+    -1e-20, -math.inf, -math.inf, 1e-20, 0.0, 0.0, 0.0, 0.0, 0.0
+)
+crossing_reference = 0.25 * 2e-20 / math.sqrt(2.0 * math.pi)
+ott.assert_almost_equal(crossing, crossing_reference, 1e-12, 0.0)
+
+# Near-zero intervals on either side of zero: both marginal CDF values still
+# round to one half, and the centered erf difference must preserve their mass.
+for lower, upper in [
+    (-2e-20, -1e-20),
+    (0.0, 1e-20),
+    (1e-20, 2e-20),
+]:
+    near_zero = ot.DistFunc.pNormal3D(
+        lower, -math.inf, -math.inf, upper, 0.0, 0.0, 0.0, 0.0, 0.0
+    )
+    near_zero_reference = (
+        0.25 * 0.5 * (math.erf(upper / math.sqrt(2.0)) - math.erf(lower / math.sqrt(2.0)))
+    )
+    ott.assert_almost_equal(near_zero, near_zero_reference, 1e-12, 0.0)
 
 # pNormalND (Genz algorithm)
 print("MVN d=1 exact")
@@ -142,3 +180,157 @@ p = ot.DistFunc.pNormalND([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], L, 10000)
 p1 = ot.DistFunc.pNormal(1.0) - ot.DistFunc.pNormal(-1.0)
 expected = p1 * p1 * p1
 ott.assert_almost_equal(p, expected, 1e-2)
+
+# pNormalNDQuadrature: tensor Gauss-Kronrod rule, measured from dimension 4 to
+# dimension 6, exposed in the standardized coordinates of N(0, R)
+R = ot.CorrelationMatrix(4)
+p1 = ot.DistFunc.pNormal(1.0) - ot.DistFunc.pNormal(-1.0)
+p = ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, R)
+ott.assert_almost_equal(p, p1**4, 1e-12, 1e-12)
+
+R = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        R[i, j] = 0.5
+p = ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, R)
+# one-factor reference Z_i = sqrt(rho) F + sqrt(1 - rho) E_i, independent of
+# the tensor rule
+root = math.sqrt(0.5)
+residual = math.sqrt(0.5)
+step = 0.004
+reference = 0.0
+for k in range(4001):
+    factor = -8.0 + k * step
+    conditional = ot.DistFunc.pNormal(
+        (1.0 - root * factor) / residual
+    ) - ot.DistFunc.pNormal((-1.0 - root * factor) / residual)
+    reference += ot.DistFunc.dNormal(factor) * conditional**4
+reference *= step
+ott.assert_almost_equal(p, reference, 1e-10, 1e-10)
+
+for dimension in (5, 6):
+    R = ot.CorrelationMatrix(dimension)
+    p = ot.DistFunc.pNormalNDQuadrature([-1.0] * dimension, [1.0] * dimension, R)
+    ott.assert_almost_equal(p, p1**dimension, 1e-10, 1e-10)
+
+R = ot.CorrelationMatrix(4)
+p = ot.DistFunc.pNormalNDQuadrature([-8.0] * 4, [0.5] * 4, R)
+clipped = ot.DistFunc.pNormal(0.5) - ot.DistFunc.pNormal(-6.0)
+ott.assert_almost_equal(p, clipped**4, 1e-6, 1e-6)
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 3, [1.0] * 3, ot.CorrelationMatrix(3))
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 7, [1.0] * 7, ot.CorrelationMatrix(7))
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 3, ot.CorrelationMatrix(4))
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, ot.CorrelationMatrix(5))
+
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([1.0] * 4, [-1.0] * 4, ot.CorrelationMatrix(4))
+
+# The reversed bounds are checked on the whole box before the zero-width test:
+# a zero-width coordinate before a reversed one must not turn the rejection of
+# the reversed box into a zero
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature(
+        [0.0, 1.0, -1.0, -1.0], [0.0, -1.0, 1.0, 1.0], ot.CorrelationMatrix(4)
+    )
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDQuadrature(
+        [0.0, 0.0, -1.0, -1.0], [0.0, 0.0, 1.0, 1.0], ot.CorrelationMatrix(4)
+    ),
+    0.0,
+    0.0,
+    0.0,
+)
+
+R = ot.CorrelationMatrix(4)
+R[1, 0] = 1.0
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, R)
+
+R = ot.CorrelationMatrix(4)
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([-10.0] * 4, [10.0] * 4, R)
+
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([6.5] * 4, [7.0] * 4, R)
+
+# At the width threshold the rule returns 1.00015 on this dimension 5
+# equicorrelated matrix: a value outside [0, 1] is not a probability, and the
+# entry rejects it instead of returning it
+R = ot.CorrelationMatrix(5)
+for i in range(5):
+    for j in range(i):
+        R[i, j] = 0.89
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDQuadrature([-4.4] * 5, [4.4] * 5, R)
+
+# Conditioned quadrature: the near-singular regime, where the tensor quadrature
+# is not selected. The references are one-factor integrals evaluated with mpmath
+# at 40 digits (coordinates independent given the common factor), and the issue
+# #3475 reference is an independent adaptive quadrature of the conditional pair.
+R = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        R[i, j] = 0.9999
+p = ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R)
+ott.assert_almost_equal(p, 0.6776945771253747637, 1e-12, 0.0)
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDConditioned([-8.0] * 4, [0.0] * 4, R),
+    0.4958933606343827077,
+    1e-12,
+    0.0,
+)
+R = ot.CorrelationMatrix(4)
+R[1, 0] = 1.0 - 1e-6
+R[2, 0] = R[2, 1] = 0.5
+R[3, 2] = 0.3
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R),
+    0.34876305287971815,
+    1e-12,
+    0.0,
+)
+# independent coordinates: the product of the marginals
+p1 = ot.DistFunc.pNormal(1.0) - ot.DistFunc.pNormal(-1.0)
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, ot.CorrelationMatrix(4)),
+    p1**4,
+    1e-12,
+    0.0,
+)
+# a point carries no probability
+ott.assert_almost_equal(
+    ot.DistFunc.pNormalNDConditioned([0.0] * 4, [0.0] * 4, R), 0.0, 0.0, 0.0
+)
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 3, [1.0] * 3, ot.CorrelationMatrix(3))
+
+with ott.assert_raises(ValueError):
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 7, [1.0] * 7, ot.CorrelationMatrix(7))
+
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDConditioned([1.0] * 4, [-1.0] * 4, ot.CorrelationMatrix(4))
+
+R = ot.CorrelationMatrix(4)
+R[1, 0] = 1.0
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R)
+
+# A positive-width slice whose transformed bounds collapse at an interior
+# quadrature node is not an empty slice: the integrand returns the kernel
+# failure sentinel, which the entry reports instead of a finite estimate.
+thin_R = ot.CorrelationMatrix(4)
+thin_R[1, 0] = thin_R[2, 0] = 0.7
+with ott.assert_raises(TypeError):
+    ot.DistFunc.pNormalNDConditioned(
+        [0.0, 0.01, -1.0, -1.0],
+        [0.125, float.fromhex("0x1.47ae147ae147cp-7"), 1.0, 1.0],
+        thin_R,
+    )

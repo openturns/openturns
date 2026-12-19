@@ -595,10 +595,11 @@
   <Dirichlet-CDFMaximumBoxDimension        value_int="7" />
   <Dirichlet-CDFMaximumQuadratureDimension value_int="10" />
   <Dirichlet-CDFMaximumIntegerBeta         value_int="128" />
-  <Dirichlet-CDFMaximumTensorNodes         value_int="20000000" />
+  <Dirichlet-CDFMaximumTensorNodes         value_int="160000000" />
   <Dirichlet-CDFBoxTolerance               value_float="1.0e-10" />
   <Dirichlet-CDFExtonMaximumCancellation   value_float="1.0e4" />
   <Dirichlet-CDFUpperMaximumCancellation   value_float="1.0e13" />
+  <Dirichlet-CDFUpperQuadratureTolerance   value_float="1.0e-6" />
   <Dirichlet-CDFNormalMinimumTotal         value_float="1.0e5" />
   <Dirichlet-CDFNormalMinimumShape         value_float="100.0" />
   <Dirichlet-CDFNormalMinimumProbability   value_float="1.0e-12" />
@@ -763,10 +764,15 @@
   <PolyaFactory-MaximumIteration  value_int="50" />
 
   <!-- OT::Normal parameters -->
+  <Normal-ConditionedQuadratureMaximumDimension value_int="4"            />
   <Normal-MinimumCDFEpsilon              value_float="5.0e-2"             />
   <Normal-MarginalIntegrationNodesNumber value_int="16"       />
   <Normal-MaximumNumberOfPoints          value_int="10000000" />
   <Normal-MinimumNumberOfPoints          value_int="100000"   />
+  <Normal-QuadratureMaximumNodeNumber    value_int="20000000" />
+  <Normal-QuadratureMaximumWidth         value_float="9.0"     />
+  <Normal-QuadratureMinimumEigenvalue    value_float="0.1"    />
+  <Normal-QuadratureMinimumEigenvalueDimension6 value_float="0.3" />
   <Normal-RectangularProbabilityAlgorithm value_str="Genz"     />
   <Normal-SmallDimension                 value_int="6"        />
 

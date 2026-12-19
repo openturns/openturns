@@ -1,7 +1,17 @@
 //                                               -*- C++ -*-
 /**
- *  @brief Efficient implementation of the CDF computation for a bi-dimensional
+ *  @brief Efficient implementation of the CDF computation for a trivariate
  *         Normal distribution
+ *
+ *  Implementation of tvnl from Genz's matlab routines, based on:
+ *    R. L. Plackett, "A reduction formula for normal multivariate integrals",
+ *    Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351;
+ *    Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+ *    of Computation, 62(205), 289-294, 1994,
+ *    DOI: 10.1090/s0025-5718-1994-1185242-8;
+ *    A. Genz, "Numerical computation of rectangular bivariate and trivariate
+ *    normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+ *    2004, DOI: 10.1023/b:stco.0000035304.20635.31.
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -338,6 +348,28 @@ void krnrdt(const Scalar a,
   err = std::abs(resk - wid * resg);
 }
 
+/* Marginal interval probability of a standard normal coordinate, evaluated
+   on the tail side when the interval lies in the nonnegative half-line so
+   that a narrow upper-tail interval keeps its width. */
+static Scalar Normal3DRectangularMarginal(const Scalar lower,
+                                          const Scalar upper)
+{
+  const Scalar root2 = std::sqrt(2.0);
+  /* An interval lying within one standard deviation of zero is evaluated by
+     the centered erf difference, which is odd around zero and keeps the two
+     small values distinct: both pNormal calls return one half there for a
+     narrow interval near zero, on either side of it. */
+  if ((lower >= -1.0) && (upper <= 1.0))
+    return 0.5 * (std::erf(upper / root2) - std::erf(lower / root2));
+  if (lower >= 0.0)
+    return DistFunc::pNormal(lower, true) - DistFunc::pNormal(upper, true);
+  if (upper < 0.0)
+    return DistFunc::pNormal(upper) - DistFunc::pNormal(lower);
+  /* The interval crosses zero and extends beyond one standard deviation on
+     one side: the centered erf difference stays accurate. */
+  return 0.5 * (std::erf(upper / root2) - std::erf(lower / root2));
+}
+
 Scalar Normal3DRectangularProbability(const Scalar a1,
                                       const Scalar a2,
                                       const Scalar a3,
@@ -354,6 +386,16 @@ Scalar Normal3DRectangularProbability(const Scalar a1,
   const Scalar delta = rho12 * rho12 + rho13 * rho13 + rho23 * rho23 - 2.0 * rho12 * rho13 * rho23;
   if (!(delta <= 1.0)) throw InvalidArgumentException(HERE) << "Error: delta=rho12^2+rho13^2+rho23^2-2*rho12*rho13*rho23 must be less or equal to 1, here delta=" << delta;
   if ((a1 >= b1) || (a2 >= b2) || (a3 >= b3)) return 0.0;
+  // Independent coordinates: the inclusion-exclusion below subtracts eight
+  // products of CDFs which are nearly equal on a narrow box, and the remainder
+  // is then at the rounding level of the terms. The product of the marginal
+  // interval probabilities is exact for independent coordinates and stable,
+  // which matters in the conditioned recursion, where the leaf of an identity
+  // correlation matrix is independent
+  if ((rho12 == 0.0) && (rho13 == 0.0) && (rho23 == 0.0))
+    return Normal3DRectangularMarginal(a1, b1)
+           * Normal3DRectangularMarginal(a2, b2)
+           * Normal3DRectangularMarginal(a3, b3);
   // Inclusion-exclusion: 2^3 = 8 terms
   Scalar prob = 0.0;
   const Scalar x1[2] = {b1, a1};

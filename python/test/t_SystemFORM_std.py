@@ -150,3 +150,32 @@ for name, system_event, exact in [
     pf3444 = algo3444.getResult().getEventProbability()
     print(name, "pf_sysform = %.6g" % pf3444)
     ott.assert_almost_equal(pf3444, exact, 1e-4, 1e-4)
+
+# ---------------------------------------------------------------------
+# Union example of the issue #3475: the four events have a nearly singular
+# Gram matrix (eigenvalues 4.7e-16, 0.634, 1.0, 2.366), so the Normal CDF of
+# dimension 4 used to be integrated with a tensor quadrature that cannot
+# resolve the degenerate direction and returned 0 instead of the reference.
+# The reference is the union probability of the exact FORM linearisations,
+# computed by hand from the independent 1D/2D events.
+X3475 = ot.RandomVector(ot.Normal(3))
+
+
+def event3475(formula, threshold):
+    function = ot.SymbolicFunction(["u1", "u2", "u3"], [formula])
+    return ot.ThresholdEvent(ot.CompositeRandomVector(function, X3475), ot.Greater(), threshold)
+
+
+union = ot.UnionEvent(
+    [
+        ot.IntersectionEvent([event3475("u1+u2", 0.5), event3475("u1-u2+u3", 0.4)]),
+        ot.IntersectionEvent([event3475("2*(u1+u2)", 1.0), event3475("u2+u3", 0.3)]),
+    ]
+)
+cobyla = ot.Cobyla()
+cobyla.setStartingPoint([0.0] * 3)
+algo = ot.SystemFORM(cobyla, union)
+algo.run()
+pf_union = algo.getResult().getEventProbability()
+print("pf_union = %.10f" % pf_union)
+ott.assert_almost_equal(pf_union, 0.28275813861937005, 2e-4, 0.0)
