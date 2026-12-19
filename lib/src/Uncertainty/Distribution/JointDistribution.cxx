@@ -683,7 +683,11 @@ static void ComputeDiscretePointCoreBox(const JointDistribution::DistributionCol
    bound i open at lowerCore[i] when lowerOpen[i] is set and upper bound i
    open at upperCore[i] when upperOpen[i] is set.  A continuous core carries
    no mass on the box boundary, so the inclusion of the faces only matters
-   for a discrete or mixed core. */
+   for a discrete or mixed core.  The inclusion-exclusion identity over the
+   corners of the box is the standard expression for a rectangular probability
+   in terms of a joint CDF; the copula representation it is applied to follows:
+     R. B. Nelsen, "An Introduction to Copulas", 2nd edition, Springer Series
+     in Statistics, Springer, New York, 2006, DOI: 10.1007/0-387-28678-0. */
 static Scalar ComputeCoreBoxProbability(const Distribution & core,
                                         const Point & lowerCore,
                                         const Point & upperCore,
@@ -1166,7 +1170,12 @@ Scalar JointDistribution::computeSurvivalFunction(const Point & point) const
   return productSurvival;
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval.  The closed box is mapped
+   to the core through the marginal CDFs (probability integral transform) and
+   its probability is evaluated by inclusion-exclusion in ComputeCoreBoxProbability,
+   following the copula representation:
+     R. B. Nelsen, "An Introduction to Copulas", 2nd edition, Springer Series
+     in Statistics, Springer, New York, 2006, DOI: 10.1007/0-387-28678-0. */
 Scalar JointDistribution::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();

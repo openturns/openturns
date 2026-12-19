@@ -1263,7 +1263,14 @@ Scalar DistributionImplementation::computeProbability(const Interval & interval)
   return computeProbabilityGeneral(interval);
 }
 
-/* Generic implementation for continuous distributions */
+/* Generic implementation for continuous distributions.  The rectangular
+   probability is expanded by inclusion-exclusion over the corners of the
+   box, following the copula representation of a joint CDF:
+     R. B. Nelsen, "An Introduction to Copulas", 2nd edition, Springer Series
+     in Statistics, Springer, New York, 2006, DOI: 10.1007/0-387-28678-0.
+   For a non-continuous coordinate, the lower corner is moved to the left
+   limit of the marginal CDF so that the atom at the closed lower bound is
+   included. */
 Scalar DistributionImplementation::computeProbabilityGeneral(const Interval & interval) const
 {
   const Interval reducedInterval(interval.intersect(range_));
@@ -1346,7 +1353,12 @@ Scalar DistributionImplementation::computeProbabilityGeneral(const Interval & in
   return SpecFunc::Clip01(probability);
 }
 
-/* Generic implementation for 1D distributions with a lower-bound atom */
+/* Generic implementation for 1D distributions with a lower-bound atom.
+   The probability is the difference of the CDF at the upper bound and its
+   left limit at the lower bound, so that the atom at the closed lower bound
+   is included:
+     R. B. Nelsen, "An Introduction to Copulas", 2nd edition, Springer Series
+     in Statistics, Springer, New York, 2006, DOI: 10.1007/0-387-28678-0. */
 Scalar DistributionImplementation::computeProbabilityGeneral1D(const Scalar a,
     const Scalar b) const
 {
