@@ -21,6 +21,7 @@
 #ifndef OPENTURNS_PUSHFORWARDDISTRIBUTION_HXX
 #define OPENTURNS_PUSHFORWARDDISTRIBUTION_HXX
 
+#include <memory>
 #include "openturns/DistributionImplementation.hxx"
 #include "openturns/Distribution.hxx"
 #include "openturns/Function.hxx"
@@ -79,6 +80,14 @@ public:
   /** Get the PDF of the distribution */
   using DistributionImplementation::computePDF;
   Scalar computePDF(const Point & point) const override;
+
+  /** Get the CDF of the distribution */
+  using DistributionImplementation::computeCDF;
+  Scalar computeCDF(const Point & point) const override;
+
+  /** Get the probability content of an interval */
+  using DistributionImplementation::computeProbability;
+  Scalar computeProbability(const Interval & interval) const override;
 
   /** Parameters value and description accessor */
   PointWithDescriptionCollection getParametersCollection() const override;
@@ -153,6 +162,10 @@ private:
       quantile-clipped bounds */
   Interval buildSearchInterval() const;
 
+  /** Lazily build the univariate CompositeDistribution used to evaluate the
+      CDF and the interval probabilities when the function maps R to R */
+  Distribution getUnivariateCDFDistribution() const;
+
   /** Find all the preimages of the given point, i.e. all the roots of the
       residual function r(u) = f(u) - point, by a damped Newton solver with
       step control started from a decomposition of the search box: sign
@@ -211,6 +224,14 @@ private:
 
   /** Solver used to invert the function */
   Solver solver_;
+
+  /** Cached univariate CompositeDistribution for the CDF and interval
+      probabilities; reset when the function or the antecedent changes */
+  mutable std::shared_ptr<Distribution> univariateCDFDistribution_;
+
+  /** Antecedent probability mass of the clipped support of the cached
+      univariate CompositeDistribution; equal to one for a finite support */
+  mutable Scalar univariateCDFAntecedentMass_;
 
   /** Way the range of the distribution is computed */
   RangeMode rangeMode_;

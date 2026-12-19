@@ -183,6 +183,24 @@ iterated quadrature becomes too expensive and the moments are estimated from a
 maps with :math:`\outputDim < \inputDim`: their moments are available,
 including the cases whose density is not implemented.
 
+In the univariate scalar case :math:`\inputDim = \outputDim = 1`, the CDF
+and the probability content of an interval are evaluated in the antecedent
+space from the monotone partition of :math:`f`, reusing the monotone
+partition of :class:`~openturns.CompositeDistribution`: on each monotone
+branch, the preimage of the integration domain is an antecedent interval or
+the complement of one, so its probability is a difference of antecedent CDF
+values. This avoids evaluating :math:`f` at the singular corners of its
+domain. Each unbounded side of the antecedent support is clipped at its
+quantile of probability ``Distribution-DefaultQuantileEpsilon`` (lower) or
+``1 - Distribution-DefaultQuantileEpsilon`` (upper); when the function or its
+derivative is not finite at a closed support endpoint, the closed support
+endpoints are clipped at the same quantiles. The probability mass outside the
+clipped support is at most twice that epsilon and is neglected; the clipped
+antecedent is not renormalized, so the returned probabilities are those of the
+original measure restricted to the clipped support. In the other dimensions,
+``computeCDF()`` and ``computeProbability()`` still integrate the pushed
+density over the numerical range.
+
 The numerical range is computed in one of three modes selected by
 :meth:`~openturns.experimental.PushForwardDistribution.setRangeMode` and read
 by :meth:`~openturns.experimental.PushForwardDistribution.getRangeMode`:

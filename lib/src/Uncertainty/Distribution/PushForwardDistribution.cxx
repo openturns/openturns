@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <set>
 #include <utility>
@@ -30,6 +31,7 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Brent.hxx"
 #include "openturns/ComposedFunction.hxx"
+#include "openturns/CompositeDistribution.hxx"
 #include "openturns/ConstantFunction.hxx"
 #include "openturns/EvaluationImplementation.hxx"
 #include "openturns/Exception.hxx"
@@ -53,6 +55,7 @@
 #include "openturns/SpecFunc.hxx"
 #include "openturns/SquareMatrix.hxx"
 #include "openturns/SymbolicFunction.hxx"
+#include "openturns/TruncatedDistribution.hxx"
 #include "openturns/Uniform.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -743,6 +746,201 @@ private:
   std::shared_ptr<RangeOptimizationState> state_;
 };
 
+// Tell whether the numerical range of the antecedent can be used as is: both
+// bounds must be flagged finite, their values must be finite and ordered, and
+// their width must be finite. A distribution with an unbounded support keeps a
+// finite representative bound in its range, so the values alone are not enough:
+// the finite flags are what tells an open bound from a closed one.
+Bool isUsableAntecedentRange(const Interval & antecedentRange)
+{
+  const Scalar lower = antecedentRange.getLowerBound()[0];
+  const Scalar upper = antecedentRange.getUpperBound()[0];
+  return antecedentRange.getFiniteLowerBound()[0]
+         && antecedentRange.getFiniteUpperBound()[0]
+         && std::isfinite(lower) && std::isfinite(upper) && (lower < upper)
+         && std::isfinite(upper - lower);
+}
+
+// Compute a finite bound of the numerical support of a univariate antecedent on
+// the side given by lowerBound, such that the antecedent probability mass
+// beyond it is at most epsilon. The antecedent quantile is used when it is
+// finite. When the quantile implementation cannot resolve the tail, as for a
+// FisherSnedecor distribution with a small second degree of freedom, the bound
+// is located by bisecting the antecedent CDF on a geometric expansion from its
+// median. The construction fails with a precise exception when no finite
+// abscissa reaches the requested tail probability.
+//
+// Clipping an unbounded support at a quantile of probability epsilon is a
+// numerical truncation of the integration domain, not a change of measure:
+// the neglected tail mass is at most epsilon on each side and is documented
+// in the PushForwardDistribution docstring.
+Scalar computeAntecedentSupportBound(const Distribution & antecedent,
+                                     const Bool lowerBound,
+                                     const Scalar epsilon)
+{
+  const Scalar probability = lowerBound ? epsilon : 1.0 - epsilon;
+  const Scalar quantile = antecedent.computeQuantile(probability)[0];
+  if (std::isfinite(quantile)) return quantile;
+  const Scalar median = antecedent.computeQuantile(0.5)[0];
+  if (!std::isfinite(median))
+    throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with unbounded support: its median is not finite";
+  const auto isReached = [&antecedent, lowerBound, epsilon](const Scalar abscissa)
+  {
+    const Scalar cdf = antecedent.computeCDF(abscissa);
+    return lowerBound ? (cdf <= epsilon) : (cdf >= 1.0 - epsilon);
+  };
+  Scalar step = std::max(1.0, std::abs(median));
+  Scalar inside = median;
+  Scalar outside = median;
+  for (;;)
+  {
+    const Scalar candidate = lowerBound ? median - step : median + step;
+    if (!std::isfinite(candidate))
+      throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with unbounded support: no finite abscissa reduces the " << (lowerBound ? "lower" : "upper") << " tail probability to " << epsilon;
+    if (isReached(candidate))
+    {
+      outside = candidate;
+      break;
+    }
+    inside = candidate;
+    step *= 10.0;
+  }
+  // Bisection of the double interval: the width strictly decreases down to
+  // adjacent machine numbers, so the loop terminates in at most 1075 steps
+  for (;;)
+  {
+    const Scalar middle = 0.5 * inside + 0.5 * outside;
+    if ((middle == inside) || (middle == outside)) break;
+    if (isReached(middle)) outside = middle;
+    else inside = middle;
+  }
+  return outside;
+}
+
+// Present a univariate distribution to CompositeDistribution with a numerical
+// range padded by the margin that CompositeDistribution::update() strips from
+// both ends of that range. Delegating the CDF and the PDF keeps the wrapped
+// measure unchanged: the padding only makes the monotone partition start and
+// end at the requested bounds instead of ignoring a margin inside them.
+class RangePaddedDistribution : public DistributionImplementation
+{
+public:
+  explicit RangePaddedDistribution(const Distribution & distribution,
+                                   const Scalar margin)
+    : DistributionImplementation()
+    , distribution_(distribution)
+  {
+    setName("RangePaddedDistribution");
+    setDimension(1);
+    setParallel(false);
+    const Interval range(distribution_.getRange());
+    setRange(Interval(Point(1, range.getLowerBound()[0] - margin),
+                      Point(1, range.getUpperBound()[0] + margin)));
+  }
+
+  RangePaddedDistribution * clone() const override
+  {
+    return new RangePaddedDistribution(*this);
+  }
+
+  Bool isContinuous() const override
+  {
+    return distribution_.isContinuous();
+  }
+
+  Bool isDiscrete() const override
+  {
+    return distribution_.isDiscrete();
+  }
+
+  Scalar computePDF(const Point & point) const override
+  {
+    return distribution_.computePDF(point);
+  }
+
+  Scalar computeCDF(const Point & point) const override
+  {
+    return distribution_.computeCDF(point);
+  }
+
+private:
+  Distribution distribution_;
+};
+
+// Build the antecedent of the univariate CompositeDistribution used for the
+// CDF, and return the probability mass retained in clippedMass, the width of
+// its finite numerical range in finiteWidth, and whether a closed finite bound
+// of the antecedent support was kept in hasClosedBoundKept. Each unbounded
+// side, or both sides when their finite width overflows, is clipped at its
+// quantile at probability Distribution-DefaultQuantileEpsilon, so that the
+// probability mass neglected on each clipped side is at most that epsilon.
+// When clipClosedBounds is true, closed finite bounds are clipped the same way:
+// the caller retries with this setting when the function or its derivative is
+// singular at a support endpoint.
+//
+// TruncatedDistribution normalizes the clipped antecedent by the probability
+// mass of the clipped interval. The mass is returned in clippedMass so that
+// the caller multiplies the probabilities back by it: the result is the
+// original measure restricted to the clipped support, not the conditional
+// measure of the truncated distribution.
+Distribution buildUnivariateCDFAntecedent(const Distribution & antecedent,
+                                           const Bool clipClosedBounds,
+                                           Scalar & clippedMass,
+                                           Scalar & finiteWidth,
+                                           Bool & hasClosedBoundKept)
+{
+  if (antecedent.getDimension() != 1)
+    throw InvalidArgumentException(HERE) << "Error: the univariate CDF expects an antecedent of dimension 1, here dimension=" << antecedent.getDimension();
+  const Interval antecedentRange(antecedent.getRange());
+  const Scalar lowerBound = antecedentRange.getLowerBound()[0];
+  const Scalar upperBound = antecedentRange.getUpperBound()[0];
+  const Bool lowerClosed = antecedentRange.getFiniteLowerBound()[0];
+  const Bool upperClosed = antecedentRange.getFiniteUpperBound()[0];
+  const Scalar epsilon = ResourceMap::GetAsScalar("Distribution-DefaultQuantileEpsilon");
+  // A closed finite bound is kept as is unless the caller asks to clip it, or
+  // unless both bounds are closed and their span overflows.
+  const Bool overflowingSpan = lowerClosed && upperClosed && std::isfinite(lowerBound) && std::isfinite(upperBound)
+                               && !std::isfinite(upperBound - lowerBound);
+  const Bool lowerFinite = !clipClosedBounds && lowerClosed && std::isfinite(lowerBound) && !overflowingSpan;
+  const Bool upperFinite = !clipClosedBounds && upperClosed && std::isfinite(upperBound) && !overflowingSpan;
+  hasClosedBoundKept = lowerFinite || upperFinite;
+  Distribution finiteAntecedent;
+  if (lowerFinite && upperFinite && isUsableAntecedentRange(antecedentRange))
+  {
+    clippedMass = 1.0;
+    finiteAntecedent = antecedent;
+  }
+  else
+  {
+    const Scalar lower = lowerFinite ? lowerBound : computeAntecedentSupportBound(antecedent, true, epsilon);
+    const Scalar upper = upperFinite ? upperBound : computeAntecedentSupportBound(antecedent, false, epsilon);
+    if (!(std::isfinite(lower) && std::isfinite(upper) && (lower < upper) && std::isfinite(upper - lower)))
+      throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with an infinite or overflowing numerical support: the finite support at probability " << epsilon << " is [" << lower << ", " << upper << "]";
+    const Interval clippedInterval(Point(1, lower), Point(1, upper));
+    clippedMass = antecedent.computeProbability(clippedInterval);
+    if (!(clippedMass > 0.0) || !std::isfinite(clippedMass))
+      throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with an infinite or overflowing numerical support: the clipped support [" << lower << ", " << upper << "] has probability mass " << clippedMass;
+    finiteAntecedent = TruncatedDistribution(antecedent, clippedInterval);
+  }
+  const Interval finiteRange(finiteAntecedent.getRange());
+  finiteWidth = finiteRange.getUpperBound()[0] - finiteRange.getLowerBound()[0];
+  if (!(finiteWidth > 0.0) || !std::isfinite(finiteWidth))
+    throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with a non-positive or non-finite numerical support width=" << finiteWidth;
+  return RangePaddedDistribution(finiteAntecedent, epsilon);
+}
+
+// Give the CompositeDistribution used for the univariate CDF a solver whose
+// absolute tolerance is capped at CompositeDistribution-SolverEpsilon and whose
+// call budget covers a bisection down to adjacent double precision numbers.
+void configureUnivariateCDFSolver(CompositeDistribution & composite,
+                                  const Scalar finiteWidth)
+{
+  const Scalar solverEpsilon = ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon");
+  const Scalar absoluteError = solverEpsilon * std::min(1.0, finiteWidth);
+  const UnsignedInteger maximumCallsNumber = static_cast<UnsignedInteger>(2 * (std::numeric_limits<Scalar>::max_exponent - std::numeric_limits<Scalar>::min_exponent + std::numeric_limits<Scalar>::digits));
+  composite.setSolver(Brent(absoluteError, solverEpsilon, solverEpsilon, maximumCallsNumber));
+}
+
 String rangeModeToString(const PushForwardDistribution::RangeMode rangeMode)
 {
   switch (rangeMode)
@@ -769,6 +967,8 @@ PushForwardDistribution::PushForwardDistribution()
                                         ResourceMap::GetAsScalar("Solver-DefaultRelativeError"),
                                         ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance"),
                                         ResourceMap::GetAsUnsignedInteger("Solver-DefaultMaximumFunctionEvaluation")))
+  , univariateCDFDistribution_()
+  , univariateCDFAntecedentMass_(1.0)
   , rangeMode_(OPTIMIZATION)
   , userRange_()
   , hasUserRange_(false)
@@ -786,6 +986,8 @@ PushForwardDistribution::PushForwardDistribution(const Function & function,
                                         ResourceMap::GetAsScalar("Solver-DefaultRelativeError"),
                                         ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance"),
                                         ResourceMap::GetAsUnsignedInteger("Solver-DefaultMaximumFunctionEvaluation")))
+  , univariateCDFDistribution_()
+  , univariateCDFAntecedentMass_(1.0)
   , rangeMode_(OPTIMIZATION)
   , userRange_()
   , hasUserRange_(false)
@@ -860,6 +1062,8 @@ void PushForwardDistribution::setFunctionAndAntecedent(const Function & function
   PushForwardDistribution candidate(*this);
   candidate.function_ = function;
   candidate.antecedent_ = antecedent;
+  candidate.univariateCDFDistribution_.reset();
+  candidate.univariateCDFAntecedentMass_ = 1.0;
   // The search box only depends on the antecedent, cache it: rebuilding it at
   // each PDF evaluation would redo the marginal quantiles and the mean
   candidate.searchInterval_ = candidate.buildSearchInterval();
@@ -2724,6 +2928,101 @@ Scalar PushForwardDistribution::computePDF(const Point & point) const
   return pdf;
 }
 
+/* Lazily build the univariate CompositeDistribution used to evaluate the CDF
+   and the interval probabilities when the function maps R to R */
+Distribution PushForwardDistribution::getUnivariateCDFDistribution() const
+{
+  if (!univariateCDFDistribution_)
+  {
+    Scalar clippedMass = 1.0;
+    Scalar finiteWidth = 1.0;
+    Bool hasClosedBoundKept = false;
+    Distribution finiteAntecedent(PushForwardDistributionFunctions::buildUnivariateCDFAntecedent(antecedent_, false, clippedMass, finiteWidth, hasClosedBoundKept));
+    try
+    {
+      CompositeDistribution composite(function_, finiteAntecedent);
+      PushForwardDistributionFunctions::configureUnivariateCDFSolver(composite, finiteWidth);
+      univariateCDFDistribution_ = std::make_shared<Distribution>(composite);
+    }
+    catch (const NotDefinedException &)
+    {
+      if (!hasClosedBoundKept) throw;
+      // The function or its derivative is not finite at a closed support
+      // endpoint: clip that endpoint at its epsilon quantile and retry.
+      clippedMass = 1.0;
+      finiteWidth = 1.0;
+      finiteAntecedent = PushForwardDistributionFunctions::buildUnivariateCDFAntecedent(antecedent_, true, clippedMass, finiteWidth, hasClosedBoundKept);
+      CompositeDistribution composite(function_, finiteAntecedent);
+      PushForwardDistributionFunctions::configureUnivariateCDFSolver(composite, finiteWidth);
+      univariateCDFDistribution_ = std::make_shared<Distribution>(composite);
+    }
+    univariateCDFAntecedentMass_ = clippedMass;
+  }
+  return *univariateCDFDistribution_;
+}
+
+/* Get the CDF of the distribution. In the univariate scalar case f: R -> R,
+   the CDF is evaluated in the antecedent space from the monotone partition of
+   the function instead of integrating the pushed density over the output
+   range, which avoids evaluating f at the singular corners of its domain and
+   gives the exact tail behaviour on every monotone branch.
+
+   For a monotone branch g: [a, b] -> R, the event g(X) <= y is the interval
+   X <= g^{-1}(y) when g is increasing and X >= g^{-1}(y) when g is
+   decreasing, so the branch contributes a difference of two values of the
+   antecedent CDF. This is the probability integral transform for a measurable
+   transformation of a random variable, described in:
+
+   M. Rosenblatt, "Remarks on a Multivariate Transformation", The Annals of
+   Mathematical Statistics, 23(3):470-472, 1952, DOI 10.1214/aoms/1177729394.
+
+   The monotone partition itself (zeros of the derivative located on a regular
+   grid, then root solving on each segment) is the implementation of
+   CompositeDistribution::update() and has no published algorithmic source:
+   this method delegates to CompositeDistribution::computeCDF() so that the
+   univariate scalar case is not reimplemented. Each unbounded side of the
+   antecedent support, or the closed support endpoints when the function or
+   its derivative is singular there, is clipped at its
+   Distribution-DefaultQuantileEpsilon quantile, which leaves a residual tail
+   mass of at most twice that epsilon, as documented in the class docstring.
+   The probability is multiplied by the mass of the clipped support so that
+   the clipped antecedent is not renormalized: the measure is restricted to
+   the clipped support, not conditioned on it. For the other dimensions the
+   generic integration of the pushed density over the numerical range is
+   used. */
+Scalar PushForwardDistribution::computeCDF(const Point & point) const
+{
+  if ((antecedent_.getDimension() == 1) && (function_.getOutputDimension() == 1))
+  {
+    const Distribution composite(getUnivariateCDFDistribution());
+    return univariateCDFAntecedentMass_ * composite.computeCDF(point);
+  }
+  return DistributionImplementation::computeCDF(point);
+}
+
+/* Get the probability content of an interval. In the univariate scalar case,
+   the probability content is evaluated in the antecedent space by the same
+   monotone partition as computeCDF() (Rosenblatt 1952, The Annals of
+   Mathematical Statistics, 23(3):470-472, DOI 10.1214/aoms/1177729394):
+   each monotone branch contributes the antecedent probability of the
+   preimage of the intersection of its image with the interval. The
+   implementation delegates to CompositeDistribution::computeProbability()
+   (original OpenTURNS monotone partition, no published algorithmic source).
+   Each unbounded side of the antecedent support, or the closed support
+   endpoints where the function or its derivative is singular, is clipped at
+   its Distribution-DefaultQuantileEpsilon quantile, leaving a residual tail
+   mass of at most twice that epsilon, and the probabilities are multiplied by
+   the mass of the clipped support to avoid renormalizing the measure. */
+Scalar PushForwardDistribution::computeProbability(const Interval & interval) const
+{
+  if ((antecedent_.getDimension() == 1) && (function_.getOutputDimension() == 1))
+  {
+    const Distribution composite(getUnivariateCDFDistribution());
+    return univariateCDFAntecedentMass_ * composite.computeProbability(interval);
+  }
+  return DistributionImplementation::computeProbability(interval);
+}
+
 /* Parameters value and description accessor */
 PushForwardDistribution::PointWithDescriptionCollection PushForwardDistribution::getParametersCollection() const
 {
@@ -2889,6 +3188,10 @@ void PushForwardDistribution::load(Advocate & adv)
   // The search interval is derived from the function and antecedent and is not
   // serialized, so rebuild it once both have been restored.
   searchInterval_ = buildSearchInterval();
+  // The cached univariate CDF distribution is also derived from the restored
+  // function and antecedent.
+  univariateCDFDistribution_.reset();
+  univariateCDFAntecedentMass_ = 1.0;
 }
 
 END_NAMESPACE_OPENTURNS

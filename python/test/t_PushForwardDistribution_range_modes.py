@@ -136,8 +136,15 @@ userRange = ot.Interval([-3.0], [3.0])
 userDistribution.setRange(userRange)
 assert userDistribution.getRangeMode() == USER
 assert userDistribution.getRange() == userRange
-# A point beyond the user range saturates the integrated CDF.
-ott.assert_almost_equal(userDistribution.computeCDF([10.0]), 1.0, 0.0, 1e-12)
+# The CDF is evaluated in the antecedent space and does not saturate at the
+# numerical range boundary: beyond the user range it still returns the true
+# distribution CDF.
+ott.assert_almost_equal(
+    userDistribution.computeCDF([10.0]),
+    ot.Normal(0.0, 2.0).computeCDF([10.0]),
+    1e-8,
+    1e-12,
+)
 userDistribution.setRangeMode(SAMPLING)
 assert userDistribution.getRangeMode() == SAMPLING
 userDistribution.setRangeMode(USER)
