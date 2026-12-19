@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <set>
 #include <utility>
@@ -30,8 +31,10 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Brent.hxx"
 #include "openturns/ComposedFunction.hxx"
+#include "openturns/CompositeDistribution.hxx"
 #include "openturns/ConstantFunction.hxx"
 #include "openturns/EvaluationImplementation.hxx"
+#include "openturns/Exception.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/IdentityFunction.hxx"
@@ -40,13 +43,19 @@
 #include "openturns/LeastSquaresEquationsSolver.hxx"
 #include "openturns/LevelSetContinuation.hxx"
 #include "openturns/LinearFunction.hxx"
+#include "openturns/MultiStart.hxx"
+#include "openturns/OptimizationAlgorithm.hxx"
+#include "openturns/OptimizationProblem.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/Sample.hxx"
 #include "openturns/SimplicialCubature.hxx"
+#include "openturns/HaltonSequence.hxx"
+#include "openturns/LowDiscrepancySequence.hxx"
 #include "openturns/SobolSequence.hxx"
 #include "openturns/SpecFunc.hxx"
 #include "openturns/SquareMatrix.hxx"
 #include "openturns/SymbolicFunction.hxx"
+#include "openturns/TruncatedDistribution.hxx"
 #include "openturns/Uniform.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -629,6 +638,324 @@ private:
   Scalar constraintTolerance_;
 }; // CoAreaBoundFunction
 
+struct RangeOptimizationState
+{
+  Scalar bestFiniteObjective_ = SpecFunc::MaxScalar;
+  Point bestNormalizedPoint_;
+  Bool hasFiniteValue_ = false;
+  Bool nonFiniteValue_ = false;
+};
+
+/**
+ * Objective of the range optimization in OPTIMIZATION mode: it maps a point of
+ * the unit box to the search box of the antecedent and returns sign times one
+ * output coordinate of the pushed-forward image. Non-finite function values or
+ * evaluation failures are replaced by a finite penalty so that the solver is
+ * not interrupted, while the state records that the image bound is not proven
+ * finite and keeps the best finite value seen.
+ */
+class PushForwardRangeEvaluation : public EvaluationImplementation
+{
+public:
+  PushForwardRangeEvaluation(const Function & function,
+                             const Interval & searchInterval,
+                             const UnsignedInteger outputIndex,
+                             const Scalar sign,
+                             const std::shared_ptr<RangeOptimizationState> & state)
+    : EvaluationImplementation()
+    , function_(function)
+    , searchInterval_(searchInterval)
+    , outputIndex_(outputIndex)
+    , sign_(sign)
+    , state_(state)
+  {
+    // Nothing to do
+  }
+
+  PushForwardRangeEvaluation * clone() const override
+  {
+    return new PushForwardRangeEvaluation(*this);
+  }
+
+  UnsignedInteger getInputDimension() const override
+  {
+    return searchInterval_.getDimension();
+  }
+
+  UnsignedInteger getOutputDimension() const override
+  {
+    return 1;
+  }
+
+  Point operator()(const Point & normalizedPoint) const override
+  {
+    const UnsignedInteger dimension = searchInterval_.getDimension();
+    const Point lowerBound(searchInterval_.getLowerBound());
+    const Point upperBound(searchInterval_.getUpperBound());
+    Point normalizedCandidate(dimension);
+    Point candidate(dimension);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      // Derivative-free solvers may evaluate trial points slightly outside the
+      // bounds before their constraint penalty takes effect. Clamp them to the
+      // search box so that values recorded from out-of-bounds trials cannot
+      // contaminate the finite bound read from the state.
+      const Scalar parameter = std::min(1.0, std::max(0.0, normalizedPoint[i]));
+      normalizedCandidate[i] = parameter;
+      candidate[i] = lowerBound[i] + parameter * (upperBound[i] - lowerBound[i]);
+    }
+    Scalar imageValue = 0.0;
+    Bool isFinite = false;
+    try
+    {
+      const Point image(function_(candidate));
+      if ((outputIndex_ < image.getDimension()) && std::isfinite(image[outputIndex_]))
+      {
+        imageValue = image[outputIndex_];
+        isFinite = true;
+      }
+    }
+    catch (const InterruptionException &)
+    {
+      throw;
+    }
+    catch (const Exception &)
+    {
+      // An evaluation failure is handled like a non-finite value below.
+    }
+    if (!isFinite)
+    {
+      state_->nonFiniteValue_ = true;
+      return Point(1, std::sqrt(SpecFunc::MaxScalar));
+    }
+    const Scalar objective = sign_ * imageValue;
+    if (!state_->hasFiniteValue_ || (objective < state_->bestFiniteObjective_))
+    {
+      state_->bestFiniteObjective_ = objective;
+      state_->bestNormalizedPoint_ = normalizedCandidate;
+      state_->hasFiniteValue_ = true;
+    }
+    return Point(1, objective);
+  }
+
+private:
+  Function function_;
+  Interval searchInterval_;
+  UnsignedInteger outputIndex_;
+  Scalar sign_;
+  std::shared_ptr<RangeOptimizationState> state_;
+};
+
+// Tell whether the numerical range of the antecedent can be used as is: both
+// bounds must be flagged finite, their values must be finite and ordered, and
+// their width must be finite. A distribution with an unbounded support keeps a
+// finite representative bound in its range, so the values alone are not enough:
+// the finite flags are what tells an open bound from a closed one.
+Bool isUsableAntecedentRange(const Interval & antecedentRange)
+{
+  const Scalar lower = antecedentRange.getLowerBound()[0];
+  const Scalar upper = antecedentRange.getUpperBound()[0];
+  return antecedentRange.getFiniteLowerBound()[0]
+         && antecedentRange.getFiniteUpperBound()[0]
+         && std::isfinite(lower) && std::isfinite(upper) && (lower < upper)
+         && std::isfinite(upper - lower);
+}
+
+// Compute a finite bound of the numerical support of a univariate antecedent on
+// the side given by lowerBound, such that the antecedent probability mass
+// beyond it is at most epsilon. The antecedent quantile is used when it is
+// finite. When the quantile implementation cannot resolve the tail, as for a
+// FisherSnedecor distribution with a small second degree of freedom, the bound
+// is located by bisecting the antecedent CDF on a geometric expansion from its
+// median. The construction fails with a precise exception when no finite
+// abscissa reaches the requested tail probability.
+//
+// Clipping an unbounded support at a quantile of probability epsilon is a
+// numerical truncation of the integration domain, not a change of measure:
+// the neglected tail mass is at most epsilon on each side and is documented
+// in the PushForwardDistribution docstring.
+Scalar computeAntecedentSupportBound(const Distribution & antecedent,
+                                     const Bool lowerBound,
+                                     const Scalar epsilon)
+{
+  const Scalar probability = lowerBound ? epsilon : 1.0 - epsilon;
+  const Scalar quantile = antecedent.computeQuantile(probability)[0];
+  if (std::isfinite(quantile)) return quantile;
+  const Scalar median = antecedent.computeQuantile(0.5)[0];
+  if (!std::isfinite(median))
+    throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with unbounded support: its median is not finite";
+  const auto isReached = [&antecedent, lowerBound, epsilon](const Scalar abscissa)
+  {
+    const Scalar cdf = antecedent.computeCDF(abscissa);
+    return lowerBound ? (cdf <= epsilon) : (cdf >= 1.0 - epsilon);
+  };
+  Scalar step = std::max(1.0, std::abs(median));
+  Scalar inside = median;
+  Scalar outside = median;
+  for (;;)
+  {
+    const Scalar candidate = lowerBound ? median - step : median + step;
+    if (!std::isfinite(candidate))
+      throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with unbounded support: no finite abscissa reduces the " << (lowerBound ? "lower" : "upper") << " tail probability to " << epsilon;
+    if (isReached(candidate))
+    {
+      outside = candidate;
+      break;
+    }
+    inside = candidate;
+    step *= 10.0;
+  }
+  // Bisection of the double interval: the width strictly decreases down to
+  // adjacent machine numbers, so the loop terminates in at most 1075 steps
+  for (;;)
+  {
+    const Scalar middle = 0.5 * inside + 0.5 * outside;
+    if ((middle == inside) || (middle == outside)) break;
+    if (isReached(middle)) outside = middle;
+    else inside = middle;
+  }
+  return outside;
+}
+
+// Present a univariate distribution to CompositeDistribution with a numerical
+// range padded by the margin that CompositeDistribution::update() strips from
+// both ends of that range. Delegating the CDF and the PDF keeps the wrapped
+// measure unchanged: the padding only makes the monotone partition start and
+// end at the requested bounds instead of ignoring a margin inside them.
+class RangePaddedDistribution : public DistributionImplementation
+{
+public:
+  explicit RangePaddedDistribution(const Distribution & distribution,
+                                   const Scalar margin)
+    : DistributionImplementation()
+    , distribution_(distribution)
+  {
+    setName("RangePaddedDistribution");
+    setDimension(1);
+    setParallel(false);
+    const Interval range(distribution_.getRange());
+    setRange(Interval(Point(1, range.getLowerBound()[0] - margin),
+                      Point(1, range.getUpperBound()[0] + margin)));
+  }
+
+  RangePaddedDistribution * clone() const override
+  {
+    return new RangePaddedDistribution(*this);
+  }
+
+  Bool isContinuous() const override
+  {
+    return distribution_.isContinuous();
+  }
+
+  Bool isDiscrete() const override
+  {
+    return distribution_.isDiscrete();
+  }
+
+  Scalar computePDF(const Point & point) const override
+  {
+    return distribution_.computePDF(point);
+  }
+
+  Scalar computeCDF(const Point & point) const override
+  {
+    return distribution_.computeCDF(point);
+  }
+
+private:
+  Distribution distribution_;
+};
+
+// Build the antecedent of the univariate CompositeDistribution used for the
+// CDF, and return the probability mass retained in clippedMass, the width of
+// its finite numerical range in finiteWidth, and whether a closed finite bound
+// of the antecedent support was kept in hasClosedBoundKept. Each unbounded
+// side, or both sides when their finite width overflows, is clipped at its
+// quantile at probability Distribution-DefaultQuantileEpsilon, so that the
+// probability mass neglected on each clipped side is at most that epsilon.
+// When clipClosedBounds is true, closed finite bounds are clipped the same way:
+// the caller retries with this setting when the function or its derivative is
+// singular at a support endpoint.
+//
+// TruncatedDistribution normalizes the clipped antecedent by the probability
+// mass of the clipped interval. The mass is returned in clippedMass so that
+// the caller multiplies the probabilities back by it: the result is the
+// original measure restricted to the clipped support, not the conditional
+// measure of the truncated distribution.
+Distribution buildUnivariateCDFAntecedent(const Distribution & antecedent,
+                                           const Bool clipClosedBounds,
+                                           Scalar & clippedMass,
+                                           Scalar & finiteWidth,
+                                           Bool & hasClosedBoundKept)
+{
+  if (antecedent.getDimension() != 1)
+    throw InvalidArgumentException(HERE) << "Error: the univariate CDF expects an antecedent of dimension 1, here dimension=" << antecedent.getDimension();
+  const Interval antecedentRange(antecedent.getRange());
+  const Scalar lowerBound = antecedentRange.getLowerBound()[0];
+  const Scalar upperBound = antecedentRange.getUpperBound()[0];
+  const Bool lowerClosed = antecedentRange.getFiniteLowerBound()[0];
+  const Bool upperClosed = antecedentRange.getFiniteUpperBound()[0];
+  const Scalar epsilon = ResourceMap::GetAsScalar("Distribution-DefaultQuantileEpsilon");
+  // A closed finite bound is kept as is unless the caller asks to clip it, or
+  // unless both bounds are closed and their span overflows.
+  const Bool overflowingSpan = lowerClosed && upperClosed && std::isfinite(lowerBound) && std::isfinite(upperBound)
+                               && !std::isfinite(upperBound - lowerBound);
+  const Bool lowerFinite = !clipClosedBounds && lowerClosed && std::isfinite(lowerBound) && !overflowingSpan;
+  const Bool upperFinite = !clipClosedBounds && upperClosed && std::isfinite(upperBound) && !overflowingSpan;
+  hasClosedBoundKept = lowerFinite || upperFinite;
+  Distribution finiteAntecedent;
+  if (lowerFinite && upperFinite && isUsableAntecedentRange(antecedentRange))
+  {
+    clippedMass = 1.0;
+    finiteAntecedent = antecedent;
+  }
+  else
+  {
+    const Scalar lower = lowerFinite ? lowerBound : computeAntecedentSupportBound(antecedent, true, epsilon);
+    const Scalar upper = upperFinite ? upperBound : computeAntecedentSupportBound(antecedent, false, epsilon);
+    if (!(std::isfinite(lower) && std::isfinite(upper) && (lower < upper) && std::isfinite(upper - lower)))
+      throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with an infinite or overflowing numerical support: the finite support at probability " << epsilon << " is [" << lower << ", " << upper << "]";
+    const Interval clippedInterval(Point(1, lower), Point(1, upper));
+    clippedMass = antecedent.computeProbability(clippedInterval);
+    if (!(clippedMass > 0.0) || !std::isfinite(clippedMass))
+      throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with an infinite or overflowing numerical support: the clipped support [" << lower << ", " << upper << "] has probability mass " << clippedMass;
+    finiteAntecedent = TruncatedDistribution(antecedent, clippedInterval);
+  }
+  const Interval finiteRange(finiteAntecedent.getRange());
+  finiteWidth = finiteRange.getUpperBound()[0] - finiteRange.getLowerBound()[0];
+  if (!(finiteWidth > 0.0) || !std::isfinite(finiteWidth))
+    throw NotDefinedException(HERE) << "Error: cannot evaluate the univariate CDF of a PushForwardDistribution over an antecedent with a non-positive or non-finite numerical support width=" << finiteWidth;
+  return RangePaddedDistribution(finiteAntecedent, epsilon);
+}
+
+// Give the CompositeDistribution used for the univariate CDF a solver whose
+// absolute tolerance is capped at CompositeDistribution-SolverEpsilon and whose
+// call budget covers a bisection down to adjacent double precision numbers.
+void configureUnivariateCDFSolver(CompositeDistribution & composite,
+                                  const Scalar finiteWidth)
+{
+  const Scalar solverEpsilon = ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon");
+  const Scalar absoluteError = solverEpsilon * std::min(1.0, finiteWidth);
+  const UnsignedInteger maximumCallsNumber = static_cast<UnsignedInteger>(2 * (std::numeric_limits<Scalar>::max_exponent - std::numeric_limits<Scalar>::min_exponent + std::numeric_limits<Scalar>::digits));
+  composite.setSolver(Brent(absoluteError, solverEpsilon, solverEpsilon, maximumCallsNumber));
+}
+
+String rangeModeToString(const PushForwardDistribution::RangeMode rangeMode)
+{
+  switch (rangeMode)
+  {
+    case PushForwardDistribution::SAMPLING:
+      return "SAMPLING";
+    case PushForwardDistribution::OPTIMIZATION:
+      return "OPTIMIZATION";
+    case PushForwardDistribution::USER:
+      return "USER";
+    default:
+      return "UNKNOWN";
+  }
+}
+
 } // namespace PushForwardDistributionFunctions
 
 /* Default constructor */
@@ -640,6 +967,11 @@ PushForwardDistribution::PushForwardDistribution()
                                         ResourceMap::GetAsScalar("Solver-DefaultRelativeError"),
                                         ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance"),
                                         ResourceMap::GetAsUnsignedInteger("Solver-DefaultMaximumFunctionEvaluation")))
+  , univariateCDFDistribution_()
+  , univariateCDFAntecedentMass_(1.0)
+  , rangeMode_(OPTIMIZATION)
+  , userRange_()
+  , hasUserRange_(false)
 {
   setFunctionAndAntecedent(function_, antecedent_);
 }
@@ -654,6 +986,11 @@ PushForwardDistribution::PushForwardDistribution(const Function & function,
                                         ResourceMap::GetAsScalar("Solver-DefaultRelativeError"),
                                         ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance"),
                                         ResourceMap::GetAsUnsignedInteger("Solver-DefaultMaximumFunctionEvaluation")))
+  , univariateCDFDistribution_()
+  , univariateCDFAntecedentMass_(1.0)
+  , rangeMode_(OPTIMIZATION)
+  , userRange_()
+  , hasUserRange_(false)
 {
   setFunctionAndAntecedent(function, antecedent);
 }
@@ -662,7 +999,10 @@ PushForwardDistribution::PushForwardDistribution(const Function & function,
 Bool PushForwardDistribution::operator ==(const PushForwardDistribution & other) const
 {
   if (this == &other) return true;
-  return (function_ == other.function_) && (antecedent_ == other.antecedent_);
+  if ((function_ != other.function_) || (antecedent_ != other.antecedent_)) return false;
+  if ((rangeMode_ != other.rangeMode_) || (hasUserRange_ != other.hasUserRange_)) return false;
+  if (hasUserRange_ && !(userRange_ == other.userRange_)) return false;
+  return true;
 }
 
 Bool PushForwardDistribution::equals(const DistributionImplementation & other) const
@@ -679,7 +1019,10 @@ String PushForwardDistribution::__repr__() const
       << " name=" << getName()
       << " function=" << function_
       << " antecedent=" << antecedent_
-      << " solver=" << solver_;
+      << " solver=" << solver_
+      << " rangeMode=" << PushForwardDistributionFunctions::rangeModeToString(rangeMode_);
+  if (hasUserRange_)
+    oss << " userRange=" << userRange_;
   return oss;
 }
 
@@ -706,21 +1049,31 @@ void PushForwardDistribution::setFunctionAndAntecedent(const Function & function
     throw InvalidArgumentException(HERE) << "Error: the function must have an input dimension equal to the dimension of the antecedent, here input dimension=" << inputDimension << " and dimension of the antecedent=" << antecedent.getDimension();
   if (!antecedent.isContinuous())
     throw InvalidArgumentException(HERE) << "Error: the antecedent must be absolutely continuous, here isContinuous()=" << antecedent.isContinuous();
+  if ((rangeMode_ == USER) && hasUserRange_ && (userRange_.getDimension() != outputDimension))
+    throw InvalidArgumentException(HERE) << "Error: the user-supplied range has dimension=" << userRange_.getDimension() << " whereas the function output dimension is=" << outputDimension;
   // A nonlinear co-area map is accepted for sampling, range and moments: these
   // operations only need evaluations of the function or integrals over the
   // input space. The co-area density itself needs an implicit fibre and is
   // rejected in computePDF() when the function does not declare its affinity.
-  function_ = function;
-  antecedent_ = antecedent;
+  //
+  // Build the complete new state in a copy and commit it only once the search
+  // box and the range have been computed, so that a failure leaves the object
+  // unchanged.
+  PushForwardDistribution candidate(*this);
+  candidate.function_ = function;
+  candidate.antecedent_ = antecedent;
+  candidate.univariateCDFDistribution_.reset();
+  candidate.univariateCDFAntecedentMass_ = 1.0;
   // The search box only depends on the antecedent, cache it: rebuilding it at
   // each PDF evaluation would redo the marginal quantiles and the mean
-  searchInterval_ = buildSearchInterval();
-  setDimension(outputDimension);
+  candidate.searchInterval_ = candidate.buildSearchInterval();
+  candidate.setDimension(outputDimension);
   // We don't know if the function is thread-safe and it could be called in parallel in computePDF()
-  setParallel(false);
-  isAlreadyComputedMean_ = false;
-  isAlreadyComputedCovariance_ = false;
-  computeRange();
+  candidate.setParallel(false);
+  candidate.isAlreadyComputedMean_ = false;
+  candidate.isAlreadyComputedCovariance_ = false;
+  candidate.computeRange();
+  *this = candidate;
 }
 
 /* Function accessors */
@@ -756,6 +1109,43 @@ Solver PushForwardDistribution::getSolver() const
   return solver_;
 }
 
+/* Range computation mode accessor */
+void PushForwardDistribution::setRangeMode(const RangeMode rangeMode)
+{
+  if (rangeMode == rangeMode_) return;
+  if ((rangeMode == USER) && !hasUserRange_)
+    throw InvalidArgumentException(HERE) << "Error: cannot switch to USER range mode before setting a range with setRange()";
+  const RangeMode previousMode = rangeMode_;
+  const Interval previousRange(getRange());
+  rangeMode_ = rangeMode;
+  try
+  {
+    computeRange();
+  }
+  catch (...)
+  {
+    // Keep the object consistent with its previous range and mode if the
+    // range computation fails, for example with an invalid ResourceMap entry
+    rangeMode_ = previousMode;
+    DistributionImplementation::setRange(previousRange);
+    throw;
+  }
+}
+
+PushForwardDistribution::RangeMode PushForwardDistribution::getRangeMode() const
+{
+  return rangeMode_;
+}
+
+/* User supplied range accessor, switches to USER mode */
+void PushForwardDistribution::setRange(const Interval & range)
+{
+  DistributionImplementation::setRange(range);
+  userRange_ = range;
+  hasUserRange_ = true;
+  rangeMode_ = USER;
+}
+
 /* Get one realization of the distribution */
 Point PushForwardDistribution::getRealization() const
 {
@@ -764,6 +1154,29 @@ Point PushForwardDistribution::getRealization() const
 
 /* Compute the numerical range of the distribution given the parameters values */
 void PushForwardDistribution::computeRange()
+{
+  switch (rangeMode_)
+  {
+    case SAMPLING:
+      computeRangeBySampling();
+      break;
+    case OPTIMIZATION:
+      computeRangeByOptimization();
+      break;
+    case USER:
+      if (!hasUserRange_)
+        throw InvalidArgumentException(HERE) << "Error: no user-supplied range has been set in USER range mode";
+      if (userRange_.getDimension() != function_.getOutputDimension())
+        throw InvalidArgumentException(HERE) << "Error: the user-supplied range has dimension=" << userRange_.getDimension() << " whereas the function output dimension is=" << function_.getOutputDimension();
+      DistributionImplementation::setRange(userRange_);
+      break;
+    default:
+      throw InvalidArgumentException(HERE) << "Error: unknown range mode=" << static_cast<UnsignedInteger>(rangeMode_);
+  }
+}
+
+/* Compute the numerical range of the distribution in SAMPLING mode */
+void PushForwardDistribution::computeRangeBySampling()
 {
   const UnsignedInteger outputDimension = function_.getOutputDimension();
   const UnsignedInteger sampleSize = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-SampleSize");
@@ -783,7 +1196,111 @@ void PushForwardDistribution::computeRange()
   }
   const Interval::BoolCollection finiteLowerBound(outputDimension, true);
   const Interval::BoolCollection finiteUpperBound(outputDimension, true);
-  setRange(Interval(marginedLowerBound, marginedUpperBound, finiteLowerBound, finiteUpperBound));
+  DistributionImplementation::setRange(Interval(marginedLowerBound, marginedUpperBound, finiteLowerBound, finiteUpperBound));
+}
+
+/* Compute the numerical range of the distribution in OPTIMIZATION mode */
+void PushForwardDistribution::computeRangeByOptimization()
+{
+  const UnsignedInteger outputDimension = function_.getOutputDimension();
+  const UnsignedInteger inputDimension = antecedent_.getDimension();
+  const Interval searchInterval(searchInterval_);
+  const Interval antecedentRange(antecedent_.getRange());
+  const Interval::BoolCollection antecedentFiniteLowerBound(antecedentRange.getFiniteLowerBound());
+  const Interval::BoolCollection antecedentFiniteUpperBound(antecedentRange.getFiniteUpperBound());
+  const UnsignedInteger maximumMultiStart = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart");
+  if (maximumMultiStart == 0)
+    throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-MaximumMultiStart must be positive";
+  const String solverName = ResourceMap::GetAsString("PushForwardDistribution-OptimizationAlgorithm");
+  const Scalar boundaryTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-RangeBoundaryTolerance");
+  if (!(boundaryTolerance >= 0.0))
+    throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-RangeBoundaryTolerance must be non-negative";
+
+  // Deterministic low-discrepancy starting points in the unit box, with both
+  // opposite corners explicitly present so that linear or boundary extrema
+  // are reached even when the local solver stops early. Halton's sequence has
+  // no dimension ceiling and takes over above the Sobol maximum dimension.
+  const LowDiscrepancySequence sequence = (inputDimension <= SobolSequence::MaximumDimension)
+                                          ? LowDiscrepancySequence(SobolSequence(inputDimension))
+                                          : LowDiscrepancySequence(HaltonSequence(inputDimension));
+  Sample normalizedStartingSample(0, inputDimension);
+  for (UnsignedInteger k = 0; k < maximumMultiStart; ++k)
+  {
+    Point normalizedPoint(sequence.generate());
+    if (maximumMultiStart > 1)
+    {
+      if (k + 2 == maximumMultiStart)
+        normalizedPoint = Point(inputDimension, 0.0);
+      else if (k + 1 == maximumMultiStart)
+        normalizedPoint = Point(inputDimension, 1.0);
+    }
+    normalizedStartingSample.add(normalizedPoint);
+  }
+
+  Point lowerBound(outputDimension);
+  Point upperBound(outputDimension);
+  Interval::BoolCollection finiteLowerBound(outputDimension, true);
+  Interval::BoolCollection finiteUpperBound(outputDimension, true);
+  for (UnsignedInteger outputIndex = 0; outputIndex < outputDimension; ++outputIndex)
+  {
+    for (UnsignedInteger side = 0; side < 2; ++side)
+    {
+      const Scalar sign = (side == 0) ? 1.0 : -1.0;
+      const std::shared_ptr<PushForwardDistributionFunctions::RangeOptimizationState> state = std::make_shared<PushForwardDistributionFunctions::RangeOptimizationState>();
+      const Function objective(new PushForwardDistributionFunctions::PushForwardRangeEvaluation(function_, searchInterval, outputIndex, sign, state));
+      OptimizationProblem problem(objective);
+      problem.setBounds(Interval(inputDimension));
+      OptimizationAlgorithm solver(OptimizationAlgorithm::GetByName(solverName));
+      solver.setProblem(problem);
+      MultiStart multiStart(solver, normalizedStartingSample);
+      try
+      {
+        multiStart.run();
+      }
+      catch (const InterruptionException &)
+      {
+        throw;
+      }
+      catch (const Exception & ex)
+      {
+        throw InternalException(HERE) << "Error: the range optimization failed for output marginal " << outputIndex << " in " << (side == 0 ? "minimization" : "maximization") << " mode: " << ex;
+      }
+      if (!state->hasFiniteValue_)
+        throw InternalException(HERE) << "Error: the range optimization found no finite value for output marginal " << outputIndex;
+      const Scalar bound = sign * state->bestFiniteObjective_;
+      Bool isUnbounded = state->nonFiniteValue_;
+      // Use the point that realized the best finite objective rather than the
+      // solver result, which may come from a different start when some starts
+      // failed or ended on the penalty value
+      const Point bestNormalizedPoint(state->bestNormalizedPoint_);
+      if (bestNormalizedPoint.getDimension() == inputDimension)
+        for (UnsignedInteger j = 0; j < inputDimension; ++j)
+        {
+          // The search box is clipped beyond the support of the antecedent: an
+          // extremum reached on a clipped face may continue to improve outside
+          // the numerical box, so the corresponding image bound is not proven
+          // finite
+          const Scalar normalizedCoordinate = std::min(1.0, std::max(0.0, bestNormalizedPoint[j]));
+          if (!antecedentFiniteLowerBound[j] && (normalizedCoordinate <= boundaryTolerance))
+            isUnbounded = true;
+          if (!antecedentFiniteUpperBound[j] && (normalizedCoordinate >= 1.0 - boundaryTolerance))
+            isUnbounded = true;
+        }
+      if (side == 0)
+      {
+        lowerBound[outputIndex] = bound;
+        finiteLowerBound[outputIndex] = !isUnbounded;
+      }
+      else
+      {
+        upperBound[outputIndex] = bound;
+        finiteUpperBound[outputIndex] = !isUnbounded;
+      }
+    }
+    if (!(lowerBound[outputIndex] <= upperBound[outputIndex]))
+      throw InternalException(HERE) << "Error: inconsistent optimized range for output marginal " << outputIndex << ": lower bound=" << lowerBound[outputIndex] << " is greater than upper bound=" << upperBound[outputIndex];
+  }
+  DistributionImplementation::setRange(Interval(lowerBound, upperBound, finiteLowerBound, finiteUpperBound));
 }
 
 /* Build the finite search box in the support of the antecedent */
@@ -2411,6 +2928,101 @@ Scalar PushForwardDistribution::computePDF(const Point & point) const
   return pdf;
 }
 
+/* Lazily build the univariate CompositeDistribution used to evaluate the CDF
+   and the interval probabilities when the function maps R to R */
+Distribution PushForwardDistribution::getUnivariateCDFDistribution() const
+{
+  if (!univariateCDFDistribution_)
+  {
+    Scalar clippedMass = 1.0;
+    Scalar finiteWidth = 1.0;
+    Bool hasClosedBoundKept = false;
+    Distribution finiteAntecedent(PushForwardDistributionFunctions::buildUnivariateCDFAntecedent(antecedent_, false, clippedMass, finiteWidth, hasClosedBoundKept));
+    try
+    {
+      CompositeDistribution composite(function_, finiteAntecedent);
+      PushForwardDistributionFunctions::configureUnivariateCDFSolver(composite, finiteWidth);
+      univariateCDFDistribution_ = std::make_shared<Distribution>(composite);
+    }
+    catch (const NotDefinedException &)
+    {
+      if (!hasClosedBoundKept) throw;
+      // The function or its derivative is not finite at a closed support
+      // endpoint: clip that endpoint at its epsilon quantile and retry.
+      clippedMass = 1.0;
+      finiteWidth = 1.0;
+      finiteAntecedent = PushForwardDistributionFunctions::buildUnivariateCDFAntecedent(antecedent_, true, clippedMass, finiteWidth, hasClosedBoundKept);
+      CompositeDistribution composite(function_, finiteAntecedent);
+      PushForwardDistributionFunctions::configureUnivariateCDFSolver(composite, finiteWidth);
+      univariateCDFDistribution_ = std::make_shared<Distribution>(composite);
+    }
+    univariateCDFAntecedentMass_ = clippedMass;
+  }
+  return *univariateCDFDistribution_;
+}
+
+/* Get the CDF of the distribution. In the univariate scalar case f: R -> R,
+   the CDF is evaluated in the antecedent space from the monotone partition of
+   the function instead of integrating the pushed density over the output
+   range, which avoids evaluating f at the singular corners of its domain and
+   gives the exact tail behaviour on every monotone branch.
+
+   For a monotone branch g: [a, b] -> R, the event g(X) <= y is the interval
+   X <= g^{-1}(y) when g is increasing and X >= g^{-1}(y) when g is
+   decreasing, so the branch contributes a difference of two values of the
+   antecedent CDF. This is the probability integral transform for a measurable
+   transformation of a random variable, described in:
+
+   M. Rosenblatt, "Remarks on a Multivariate Transformation", The Annals of
+   Mathematical Statistics, 23(3):470-472, 1952, DOI 10.1214/aoms/1177729394.
+
+   The monotone partition itself (zeros of the derivative located on a regular
+   grid, then root solving on each segment) is the implementation of
+   CompositeDistribution::update() and has no published algorithmic source:
+   this method delegates to CompositeDistribution::computeCDF() so that the
+   univariate scalar case is not reimplemented. Each unbounded side of the
+   antecedent support, or the closed support endpoints when the function or
+   its derivative is singular there, is clipped at its
+   Distribution-DefaultQuantileEpsilon quantile, which leaves a residual tail
+   mass of at most twice that epsilon, as documented in the class docstring.
+   The probability is multiplied by the mass of the clipped support so that
+   the clipped antecedent is not renormalized: the measure is restricted to
+   the clipped support, not conditioned on it. For the other dimensions the
+   generic integration of the pushed density over the numerical range is
+   used. */
+Scalar PushForwardDistribution::computeCDF(const Point & point) const
+{
+  if ((antecedent_.getDimension() == 1) && (function_.getOutputDimension() == 1))
+  {
+    const Distribution composite(getUnivariateCDFDistribution());
+    return univariateCDFAntecedentMass_ * composite.computeCDF(point);
+  }
+  return DistributionImplementation::computeCDF(point);
+}
+
+/* Get the probability content of an interval. In the univariate scalar case,
+   the probability content is evaluated in the antecedent space by the same
+   monotone partition as computeCDF() (Rosenblatt 1952, The Annals of
+   Mathematical Statistics, 23(3):470-472, DOI 10.1214/aoms/1177729394):
+   each monotone branch contributes the antecedent probability of the
+   preimage of the intersection of its image with the interval. The
+   implementation delegates to CompositeDistribution::computeProbability()
+   (original OpenTURNS monotone partition, no published algorithmic source).
+   Each unbounded side of the antecedent support, or the closed support
+   endpoints where the function or its derivative is singular, is clipped at
+   its Distribution-DefaultQuantileEpsilon quantile, leaving a residual tail
+   mass of at most twice that epsilon, and the probabilities are multiplied by
+   the mass of the clipped support to avoid renormalizing the measure. */
+Scalar PushForwardDistribution::computeProbability(const Interval & interval) const
+{
+  if ((antecedent_.getDimension() == 1) && (function_.getOutputDimension() == 1))
+  {
+    const Distribution composite(getUnivariateCDFDistribution());
+    return univariateCDFAntecedentMass_ * composite.computeProbability(interval);
+  }
+  return DistributionImplementation::computeProbability(interval);
+}
+
 /* Parameters value and description accessor */
 PushForwardDistribution::PointWithDescriptionCollection PushForwardDistribution::getParametersCollection() const
 {
@@ -2419,15 +3031,17 @@ PushForwardDistribution::PointWithDescriptionCollection PushForwardDistribution:
 
 void PushForwardDistribution::setParametersCollection(const PointCollection & parametersCollection)
 {
-  antecedent_.setParametersCollection(parametersCollection);
-  setFunctionAndAntecedent(function_, antecedent_);
+  Distribution candidateAntecedent(antecedent_);
+  candidateAntecedent.setParametersCollection(parametersCollection);
+  setFunctionAndAntecedent(function_, candidateAntecedent);
 }
 
 /* Parameters value accessors */
 void PushForwardDistribution::setParameter(const Point & parameter)
 {
-  antecedent_.setParameter(parameter);
-  setFunctionAndAntecedent(function_, antecedent_);
+  Distribution candidateAntecedent(antecedent_);
+  candidateAntecedent.setParameter(parameter);
+  setFunctionAndAntecedent(function_, candidateAntecedent);
 }
 
 Point PushForwardDistribution::getParameter() const
@@ -2541,6 +3155,9 @@ void PushForwardDistribution::save(Advocate & adv) const
   adv.saveAttribute("function_", function_);
   adv.saveAttribute("antecedent_", antecedent_);
   adv.saveAttribute("solver_", solver_);
+  adv.saveAttribute("rangeMode_", static_cast<UnsignedInteger>(rangeMode_));
+  adv.saveAttribute("userRange_", userRange_);
+  adv.saveAttribute("hasUserRange_", hasUserRange_);
 }
 
 /* Method load() reloads the object from the StorageManager */
@@ -2550,6 +3167,31 @@ void PushForwardDistribution::load(Advocate & adv)
   adv.loadAttribute("function_", function_);
   adv.loadAttribute("antecedent_", antecedent_);
   adv.loadAttribute("solver_", solver_);
+  // Archives written before the range modes used the sampling range, whose
+  // saved value has just been restored by DistributionImplementation::load()
+  if (adv.hasAttribute("rangeMode_"))
+  {
+    UnsignedInteger rangeMode = OPTIMIZATION;
+    adv.loadAttribute("rangeMode_", rangeMode);
+    if (rangeMode > USER)
+      throw InvalidArgumentException(HERE) << "Error: invalid saved range mode=" << rangeMode;
+    rangeMode_ = static_cast<RangeMode>(rangeMode);
+  }
+  else
+    rangeMode_ = SAMPLING;
+  if (adv.hasAttribute("hasUserRange_"))
+    adv.loadAttribute("hasUserRange_", hasUserRange_);
+  if (adv.hasAttribute("userRange_"))
+    adv.loadAttribute("userRange_", userRange_);
+  if ((rangeMode_ == USER) && !hasUserRange_)
+    throw InvalidArgumentException(HERE) << "Error: USER range mode loaded without a user-supplied range";
+  // The search interval is derived from the function and antecedent and is not
+  // serialized, so rebuild it once both have been restored.
+  searchInterval_ = buildSearchInterval();
+  // The cached univariate CDF distribution is also derived from the restored
+  // function and antecedent.
+  univariateCDFDistribution_.reset();
+  univariateCDFAntecedentMass_ = 1.0;
 }
 
 END_NAMESPACE_OPENTURNS

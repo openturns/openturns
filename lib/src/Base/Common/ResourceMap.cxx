@@ -1457,6 +1457,9 @@ void ResourceMap::loadDefaultConfiguration()
   addAsBool("PushForwardDistribution-NonlinearCoAreaContinuation", true);
   addAsUnsignedInteger("PushForwardDistribution-MaximumBisections", 64);
   addAsScalar("PushForwardDistribution-RangeMargin", 0.025);
+  addAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla");
+  addAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16);
+  addAsScalar("PushForwardDistribution-RangeBoundaryTolerance", 1.0e-7);
   addAsScalar("PushForwardDistribution-DegenerateSearchIntervalHalfWidth", 1.0);
   addAsUnsignedInteger("PushForwardDistribution-SampleSize", 10000);
   addAsUnsignedInteger("PushForwardDistribution-MomentsMaximumDimension", 4);

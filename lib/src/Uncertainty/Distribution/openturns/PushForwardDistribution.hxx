@@ -21,6 +21,7 @@
 #ifndef OPENTURNS_PUSHFORWARDDISTRIBUTION_HXX
 #define OPENTURNS_PUSHFORWARDDISTRIBUTION_HXX
 
+#include <memory>
 #include "openturns/DistributionImplementation.hxx"
 #include "openturns/Distribution.hxx"
 #include "openturns/Function.hxx"
@@ -41,6 +42,14 @@ class OT_API PushForwardDistribution
 {
   CLASSNAME
 public:
+
+  /** Range computation mode */
+  enum RangeMode
+  {
+    SAMPLING = 0,
+    OPTIMIZATION = 1,
+    USER = 2
+  };
 
   /** Default constructor */
   PushForwardDistribution();
@@ -71,6 +80,14 @@ public:
   /** Get the PDF of the distribution */
   using DistributionImplementation::computePDF;
   Scalar computePDF(const Point & point) const override;
+
+  /** Get the CDF of the distribution */
+  using DistributionImplementation::computeCDF;
+  Scalar computeCDF(const Point & point) const override;
+
+  /** Get the probability content of an interval */
+  using DistributionImplementation::computeProbability;
+  Scalar computeProbability(const Interval & interval) const override;
 
   /** Parameters value and description accessor */
   PointWithDescriptionCollection getParametersCollection() const override;
@@ -104,6 +121,13 @@ public:
   void setSolver(const Solver & solver);
   Solver getSolver() const;
 
+  /** Range computation mode accessor */
+  void setRangeMode(const RangeMode rangeMode);
+  RangeMode getRangeMode() const;
+
+  /** User supplied range accessor, switches to USER mode */
+  void setRange(const Interval & range) override;
+
   /** Method save() stores the object through the StorageManager */
   void save(Advocate & adv) const override;
 
@@ -121,6 +145,12 @@ protected:
   /** Compute the numerical range of the distribution given the parameters values */
   void computeRange() override;
 
+  /** Compute the range in SAMPLING mode */
+  void computeRangeBySampling();
+
+  /** Compute the range in OPTIMIZATION mode */
+  void computeRangeByOptimization();
+
 private:
 
   /** Set the function and antecedent with check */
@@ -131,6 +161,10 @@ private:
       detect the preimages: the range when its bounds are finite, else
       quantile-clipped bounds */
   Interval buildSearchInterval() const;
+
+  /** Lazily build the univariate CompositeDistribution used to evaluate the
+      CDF and the interval probabilities when the function maps R to R */
+  Distribution getUnivariateCDFDistribution() const;
 
   /** Find all the preimages of the given point, i.e. all the roots of the
       residual function r(u) = f(u) - point, by a damped Newton solver with
@@ -190,6 +224,23 @@ private:
 
   /** Solver used to invert the function */
   Solver solver_;
+
+  /** Cached univariate CompositeDistribution for the CDF and interval
+      probabilities; reset when the function or the antecedent changes */
+  mutable std::shared_ptr<Distribution> univariateCDFDistribution_;
+
+  /** Antecedent probability mass of the clipped support of the cached
+      univariate CompositeDistribution; equal to one for a finite support */
+  mutable Scalar univariateCDFAntecedentMass_;
+
+  /** Way the range of the distribution is computed */
+  RangeMode rangeMode_;
+
+  /** Range supplied by the user in USER mode */
+  Interval userRange_;
+
+  /** Whether a range has been supplied by the user */
+  Bool hasUserRange_;
 }; /* class PushForwardDistribution */
 
 
