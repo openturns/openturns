@@ -256,6 +256,41 @@ singleMarginal.setDescription(["custom"])
 assert list(singleMarginal.getMarginal([0]).getDescription()) == ["custom"]
 assert list(singleMarginal.getMarginal(0).getDescription()) == ["custom"]
 
+# A parameter update of the parent refreshes the marginal bounds, range and
+# cached moments while preserving the marginal description
+translatedParent = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Uniform(1.0, 2.0)]
+)
+translatedMarginal = translatedParent.getMarginal([0, 2])
+translatedMarginal.setDescription(["first", "last"])
+translatedMarginal.getMean()
+translatedMarginal.setParameter([v + 10.0 for v in translatedMarginal.getParameter()])
+assert list(translatedMarginal.getDescription()) == ["first", "last"]
+ott.assert_almost_equal(
+    translatedMarginal.getRange().getLowerBound(), [10.0, 11.0], 0.0, 0.0
+)
+ott.assert_almost_equal(
+    translatedMarginal.getRange().getUpperBound(), [11.0, 12.0], 0.0, 0.0
+)
+ott.assert_almost_equal(translatedMarginal.computeCDF([11.0, 12.0]), 1.0, 0.0, 0.0)
+ott.assert_almost_equal(translatedMarginal.getMean(), [10.5, 11.5], 1e-12, 0.0)
+
+# Infinite bound flags of a marginal box must be expanded together with the
+# points: the removed coordinate uses the parent range flags and the kept ones
+# the interval flags. The box covers the support of the [0, 2] marginal here.
+infiniteParent = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Exponential(1.0, 1.0)]
+)
+infiniteMarginal = infiniteParent.getMarginal([0, 2])
+ott.assert_almost_equal(
+    infiniteMarginal.computeProbability(
+        ot.Interval([0.0, 1.0], [1.0, 1.0], [True, True], [True, False])
+    ),
+    1.0,
+    1e-12,
+    0.0,
+)
+
 normalDist = ot.MaximumEntropyOrderStatisticsDistribution(
     [ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0), ot.Normal(2.0, 1.0)]
 )
