@@ -18,15 +18,16 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #include "openturns/MarginalUniformOrderStatistics.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
-#include "openturns/SimplicialCubature.hxx"
-#include "openturns/CubaIntegration.hxx"
-#include "openturns/GaussLegendre.hxx"
 #include "openturns/IntervalMesher.hxx"
 #include "openturns/UniformOrderStatistics.hxx"
 #include "openturns/DistFunc.hxx"
-#include "openturns/PlatformInfo.hxx"
+#include "OrderStatisticsProbability.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -105,32 +106,61 @@ Scalar MarginalUniformOrderStatistics::computeLogPDF(const Point & point) const
   return logPDF;
 }
 
-/* Get the CDF of the distribution */
+/* Get the CDF of the distribution.
+   The count propagation is the binomial dynamic programming recursion behind
+   Noe's CDF algorithm:
+     R. Noe, "The calculation of distributions of two-sided Kolmogorov-Smirnov
+     type statistics", The Annals of Mathematical Statistics, 43(1), 58-64,
+     1972, DOI: 10.1214/aoms/1177692700.
+   See also:
+     J. von Schroeder and T. Dickhaus, "Efficient calculation of the joint
+     distribution of order statistics", Computational Statistics & Data
+     Analysis, 144, 106899, 2020, DOI: 10.1016/j.csda.2019.106899. */
 Scalar MarginalUniformOrderStatistics::computeCDF(const Point & point) const
 {
-  if (point.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << getDimension() << ", here dimension=" << point.getDimension();
-  // If the marginal distribution is a permutation of the underlying distribution
-  if (getN() == dimension_) return MarginalDistribution::computeCDF(point);
+  const UnsignedInteger dimension = getDimension();
+  if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension << ", here dimension=" << point.getDimension();
+  // The inherited setters accept any distinct in-range indices and any
+  // replacement parent, so the specialized recursion is only valid for an
+  // increasing selection of a UniformOrderStatistics parent.
+  if (!indices_.isStrictlyIncreasing()
+      || (dynamic_cast<const UniformOrderStatistics*>(distribution_.getImplementation().get()) == nullptr))
+    return MarginalDistribution::computeCDF(point);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
   // 1D case is trivial
-  if (dimension_ == 1)
-    return DistFunc::pBeta(indices_[0] + 1.0, getN() - indices_[0], point[0]);
-  // Large N case leads to a stack overflow
-  if (getN() > ResourceMap::GetAsUnsignedInteger("MarginalUniformOrderStatistics-LargeCaseCDF"))
+  if (dimension == 1)
   {
-    if (PlatformInfo::HasFeature("cuba"))
-    {
-      const CubaIntegration algo("cuhre");
-      return SpecFunc::Clip01(algo.integrate(Function(PDFWrapper(this)), Interval(Point(dimension_), point))[0]);
-    } // cuba
-    else
-    {
-      SimplicialCubature algo;
-      algo.setMaximumCallsNumber(ResourceMap::GetAsUnsignedInteger("MarginalUniformOrderStatistics-MaximumCallsNumber"));
-      const Mesh domain(simplex_.getVertices() * point, simplex_.getSimplices());
-      return SpecFunc::Clip01(algo.integrate(Function(PDFWrapper(this)), domain)[0]);
-    } // simplicial
-  } // large case
-  return MarginalDistribution::computeCDF(point);
+    const Scalar x = point[0];
+    if (x <= 0.0) return 0.0;
+    if (x >= 1.0) return 1.0;
+    return DistFunc::pBeta(1.0 * indices_[0] + 1.0, 1.0 * (getN() - indices_[0]), x);
+  }
+  // The constraints X_(i) <= x_i are equivalent to X_(i) <= min_{j >= i} x_j,
+  // with nondecreasing thresholds.
+  Point thresholds(point);
+  for (UnsignedInteger i = dimension - 1; i > 0; --i)
+    thresholds[i - 1] = std::min(thresholds[i - 1], thresholds[i]);
+  if (thresholds[0] <= 0.0) return 0.0;
+  if (thresholds[0] >= 1.0) return 1.0;
+  // Constraints with a threshold at or above 1 are automatically satisfied.
+  UnsignedInteger effectiveDimension = dimension;
+  while ((effectiveDimension > 0) && (thresholds[effectiveDimension - 1] >= 1.0))
+    --effectiveDimension;
+  // Let C_m be the number of underlying variables below thresholds[m]. The
+  // event is C_m >= indices_[m] + 1 for each m. Propagate the distribution of
+  // C_m by a non-negative dynamic programming recursion (Noe, 1972): given C_m,
+  // the number of additional variables below thresholds[m + 1] is binomial.
+  const UnsignedInteger sampleSize = getN();
+  Collection<OrderStatisticsProbability::ScaledProbability> state(sampleSize + 1);
+  OrderStatisticsProbability::fillBinomial(state, sampleSize, thresholds[0], indices_[0] + 1);
+  for (UnsignedInteger m = 1; m < effectiveDimension; ++m)
+    OrderStatisticsProbability::propagateBinomial(state, sampleSize, thresholds[m - 1], thresholds[m], indices_[m] + 1);
+  OrderStatisticsProbability::ScaledProbability probability;
+  const UnsignedInteger lastRank = indices_[effectiveDimension - 1] + 1;
+  for (UnsignedInteger count = lastRank; count <= sampleSize; ++count)
+    OrderStatisticsProbability::addTo(probability, state[count]);
+  return SpecFunc::Clip01(OrderStatisticsProbability::toScalar(probability));
 }
 
 /* Get the distribution of the marginal distribution corresponding to indices dimensions */

@@ -123,19 +123,32 @@ void MarginalDistribution::setDistributionAndIndices(const Distribution & distri
 {
   if (!indices.check(distribution.getDimension())) throw InvalidArgumentException(HERE) << "Error: the given indices=" << indices << " are not compatible with the given distribution dimension=" << distribution.getDimension();
   distribution_ = distribution;
-  isCopula_ = distribution.isCopula();
   indices_ = indices;
   // Set the dimension
   const UnsignedInteger dimension = indices.getSize();
   setDimension(dimension);
+  updateMarginalState();
+  // Extract the description
+  const Description distributionDescription(distribution_.getDescription());
+  Description description(dimension);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    description[i] = distributionDescription[indices_[i]];
+  setDescription(description);
+}
+
+void MarginalDistribution::updateMarginalState()
+{
+  const UnsignedInteger dimension = getDimension();
+  isCopula_ = distribution_.isCopula();
   // Compute the range
   // From the underlying distribution
-  const Point distributionLowerBound(distribution.getRange().getLowerBound());
+  const Interval distributionRange(distribution_.getRange());
+  const Point distributionLowerBound(distributionRange.getLowerBound());
   lowerBound_ = distributionLowerBound;
-  Interval::BoolCollection distributionFiniteLowerBound(distribution.getRange().getFiniteLowerBound());
-  const Point distributionUpperBound(distribution.getRange().getUpperBound());
+  const Interval::BoolCollection distributionFiniteLowerBound(distributionRange.getFiniteLowerBound());
+  const Point distributionUpperBound(distributionRange.getUpperBound());
   upperBound_ = distributionUpperBound;
-  Interval::BoolCollection distributionFiniteUpperBound(distribution.getRange().getFiniteUpperBound());
+  const Interval::BoolCollection distributionFiniteUpperBound(distributionRange.getFiniteUpperBound());
   // For the marginal distribution
   Point lowerBound(dimension);
   Interval::BoolCollection finiteLowerBound(dimension);
@@ -143,19 +156,13 @@ void MarginalDistribution::setDistributionAndIndices(const Distribution & distri
   Interval::BoolCollection finiteUpperBound(dimension);
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
-    const UnsignedInteger j = indices[i];
+    const UnsignedInteger j = indices_[i];
     lowerBound[i] = distributionLowerBound[j];
     finiteLowerBound[i] = distributionFiniteLowerBound[j];
     upperBound[i] = distributionUpperBound[j];
     finiteUpperBound[i] = distributionFiniteUpperBound[j];
   }
   setRange(Interval(lowerBound, upperBound, finiteLowerBound, finiteUpperBound));
-  // Extract the description
-  const Description distributionDescription(distribution_.getDescription());
-  Description description(dimension);
-  for (UnsignedInteger i = 0; i < dimension; ++i)
-    description[i] = distributionDescription[indices_[i]];
-  setDescription(description);
 }
 
 
@@ -241,7 +248,16 @@ Scalar MarginalDistribution::computeSurvivalFunction(const Point & point) const
 /* Compute the probability content of an interval */
 Scalar MarginalDistribution::computeProbability(const Interval & interval) const
 {
-  return distribution_.computeProbability(Interval(expandPoint(interval.getLowerBound(), false), expandPoint(interval.getUpperBound())));
+  Interval::BoolCollection finiteLower(distribution_.getRange().getFiniteLowerBound());
+  Interval::BoolCollection finiteUpper(distribution_.getRange().getFiniteUpperBound());
+  const Interval::BoolCollection intervalFiniteLower(interval.getFiniteLowerBound());
+  const Interval::BoolCollection intervalFiniteUpper(interval.getFiniteUpperBound());
+  for (UnsignedInteger i = 0; i < getDimension(); ++i)
+  {
+    finiteLower[indices_[i]] = intervalFiniteLower[i];
+    finiteUpper[indices_[i]] = intervalFiniteUpper[i];
+  }
+  return distribution_.computeProbability(Interval(expandPoint(interval.getLowerBound(), false), expandPoint(interval.getUpperBound()), finiteLower, finiteUpper));
 }
 
 /* Compute the mean of the distribution. It is cheap if the marginal means are cheap */
@@ -414,6 +430,15 @@ Point MarginalDistribution::getParameter() const
 void MarginalDistribution::setParameter(const Point & parameter)
 {
   distribution_.setParameter(parameter);
+  // The parent may have moved its support or changed its copula status: refresh
+  // the derived bounds, range and cached moments while preserving the current
+  // description and integration settings.
+  updateMarginalState();
+  isAlreadyComputedMean_ = false;
+  isAlreadyComputedCovariance_ = false;
+  isAlreadyComputedGaussNodesAndWeights_ = false;
+  isAlreadyComputedStandardDistribution_ = false;
+  isAlreadyCreatedGeneratingFunction_ = false;
 }
 
 Description MarginalDistribution::getParameterDescription() const
