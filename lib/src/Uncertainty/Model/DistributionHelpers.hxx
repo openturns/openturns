@@ -75,11 +75,17 @@ inline Scalar GetLeftLimitPoint(const Distribution & distribution, const Scalar 
   return GetLeftPoint(distribution, x);
 }
 
-/* Left limit F(x-) of the CDF of a scalar distribution at a finite x.
-   A mixture of continuous and atomic components cannot be moved below x by a
-   fixed support shift: the shift would discard the continuous mass lying
-   between x and the atom identified with x. Decompose such a mixture and sum
-   the weighted left limits of its components instead. */
+/* Left limit F(x-) of the CDF of a scalar distribution at a finite x, used to
+   include the atom at the closed lower bound of a rectangular probability
+   following the copula representation:
+     R. B. Nelsen, "An Introduction to Copulas", 2nd edition, Springer Series
+     in Statistics, Springer, New York, 2006, DOI: 10.1007/0-387-28678-0.
+   The support-tolerance shifts below are implementation-specific numerical
+   rules for locating that left limit.  A mixture of continuous and atomic
+   components cannot be moved below x by a fixed support shift: the shift would
+   discard the continuous mass lying between x and the atom identified with x.
+   Decompose such a mixture and sum the weighted left limits of its components
+   instead. */
 inline Scalar ComputeCDFLeftLimit(const Distribution & distribution, const Scalar x)
 {
   if (!distribution.isContinuous() && !distribution.isDiscrete())
