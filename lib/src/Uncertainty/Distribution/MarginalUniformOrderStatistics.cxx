@@ -179,7 +179,16 @@ Scalar MarginalUniformOrderStatistics::computeLogPDF(const Point & point) const
   return logPDF;
 }
 
-/* Get the CDF of the distribution */
+/* Get the CDF of the distribution.
+   The count propagation is the binomial dynamic programming recursion behind
+   Noe's CDF algorithm:
+     R. Noe, "The calculation of distributions of two-sided Kolmogorov-Smirnov
+     type statistics", The Annals of Mathematical Statistics, 43(1), 58-64,
+     1972, DOI: 10.1214/aoms/1177692700.
+   See also:
+     J. von Schroeder and T. Dickhaus, "Efficient calculation of the joint
+     distribution of order statistics", Computational Statistics & Data
+     Analysis, 144, 106899, 2020, DOI: 10.1016/j.csda.2019.106899. */
 Scalar MarginalUniformOrderStatistics::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
