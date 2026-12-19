@@ -679,7 +679,7 @@ ot_check_test (PostAnalyticalImportanceSampling_std)
 ot_check_test (SimulationSensitivityAnalysis_std)
 ot_check_test (QuadrantSampling_std)
 ot_check_test (QuantileRootSolver_std IGNOREOUT)
-if (MSVC OR WINTEL)
+if (MSVC OR WINTEL OR MINGW)
   # QuantileRootSolver is an internal implementation without OT_API export:
   # compile it into the test on platforms where the shared library hides it.
   target_sources (t_QuantileRootSolver_std PRIVATE
