@@ -239,7 +239,10 @@ Sample Student::getSample(const UnsignedInteger size) const
 
 
 /* Probability content of a one-dimensional interval of the standardized
-   Student distribution. The generic one-dimensional routine clips the interval
+   Student distribution. This exact reduction is implementation-specific and
+   composes the Student CDF, whose real-line tail-safe evaluation is the
+   regularized incomplete beta formula; it has no separate published
+   algorithmic source. The generic one-dimensional routine clips the interval
    at the numerical range of the distribution, which is about 31.82 for one
    degree of freedom at a CDF epsilon of 0.01: a tail interval such as [40, 50],
    which still carries a mass of 1.6e-3, would answer zero. The CDF or
@@ -270,7 +273,29 @@ Scalar Student::computeStandardizedIntervalProbability(const Interval & interval
   return SpecFunc::Clip01(upperCDF - lowerCDF);
 }
 
-/* Get the CDF of the distribution */
+/* Get the CDF of the distribution.  The multivariate routes are:
+     - deterministic bivariate and trivariate routines, translated from
+       Genz's BVTL and TVTL routines and based on:
+       C. W. Dunnett and M. Sobel, "A bivariate generalization of Student's
+       t-distribution, with tables for certain special cases", Biometrika,
+       41(1-2), 153-169, 1954, DOI: 10.1093/biomet/41.1-2.153;
+       R. L. Plackett, "A reduction formula for normal multivariate
+       integrals", Biometrika, 41(3-4), 351-360, 1954,
+       DOI: 10.1093/biomet/41.3-4.351;
+       Z. Drezner, "Computation of the trivariate normal integral",
+       Mathematics of Computation, 62(205), 289-294, 1994,
+       DOI: 10.1090/s0025-5718-1994-1185242-8;
+       A. Genz, "Numerical computation of rectangular bivariate and trivariate
+       normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+       2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+     - quasi-Monte Carlo estimator:
+       A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+       Journal of Computational and Graphical Statistics, 1(2), 141-149,
+       1992, DOI: 10.1080/10618600.1992.10477010;
+     - sequential Monte Carlo orthant estimator:
+       J. Ridgway, "Computation of Gaussian orthant probabilities in high
+       dimension", Statistics and Computing, 26(4), 899-916, 2016,
+       DOI: 10.1007/s11222-015-9578-1. */
 Scalar Student::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -367,7 +392,28 @@ Sample Student::computeCDF(const Sample & sample) const
   return DistributionImplementation::computeCDFSequential(sample);
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval.  The multivariate routes
+   use the deterministic bivariate and trivariate routines translated from
+   Genz's BVTL and TVTL routines:
+     C. W. Dunnett and M. Sobel, "A bivariate generalization of Student's
+     t-distribution, with tables for certain special cases", Biometrika,
+     41(1-2), 153-169, 1954, DOI: 10.1093/biomet/41.1-2.153;
+     R. L. Plackett, "A reduction formula for normal multivariate integrals",
+     Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351;
+     Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+     of Computation, 62(205), 289-294, 1994,
+     DOI: 10.1090/s0025-5718-1994-1185242-8;
+     A. Genz, "Numerical computation of rectangular bivariate and trivariate
+     normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+     2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+   the quasi-Monte Carlo estimator:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010;
+   and the sequential Monte Carlo orthant estimator:
+     J. Ridgway, "Computation of Gaussian orthant probabilities in high
+     dimension", Statistics and Computing, 26(4), 899-916, 2016,
+     DOI: 10.1007/s11222-015-9578-1. */
 Scalar Student::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();

@@ -1,7 +1,17 @@
 //                                               -*- C++ -*-
 /**
- *  @brief Efficient implementation of the CDF computation for a bi-dimensional
+ *  @brief Efficient implementation of the CDF computation for a trivariate
  *         Normal distribution
+ *
+ *  Implementation of tvnl from Genz's matlab routines, based on:
+ *    R. L. Plackett, "A reduction formula for normal multivariate integrals",
+ *    Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351;
+ *    Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+ *    of Computation, 62(205), 289-294, 1994,
+ *    DOI: 10.1090/s0025-5718-1994-1185242-8;
+ *    A. Genz, "Numerical computation of rectangular bivariate and trivariate
+ *    normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+ *    2004, DOI: 10.1023/b:stco.0000035304.20635.31.
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *

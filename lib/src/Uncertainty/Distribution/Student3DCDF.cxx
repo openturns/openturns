@@ -4,8 +4,14 @@
  *
  *  Implementation of TVTL from tvpack.f by Alan Genz.
  *  Based on:
- *    R.L. Plackett, Biometrika 41(1954), pp. 351-360.
- *    Z. Drezner, Math. Comp. 62(1994), pp. 289-294.
+ *    R. L. Plackett, "A reduction formula for normal multivariate integrals",
+ *    Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351;
+ *    Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+ *    of Computation, 62(205), 289-294, 1994,
+ *    DOI: 10.1090/s0025-5718-1994-1185242-8;
+ *    A. Genz, "Numerical computation of rectangular bivariate and trivariate
+ *    normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+ *    2004, DOI: 10.1023/b:stco.0000035304.20635.31.
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *

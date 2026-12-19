@@ -3,10 +3,13 @@
  *  @brief Bivariate Student CDF and rectangular probability
  *
  *  Implementation of BVTL from tvpack.f by Alan Genz.
- *  Based on Dunnett, C.W. and M. Sobel, (1954),
- *  "A bivariate generalization of Student's t-distribution
- *  with tables for certain special cases",
- *  Biometrika 41, pp. 153-169.
+ *  Based on:
+ *    C. W. Dunnett and M. Sobel, "A bivariate generalization of Student's
+ *    t-distribution, with tables for certain special cases", Biometrika,
+ *    41(1-2), 153-169, 1954, DOI: 10.1093/biomet/41.1-2.153;
+ *    A. Genz, "Numerical computation of rectangular bivariate and trivariate
+ *    normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+ *    2004, DOI: 10.1023/b:stco.0000035304.20635.31.
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *

@@ -400,6 +400,32 @@ Scalar Normal::computeCDF(const Scalar x) const
   return DistFunc::pNormal((x - mean_[0]) / sigma_[0]);
 }
 
+/* Get the CDF of the distribution.  The multivariate routes are:
+     - deterministic bivariate and trivariate routines, translated from
+       Genz's bvnl and tvnl routines and based on Plackett's reduction
+       formula and Drezner's quadrature:
+       A. Genz, "Numerical computation of rectangular bivariate and
+       trivariate normal and t probabilities", Statistics and Computing,
+       14(3), 251-260, 2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+       R. L. Plackett, "A reduction formula for normal multivariate
+       integrals", Biometrika, 41(3-4), 351-360, 1954,
+       DOI: 10.1093/biomet/41.3-4.351;
+       Z. Drezner, "Computation of the trivariate normal integral",
+       Mathematics of Computation, 62(205), 289-294, 1994,
+       DOI: 10.1090/s0025-5718-1994-1185242-8;
+     - tensor Gauss-Kronrod quadrature in dimensions four to six:
+       A. S. Kronrod, "Nodes and weights of quadrature formulas. Sixteen-place
+       tables", Consultants Bureau, New York, 1965;
+     - conditioned quadrature, using Plackett's reduction and Drezner's
+       trivariate leaf;
+     - quasi-Monte Carlo estimator:
+       A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+       Journal of Computational and Graphical Statistics, 1(2), 141-149,
+       1992, DOI: 10.1080/10618600.1992.10477010;
+     - sequential Monte Carlo orthant estimator:
+       J. Ridgway, "Computation of Gaussian orthant probabilities in high
+       dimension", Statistics and Computing, 26(4), 899-916, 2016,
+       DOI: 10.1007/s11222-015-9578-1. */
 Scalar Normal::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -687,7 +713,29 @@ Complex Normal::computeLogCharacteristicFunction(const Point & x) const
   return Complex(-0.5 * x.dot(getCovariance() * x), x.dot(mean_));
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval.  The multivariate routes
+   are the deterministic bivariate and trivariate routines translated from
+   Genz's bvnl and tvnl routines:
+     A. Genz, "Numerical computation of rectangular bivariate and trivariate
+     normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+     2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+     R. L. Plackett, "A reduction formula for normal multivariate integrals",
+     Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351;
+     Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+     of Computation, 62(205), 289-294, 1994,
+     DOI: 10.1090/s0025-5718-1994-1185242-8;
+   the tensor Gauss-Kronrod quadrature:
+     A. S. Kronrod, "Nodes and weights of quadrature formulas. Sixteen-place
+     tables", Consultants Bureau, New York, 1965;
+   the conditioned quadrature using Plackett's reduction and Drezner's
+   trivariate leaf; the quasi-Monte Carlo estimator:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010;
+   and the sequential Monte Carlo orthant estimator:
+     J. Ridgway, "Computation of Gaussian orthant probabilities in high
+     dimension", Statistics and Computing, 26(4), 899-916, 2016,
+     DOI: 10.1007/s11222-015-9578-1. */
 Scalar Normal::computeProbability(const Interval & interval) const
 {
   if (interval.isEmpty()) return 0.0;

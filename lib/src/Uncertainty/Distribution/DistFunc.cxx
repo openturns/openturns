@@ -2489,6 +2489,12 @@ Scalar DistFunc::pNormalND(const Point & a, const Point & b,
   return mvn_rectangular_probability(a, b, mu, L, n);
 }
 
+/* Rectangular probability of a standard multivariate normal distribution
+   N(0, correlation) by tensor-product Gauss-Kronrod quadrature:
+     A. S. Kronrod, "Nodes and weights of quadrature formulas. Sixteen-place
+     tables", Consultants Bureau, New York, 1965.
+   The validation guards and the dimension range follow the measured
+   properties of this implementation documented in NormalNDQuadrature.hxx. */
 Scalar DistFunc::pNormalNDQuadrature(const Point & a, const Point & b,
                                      const CorrelationMatrix & correlation)
 {
@@ -2548,6 +2554,25 @@ Scalar DistFunc::pNormalNDQuadrature(const Point & a, const Point & b,
   return probability;
 }
 
+/* Rectangular probability of a standard multivariate normal distribution
+   N(0, correlation) by recursive conditioning, using Plackett's reduction
+   formula:
+     R. L. Plackett, "A reduction formula for normal multivariate integrals",
+     Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351;
+   the deterministic trivariate leaf translated from Genz's tvnl routine:
+     A. Genz, "Numerical computation of rectangular bivariate and trivariate
+     normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+     2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+     Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+     of Computation, 62(205), 289-294, 1994,
+     DOI: 10.1090/s0025-5718-1994-1185242-8;
+   with adaptive Gauss-Kronrod panels:
+     A. S. Kronrod, "Nodes and weights of quadrature formulas. Sixteen-place
+     tables", Consultants Bureau, New York, 1965;
+   and the quasi-Monte Carlo multivariate normal estimator:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010. */
 Scalar DistFunc::pNormalNDConditioned(const Point & a, const Point & b,
                                       const CorrelationMatrix & correlation)
 {

@@ -150,7 +150,11 @@ static Bool isOverflowedConstraintEmpty(const Scalar lower,
          || (hasFiniteUpper && std::isinf(upper) && (upper < 0.0));
 }
 
-/* Rewrite the box of an event on the coordinates that are not perfectly correlated */
+/* Rewrite the box of an event on the coordinates that are not perfectly
+   correlated.  This exact algebraic reduction is specific to this
+   implementation and has no published algorithmic source; the probability
+   algorithms applied afterwards are cited in the computeCDF and
+   computeProbability methods of the derived Normal and Student classes. */
 Bool EllipticalDistribution::reducePerfectlyCorrelatedCoordinates(const Interval & interval,
     Indices & keptIndices,
     Interval & standardizedInterval) const

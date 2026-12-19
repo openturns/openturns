@@ -163,7 +163,18 @@ Scalar Dirichlet::computeLogPDF(const Point & point) const
   return logPDF;
 }
 
-/* Get the CDF of the distribution */
+/* Get the CDF of the distribution.  The dedicated numerical routes and the
+   dispatcher are implemented in DirichletCDF.cxx and are described in:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005;
+     G. Lauricella, "Sulle funzioni ipergeometriche a piu variabili",
+     Rendiconti del Circolo Matematico di Palermo, 7, 111-158, 1893,
+     DOI: 10.1007/BF03012437;
+     H. Exton, "Multiple Hypergeometric Functions and Applications",
+     Ellis Horwood, Chichester, 1976. */
 Scalar Dirichlet::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -177,7 +188,15 @@ Scalar Dirichlet::computeCDF(const Point & point) const
   return DirichletCDF(point, theta, beta, maximumOrder);
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval.  The dedicated box and
+   corner routes in DirichletCDF.cxx follow:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005;
+     H. Exton, "Multiple Hypergeometric Functions and Applications",
+     Ellis Horwood, Chichester, 1976. */
 Scalar Dirichlet::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();

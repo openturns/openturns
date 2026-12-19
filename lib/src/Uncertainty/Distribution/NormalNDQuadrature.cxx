@@ -273,9 +273,12 @@ Scalar NormalNDUnionLowerBound(const Point & lower,
 
 /* Probability content of a finite box by tensor Gauss-Kronrod quadrature.
    The rule is the tensor product of the Gauss-Kronrod G15K31, G11K23 or
-   G7K15 panels of Kronrod (1965), one per coordinate according to the
-   dimension: the node count per dimension and the admissible width are
-   measured, see NormalNDNodeNumber() and NormalNDMaximumWidth(). */
+   G7K15 panels of:
+     A. S. Kronrod, "Nodes and weights of quadrature formulas. Sixteen-place
+     tables", Consultants Bureau, New York, 1965,
+   one per coordinate according to the dimension: the node count per dimension
+   and the admissible width are measured, see NormalNDNodeNumber() and
+   NormalNDMaximumWidth(). */
 Scalar NormalNDQuadrature(const Point & lower,
                           const Point & upper,
                           const CorrelationMatrix & correlation)
@@ -593,10 +596,18 @@ static UnsignedInteger getConditionedPeelIndex(const CorrelationMatrix & correla
    probability is the exact one, provided the triple is feasible: a numerically
    singular initial matrix makes the conditional scales lose their last digit,
    and the kernel then reports a NaN rather than integrating an infeasible
-   problem. The level decomposition is Plackett's (1954) reduction of a
-   multivariate normal integral to iterated one-dimensional integrals, and the
-   dimension-three leaf calls the deterministic Genz (1992) routine of
-   pNormal3D. */
+   problem. The level decomposition is Plackett's reduction of a multivariate
+   normal integral to iterated one-dimensional integrals:
+     R. L. Plackett, "A reduction formula for normal multivariate integrals",
+     Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351.
+   The dimension-three leaf calls the deterministic routine of pNormal3D,
+   translated from Genz's tvnl routine:
+     A. Genz, "Numerical computation of rectangular bivariate and trivariate
+     normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+     2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+     Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+     of Computation, 62(205), 289-294, 1994,
+     DOI: 10.1090/s0025-5718-1994-1185242-8. */
 static Scalar getConditionedProbability(const Point & lower,
                                         const Point & upper,
                                         const CorrelationMatrix & correlation)
@@ -745,7 +756,24 @@ static Scalar getConditionedProbability(const Point & lower,
   return probability;
 }
 
-/* Probability content of a finite box by recursive conditioning */
+/* Probability content of a finite box by recursive conditioning, using
+   Plackett's reduction formula:
+     R. L. Plackett, "A reduction formula for normal multivariate integrals",
+     Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351;
+   the deterministic trivariate leaf translated from Genz's tvnl routine:
+     A. Genz, "Numerical computation of rectangular bivariate and trivariate
+     normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+     2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+     Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+     of Computation, 62(205), 289-294, 1994,
+     DOI: 10.1090/s0025-5718-1994-1185242-8;
+   and the quasi-Monte Carlo multivariate normal estimator:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010;
+   with adaptive Gauss-Kronrod panels:
+     A. S. Kronrod, "Nodes and weights of quadrature formulas. Sixteen-place
+     tables", Consultants Bureau, New York, 1965. */
 Scalar NormalNDConditionedQuadrature(const Point & lower,
                                      const Point & upper,
                                      const CorrelationMatrix & correlation)

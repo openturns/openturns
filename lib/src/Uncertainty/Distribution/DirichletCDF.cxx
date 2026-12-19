@@ -215,7 +215,11 @@ Bool normalizeVector(Point & values, Scalar & logScale)
 
 /* Asymptotic normal approximation of the Dirichlet CDF, used when the
    total shape parameter is so large that direct quadrature cannot resolve
-   the boundary layer. */
+   the boundary layer. The orthant probability is evaluated by
+   DistFunc::pNormalND, whose quasi-Monte Carlo estimator is described in:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149,
+     1992, DOI: 10.1080/10618600.1992.10477010. */
 Scalar computeNormalApproximationCDF(const Point & x,
                                      const Point & theta,
                                      const Scalar beta)
@@ -269,8 +273,11 @@ Bool isIntegerShapeParameter(const Scalar beta, const Scalar roundedBeta)
    positive finite sum whose terms are convolutions.  This finite
    incomplete-beta expansion is used by the recursive Dirichlet CDF
    algorithms of:
-     A. A. E. M. Gouda, Probability estimation and its applications,
-     PhD thesis, Budapest University of Technology and Economics, 2005. */
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005;
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9. */
 Bool computeIntegerBetaCDF(const Point & x,
                            const Point & theta,
                            const Scalar beta,
@@ -323,10 +330,11 @@ Bool computeIntegerBetaCDF(const Point & x,
 
 /* Exton-Lauricella F_A representation of the Dirichlet CDF.  Only valid
    inside the simplex.  The F_A series is defined in:
-     G. Lauricella, Sulle funzioni ipergeometriche a piu variabili,
-     Rendiconti del Circolo Matematico di Palermo, 7, 111-158, 1893.
+     G. Lauricella, "Sulle funzioni ipergeometriche a piu variabili",
+     Rendiconti del Circolo Matematico di Palermo, 7, 111-158, 1893,
+     DOI: 10.1007/BF03012437.
    The representation of the Dirichlet CDF used here is given in:
-     H. Exton, Multiple Hypergeometric Functions and Applications,
+     H. Exton, "Multiple Hypergeometric Functions and Applications",
      Ellis Horwood, Chichester, 1976. */
 Bool computeExtonCDF(const Point & x,
                      const Point & theta,
@@ -359,7 +367,16 @@ Bool computeExtonCDF(const Point & x,
 }
 
 
-/* Mode of the density and width of the layer it concentrates in.  Inside the
+/* Mode of the density and width of the layer it concentrates in.  This layer
+   diagnostic and the layer-adapted quadrature it drives are specific to this
+   implementation; the numerical Dirichlet CDF algorithms they complement are
+   described in:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   Inside the
    simplex the density is proportional to
    prod_i u_i**(theta_i - 1) * (1 - sum_i u_i)**(beta - 1); with
    alpha_i = theta_i - 1 and D = beta - 1 + sum_i alpha_i, its mode is at
@@ -432,7 +449,14 @@ UnsignedInteger boxLayerOrder(const Point & x, const Point & theta, const Scalar
 }
 
 
-/* Composite Gauss-Legendre rule of coordinate i on [lower, upper].  The panels
+/* Composite Gauss-Legendre rule of coordinate i on [lower, upper], using the
+   layer-adapted quadrature of the numerical Dirichlet CDF algorithms in:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   The panels
    bracket the layer [mode - 12 * sigma, mode + 12 * sigma] intersected with the
    integration interval, because the kink of a panel boundary across the layer
    would be the dominant error, and each panel receives a number of nodes
@@ -529,7 +553,13 @@ void buildGradedRule(const Scalar lower,
 
 
 /* Single Gauss-Legendre rule of coordinate i on [lower, upper], used when the
-   density has no interior mode to grade the panels around. */
+   density has no interior mode to grade the panels around, in the numerical
+   Dirichlet CDF algorithms of:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005. */
 void buildLegendreRule(const Scalar lower,
                        const Scalar upper,
                        const UnsignedInteger order,
@@ -551,7 +581,14 @@ void buildLegendreRule(const Scalar lower,
 
 /* Tensor product of the coordinate rules above on the box
    [lower_1, upper_1] x ... x [lower_n, upper_n], evaluated with the same
-   logarithmic accumulation as the Gauss-Jacobi box rule.  Unlike that rule,
+   logarithmic accumulation as the Gauss-Jacobi box rule.  The numerical
+   Dirichlet CDF algorithms are described in:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   Unlike that rule,
    the weight is identically one, so the full density has to be evaluated,
    including the factor prod_i u_i**(theta_i - 1) that the Gauss-Jacobi weight
    carries implicitly, and the prefactor therefore loses the x_i**theta_i
@@ -714,7 +751,13 @@ Bool computeBoxProbabilityForOrder(const Point & lower,
 
 
 /* Ascending orders of the tensor rule on the box [lower, upper] until two
-   successive values agree.  The order is the number of nodes per coordinate,
+   successive values agree, in the numerical Dirichlet CDF algorithms of:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   The order is the number of nodes per coordinate,
    and the rule resolves the Gaussian core of the layer with an order that
    hardly depends on the shape parameters: the layer is rescaled by sigma, and
    the density is a fixed Gaussian in the scaled variable.  The ladder is capped
@@ -781,7 +824,13 @@ Bool computeBoxProbabilityAdaptive(const Point & lower,
 
 
 /* Tensor Gauss-Jacobi quadrature of the box [0,x_1] x ... x [0,x_n]
-   when x is inside the simplex. */
+   when x is inside the simplex.  The numerical Dirichlet CDF algorithms are
+   described in:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005. */
 Bool computeBoxCDF(const Point & x,
                    const Point & theta,
                    const Scalar beta,
@@ -1012,8 +1061,14 @@ UnsignedInteger upperQuadratureOrder(const UnsignedInteger subsetDimension,
 }
 
 
-/* Integral of the upper corner {X_i > x_i, i in subset}.  The case of a
-   singleton is exact and computed with the beta survival function. */
+/* Integral of the upper corner {X_i > x_i, i in subset}, following the
+   numerical Dirichlet CDF algorithms of:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   The case of a singleton is exact and computed with the beta survival function. */
 Bool computeUpperCornerIntegral(const Point & x,
                                 const Point & theta,
                                 const Scalar beta,
@@ -1163,7 +1218,13 @@ Bool tensorNodeCount(const UnsignedInteger dimension,
 
 
 /* Whether the base Gauss-Jacobi rule of an upper corner integrates its
-   integrand exactly.  The shifted powers (x_i + slack z_i)**(theta_i - 1) are
+   integrand exactly, in the upper-corner route of:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   The shifted powers (x_i + slack z_i)**(theta_i - 1) are
    polynomials of total degree sum_{i in subset}(theta_i - 1) when every shape
    theta_i of the subset is an integer at least one; the Gauss-Jacobi weight
    absorbs the remaining betaSubset factor for any betaSubset > 0 and an order
@@ -1188,7 +1249,13 @@ Bool upperCornerBaseRuleIsExact(const Point & theta,
 
 
 /* Integrate an upper corner with the order chosen for its dimension, then
-   refine until two successive orders agree.  A corner whose quadrature
+   refine until two successive orders agree, in the upper-corner route of:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   A corner whose quadrature
    cannot be refined, because the user order or the tensor-node budget
    forbids a second evaluation, keeps its base-order value.  The tensor-node
    budget is shared by every corner and refinement of the inclusion-exclusion
@@ -1263,8 +1330,11 @@ Bool computeUpperCornerAdaptive(const Point & x,
 /* Inclusion-exclusion over the upper corners, each corner integral being
    evaluated by Gauss-Jacobi quadrature.  This is the algorithm described
    in:
-     A. A. E. M. Gouda, Probability estimation and its applications,
-     PhD thesis, Budapest University of Technology and Economics, 2005. */
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005. */
 Bool computeUpperCDF(const Point & x,
                      const Point & theta,
                      const Scalar beta,
@@ -1312,8 +1382,11 @@ Bool computeUpperCDF(const Point & x,
 
 /* Recursive conditional integration, following the recursive Dirichlet
    CDF algorithm of:
-     A. A. E. M. Gouda, Probability estimation and its applications,
-     PhD thesis, Budapest University of Technology and Economics, 2005.
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
    It is slower than the other methods but remains positive and is used
    for very small probabilities or when inclusion-exclusion suffers from
    cancellation. */
@@ -1434,8 +1507,17 @@ namespace
 
 /* Main deterministic CDF dispatcher.  The recursive integration, the
    upper-corner inclusion-exclusion and the Frechet bounds follow:
-     A. A. E. M. Gouda, Probability estimation and its applications,
-     PhD thesis, Budapest University of Technology and Economics, 2005.
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   The Exton-Lauricella series is defined in:
+     G. Lauricella, "Sulle funzioni ipergeometriche a piu variabili",
+     Rendiconti del Circolo Matematico di Palermo, 7, 111-158, 1893,
+     DOI: 10.1007/BF03012437;
+     H. Exton, "Multiple Hypergeometric Functions and Applications",
+     Ellis Horwood, Chichester, 1976.
    The dispatcher also tries the integer-beta finite series, the
    Exton-Lauricella representation and the box quadrature when they
    apply.
@@ -1741,7 +1823,13 @@ Bool computeDirichletCDF(const Point & point,
 
 
 /* Probability content of a box by inclusion-exclusion over the corners of the
-   CDF.  A coordinate with a zero lower bound contributes a single corner, since
+   CDF.  The Dirichlet probability algorithms are described in:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005.
+   A coordinate with a zero lower bound contributes a single corner, since
    P(X_i <= 0) = 0, so only the coordinates with a positive lower bound are
    enumerated: the cost is 2**k CDF evaluations for a box whose lower corner has
    k positive coordinates.  The alternating sum is accumulated with Neumaier's
@@ -1803,7 +1891,13 @@ Bool computeBoxProbabilityByCorners(const Interval & interval,
 
 } /* anonymous namespace */
 
-
+/* Probability content of an interval for the Dirichlet distribution, using
+   the positive box rules or the corner inclusion-exclusion described in:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005. */
 Bool DirichletProbability(const Interval & interval,
                           const Point & theta,
                           const Scalar beta,
@@ -1946,6 +2040,13 @@ Bool DirichletProbability(const Interval & interval,
 }
 
 
+/* CDF of the Dirichlet distribution at a point, through the dispatcher above.
+   The numerical Dirichlet CDF algorithms are described in:
+     A. A. Gouda and T. Szántai, "On numerical calculation of probabilities
+     according to Dirichlet distribution", Annals of Operations Research,
+     177(1), 185-200, 2010, DOI: 10.1007/s10479-009-0601-9;
+     A. A. E. M. Gouda, "Probability estimation and its applications", PhD
+     thesis, Budapest University of Technology and Economics, 2005. */
 Scalar DirichletCDF(const Point & point,
                     const Point & theta,
                     const Scalar beta,
