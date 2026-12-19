@@ -54,6 +54,7 @@ WeibullMin::WeibullMin(const Scalar beta,
   , gamma_(gamma)
 {
   setName("WeibullMin");
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   setAlphaBeta(alpha, beta);
   setDimension(1);
 }
@@ -122,8 +123,19 @@ Point WeibullMin::computeDDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x <= 0.0) return Point(1, 0.0);
-  const Scalar powX = std::pow(x / beta_, alpha_);
-  return Point(1, (alpha_ * (1.0 - powX) - 1.0) / (x * x) * alpha_ * powX * std::exp(-powX));
+  // Huge x underflows the density to 0 and is flat there; the closed form
+  // overflows (powX=inf) to inf*0=nan.
+  if (computePDF(point) == 0.0) return Point(1, 0.0);
+  // Tiny x: x*x underflows to 0 and 1-powX rounds to 1, giving 0/0=nan.
+  // Use (alpha-1)-alpha*powX and log-domain ratio powX/x^2.
+  const Scalar logX = std::log(x);
+  const Scalar logBeta = std::log(beta_);
+  const Scalar powX = std::exp(alpha_ * (logX - logBeta));
+  const Scalar coeff = (alpha_ - 1.0) - alpha_ * powX;
+  // Combine in the log domain: exp((alpha-2)*logX - alpha*logBeta) alone
+  // can overflow while the full product stays representable.
+  const Scalar logMagnitude = std::log(std::abs(coeff)) + std::log(alpha_) - powX + ((alpha_ - 2.0) * logX - alpha_ * logBeta);
+  return Point(1, (coeff >= 0.0 ? 1.0 : -1.0) * std::exp(logMagnitude));
 }
 
 
@@ -415,6 +427,7 @@ void WeibullMin::setAlphaBeta(const Scalar alpha,
 /* Gamma accessor */
 void WeibullMin::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

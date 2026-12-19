@@ -127,8 +127,14 @@ Point Frechet::computeDDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x <= 0.0) return Point(1, 0.0);
-  const Scalar y = x / beta_;
-  const Scalar minusAlphalogY = -alpha_ * std::log(y);
+  // Tiny x: the density underflows to 0 and is flat to machine precision.
+  // The closed form below overflows (exp(minusAlphalogY)=inf) and evaluates
+  // inf*0=nan, so return 0 early like the far-tail case.
+  if (computePDF(point) == 0.0) return Point(1, 0.0);
+  // Log ratio as in computeLogPDF: log1p near x == beta_ to preserve the
+  // small difference that alpha_ then amplifies.
+  const Scalar logY = ((x > 0.5 * beta_) && (x < 2.0 * beta_)) ? std::log1p((x - beta_) / beta_) : std::log(x) - std::log(beta_);
+  const Scalar minusAlphalogY = -alpha_ * logY;
   return Point(1, -alpha_ * (-alpha_ * expm1(minusAlphalogY) + 1.0) * std::exp(-std::exp(minusAlphalogY) + minusAlphalogY) / (x * x));
 }
 
@@ -157,7 +163,12 @@ Scalar Frechet::computeLogPDF(const Point & point) const
 
   const Scalar x = point[0] - gamma_;
   if (x <= 0.0) return SpecFunc::LowestScalar;
-  return std::log(alpha_ / beta_) + (-1.0 - alpha_) * std::log(x / beta_) - std::pow(x / beta_, -alpha_);
+  // Log-domain ratio: x/beta_ can flush to 0 for extreme subnormal x while
+  // log(x) stays finite; log(x/beta_)=log(x)-log(beta_) avoids inf-inf=nan.
+  // Near x == beta_ the split logs lose digits (both are ~log(beta_) and
+  // their difference is tiny, then amplified by alpha_): use log1p there.
+  const Scalar logY = ((x > 0.5 * beta_) && (x < 2.0 * beta_)) ? std::log1p((x - beta_) / beta_) : std::log(x) - std::log(beta_);
+  return std::log(alpha_ / beta_) + (-1.0 - alpha_) * logY - std::exp(-alpha_ * logY);
 }
 
 /* Compute the entropy of the distribution */
@@ -358,6 +369,7 @@ Scalar Frechet::getBeta() const
 /* Gamma accessor */
 void Frechet::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Error: Frechet gamma parameter must not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

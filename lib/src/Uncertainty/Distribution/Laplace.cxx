@@ -51,6 +51,7 @@ Laplace::Laplace(const Scalar mu,
   setName( "Laplace" );
   // We set the dimension of the Laplace distribution
   setDimension( 1 );
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   // To check that lambda > 0
   setLambda(lambda);
   // This call is needed as lambda_ == lambda and setLambda will not compute the range
@@ -286,6 +287,7 @@ Bool Laplace::isElliptical() const
 /* Mu accessor */
 void Laplace::setMu(const Scalar mu)
 {
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   if (mu != mu_)
   {
     mu_ = mu;

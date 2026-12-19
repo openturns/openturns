@@ -55,6 +55,7 @@ Gamma::Gamma(const Scalar k,
   , normalizationFactor_(0.0)
 {
   setName("Gamma");
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   setKLambda(k, lambda);
   setDimension(1);
 }
@@ -145,6 +146,7 @@ void Gamma::setKLambda(const Scalar k,
 /* Gamma accessor */
 void Gamma::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;
@@ -241,6 +243,9 @@ Scalar Gamma::computeLogPDF(const Scalar u) const
   // From textbook, we have log(PDF(u)) =  - lambda * (u - gamma) + (k - 1) * log(u - gamma) + k * log(lambda) - log(Gamma(k))
   const Scalar x = lambda_ * (u - gamma_);
   if (x < 0.0) return SpecFunc::LowestScalar;
+  // Huge x overflows to +inf: (k-1)*log(x)-x evaluates inf-inf=nan
+  // for k>1 while the density is 0 there. NaN stays NaN.
+  if (std::isinf(x)) return SpecFunc::LowestScalar;
   // Use asymptotic expansion for large k
   // Here log(PDF(u)) = L - lambda * (u - gamma) + (k - 1) * log(lambda * (u - gamma) / k)
   if (k_ >= 6.9707081224932495879) return normalizationFactor_ - x + (k_ - 1.0) * std::log(x / k_);

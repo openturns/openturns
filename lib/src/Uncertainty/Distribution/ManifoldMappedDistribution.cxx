@@ -238,6 +238,7 @@ void ManifoldMappedDistribution::setParametersCollection(const PointCollection &
 /* Parameters value accessors */
 void ManifoldMappedDistribution::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: ManifoldMappedDistribution parameter must not contain NaN";
   background_.setParameter(parameter);
   setBackgroundManifoldAndChartCenter(background_, manifold_, chartCenter_);
 }

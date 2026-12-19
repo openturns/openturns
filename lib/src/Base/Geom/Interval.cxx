@@ -170,7 +170,8 @@ Bool Interval::contains(const Point & point) const
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << dimension << ", got dimension=" << point.getDimension();
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
-    // NaN belongs to no interval
+    // NaN belongs to no interval (checked per coordinate to preserve
+    // early rejection on the first out-of-bounds component)
     if (std::isnan(point[i])) return false;
     // Check against the lower bound
     if (finiteLowerBound_[i] && (point[i] < lowerBound_[i])) return false;
@@ -189,7 +190,7 @@ Scalar Interval::computeDistance(const Point & point) const
   if (pointDimension != intervalDimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << pointDimension << ", got dimension=" << intervalDimension;
 
   // NaN belongs to no domain, check before the empty-interval shortcut so all domain representations agree
-  for (UnsignedInteger i = 0; i < intervalDimension; ++i) if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
+  if (SpecFunc::HasNaN(point)) return std::numeric_limits<Scalar>::quiet_NaN();
 
   if (isEmpty()) return SpecFunc::Infinity;
 

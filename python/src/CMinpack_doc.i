@@ -11,7 +11,11 @@ problem : :class:`~openturns.OptimizationProblem`
 Notes
 -----
 The algorithm relies on the lmder function, based on first-order derivative.
-Bound constraints, including half-bounded variables, are supported using a variable change.
+Bound constraints, including half-bounded variables, are supported.
+When CMinpack 1.4.0 or later is available, they are handled natively by the bound-constrained variant lmder_bc,
+which may attain a bound exactly (including fixed variables with equal bounds).
+With older CMinpack versions, a variable change (tanh for doubly-bounded variables,
+exponential for half-bounded ones) is used instead; such a change only approaches a bound asymptotically.
 
 More details are available `here <http://devernay.free.fr/hacks/cminpack/minpack-documentation.txt>`_.
 

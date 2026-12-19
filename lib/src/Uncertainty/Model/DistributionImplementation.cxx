@@ -832,6 +832,7 @@ Function DistributionImplementation::getDDF() const
 /* Get the DDF of the distribution */
 Point DistributionImplementation::computeDDF(const Point & point) const
 {
+  if (point.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << getDimension() << ", here dimension=" << point.getDimension();
   if (isContinuous())
   {
     const UnsignedInteger dimension = getDimension();
@@ -840,13 +841,45 @@ Point DistributionImplementation::computeDDF(const Point & point) const
     LOGINFO(OSS() << "h=" << h);
     for (UnsignedInteger i = 0; i < dimension; ++i)
     {
+      // NaN input stays NaN
+      if (std::isnan(point[i]))
+      {
+        ddf[i] = std::numeric_limits<Scalar>::quiet_NaN();
+        continue;
+      }
       Point left(point);
       left[i] += h;
       Point right(point);
       right[i] -= h;
-      const Scalar denom = left[i] - right[i];
+      Scalar denom = left[i] - right[i];
+      // Huge finite |x|: the step h is absorbed by rounding (denom is 0),
+      // but the density need not be flat there (e.g. a shifted distribution
+      // evaluated far from its location): fall back to the representable
+      // neighbors. For infinite x the density is flat 0, derivative is 0.
+      if (!(denom > 0.0))
+      {
+        if (!std::isfinite(point[i]))
+        {
+          ddf[i] = 0.0;
+          continue;
+        }
+        left[i] = std::nextafter(point[i], SpecFunc::Infinity);
+        right[i] = std::nextafter(point[i], -SpecFunc::Infinity);
+        denom = left[i] - right[i];
+        if (!(denom > 0.0))
+        {
+          ddf[i] = 0.0;
+          continue;
+        }
+      }
       const Scalar pdfLeft = computePDF(left);
       const Scalar pdfRight = computePDF(right);
+      // Far tail: both densities underflow to 0, avoid 0/denom noise
+      if ((pdfLeft == 0.0) && (pdfRight == 0.0))
+      {
+        ddf[i] = 0.0;
+        continue;
+      }
       ddf[i] = (pdfLeft - pdfRight) / denom;
       LOGINFO(OSS() << "left=" << left << ", right=" << right << ", pdfLeft=" << pdfLeft << ", pdfRight=" << pdfRight);
     }
@@ -3607,7 +3640,12 @@ CorrelationMatrix DistributionImplementation::getCorrelation() const
     if (sigmaI > 0.0)
       for (UnsignedInteger j = 0; j < i; ++j)
         if (sigma[j] > 0)
-          R(i, j) = covariance_(i, j) / (sigmaI * sigma[j]);
+        {
+          const Scalar r = covariance_(i, j) / (sigmaI * sigma[j]);
+          // Numerical quadrature of nearly-singular laws (e.g. comonotonic
+          // copulas) can overshoot [-1, 1] by ~1e-5; clip finite values.
+          R(i, j) = (std::isfinite(r) ? std::max(-1.0, std::min(1.0, r)) : r);
+        }
   }
   return R;
 }

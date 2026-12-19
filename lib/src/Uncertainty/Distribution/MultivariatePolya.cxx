@@ -808,6 +808,7 @@ Description MultivariatePolya::getParameterDescription() const
 /* Parameters value accessor */
 void MultivariatePolya::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: MultivariatePolya parameter must not contain NaN";
   const UnsignedInteger dimension = getDimension();
   if (parameter.getDimension() != (dimension + 3))
     throw InvalidArgumentException(HERE) << "MultivariatePolya expected " << (dimension + 3) << " parameters, got " << parameter.getDimension();

@@ -20,12 +20,8 @@ PyObject * __getitem__(PyObject * arg) const
 {
   if (PyLong_Check(arg))
   {
-    long val2 = 0;
-    int ecode2 = 0;
-    ecode2 = SWIG_AsVal_long(arg, &val2);
-    if (!SWIG_IsOK(ecode2)) {
-      SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" #collectionType "___getitem__" "', argument " "2"" of type '" "OT::UnsignedInteger""'");
-    }
+    long long val2 = PyLong_AsLongLong(arg);
+    if (PyErr_Occurred()) return NULL;
     if (val2 < 0) {
       val2 += self->getSize();
     }
@@ -80,7 +76,8 @@ PyObject * __getitem__(PyObject * arg) const
     OT::ScopedPyObjectPointer intValue(PyObject_CallMethod(arg, const_cast<char *>("__int__"), const_cast<char *>("()")));
     if (intValue.isNull())
       OT::handleException();
-    long index = PyLong_AsLong(intValue.get());
+    long long index = PyLong_AsLongLong(intValue.get());
+    if (PyErr_Occurred()) return NULL;
     if (index < 0) {
       index += self->getSize();
     }
@@ -100,12 +97,8 @@ PyObject * __setitem__(PyObject * arg, PyObject * valObj)
 {
   if (PyLong_Check(arg))
   {
-    long val2 = 0;
-    int ecode2 = 0;
-    ecode2 = SWIG_AsVal_long(arg, &val2);
-    if (!SWIG_IsOK(ecode2)) {
-      SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" #collectionType "___setitem__" "', argument " "2"" of type '" "OT::UnsignedInteger""'");
-    }
+    long long val2 = PyLong_AsLongLong(arg);
+    if (PyErr_Occurred()) return NULL;
     if (val2 < 0) {
       val2 += self->getSize();
     }
@@ -172,7 +165,8 @@ PyObject * __setitem__(PyObject * arg, PyObject * valObj)
     OT::ScopedPyObjectPointer intValue(PyObject_CallMethod(arg, const_cast<char *>("__int__"), const_cast<char *>("()")));
     if (intValue.isNull())
       OT::handleException();
-    long index = PyLong_AsLong(intValue.get());
+    long long index = PyLong_AsLongLong(intValue.get());
+    if (PyErr_Occurred()) return NULL;
     if (index < 0) {
       index += self->getSize();
     }
