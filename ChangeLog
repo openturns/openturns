@@ -23,7 +23,7 @@
 === Python module ===
 
 === Miscellaneous ===
-
+ * TruncatedDistribution computes the mean and the covariance of a truncated multivariate Normal distribution with correlated components in a single weighted Genz quasi-Monte Carlo pass; dimension 1 and independent components are computed exactly (new TruncatedDistribution-MinimumEffectiveSampleSize ResourceMap key)
 
 
 == 1.28 release (2026-11-18) == #release-1.28
