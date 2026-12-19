@@ -619,7 +619,11 @@ Scalar MaximumEntropyOrderStatisticsDistribution::computeCDF(const Point & point
 }
 
 
-/* Get the probability content of an interval */
+/* Get the probability content of an interval.
+   The distribution and its CDF are defined in:
+     C. Butucea, J.-F. Delmas, A. Dutfoy and R. Fischer, "Maximum entropy
+     distribution of order statistics with given marginals", Bernoulli,
+     24(1), 115-155, 2018, DOI: 10.3150/16-BEJ868. */
 Scalar MaximumEntropyOrderStatisticsDistribution::computeProbability(const Interval & interval) const
 {
   // The density is discontinuous on the boundary of the ordered support, where

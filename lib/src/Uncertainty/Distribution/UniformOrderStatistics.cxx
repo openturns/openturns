@@ -262,7 +262,15 @@ Scalar UniformOrderStatistics_computeCDFFallback(const Point & thresholds,
 }
 } // Anonymous namespace
 
-/* Get the CDF of the distribution */
+/* Get the CDF of the distribution.
+   The recursion is the one of:
+     R. Noe, "The calculation of distributions of two-sided Kolmogorov-Smirnov
+     type statistics", The Annals of Mathematical Statistics, 43(1), 58-64,
+     1972, DOI: 10.1214/aoms/1177692700.
+   See also:
+     J. von Schroeder and T. Dickhaus, "Efficient calculation of the joint
+     distribution of order statistics", Computational Statistics & Data
+     Analysis, 144, 106899, 2020, DOI: 10.1016/j.csda.2019.106899. */
 Scalar UniformOrderStatistics::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -293,8 +301,9 @@ Scalar UniformOrderStatistics::computeCDF(const Point & point) const
   const UnsignedInteger maximumNoeDimension = 1029;
   if (dimension > maximumNoeDimension)
     return UniformOrderStatistics_computeCDFFallback(thresholds, dimension, effectiveDimension);
-  // Noe's recursion in its direct double-precision form (Noe, 1972; von
-  // Schroeder and Dickhaus, 2020, Lemma 3.3): with b_0 = 0, b_m the nondecreasing
+  // Noe's recursion in its direct double-precision form (Noe 1972; von
+  // Schroeder and Dickhaus 2020, Lemma 3.3, full references at computeCDF):
+  // with b_0 = 0, b_m the nondecreasing
   // thresholds clamped to 1 and delta_m = b_m - b_{m-1}, the coefficients
   // Q_i(m) satisfy
   //   Q_i(1) = b_1^i,
@@ -377,7 +386,16 @@ Scalar UniformOrderStatistics::computeCDF(const Point & point) const
   return probability;
 }
 
-/* Get the probability content of an interval */
+/* Get the probability content of an interval.
+   The count propagation is the binomial dynamic programming recursion behind
+   Noe's CDF algorithm:
+     R. Noe, "The calculation of distributions of two-sided Kolmogorov-Smirnov
+     type statistics", The Annals of Mathematical Statistics, 43(1), 58-64,
+     1972, DOI: 10.1214/aoms/1177692700.
+   See also:
+     J. von Schroeder and T. Dickhaus, "Efficient calculation of the joint
+     distribution of order statistics", Computational Statistics & Data
+     Analysis, 144, 106899, 2020, DOI: 10.1016/j.csda.2019.106899. */
 Scalar UniformOrderStatistics::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();
