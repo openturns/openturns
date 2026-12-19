@@ -33,6 +33,17 @@ for x in x_values:
     )
     ott.assert_almost_equal(ot.DistFunc.pBeta(2.5, 1.0, x), x**2.5, 1e-14, 0.0)
 
+# pBeta: large second shape beyond 2**53 (log-Beta must keep log(b) when
+# lgamma(a + b) - lgamma(b) cancels)
+largeB = 2.0**53
+smallX = 2.0**-53
+ott.assert_almost_equal(
+    ot.DistFunc.pBeta(1.0, largeB, smallX), 1.0 - math.exp(-1.0), 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.DistFunc.pBeta(1.0, largeB, smallX, True), math.exp(-1.0), 1e-12, 0.0
+)
+
 # qBeta: inverse of pBeta, symmetry and tail flag
 for p1 in p1_values:
     for p2 in p2_values:
