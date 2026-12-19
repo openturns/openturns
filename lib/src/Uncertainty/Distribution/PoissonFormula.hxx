@@ -8,7 +8,8 @@
  *  root of unity filter, as described in:
  *  R. Lebrun, "Efficient time/space algorithm to compute rectangular
  *  probabilities of multinomial, multivariate hypergeometric and
- *  multivariate Polya distributions", Statistics and Computing, submitted.
+ *  multivariate Polya distributions", Statistics and Computing, 23(5),
+ *  615-623, 2013, DOI: 10.1007/s11222-012-9334-8.
  *
  *  This private header is shared by the Multinomial, the
  *  MultivariateHypergeometric and the MultivariatePolya distributions.
@@ -372,8 +373,12 @@ inline Scalar cdfNormalization(const Scalar radius, const UnsignedInteger n, con
 } // cdfNormalization
 
 /* Telescoped root of unity filter extracting P(W = n) from the generating
-   function, used by the CDF computation. The sum is alternating and stops as
-   soon as the partial sums become stable to a relative precision. */
+   function, used by the CDF computation (R. Lebrun, "Efficient time/space
+   algorithm to compute rectangular probabilities of multinomial, multivariate
+   hypergeometric and multivariate Polya distributions", Statistics and
+   Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8). The sum is
+   alternating and stops as soon as the partial sums become stable to a
+   relative precision. */
 template <typename Function>
 inline Scalar computeCDF(const Function & phi,
                          const UnsignedInteger n,
@@ -411,7 +416,11 @@ inline Scalar computeCDF(const Function & phi,
 } // computeCDF
 
 /* Root of unity filter extracting the probability content of a box from the
-   generating function, with the diametral term handling the odd coefficient. */
+   generating function (R. Lebrun, "Efficient time/space algorithm to compute
+   rectangular probabilities of multinomial, multivariate hypergeometric and
+   multivariate Polya distributions", Statistics and Computing, 23(5), 615-623,
+   2013, DOI: 10.1007/s11222-012-9334-8), with the diametral term handling the
+   odd coefficient. */
 template <typename Function>
 inline Scalar computeProbability(const Function & phi,
                                  const UnsignedInteger nA,
