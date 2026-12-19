@@ -246,14 +246,15 @@ assert result.getCombinationDescription().startswith("Trimmed mean")
 assert_student_history(result, TRIMMED_MEAN, 0.2)
 
 # The reported peak includes the trimmed-mean interval workspace
-# (block quantiles, four history columns, sorted and winsorized copies).
+# (block quantiles, four history columns, retained prefix statistics,
+# sorted and winsorized copies).
 algo.setSampleSize(40)
 algo.setBlockLength(2)
 algo.setCombinationType(TRIMMED_MEAN)
 algo.run()
 result = algo.getResult()
 assert result.getBlockCount() == 20
-assert result.getPeakMemory() == 7 * 20 == 140
+assert result.getPeakMemory() == 8 * 20 == 160
 
 # The history records the configured estimator, not the running mean:
 # block quantiles [0, 0, 3] have median 0 at every prefix while their

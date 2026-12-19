@@ -679,6 +679,12 @@ ot_check_test (PostAnalyticalImportanceSampling_std)
 ot_check_test (SimulationSensitivityAnalysis_std)
 ot_check_test (QuadrantSampling_std)
 ot_check_test (QuantileRootSolver_std IGNOREOUT)
+if (MSVC OR WINTEL)
+  # QuantileRootSolver is an internal implementation without OT_API export:
+  # compile it into the test on platforms where the shared library hides it.
+  target_sources (t_QuantileRootSolver_std PRIVATE
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../src/Uncertainty/Algorithm/Simulation/QuantileRootSolver.cxx)
+endif ()
 ot_check_test (AdaptiveDirectionalStratification_std)
 ot_check_test (NAIS_std IGNOREOUT)
 if (NLopt_FOUND)

@@ -249,7 +249,9 @@ void QuantileSimulationImplementation::setSampleSize(const UnsignedInteger sampl
     throw InvalidArgumentException(HERE) << "The sample size must be positive";
   sampleSize_ = sampleSize;
   const UnsignedInteger blockSize = std::max<UnsignedInteger>(1, getBlockSize());
-  setMaximumOuterSampling((sampleSize + blockSize - 1) / blockSize);
+  // The ceiling of sampleSize / blockSize stays representable without
+  // the numerator overflow of (sampleSize + blockSize - 1).
+  setMaximumOuterSampling(1 + (sampleSize - 1) / blockSize);
 }
 
 UnsignedInteger QuantileSimulationImplementation::getSampleSize() const

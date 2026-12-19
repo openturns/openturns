@@ -206,6 +206,20 @@ void checkResizableExperiment(const WeightedExperiment & experiment,
         << "Provide a FixedExperiment with the requested size instead.";
 }
 
+/** Check that one experiment draw has the configured size in both the
+    input matrix and the associated weights.  The metadata size of an
+    experiment is not a guarantee that its draw returns that many rows. */
+void checkDrawSize(const Sample & inputSample,
+                   const Point & weights,
+                   const UnsignedInteger expectedSize)
+{
+  if ((inputSample.getSize() != expectedSize) || (weights.getSize() != expectedSize))
+    throw InvalidArgumentException(HERE)
+        << "The experiment draw returned " << inputSample.getSize()
+        << " rows and " << weights.getSize() << " weights, but the configured sample size is "
+        << expectedSize;
+}
+
 /** Weighted empirical CDF at a given value. */
 Scalar weightedCDF(const WeightedSample & data, const Scalar value)
 {
@@ -665,7 +679,11 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
   // replicate count grows.  Such a design therefore carries no quantile
   // coverage label, even though the interval remains a useful diagnostic.
   QuantileSimulationResultImplementation::CoverageType coverageType;
-  if (iidExperiment && uniformWeights && (estimatorType_ == QuantileSimulationResultImplementation::EMPIRICAL_INVERSE))
+  if (iidExperiment && uniformWeights)
+    // For i.i.d. uniform draws the order-statistic interval is exact even
+    // when the point estimate is interpolated between two order statistics:
+    // the interval is built from the binomial ranks of the sorted sample
+    // and does not depend on the point estimate.
     coverageType = QuantileSimulationResultImplementation::COVERAGE_EXACT;
   else if (!randomExperiment
            || (!iidExperiment && !importanceSamplingDraws)
@@ -679,6 +697,7 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
   {
     Point weights;
     const Sample inputSample(experiment.generateWithWeights(weights));
+    checkDrawSize(inputSample, weights, sampleSize_);
     const Sample outputSample(output_.getFrozenSample(inputSample));
     if (keepSample_)
     {
@@ -686,9 +705,15 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
       pendingOutputSample_ = outputSample;
       pendingWeights_ = weights;
     }
-    Scalar estimate = 0.0;
+    Scalar exactEstimate = 0.0;
     Scalar standardError = 0.0;
-    const Interval interval(exactInterval(outputSample, alpha_, beta_, estimate, standardError));
+    const Interval interval(exactInterval(outputSample, alpha_, beta_, exactEstimate, standardError));
+    Scalar estimate = exactEstimate;
+    if (estimatorType_ == QuantileSimulationResultImplementation::INTERPOLATED)
+    {
+      const WeightedSample data(prepareWeightedSample(outputSample, weights));
+      estimate = interpolatedQuantile(data, alpha_);
+    }
     Sample history(1, 4);
     history(0, 0) = sampleSize_;
     history(0, 1) = estimate;
@@ -727,6 +752,7 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
     {
       Point weights;
       const Sample inputSample(experiment.generateWithWeights(weights));
+      checkDrawSize(inputSample, weights, sampleSize_);
       const Sample outputSample(output_.getFrozenSample(inputSample));
       if (keepSample_ && (r == 0))
       {
@@ -762,17 +788,21 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
     Scalar estimate = 0.0;
     Scalar standardError = 0.0;
     const Interval interval(replicateInterval(estimates, beta_, estimate, standardError));
-    return buildResult(output_, alpha_, beta_, estimate, standardError, interval,
-                       estimatorType_, coverageType, requiredCoverage_,
-                       1.0 * replicateCount * sampleSize_,
-                       replicateCount * sampleSize_, replicateCount,
-                       getBlockSize(), history);
+    QuantileSimulationResult result(buildResult(output_, alpha_, beta_, estimate, standardError, interval,
+                                                estimatorType_, coverageType, requiredCoverage_,
+                                                1.0 * replicateCount * sampleSize_,
+                                                replicateCount * sampleSize_, replicateCount,
+                                                getBlockSize(), history));
+    result.setReplicateCount(replicateCount);
+    result.setReplicateEstimates(estimates);
+    return result;
   }
 
   // Weighted or deterministic path: one draw and the Woodruff diagnostic.
   {
     Point weights;
     const Sample inputSample(experiment.generateWithWeights(weights));
+    checkDrawSize(inputSample, weights, sampleSize_);
     const Sample outputSample(output_.getFrozenSample(inputSample));
     if (keepSample_)
     {
