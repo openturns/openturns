@@ -47,6 +47,8 @@
 #include "openturns/ResourceMap.hxx"
 #include "openturns/Sample.hxx"
 #include "openturns/SimplicialCubature.hxx"
+#include "openturns/HaltonSequence.hxx"
+#include "openturns/LowDiscrepancySequence.hxx"
 #include "openturns/SobolSequence.hxx"
 #include "openturns/SpecFunc.hxx"
 #include "openturns/SquareMatrix.hxx"
@@ -851,17 +853,23 @@ void PushForwardDistribution::setFunctionAndAntecedent(const Function & function
   // operations only need evaluations of the function or integrals over the
   // input space. The co-area density itself needs an implicit fibre and is
   // rejected in computePDF() when the function does not declare its affinity.
-  function_ = function;
-  antecedent_ = antecedent;
+  //
+  // Build the complete new state in a copy and commit it only once the search
+  // box and the range have been computed, so that a failure leaves the object
+  // unchanged.
+  PushForwardDistribution candidate(*this);
+  candidate.function_ = function;
+  candidate.antecedent_ = antecedent;
   // The search box only depends on the antecedent, cache it: rebuilding it at
   // each PDF evaluation would redo the marginal quantiles and the mean
-  searchInterval_ = buildSearchInterval();
-  setDimension(outputDimension);
+  candidate.searchInterval_ = candidate.buildSearchInterval();
+  candidate.setDimension(outputDimension);
   // We don't know if the function is thread-safe and it could be called in parallel in computePDF()
-  setParallel(false);
-  isAlreadyComputedMean_ = false;
-  isAlreadyComputedCovariance_ = false;
-  computeRange();
+  candidate.setParallel(false);
+  candidate.isAlreadyComputedMean_ = false;
+  candidate.isAlreadyComputedCovariance_ = false;
+  candidate.computeRange();
+  *this = candidate;
 }
 
 /* Function accessors */
@@ -1006,8 +1014,11 @@ void PushForwardDistribution::computeRangeByOptimization()
 
   // Deterministic low-discrepancy starting points in the unit box, with both
   // opposite corners explicitly present so that linear or boundary extrema
-  // are reached even when the local solver stops early
-  SobolSequence sequence(inputDimension);
+  // are reached even when the local solver stops early. Halton's sequence has
+  // no dimension ceiling and takes over above the Sobol maximum dimension.
+  const LowDiscrepancySequence sequence = (inputDimension <= SobolSequence::MaximumDimension)
+                                          ? LowDiscrepancySequence(SobolSequence(inputDimension))
+                                          : LowDiscrepancySequence(HaltonSequence(inputDimension));
   Sample normalizedStartingSample(0, inputDimension);
   for (UnsignedInteger k = 0; k < maximumMultiStart; ++k)
   {
@@ -2721,16 +2732,18 @@ PushForwardDistribution::PointWithDescriptionCollection PushForwardDistribution:
 
 void PushForwardDistribution::setParametersCollection(const PointCollection & parametersCollection)
 {
-  antecedent_.setParametersCollection(parametersCollection);
-  setFunctionAndAntecedent(function_, antecedent_);
+  Distribution candidateAntecedent(antecedent_);
+  candidateAntecedent.setParametersCollection(parametersCollection);
+  setFunctionAndAntecedent(function_, candidateAntecedent);
 }
 
 /* Parameters value accessors */
 void PushForwardDistribution::setParameter(const Point & parameter)
 {
   if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution parameter must not contain NaN";
-  antecedent_.setParameter(parameter);
-  setFunctionAndAntecedent(function_, antecedent_);
+  Distribution candidateAntecedent(antecedent_);
+  candidateAntecedent.setParameter(parameter);
+  setFunctionAndAntecedent(function_, candidateAntecedent);
 }
 
 Point PushForwardDistribution::getParameter() const
@@ -2874,6 +2887,9 @@ void PushForwardDistribution::load(Advocate & adv)
     adv.loadAttribute("userRange_", userRange_);
   if ((rangeMode_ == USER) && !hasUserRange_)
     throw InvalidArgumentException(HERE) << "Error: USER range mode loaded without a user-supplied range";
+  // The search interval is derived from the function and antecedent and is not
+  // serialized, so rebuild it once both have been restored.
+  searchInterval_ = buildSearchInterval();
 }
 
 END_NAMESPACE_OPENTURNS

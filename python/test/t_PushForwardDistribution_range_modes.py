@@ -250,6 +250,87 @@ with ott.assert_raises(TypeError):
     )
 ot.ResourceMap.SetAsScalar("PushForwardDistribution-RangeBoundaryTolerance", 1.0e-7)
 
+# A failed function, antecedent or parameter update leaves the model unchanged.
+rolledBack = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(0.0, 1.0)
+)
+previousFunction = rolledBack.getFunction()
+previousAntecedent = rolledBack.getAntecedent()
+previousRange = rolledBack.getRange()
+previousParameter = rolledBack.getParameter()
+previousParameters = rolledBack.getParametersCollection()
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 0)
+with ott.assert_raises(TypeError):
+    rolledBack.setFunction(ot.SymbolicFunction(["x"], ["x + 10.0"]))
+assert rolledBack.getFunction() == previousFunction
+assert rolledBack.getRange() == previousRange
+with ott.assert_raises(TypeError):
+    rolledBack.setAntecedent(ot.Uniform(10.0, 20.0))
+assert rolledBack.getAntecedent() == previousAntecedent
+assert rolledBack.getRange() == previousRange
+with ott.assert_raises(TypeError):
+    rolledBack.setParameter(ot.Uniform(10.0, 20.0).getParameter())
+assert rolledBack.getParameter() == previousParameter
+assert rolledBack.getAntecedent() == previousAntecedent
+with ott.assert_raises(TypeError):
+    rolledBack.setParametersCollection(
+        ot.Uniform(10.0, 20.0).getParametersCollection()
+    )
+assert rolledBack.getParameter() == previousParameter
+assert rolledBack.getParametersCollection() == previousParameters
+assert rolledBack.getAntecedent() == previousAntecedent
+assert rolledBack.getRange() == previousRange
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16)
+
+# The search box is rebuilt from the loaded antecedent, so switching modes after
+# a load still searches the support of the antecedent.
+savedSearchFile = "t_PushForwardDistribution_search_interval.xml"
+if os.path.exists(savedSearchFile):
+    os.remove(savedSearchFile)
+savedOptimization = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(10.0, 20.0)
+)
+study = ot.Study()
+study.setStorageManager(ot.XMLStorageManager(savedSearchFile))
+study.add("distribution", savedOptimization)
+study.save()
+loadedStudy = ot.Study()
+loadedStudy.setStorageManager(ot.XMLStorageManager(savedSearchFile))
+loadedStudy.load()
+loadedOptimization = otexp.PushForwardDistribution()
+loadedStudy.fillObject("distribution", loadedOptimization)
+assert loadedOptimization == savedOptimization
+loadedOptimization.setRangeMode(SAMPLING)
+loadedOptimization.setRangeMode(OPTIMIZATION)
+ott.assert_almost_equal(
+    loadedOptimization.getRange().getLowerBound(), [10.0], 0.0, 1e-8
+)
+ott.assert_almost_equal(
+    loadedOptimization.getRange().getUpperBound(), [20.0], 0.0, 1e-8
+)
+os.remove(savedSearchFile)
+
+# Above the Sobol maximum dimension the starting points fall back to Halton
+# instead of rejecting the distribution. Use TNC here because the default
+# Cobyla call budget cannot initialize its simplex in this dimension; the test
+# targets the start-generation fallback.
+highDimension = ot.SobolSequence.MaximumDimension + 1
+highAntecedent = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * highDimension)
+highFunction = ot.LinearFunction(
+    [0.0] * highDimension, [0.0], ot.Matrix(1, highDimension, [1.0] * highDimension)
+)
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 2)
+ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "TNC")
+highDistribution = otexp.PushForwardDistribution(highFunction, highAntecedent)
+ott.assert_almost_equal(
+    highDistribution.getRange().getLowerBound(), [0.0], 0.0, 1e-8
+)
+ott.assert_almost_equal(
+    highDistribution.getRange().getUpperBound(), [float(highDimension)], 0.0, 1e-8
+)
+ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla")
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16)
+
 # The optimization ResourceMap keys are read and their configuration is used.
 ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 4)
 ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla")
