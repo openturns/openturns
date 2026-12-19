@@ -564,8 +564,8 @@ QuantileSimulationResult InverseProbabilityQuantile::runFixedSample()
   if (isPlainMonteCarlo())
     return runDelegated();
 
-  const UnsignedInteger maximumValue = std::numeric_limits<UnsignedInteger>::max();
-  const auto saturatedAdd = [](const UnsignedInteger left, const UnsignedInteger right)
+  UnsignedInteger maximumValue = std::numeric_limits<UnsignedInteger>::max();
+  const auto saturatedAdd = [maximumValue](const UnsignedInteger left, const UnsignedInteger right)
   {
     return (right > maximumValue - left) ? maximumValue : left + right;
   };
