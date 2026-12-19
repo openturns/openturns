@@ -25,6 +25,7 @@
 #include "openturns/OptimizationAlgorithmImplementation.hxx"
 
 #include <chrono>
+#include <exception>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -135,6 +136,9 @@ private:
 
   void * p_nfeval_ = nullptr;
   std::chrono::steady_clock::time_point t0_;
+
+  /// Interruption raised by an evaluation, rethrown once the C solver returns
+  std::exception_ptr interruption_;
 
 }; /* class TNC */
 

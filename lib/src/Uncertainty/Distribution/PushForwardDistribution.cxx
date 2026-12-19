@@ -788,14 +788,15 @@ public:
     const UnsignedInteger dimension = searchInterval_.getDimension();
     const Point lowerBound(searchInterval_.getLowerBound());
     const Point upperBound(searchInterval_.getUpperBound());
+    Point parameter(dimension);
     Point candidate(dimension);
     Indices active(dimension);
     for (UnsignedInteger i = 0; i < dimension; ++i)
     {
       const Scalar rawParameter = normalizedPoint[i];
       active[i] = (rawParameter >= 0.0) && (rawParameter <= 1.0);
-      const Scalar parameter = std::min(1.0, std::max(0.0, rawParameter));
-      candidate[i] = lowerBound[i] + parameter * (upperBound[i] - lowerBound[i]);
+      parameter[i] = std::min(1.0, std::max(0.0, rawParameter));
+      candidate[i] = lowerBound[i] + parameter[i] * (upperBound[i] - lowerBound[i]);
     }
     Matrix result(dimension, 1, 0.0);
     try
@@ -803,9 +804,22 @@ public:
       const Matrix functionGradient(function_.gradient(candidate));
       if ((functionGradient.getNbRows() == dimension) && (outputIndex_ < functionGradient.getNbColumns()))
       {
+        Matrix gradientResult(dimension, 1, 0.0);
+        Bool hasFiniteGradient = true;
         for (UnsignedInteger i = 0; i < dimension; ++i)
-          if (active[i])
-            result(i, 0) = sign_ * (upperBound[i] - lowerBound[i]) * functionGradient(i, outputIndex_);
+        {
+          if (!active[i])
+            continue;
+          const Scalar derivative = sign_ * (upperBound[i] - lowerBound[i]) * functionGradient(i, outputIndex_);
+          if (!std::isfinite(derivative))
+          {
+            hasFiniteGradient = false;
+            break;
+          }
+          gradientResult(i, 0) = derivative;
+        }
+        if (hasFiniteGradient)
+          return gradientResult;
       }
     }
     catch (const InterruptionException &)
@@ -814,13 +828,80 @@ public:
     }
     catch (const Exception &)
     {
-      // Match operator(): an evaluation failure leaves a zero slope so that
-      // the solver moves away from the non-finite point instead of failing.
+      // Fall back to bound-aware finite differences below.
+    }
+
+    // When the analytical gradient or the default centered finite-difference
+    // gradient rejects a point on the boundary of the support, differentiate
+    // the function directly in the normalized coordinates using only points
+    // inside the search box.  Returning a zero gradient instead would make a
+    // bounded solver accept a corner as a stationary point.
+    const Scalar relativeStep = std::sqrt(SpecFunc::ScalarEpsilon);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      if (!active[i] || !(upperBound[i] > lowerBound[i]))
+        continue;
+      const Scalar currentParameter = parameter[i];
+      const Scalar step = relativeStep * std::max(1.0, currentParameter);
+      Scalar lowerParameter = currentParameter;
+      Scalar upperParameter = currentParameter;
+      if ((currentParameter - step >= 0.0) && (currentParameter + step <= 1.0))
+      {
+        lowerParameter = currentParameter - step;
+        upperParameter = currentParameter + step;
+      }
+      else if (currentParameter - step < 0.0)
+        upperParameter = std::min(1.0, currentParameter + step);
+      else
+        lowerParameter = std::max(0.0, currentParameter - step);
+      if (!(upperParameter > lowerParameter))
+        continue;
+      Point lowerPoint(parameter);
+      lowerPoint[i] = lowerParameter;
+      Point upperPoint(parameter);
+      upperPoint[i] = upperParameter;
+      Scalar lowerValue = 0.0;
+      Scalar upperValue = 0.0;
+      if (evaluateOutput(lowerPoint, lowerBound, upperBound, lowerValue)
+          && evaluateOutput(upperPoint, lowerBound, upperBound, upperValue))
+        result(i, 0) = sign_ * (upperValue - lowerValue) / (upperParameter - lowerParameter);
     }
     return result;
   }
 
 private:
+  Bool evaluateOutput(const Point & parameter,
+                      const Point & lowerBound,
+                      const Point & upperBound,
+                      Scalar & value) const
+  {
+    const UnsignedInteger dimension = parameter.getDimension();
+    Point candidate(dimension);
+    for (UnsignedInteger i = 0; i < dimension; ++i)
+    {
+      const Scalar clampedParameter = std::min(1.0, std::max(0.0, parameter[i]));
+      candidate[i] = lowerBound[i] + clampedParameter * (upperBound[i] - lowerBound[i]);
+    }
+    try
+    {
+      const Point image(function_(candidate));
+      if ((outputIndex_ < image.getDimension()) && std::isfinite(image[outputIndex_]))
+      {
+        value = image[outputIndex_];
+        return true;
+      }
+    }
+    catch (const InterruptionException &)
+    {
+      throw;
+    }
+    catch (const Exception &)
+    {
+      // An evaluation failure is reported as an unavailable finite difference.
+    }
+    return false;
+  }
+
   Function function_;
   Interval searchInterval_;
   UnsignedInteger outputIndex_;

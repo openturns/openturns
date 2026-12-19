@@ -328,6 +328,30 @@ ott.assert_almost_equal(
 )
 ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16)
 
+# The gradient fallback must stay inside the support of the antecedent: an
+# evaluation-only function rejecting points outside [0, 1] has no centered
+# finite-difference gradient at the box corners, but the bound-aware fallback
+# must still direct TNC towards the interior maximum x*(1-x) = 0.25.
+
+
+def rejectingParabola(x):
+    value = float(x[0])
+    if (value < 0.0) or (value > 1.0):
+        raise ValueError("evaluation outside the antecedent support")
+    return [value * (1.0 - value)]
+
+
+ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "TNC")
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 2)
+parabolaDistribution = otexp.PushForwardDistribution(
+    ot.PythonFunction(1, 1, rejectingParabola), ot.Uniform(0.0, 1.0)
+)
+parabolaRange = parabolaDistribution.getRange()
+ott.assert_almost_equal(parabolaRange.getLowerBound(), [0.0], 0.0, 1e-6)
+ott.assert_almost_equal(parabolaRange.getUpperBound(), [0.25], 0.0, 1e-6)
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16)
+ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla")
+
 # The optimization ResourceMap keys are read and their configuration is used.
 ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 4)
 ot.ResourceMap.SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla")

@@ -211,8 +211,20 @@ void TNC::run()
    *
    */
 
+  interruption_ = std::exception_ptr();
   const int returnCode = tnc((int)dimension, &(*x.begin()), &f, NULL, TNC::ComputeObjectiveAndGradient, (void*) this, &(*low.begin()), &(*up.begin()), refScale, refOffset, message, getMaxCGit(), getMaximumCallsNumber(), getEta(), getStepmx(), getAccuracy(), getFmin(), getMaximumResidualError(), getMaximumAbsoluteError(), getMaximumConstraintError(), getRescale(), &nfeval);
   p_nfeval_ = nullptr;
+
+  // An interruption caught in the callback cannot unwind through the C solver:
+  // it is recorded there and rethrown now, before any result is installed.
+  if (interruption_)
+  {
+    const std::exception_ptr interruption = interruption_;
+    interruption_ = std::exception_ptr();
+    result_.setStatus(OptimizationResult::INTERRUPTION);
+    result_.setStatusMessage("TNC optimization interrupted");
+    std::rethrow_exception(interruption);
+  }
 
   // The stop callback flags INTERRUPTION on result_ while the solver runs;
   // the rebuild below would wipe it: latch it first. The TNC_USERABORT
@@ -401,6 +413,11 @@ int TNC::ComputeObjectiveAndGradient(double *x, double *f, double *g, void *stat
   std::copy(x, x + dimension, inP.begin());
   const OptimizationProblem problem(algorithm->getProblem());
 
+  // Once an evaluation has requested an interruption, let the C solver unwind
+  // without running any further evaluation.
+  if (algorithm->interruption_)
+    return 1;
+
   // Evaluate the objective function
   Point outP;
   try
@@ -421,6 +438,13 @@ int TNC::ComputeObjectiveAndGradient(double *x, double *f, double *g, void *stat
     ++ algorithm->gradientCallsNumber_;
     /* Convert the gradient into the output format */
     std::copy(gradient.data(), gradient.data() + dimension, g);
+  }
+  catch (const InterruptionException &)
+  {
+    // An interruption requested during the evaluation must propagate instead
+    // of being turned into a penalized point and a soft user abort.
+    algorithm->interruption_ = std::current_exception();
+    return 1;
   }
   catch (const std::exception & exc)
   {
