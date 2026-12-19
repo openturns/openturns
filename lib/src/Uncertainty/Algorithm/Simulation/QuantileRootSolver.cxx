@@ -89,6 +89,7 @@ void QuantileRootSolver::bracket(const FunctionType & function,
         << "The root-finding start value must be finite, but start = " << start;
 
   Scalar step = (std::isfinite(initialStep) && (initialStep > 0.0)) ? initialStep : 1.0;
+  const Scalar maxFinite = std::numeric_limits<Scalar>::max();
   const Scalar startValue = function(start);
   if (!std::isfinite(startValue))
     throw NotDefinedException(HERE)
@@ -96,18 +97,33 @@ void QuantileRootSolver::bracket(const FunctionType & function,
 
   // h is decreasing.  Keep the first crossing convention h(t) <= 0:
   // the bracket is valid with h > 0 on the lower side and h <= 0 on the
-  // upper side, so equality belongs to the upper side.
+  // upper side, so equality belongs to the upper side.  Clip every
+  // expansion to the largest finite scalar so the objective is never
+  // invoked at infinity and never twice at the same endpoint.
   if (startValue > 0.0)
   {
     lowerBound = start;
     lowerValue = startValue;
-    upperBound = start + step;
+    if (start >= maxFinite)
+      throw NotDefinedException(HERE)
+          << "Unable to bracket the quantile root above the start value " << start
+          << " after " << maximumExpansion << " bracket expansions";
+    upperBound = (step > maxFinite - start) ? maxFinite : start + step;
+    if (upperBound == start)
+      throw NotDefinedException(HERE)
+          << "Unable to bracket the quantile root above the start value " << start
+          << " after " << maximumExpansion << " bracket expansions";
     Scalar value = function(upperBound);
     UnsignedInteger expansion = 0;
     while (std::isfinite(value) && (value > 0.0) && (expansion < maximumExpansion))
     {
-      step *= 2.0;
-      upperBound += step;
+      if (upperBound >= maxFinite)
+        break;
+      step = (step > 0.5 * maxFinite) ? maxFinite : 2.0 * step;
+      const Scalar nextBound = (step > maxFinite - upperBound) ? maxFinite : upperBound + step;
+      if (nextBound == upperBound)
+        break;
+      upperBound = nextBound;
       value = function(upperBound);
       ++expansion;
     }
@@ -121,13 +137,28 @@ void QuantileRootSolver::bracket(const FunctionType & function,
   {
     upperBound = start;
     upperValue = startValue;
-    lowerBound = start - step;
+    if (start <= -maxFinite)
+      throw NotDefinedException(HERE)
+          << "Unable to bracket the quantile root below the start value " << start
+          << " after " << maximumExpansion << " bracket expansions";
+    lowerBound = (start < 0.0) && (step > maxFinite + start) ? -maxFinite : start - step;
+    if (lowerBound == start)
+      throw NotDefinedException(HERE)
+          << "Unable to bracket the quantile root below the start value " << start
+          << " after " << maximumExpansion << " bracket expansions";
     Scalar value = function(lowerBound);
     UnsignedInteger expansion = 0;
     while (std::isfinite(value) && (value <= 0.0) && (expansion < maximumExpansion))
     {
-      step *= 2.0;
-      lowerBound -= step;
+      if (lowerBound <= -maxFinite)
+        break;
+      step = (step > 0.5 * maxFinite) ? maxFinite : 2.0 * step;
+      const Scalar nextBound = ((lowerBound < 0.0) && (step > maxFinite + lowerBound))
+                                   ? -maxFinite
+                                   : lowerBound - step;
+      if (nextBound == lowerBound)
+        break;
+      lowerBound = nextBound;
       value = function(lowerBound);
       ++expansion;
     }
@@ -173,19 +204,15 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
   Bool hasLastEvaluatedValue = false;
   while (iterationCount < maximumIteration_)
   {
-    const Scalar scale = std::max(1.0, std::max(std::abs(lowerBound), std::abs(upperBound)));
-    if ((upperBound - lowerBound) <= tolerance_ * scale)
+    // The relative width is compared after normalization by its scale so
+    // neither the width nor the tolerance product can overflow.  The
+    // midpoint equality also checks the floating-point resolution.
+    if (isBracketResolved(lowerBound, upperBound, tolerance_))
     {
       converged = true;
       break;
     }
     const Scalar midpoint = QuantileRootSolver::midpoint(lowerBound, upperBound);
-    // The bracket cannot be narrowed below the floating-point resolution.
-    if ((midpoint == lowerBound) || (midpoint == upperBound))
-    {
-      converged = true;
-      break;
-    }
     const Scalar midpointValue = function(midpoint);
     lastEvaluatedMidpoint = midpoint;
     lastEvaluatedValue = midpointValue;
@@ -208,12 +235,8 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
   // The loop exits as soon as the iteration budget is exhausted, which
   // may happen on the midpoint update that first makes the bracket meet
   // the tolerance.  Recheck the final width before reporting convergence.
-  if (!converged)
-  {
-    const Scalar finalScale = std::max(1.0, std::max(std::abs(lowerBound), std::abs(upperBound)));
-    if ((upperBound - lowerBound) <= tolerance_ * finalScale)
-      converged = true;
-  }
+  if (!converged && isBracketResolved(lowerBound, upperBound, tolerance_))
+    converged = true;
   const Scalar estimate = QuantileRootSolver::midpoint(lowerBound, upperBound);
   // Evaluate the residual at the returned estimate.  It is an extra
   // evaluation but it detects discontinuous probability surfaces, for
@@ -236,6 +259,19 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
 Scalar QuantileRootSolver::midpoint(const Scalar lowerBound, const Scalar upperBound)
 {
   return 0.5 * lowerBound + 0.5 * upperBound;
+}
+
+/* Whether a finite bracket meets the relative tolerance or the
+   floating-point resolution of its endpoints */
+Bool QuantileRootSolver::isBracketResolved(const Scalar lowerBound,
+                                           const Scalar upperBound,
+                                           const Scalar tolerance)
+{
+  const Scalar scale = std::max(1.0, std::max(std::abs(lowerBound), std::abs(upperBound)));
+  if (upperBound / scale - lowerBound / scale <= tolerance)
+    return true;
+  const Scalar midpoint = QuantileRootSolver::midpoint(lowerBound, upperBound);
+  return (midpoint == lowerBound) || (midpoint == upperBound);
 }
 
 /* String converter */

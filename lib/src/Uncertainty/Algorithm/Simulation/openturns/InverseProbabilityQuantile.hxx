@@ -76,6 +76,9 @@ public:
   EventSimulation getAlgorithm() const;
   Bool hasAlgorithm() const;
 
+  /** Output random vector accessor */
+  void setOutput(const RandomVector & output) override;
+
   /** Sample size accessor */
   void setSampleSize(const UnsignedInteger sampleSize) override;
 
@@ -144,8 +147,8 @@ private:
   /** Extract the outputs of a uniform FixedExperiment, if any */
   Bool getFixedOutputs(Sample & fixedOutputs) const;
 
-  /** Reject a fixed experiment whose weights are not uniform */
-  void checkFixedExperimentWeights(const EventSimulation & algorithm) const;
+  /** Reject an experiment whose weights are not uniform */
+  void checkExperimentWeights(const EventSimulation & algorithm) const;
 
   /** Nominal sample size of the wrapped engine */
   UnsignedInteger getNominalSampleSize() const;
