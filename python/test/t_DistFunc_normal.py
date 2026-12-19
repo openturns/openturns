@@ -77,6 +77,21 @@ crossing = ot.DistFunc.pNormal3D(
 crossing_reference = 0.25 * 2e-20 / math.sqrt(2.0 * math.pi)
 ott.assert_almost_equal(crossing, crossing_reference, 1e-12, 0.0)
 
+# Near-zero intervals on either side of zero: both marginal CDF values still
+# round to one half, and the centered erf difference must preserve their mass.
+for lower, upper in [
+    (-2e-20, -1e-20),
+    (0.0, 1e-20),
+    (1e-20, 2e-20),
+]:
+    near_zero = ot.DistFunc.pNormal3D(
+        lower, -math.inf, -math.inf, upper, 0.0, 0.0, 0.0, 0.0, 0.0
+    )
+    near_zero_reference = (
+        0.25 * 0.5 * (math.erf(upper / math.sqrt(2.0)) - math.erf(lower / math.sqrt(2.0)))
+    )
+    ott.assert_almost_equal(near_zero, near_zero_reference, 1e-12, 0.0)
+
 # pNormalND (Genz algorithm)
 print("MVN d=1 exact")
 L = ot.TriangularMatrix(1)

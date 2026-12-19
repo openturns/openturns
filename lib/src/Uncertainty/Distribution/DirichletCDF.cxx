@@ -1951,8 +1951,18 @@ Bool DirichletProbability(const Interval & interval,
      alternating sum.  The layer-adapted panels resolve a box that contains the
      mode with a bounded order; away from the mode the required order grows
      with the variation of the density on the box, and the ladder reports the
-     orders it actually reached. */
-  if (std::accumulate(upper.begin(), upper.end(), 0.0) < 1.0)
+     orders it actually reached.  A lower bound at zero with a shape below one
+     is an integrable endpoint singularity of the density that the ordinary
+     Gauss-Legendre rule of this path does not resolve: leave the box to the
+     corner CDF route, which is accurate there. */
+  Bool zeroLowerSingularity = false;
+  for (UnsignedInteger i = 0; i < n; ++i)
+    if ((lower[i] <= 0.0) && (theta[i] < 1.0))
+    {
+      zeroLowerSingularity = true;
+      break;
+    }
+  if (!zeroLowerSingularity && (std::accumulate(upper.begin(), upper.end(), 0.0) < 1.0))
   {
     Scalar value = 0.0;
     UnsignedInteger usedOrder = 0;

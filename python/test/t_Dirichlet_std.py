@@ -385,6 +385,16 @@ ott.assert_almost_equal(
 )
 # A marginal CDF that underflows to zero makes the whole CDF vanish.
 assert ot.Dirichlet([1000.0, 1000.0, 1000.0]).computeCDF([1e-300, 1e-300]) == 0.0
+# A box of zero content carries no probability, and a partial-zero lower bound
+# with a shape below one is integrable but singular at the endpoint: the corner
+# CDF route must handle it instead of ordinary Gauss-Legendre integration.
+singularBox = ot.Interval([0.0, 0.1], [0.2, 0.3])
+ott.assert_almost_equal(
+    ot.Dirichlet([0.5, 1.0, 1.0]).computeProbability(singularBox),
+    0.3 * m.sqrt(0.2),
+    1e-10,
+    0.0,
+)
 
 # Large shape parameters exercise the log-scaled box quadrature.
 logBoxCDF = ot.Dirichlet([1000.0, 1000.0, 1000.0]).computeCDF([0.3, 0.3])

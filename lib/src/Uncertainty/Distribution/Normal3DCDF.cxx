@@ -354,14 +354,19 @@ void krnrdt(const Scalar a,
 static Scalar Normal3DRectangularMarginal(const Scalar lower,
                                           const Scalar upper)
 {
+  const Scalar root2 = std::sqrt(2.0);
+  /* An interval lying within one standard deviation of zero is evaluated by
+     the centered erf difference, which is odd around zero and keeps the two
+     small values distinct: both pNormal calls return one half there for a
+     narrow interval near zero, on either side of it. */
+  if ((lower >= -1.0) && (upper <= 1.0))
+    return 0.5 * (std::erf(upper / root2) - std::erf(lower / root2));
   if (lower >= 0.0)
     return DistFunc::pNormal(lower, true) - DistFunc::pNormal(upper, true);
   if (upper < 0.0)
     return DistFunc::pNormal(upper) - DistFunc::pNormal(lower);
-  /* The interval crosses zero or ends at it: both CDF values round to one
-     half for a narrow interval, while the centered erf difference is odd
-     around zero and keeps the two small values distinct. */
-  const Scalar root2 = std::sqrt(2.0);
+  /* The interval crosses zero and extends beyond one standard deviation on
+     one side: the centered erf difference stays accurate. */
   return 0.5 * (std::erf(upper / root2) - std::erf(lower / root2));
 }
 
