@@ -38,6 +38,7 @@
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/IdentityFunction.hxx"
+#include "openturns/IndependentCopula.hxx"
 #include "openturns/IntervalMesher.hxx"
 #include "openturns/NestedQuadrature.hxx"
 #include "openturns/LeastSquaresEquationsSolver.hxx"
@@ -1150,6 +1151,52 @@ void PushForwardDistribution::setRange(const Interval & range)
 Point PushForwardDistribution::getRealization() const
 {
   return function_(antecedent_.getRealization());
+}
+
+/* Get the i-th marginal distribution */
+Distribution PushForwardDistribution::getMarginal(const UnsignedInteger i) const
+{
+  if (isCopula())
+    return new IndependentCopula(1);
+  return getMarginal(Indices(1, i));
+}
+
+/* Get the distribution of the marginal distribution corresponding to indices dimensions */
+Distribution PushForwardDistribution::getMarginal(const Indices & indices) const
+{
+  if (!indices.check(dimension_))
+    throw InvalidArgumentException(HERE) << "Marginal indices cannot exceed dimension";
+  Indices full(dimension_);
+  full.fill();
+  if (indices == full)
+    return clone();
+  if (isCopula() && (indices.getSize() == 1))
+    return new Uniform(0.0, 1.0);
+  // The marginal of the push-forward Y = f(X) on the selected output
+  // components is the push-forward of the same antecedent X by the
+  // restriction f_I of f to those components. Restricting the function
+  // instead of integrating a MarginalDistribution avoids the numerical
+  // integration over the discarded output components.
+  PushForwardDistribution marginal(*this);
+  // Reject an empty selection through setDimension() and reset the
+  // dimension dependent caches
+  marginal.setDimension(indices.getSize());
+  marginal.function_ = function_.getMarginal(indices);
+  marginal.univariateCDFDistribution_.reset();
+  marginal.univariateCDFAntecedentMass_ = 1.0;
+  marginal.isAlreadyComputedMean_ = false;
+  marginal.isAlreadyComputedCovariance_ = false;
+  marginal.isAlreadyComputedGaussNodesAndWeights_ = false;
+  marginal.isAlreadyComputedStandardDistribution_ = false;
+  marginal.p_standardDistribution_.reset();
+  marginal.isAlreadyCreatedGeneratingFunction_ = false;
+  // Keep the range mode and slice the current range and the user range
+  // without switching to USER mode
+  marginal.DistributionImplementation::setRange(range_.getMarginal(indices));
+  if (hasUserRange_)
+    marginal.userRange_ = userRange_.getMarginal(indices);
+  marginal.setDescription(getDescription().select(indices));
+  return marginal.clone();
 }
 
 /* Compute the numerical range of the distribution given the parameters values */

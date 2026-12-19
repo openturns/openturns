@@ -497,6 +497,7 @@ ot_pyinstallcheck_test (PushForwardDistribution_std IGNOREOUT)
 ot_pyinstallcheck_test (PushForwardDistribution_std2 IGNOREOUT)
 ot_pyinstallcheck_test (PushForwardDistribution_range_modes IGNOREOUT)
 ot_pyinstallcheck_test (PushForwardDistribution_cdf IGNOREOUT)
+ot_pyinstallcheck_test (PushForwardDistribution_marginal IGNOREOUT)
 # Keep the expensive deterministic moment checks in separate coverage tests
 ot_pyinstallcheck_test (PushForwardDistribution_surface_moments IGNOREOUT)
 ot_pyinstallcheck_test (PushForwardDistribution_curve_moments IGNOREOUT)

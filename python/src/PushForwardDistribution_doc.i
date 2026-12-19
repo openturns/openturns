@@ -430,6 +430,28 @@ f : :class:`~openturns.Function`, :math:`\Rset^\inputDim \rightarrow \Rset^\outp
 
 // ---------------------------------------------------------------------
 
+%feature("docstring") OT::PushForwardDistribution::getMarginal
+R"RAW(Accessor to marginal distributions.
+
+The marginal distribution of a subset of output components is the
+push-forward of the same antecedent by the restriction of the function to
+those components. It is returned as a
+:class:`~openturns.experimental.PushForwardDistribution` instead of a
+:class:`~openturns.MarginalDistribution`, avoiding the numerical integration
+of the discarded output components.
+
+Parameters
+----------
+i : int or list of ints, :math:`0 \leq i < \outputDim`
+    Component(s) indice(s).
+
+Returns
+-------
+distribution : :class:`~openturns.Distribution`
+    The marginal distribution of the selected component(s).)RAW"
+
+// ---------------------------------------------------------------------
+
 %feature("docstring") OT::PushForwardDistribution::setFunction
 R"RAW(Accessor to the function.
 

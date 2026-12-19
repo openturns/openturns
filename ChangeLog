@@ -18,6 +18,7 @@
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
  * Deprecated IteratedQuadrature for NestedQuadrature
  * Added experimental PushForwardDistribution.setRangeMode/getRangeMode and setRange to select the numerical range computation between multi-start optimization (default), sampling and a user-supplied interval
+ * experimental PushForwardDistribution.getMarginal returns the push-forward of the restricted function instead of a MarginalDistribution
 
 === Documentation ===
 

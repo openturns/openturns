@@ -180,6 +180,31 @@ UnsignedInteger LinearEvaluation::getOutputDimension() const
   return constant_.getDimension();
 }
 
+/* Get the evaluation corresponding to indices components */
+Evaluation LinearEvaluation::getMarginal(const Indices & indices) const
+{
+  if (!indices.check(getOutputDimension()))
+    throw InvalidArgumentException(HERE) << "Error: the indices of a marginal function must be in the range [0, outputDimension-1] and must be different";
+  Indices full(getOutputDimension());
+  full.fill();
+  if (indices == full)
+    return clone();
+  const UnsignedInteger outputDimension = indices.getSize();
+  const UnsignedInteger inputDimension = getInputDimension();
+  Matrix linear(outputDimension, inputDimension);
+  for (UnsignedInteger i = 0; i < outputDimension; ++i)
+  {
+    const UnsignedInteger row = indices[i];
+    for (UnsignedInteger j = 0; j < inputDimension; ++j)
+      linear(i, j) = linear_(row, j);
+  }
+  LinearEvaluation * marginal = new LinearEvaluation(center_, constant_.select(indices), linear);
+  marginal->setInputDescription(getInputDescription());
+  marginal->setOutputDescription(getOutputDescription().select(indices));
+  marginal->setCheckOutput(getCheckOutput());
+  return marginal;
+}
+
 /* Linearity accessors */
 Bool LinearEvaluation::isLinear() const
 {
@@ -188,7 +213,7 @@ Bool LinearEvaluation::isLinear() const
 
 Bool LinearEvaluation::isLinearlyDependent(const UnsignedInteger index) const
 {
-  if (!(index <= getInputDimension()))
+  if (!(index < getInputDimension()))
     throw InvalidDimensionException(HERE) << "index (" << index << ") exceeds function input dimension (" << getInputDimension() << ")";
 
   return true;
