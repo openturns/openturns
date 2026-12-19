@@ -1,6 +1,8 @@
 #! /usr/bin/env python
 
 import math as m
+import os
+import tempfile
 
 import openturns as ot
 import openturns.experimental as otexp
@@ -681,6 +683,51 @@ for case in truncated_normal_cases:
             ott.assert_almost_equal(
                 covariance[i, j], case["covariance_reference"][i][j], 5.0e-3, 5.0e-3
             )
+
+
+# The effective-sample-size warning is emitted for degenerate Genz weights and
+# stays silent for the common correlated boxes above: capture the warnings of
+# one fresh computation each through a dedicated log file.
+def capturedWarnings(call):
+    flags = ot.Log.Flags()
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "openturns.log")
+            ot.Log.Show(ot.Log.WARN)
+            ot.Log.SetFile(path)
+            call()
+            ot.Log.Flush()
+            ot.Log.SetFile("")
+            with open(path, encoding="utf-8") as stream:
+                return stream.read()
+    finally:
+        ot.Log.Show(flags)
+
+
+common_correlation = ot.CorrelationMatrix(2)
+common_correlation[1, 0] = 0.4
+common_normal = ot.Normal([0.0, 0.0], [1.0, 1.0], common_correlation)
+common_bounds = ot.Interval([-1.0, -2.0], [1.5, 0.8])
+
+
+def commonMoments():
+    common = ot.TruncatedDistribution(common_normal, common_bounds)
+    common.getMean()
+    common.getCovariance()
+
+
+assert capturedWarnings(commonMoments) == ""
+
+minimum_key = "TruncatedDistribution-MinimumEffectiveSampleSize"
+previous_minimum = ot.ResourceMap.GetAsUnsignedInteger(minimum_key)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        minimum_key, ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize") + 1
+    )
+    warnings = capturedWarnings(commonMoments)
+    assert "effective sample size" in warnings
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(minimum_key, previous_minimum)
 
 # The marginal distribution of a truncated distribution is the marginal of the
 # truncated distribution, not the truncation of the marginal distribution: its

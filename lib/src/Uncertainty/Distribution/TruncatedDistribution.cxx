@@ -516,8 +516,8 @@ Bool TruncatedDistribution::computeNormalMoments() const
       // The weights degenerate when the box probability is small: low effective
       // sample size is a warning of weight degeneracy, not an error estimate of
       // the mean or of the covariance
-      const Scalar minimumEffectiveSampleSize(ResourceMap::GetAsScalar("TruncatedDistribution-MinimumEffectiveSampleSize"));
-      if (moments.effectiveSampleSize < minimumEffectiveSampleSize)
+      const UnsignedInteger minimumEffectiveSampleSize = ResourceMap::GetAsUnsignedInteger("TruncatedDistribution-MinimumEffectiveSampleSize");
+      if (moments.effectiveSampleSize < 1.0 * minimumEffectiveSampleSize)
         LOGWARN(OSS() << "The moments of the truncated normal distribution may be inaccurate: the effective sample size of the Genz weights is " << moments.effectiveSampleSize << " < " << minimumEffectiveSampleSize << " for Genz-DefaultSampleSize=" << ResourceMap::GetAsUnsignedInteger("Genz-DefaultSampleSize") << " points, increase Genz-DefaultSampleSize");
       for (UnsignedInteger k = 0; k < activeDimension; ++k)
       {
