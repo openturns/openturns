@@ -132,7 +132,16 @@ void Cobyla::run()
    * extern int cobyla(int n, int m, double *x, double rhobeg, double rhoend,
    *  int message, int *maxfun, cobyla_function *calcfc, void *state);
    */
+  interruption_ = std::exception_ptr();
   const int returnCode = ot_cobyla(n, m, &(*x.begin()), rhoBeg_, rhoEnd, message, &maxFun, Cobyla::ComputeObjectiveAndConstraint, (void*) this);
+  // An interruption caught in the callback cannot unwind through the C solver:
+  // it is recorded there and rethrown now, before any result is installed.
+  if (interruption_)
+  {
+    const std::exception_ptr interruption = interruption_;
+    interruption_ = std::exception_ptr();
+    std::rethrow_exception(interruption);
+  }
 
   // The solver enforces the shifted constraints h +/- maximumConstraintError >= 0,
   // so a successful run may converge exactly onto the relaxed boundary
@@ -305,6 +314,11 @@ int Cobyla::ComputeObjectiveAndConstraint(int n,
   Cobyla *algorithm = static_cast<Cobyla *>(state);
   const OptimizationProblem problem(algorithm->getProblem());
 
+  // Once an evaluation has requested an interruption, let the C solver unwind
+  // without running any further evaluation.
+  if (algorithm->interruption_)
+    return 1;
+
   /* Convert the input vector to Point */
   Point inP(n);
   std::copy(x, x + n, inP.begin());
@@ -327,6 +341,13 @@ int Cobyla::ComputeObjectiveAndConstraint(int n,
 
     *f = problem.isMinimization() ? outP[0] : -outP[0];
   }
+  catch (const InterruptionException &)
+  {
+    // An interruption requested during the evaluation must propagate instead
+    // of being turned into a penalized point and a soft user abort.
+    algorithm->interruption_ = std::current_exception();
+    return 1;
+  }
   catch (const std::exception & exc)
   {
     LOGINFO(OSS() << "Cobyla went to an abnormal point x=" << inP.__str__() << " y=" << outP.__str__() << " msg=" << exc.what());
@@ -338,71 +359,79 @@ int Cobyla::ComputeObjectiveAndConstraint(int n,
     // exit gracefully
     return 1;
   }
-  UnsignedInteger shift = 0;
-
-  /* Compute the inequality constraints */
-  if (problem.hasInequalityConstraint())
+  try
   {
-    const Point constraintInequalityValue(problem.getInequalityConstraint().operator()(inP));
-    algorithm->inequalityConstraintHistory_.add(constraintInequalityValue);
-    for(UnsignedInteger index = 0; index < nbIneqConst; ++index) constraintValue[index + shift] = constraintInequalityValue[index];
-    shift += nbIneqConst;
-  }
+    UnsignedInteger shift = 0;
 
-  /* Compute the equality constraints */
-  if (problem.hasEqualityConstraint())
-  {
-    const Point constraintEqualityValue = problem.getEqualityConstraint().operator()(inP);
-    algorithm->equalityConstraintHistory_.add(constraintEqualityValue);
-    for(UnsignedInteger index = 0; index < nbEqConst; ++index) constraintValue[index + shift] = constraintEqualityValue[index] + algorithm->getMaximumConstraintError();
-    shift += nbEqConst;
-    for(UnsignedInteger index = 0; index < nbEqConst; ++index) constraintValue[index + shift] = -constraintEqualityValue[index] + algorithm->getMaximumConstraintError();
-  }
-
-  /* Compute the bound constraints */
-  if (problem.hasBounds())
-  {
-    const Interval bounds(problem.getBounds());
-    for (UnsignedInteger index = 0; index < bounds.getDimension(); ++index)
+    /* Compute the inequality constraints */
+    if (problem.hasInequalityConstraint())
     {
-      if (bounds.getFiniteLowerBound()[index])
-        constraintValue.add(inP[index] - bounds.getLowerBound()[index]);
-      if (bounds.getFiniteUpperBound()[index])
-        constraintValue.add(bounds.getUpperBound()[index] - inP[index]);
+      const Point constraintInequalityValue(problem.getInequalityConstraint().operator()(inP));
+      algorithm->inequalityConstraintHistory_.add(constraintInequalityValue);
+      for(UnsignedInteger index = 0; index < nbIneqConst; ++index) constraintValue[index + shift] = constraintInequalityValue[index];
+      shift += nbIneqConst;
     }
+
+    /* Compute the equality constraints */
+    if (problem.hasEqualityConstraint())
+    {
+      const Point constraintEqualityValue = problem.getEqualityConstraint().operator()(inP);
+      algorithm->equalityConstraintHistory_.add(constraintEqualityValue);
+      for(UnsignedInteger index = 0; index < nbEqConst; ++index) constraintValue[index + shift] = constraintEqualityValue[index] + algorithm->getMaximumConstraintError();
+      shift += nbEqConst;
+      for(UnsignedInteger index = 0; index < nbEqConst; ++index) constraintValue[index + shift] = -constraintEqualityValue[index] + algorithm->getMaximumConstraintError();
+    }
+
+    /* Compute the bound constraints */
+    if (problem.hasBounds())
+    {
+      const Interval bounds(problem.getBounds());
+      for (UnsignedInteger index = 0; index < bounds.getDimension(); ++index)
+      {
+        if (bounds.getFiniteLowerBound()[index])
+          constraintValue.add(inP[index] - bounds.getLowerBound()[index]);
+        if (bounds.getFiniteUpperBound()[index])
+          constraintValue.add(bounds.getUpperBound()[index] - inP[index]);
+      }
+    }
+
+    /* Convert the constraint vector in double format */
+    std::copy(constraintValue.begin(), constraintValue.end(), con);
+
+    // track input/outputs
+    algorithm->evaluationInputHistory_.add(inP);
+    algorithm->evaluationOutputHistory_.add(outP);
+
+    // update result
+    algorithm->result_.setCallsNumber(algorithm->evaluationInputHistory_.getSize());
+    algorithm->result_.store(inP, outP, 0.0, 0.0, 0.0, constraintValue.normInf(), algorithm->getMaximumConstraintError());
+
+    int returnValue = 0;
+
+    std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
+    const Scalar timeDuration = std::chrono::duration<Scalar>(t1 - algorithm->t0_).count();
+    if ((algorithm->getMaximumTimeDuration() > 0.0) && (timeDuration > algorithm->getMaximumTimeDuration()))
+      returnValue = 1;
+
+    if (algorithm->progressCallback_.first)
+    {
+      algorithm->progressCallback_.first((100.0 * algorithm->evaluationInputHistory_.getSize()) / algorithm->getMaximumCallsNumber(), algorithm->progressCallback_.second);
+    }
+    if (algorithm->stopCallback_.first && algorithm->stopCallback_.first(algorithm->stopCallback_.second))
+    {
+      // This value is passed to algocobyla. Any non-zero value should work but 1
+      // is the most standard value.
+      returnValue = 1;
+      LOGINFO(OSS() << "Cobyla was stopped by user");
+      algorithm->result_.setStatus(OptimizationResult::INTERRUPTION);
+    }
+    return returnValue;
   }
-
-  /* Convert the constraint vector in double format */
-  std::copy(constraintValue.begin(), constraintValue.end(), con);
-
-  // track input/outputs
-  algorithm->evaluationInputHistory_.add(inP);
-  algorithm->evaluationOutputHistory_.add(outP);
-
-  // update result
-  algorithm->result_.setCallsNumber(algorithm->evaluationInputHistory_.getSize());
-  algorithm->result_.store(inP, outP, 0.0, 0.0, 0.0, constraintValue.normInf(), algorithm->getMaximumConstraintError());
-
-  int returnValue = 0;
-
-  std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
-  const Scalar timeDuration = std::chrono::duration<Scalar>(t1 - algorithm->t0_).count();
-  if ((algorithm->getMaximumTimeDuration() > 0.0) && (timeDuration > algorithm->getMaximumTimeDuration()))
-    returnValue = 1;
-
-  if (algorithm->progressCallback_.first)
+  catch (const InterruptionException &)
   {
-    algorithm->progressCallback_.first((100.0 * algorithm->evaluationInputHistory_.getSize()) / algorithm->getMaximumCallsNumber(), algorithm->progressCallback_.second);
+    algorithm->interruption_ = std::current_exception();
+    return 1;
   }
-  if (algorithm->stopCallback_.first && algorithm->stopCallback_.first(algorithm->stopCallback_.second))
-  {
-    // This value is passed to algocobyla. Any non-zero value should work but 1
-    // is the most standard value.
-    returnValue = 1;
-    LOGINFO(OSS() << "Cobyla was stopped by user");
-    algorithm->result_.setStatus(OptimizationResult::INTERRUPTION);
-  }
-  return returnValue;
 }
 
 END_NAMESPACE_OPENTURNS

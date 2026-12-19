@@ -195,7 +195,9 @@ by :meth:`~openturns.experimental.PushForwardDistribution.getRangeMode`:
   The starting sample contains exactly
   ``PushForwardDistribution-MaximumMultiStart`` points: a Sobol sequence whose
   last two points are replaced by the two opposite corners of the box when at
-  least two starts are requested. The local solver is
+  least two starts are requested. The Sobol sequence supports dimensions up to
+  ``SobolSequence.MaximumDimension``; above this limit a Halton sequence
+  provides the interior starting points. The local solver is
   ``PushForwardDistribution-OptimizationAlgorithm`` applied to coordinates
   rescaled to the unit box. No margin is added. A bound is flagged as
   non-finite when the extremum is reached on a face of the box clipped beyond
@@ -332,7 +334,7 @@ The following :class:`~openturns.ResourceMap` keys are used:
    * - ``PushForwardDistribution-MaximumMultiStart``
      - ``UnsignedInteger``
      - ``16``
-     - Number of starting points used by the multi-start range optimization in ``OPTIMIZATION`` mode: a Sobol sequence whose last two points are replaced by the two opposite corners of the box when at least two starts are requested.
+     - Number of starting points used by the multi-start range optimization in ``OPTIMIZATION`` mode: a Sobol sequence, or a Halton sequence above ``SobolSequence.MaximumDimension``, whose last two points are replaced by the two opposite corners of the box when at least two starts are requested.
    * - ``PushForwardDistribution-RangeBoundaryTolerance``
      - ``Scalar``
      - ``1.0e-7``
