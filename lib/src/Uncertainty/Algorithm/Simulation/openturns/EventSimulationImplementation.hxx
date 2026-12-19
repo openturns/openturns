@@ -89,6 +89,9 @@ public:
 
 protected:
 
+  /** Warn about non-default precision targets unused by staged simulations. */
+  void warnUnusedPrecisionTargets() const;
+
   /** Result accessor */
   void setResult(const ProbabilitySimulationResultImplementation & result);
 
