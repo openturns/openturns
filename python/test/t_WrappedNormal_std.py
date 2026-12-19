@@ -477,46 +477,6 @@ centered_first = otexp.WrappedNormal(
 centered_first.getCovariance()
 assert centered_first.getMean()[0] == 0.0
 
-# The former name of the quadrature budget is kept as a deprecated alias: an
-# override of the old key still applies when the new one is left to its default
-# value, and the new key wins when both are set
-legacy_budget = ot.ResourceMap.GetAsUnsignedInteger(
-    "WrappedNormal-GaussHermiteMaximumPoints"
-)
-try:
-    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints", 64)
-    legacy_dist = otexp.WrappedNormal(
-        [0.0, 0.0], ot.CovarianceMatrix([[1.0, 0.0], [0.0, 1.0]])
-    )
-    with ott.assert_raises(RuntimeError):
-        legacy_dist.getCovariance()
-    # The new key is set to a value too small for this distribution and the
-    # deprecated one to a value large enough: the new key wins, so the moments
-    # are still refused
-    ot.ResourceMap.SetAsUnsignedInteger(
-        "WrappedNormal-QuadratureMaximumPoints", 64
-    )
-    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints", 16384)
-    with ott.assert_raises(RuntimeError):
-        legacy_dist.getCovariance()
-    # Conversely, a small deprecated value no longer applies once the new key is
-    # set to a value large enough for this distribution
-    ot.ResourceMap.SetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints", 64)
-    ot.ResourceMap.SetAsUnsignedInteger(
-        "WrappedNormal-QuadratureMaximumPoints", 16384
-    )
-    legacy_dist = otexp.WrappedNormal(
-        [0.0, 0.0], ot.CovarianceMatrix([[1.0, 0.0], [0.0, 1.0]])
-    )
-    legacy_dist.getCovariance()
-finally:
-    ot.ResourceMap.SetAsUnsignedInteger(
-        "WrappedNormal-GaussHermiteMaximumPoints", legacy_budget
-    )
-    ot.ResourceMap.SetAsUnsignedInteger(
-        "WrappedNormal-QuadratureMaximumPoints", quadrature_budget
-    )
-
 # A very small period gives a density far above one, whose exponential
 # overflows although the integral of the density converges: the quadrature is
 # carried out in the log domain

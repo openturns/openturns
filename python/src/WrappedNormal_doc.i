@@ -76,12 +76,6 @@ The following :class:`~openturns.ResourceMap` keys are used:
   covariance and entropy of the wrapped variable. A
   ``NotYetImplementedException`` is raised when the grid needed by the
   requested accuracy exceeds this budget.
-- ``WrappedNormal-GaussHermiteMaximumPoints`` (``UnsignedInteger``, default: ``4096``): deprecated name
-  of the former key, kept for compatibility. The ``ResourceMap`` does not
-  record whether a key was set explicitly, so precedence is decided by value:
-  the deprecated key applies only when ``WrappedNormal-QuadratureMaximumPoints``
-  has its default value ``1048576`` and the deprecated key differs from its own
-  default ``4096``; otherwise the new key wins.
 
 The moments and the entropy are not computed when the density itself can only
 be evaluated under its uniform limit, i.e. when

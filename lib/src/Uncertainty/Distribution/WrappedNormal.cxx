@@ -167,35 +167,15 @@ Scalar LogWrappedNormalPDF1D(const Scalar x,
 namespace
 {
 
-// Default values of the quadrature budget keys, as registered in
-// openturns.conf: they are needed to tell an override of the deprecated key
-// from its default value. The quadrature stops on the first pair of successive
-// orders which agree, so it evaluates the orders n, 2n, ... up to twice the
-// order it reports: a budget of 2^20 nodes covers dimension 3, whose moments
-// converge at the order 64 (64^3 = 262144 <= 2^20), and refuses dimension 4,
-// which needs the order 64 as well (64^4 = 16777216) and would take minutes of
-// lattice sums
-constexpr UnsignedInteger DefaultQuadratureMaximumPoints = 1048576;
-constexpr UnsignedInteger DefaultGaussHermiteMaximumPoints = 4096;
-
-/* Number of quadrature nodes allowed on the fundamental domain.
-   WrappedNormal-QuadratureMaximumPoints replaces the former
-   WrappedNormal-GaussHermiteMaximumPoints, whose name referred to the
-   quadrature which computed the moments. The former key is kept as a
-   deprecated alias. The ResourceMap does not record whether a key was set
-   explicitly, so precedence is decided by value: the deprecated key applies
-   only when the new key has its default value and the deprecated key differs
-   from its own default 4096; otherwise the new key wins. */
+/* Number of quadrature nodes allowed on the fundamental domain. The
+   quadrature stops on the first pair of successive orders which agree, so it
+   evaluates the orders n, 2n, ... up to twice the order it reports: a budget of
+   2^20 nodes covers dimension 3, whose moments converge at the order 64
+   (64^3 = 262144 <= 2^20), and refuses dimension 4, which needs the order 64
+   as well (64^4 = 16777216) and would take minutes of lattice sums. */
 UnsignedInteger GetQuadratureMaximumPoints()
 {
-  UnsignedInteger maximumPoints = ResourceMap::GetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints");
-  if (maximumPoints == DefaultQuadratureMaximumPoints)
-  {
-    const UnsignedInteger deprecatedMaximumPoints = ResourceMap::GetAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints");
-    if (deprecatedMaximumPoints != DefaultGaussHermiteMaximumPoints)
-      maximumPoints = deprecatedMaximumPoints;
-  }
-  return maximumPoints;
+  return ResourceMap::GetAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints");
 }
 
 /* Compensated (Neumaier) summation of the weighted contributions. A rule of
