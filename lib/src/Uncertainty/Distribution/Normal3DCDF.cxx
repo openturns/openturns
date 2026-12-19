@@ -348,12 +348,37 @@ void krnrdt(const Scalar a,
   err = std::abs(resk - wid * resg);
 }
 
+/* Probability that a standard normal coordinate lies in a narrow interval,
+   evaluated by a three-point Gauss-Legendre rule on the interval itself. A
+   difference of CDF values cancels when both scaled endpoints round to the
+   same value: on [1e-4, nextafter(1e-4, 1)] the erf difference is zero while
+   the width is 1.35e-20. The rule is exact through degree five, so on an
+   interval narrower than one thousandth of the coordinate scale its relative
+   error is far below the rounding of the density. */
+static Scalar Normal3DNarrowMarginal(const Scalar lower,
+                                     const Scalar upper)
+{
+  const Scalar halfWidth = 0.5 * (upper - lower);
+  const Scalar midpoint = lower + halfWidth;
+  const Scalar offset = halfWidth * std::sqrt(3.0 / 5.0);
+  const Scalar minus = midpoint - offset;
+  const Scalar plus = midpoint + offset;
+  return halfWidth * SpecFunc::ISQRT2PI / 9.0
+         * (5.0 * std::exp(-0.5 * minus * minus)
+            + 8.0 * std::exp(-0.5 * midpoint * midpoint)
+            + 5.0 * std::exp(-0.5 * plus * plus));
+}
+
 /* Marginal interval probability of a standard normal coordinate, evaluated
    on the tail side when the interval lies in the nonnegative half-line so
    that a narrow upper-tail interval keeps its width. */
 static Scalar Normal3DRectangularMarginal(const Scalar lower,
                                           const Scalar upper)
 {
+  const Scalar width = upper - lower;
+  const Scalar scale = std::max(1.0, std::max(std::abs(lower), std::abs(upper)));
+  if (std::isfinite(lower) && std::isfinite(upper) && (width <= 1.0e-3 * scale))
+    return Normal3DNarrowMarginal(lower, upper);
   const Scalar root2 = std::sqrt(2.0);
   /* An interval lying within one standard deviation of zero is evaluated by
      the centered erf difference, which is odd around zero and keeps the two

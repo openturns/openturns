@@ -235,6 +235,41 @@ except TypeError as error:
 else:
     assert 0.0 <= value <= 1.0
 
+# A correlation matrix whose conditional triple leaves the feasible set through
+# one coefficient while delta stays <= 1: the kernel must report its failure
+# sentinel rather than let the exact leaf reject that coefficient, so the
+# dispatch falls back to the estimator. The matrix is positive definite on some
+# LAPACK builds and not on others, where the positive-definiteness gate rejects
+# it earlier; both routes end at the estimator here.
+rounded = [
+    [1.0, 0.3433511475944105, -0.09766768374156695, -0.05948672126894965],
+    [0.3433511475944105, 1.0, -0.9682511470443423, 0.9171190280437592],
+    [-0.09766768374156695, -0.9682511470443423, 1.0, -0.9876467164014956],
+    [-0.05948672126894965, 0.9171190280437592, -0.9876467164014956, 1.0],
+]
+roundedR = ot.CorrelationMatrix(4)
+for i in range(4):
+    for j in range(i):
+        roundedR[i, j] = rounded[i][j]
+roundedDistribution = ot.Normal([0.0] * 4, [1.0] * 4, roundedR)
+previous_size = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", 0)
+    try:
+        value = roundedDistribution.computeCDF([0.0] * 4)
+    except TypeError as error:
+        assert "sample size" in str(error)
+    else:
+        assert math.isnan(value) or 0.0 <= value <= 1.0
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
+try:
+    ot.DistFunc.pNormalNDConditioned([-6.0] * 4, [0.0] * 4, roundedR)
+except TypeError as error:
+    assert "positive definite" in str(error) or "numerically singular" in str(error)
+else:
+    raise AssertionError("the conditioned kernel accepted an infeasible triple")
+
 # A positive-definite matrix whose two eigenvalues of largest modulus are nearly
 # equal (1.98105 and 2.01895, the other two being 1e-6) exhausted the
 # preliminary largest-eigenvalue iteration of the former peel selection, which

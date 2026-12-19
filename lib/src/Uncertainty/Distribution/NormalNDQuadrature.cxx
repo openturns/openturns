@@ -627,7 +627,9 @@ static Scalar getConditionedProbability(const Point & lower,
     // rounding level of its largest one: the triple then leaves the feasible set
     // by a few ulps. Measured on a four-dimensional rank three matrix whose
     // smallest eigenvalue is 4e-17, delta=1+1 ulp, which the exact rule rejects
-    // with an exception. The degeneracy is reported as a NaN so that the callers
+    // with an exception. The same holds when one coefficient leaves [-1, 1]
+    // while delta stays <= 1: the triple is infeasible although the delta check
+    // alone admits it. The degeneracy is reported as a NaN so that the callers
     // fall back to the estimator, instead of passing an infeasible triple to the
     // exact rule.
     const Scalar rho01 = correlation(1, 0);
@@ -635,7 +637,9 @@ static Scalar getConditionedProbability(const Point & lower,
     const Scalar rho12 = correlation(2, 1);
     const Scalar delta = rho01 * rho01 + rho02 * rho02 + rho12 * rho12
                          - 2.0 * rho01 * rho02 * rho12;
-    if (!(delta <= 1.0)) return std::numeric_limits<Scalar>::quiet_NaN();
+    if (!(std::abs(rho01) <= 1.0) || !(std::abs(rho02) <= 1.0)
+        || !(std::abs(rho12) <= 1.0) || !(delta <= 1.0))
+      return std::numeric_limits<Scalar>::quiet_NaN();
     return DistFunc::pNormal3D(lower[0], lower[1], lower[2],
                                upper[0], upper[1], upper[2],
                                rho01, rho02, rho12);

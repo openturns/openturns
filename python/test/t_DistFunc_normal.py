@@ -92,6 +92,25 @@ for lower, upper in [
     )
     ott.assert_almost_equal(near_zero, near_zero_reference, 1e-12, 0.0)
 
+# Adjacent endpoints whose scaled values coincide: the centered erf difference
+# is zero even though the interval has one ulp of width. The density times the
+# width gives the reference, accurate to O(width^2), for both signs.
+for lower, upper in [
+    (1e-4, math.nextafter(1e-4, 1.0)),
+    (-math.nextafter(1e-4, 1.0), -1e-4),
+]:
+    adjacent = ot.DistFunc.pNormal3D(
+        lower, -math.inf, -math.inf, upper, 0.0, 0.0, 0.0, 0.0, 0.0
+    )
+    midpoint = 0.5 * (lower + upper)
+    adjacent_reference = (
+        0.25
+        * (upper - lower)
+        * math.exp(-0.5 * midpoint * midpoint)
+        / math.sqrt(2.0 * math.pi)
+    )
+    ott.assert_almost_equal(adjacent, adjacent_reference, 1e-12, 0.0)
+
 # pNormalND (Genz algorithm)
 print("MVN d=1 exact")
 L = ot.TriangularMatrix(1)
