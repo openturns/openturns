@@ -1,5 +1,6 @@
 import itertools
 import math
+import math as m
 import openturns as ot
 import openturns.testing as ott
 
@@ -347,3 +348,40 @@ assert mesh_signature(parallel_four) == mesh_signature(sequential_four)
 assert_conformal_three_dimensional(parallel_three)
 ott.assert_almost_equal(parallel_three.getVolume(), 0.75, 1e-12, 1e-12)
 ott.assert_almost_equal(parallel_four.getVolume(), 0.27, 1e-12, 1e-12)
+
+# Two unflagged tetrahedra with overlapping bounding boxes whose facet normals
+# do not separate them: the separating-axis pre-test must still detect the
+# edge-edge axis and the intersection is empty.
+tetrahedron_a = make_unflagged(
+    ot.Mesh(
+        ot.Sample([[-1.0, 0.0, -2.0], [0.0, -3.0, 2.0], [2.0, -1.0, 1.0], [3.0, -2.0, 1.0]]),
+        [[0, 1, 2, 3]],
+    )
+)
+tetrahedron_b = make_unflagged(
+    ot.Mesh(
+        ot.Sample([[-3.0, 3.0, 2.0], [-1.0, 3.0, 2.0], [1.0, 1.0, -2.0], [-2.0, -1.0, 3.0]]),
+        [[0, 1, 2, 3]],
+    )
+)
+for k in range(3):
+    assert tetrahedron_a.getLowerBound()[k] <= tetrahedron_b.getUpperBound()[k]
+    assert tetrahedron_b.getLowerBound()[k] <= tetrahedron_a.getUpperBound()[k]
+edge_separated = tetrahedron_a.intersect(tetrahedron_b)
+assert edge_separated.getSimplicesNumber() == 0
+assert edge_separated.getVerticesNumber() == 0
+
+# Two-dimensional triangle pairs on the historical overlay path: rotated
+# meshes exercise the separating-axis pre-test without changing the area.
+rotation = [[m.cos(0.25 * m.pi), -m.sin(0.25 * m.pi)],
+            [m.sin(0.25 * m.pi), m.cos(0.25 * m.pi)]]
+rotated_square = shear_and_translate(
+    make_box([0.0, 0.0], [1.0, 1.0], 2),
+    rotation,
+    [0.5, 0.5 - m.sqrt(0.5)],
+)
+square = make_box([0.0, 0.0], [1.0, 1.0], 2)
+rotated_intersection = square.intersect(rotated_square)
+ott.assert_almost_equal(
+    rotated_intersection.getVolume(), 2.0 * m.sqrt(2.0) - 2.0, 1e-12, 1e-12
+)

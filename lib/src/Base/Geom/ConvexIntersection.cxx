@@ -1953,6 +1953,19 @@ Bool SolveIntersectionPolytope(const Mesh & first,
     if (secondStatus != MatrixStatus::Success) return false;
   }
 
+  if constexpr (std::is_same<Field, Scalar>::value)
+  {
+    if (ConstraintsSeparateVertices(firstConstraints, secondVertexCache, firstTopology.dimension)
+        || ConstraintsSeparateVertices(secondConstraints, firstVertexCache, firstTopology.dimension))
+    {
+      result.vertices = Collection<Collection<Field>>(0);
+      result.activeConstraints = Collection<Indices>(0);
+      result.constraints = firstConstraints;
+      result.constraints.add(secondConstraints);
+      return true;
+    }
+  }
+
   return BuildIntersectionPolytope<Field>(first,
                                           firstTopology,
                                           firstVertexCache,
@@ -2118,6 +2131,182 @@ struct SimplexPairIntersection
   std::exception_ptr error;
 };
 
+// Conservative floating-point separability tests used as a pre-test ahead of
+// the clipping kernel.  They only report a separation when a strict gap is
+// proven beyond a scale-relative rounding bound, so unproven pairs fall through
+// to the exact kernel.
+Bool ConstraintSeparatesVertices(const HalfSpace<Scalar> & halfSpace,
+                                 const Indices & globalVertices,
+                                 const VertexCache<Scalar> & vertexCache,
+                                 const UnsignedInteger dimension)
+{
+  // The constraint coefficients come from a double matrix inversion, so the
+  // uncertainty threshold of the clipping filter is used for the evaluation.
+  const Scalar relativeTolerance = 16.0 * std::sqrt(SpecFunc::ScalarEpsilon);
+  for (UnsignedInteger local = 0; local < globalVertices.getSize(); ++local)
+  {
+    const UnsignedInteger vertex = globalVertices[local];
+    Scalar value = halfSpace.terms[dimension];
+    Scalar scale = std::abs(halfSpace.terms[dimension]);
+    for (UnsignedInteger k = 0; k < dimension; ++k)
+    {
+      const Scalar coordinate = vertexCache(vertex, k);
+      value += halfSpace.terms[k] * coordinate;
+      scale += std::abs(halfSpace.terms[k]) * std::abs(coordinate);
+    }
+    if (!(value < -relativeTolerance * scale))
+      return false;
+  }
+  return true;
+}
+
+Bool ConstraintsSeparateSimplex(const Collection<HalfSpace<Scalar>> & constraints,
+                                const Indices & otherGlobalVertices,
+                                const VertexCache<Scalar> & otherVertexCache,
+                                const UnsignedInteger dimension)
+{
+  for (UnsignedInteger constraint = 0; constraint < constraints.getSize(); ++constraint)
+    if (ConstraintSeparatesVertices(constraints[constraint],
+                                    otherGlobalVertices,
+                                    otherVertexCache,
+                                    dimension))
+      return true;
+  return false;
+}
+
+Bool ConstraintsSeparateVertices(const Collection<HalfSpace<Scalar>> & constraints,
+                                 const VertexCache<Scalar> & vertexCache,
+                                 const UnsignedInteger dimension)
+{
+  const UnsignedInteger vertexCount = vertexCache.GetSize();
+  if (!vertexCount) return false;
+  const Scalar relativeTolerance = 16.0 * std::sqrt(SpecFunc::ScalarEpsilon);
+  for (UnsignedInteger constraint = 0; constraint < constraints.getSize(); ++constraint)
+  {
+    const HalfSpace<Scalar> & halfSpace = constraints[constraint];
+    Bool allOutside = true;
+    for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
+    {
+      Scalar value = halfSpace.terms[dimension];
+      Scalar scale = std::abs(halfSpace.terms[dimension]);
+      for (UnsignedInteger k = 0; k < dimension; ++k)
+      {
+        const Scalar coordinate = vertexCache(vertex, k);
+        value += halfSpace.terms[k] * coordinate;
+        scale += std::abs(halfSpace.terms[k]) * std::abs(coordinate);
+      }
+      if (!(value < -relativeTolerance * scale))
+      {
+        allOutside = false;
+        break;
+      }
+    }
+    if (allOutside) return true;
+  }
+  return false;
+}
+
+// Complete separating-axis test for two tetrahedra in dimension 3: facet
+// normals are checked by ConstraintsSeparateSimplex, and this helper adds the
+// 36 edge-edge axes.  Coordinates are shifted by a common origin to limit
+// cancellation in the projections.
+Bool EdgeAxesSeparateTetrahedra(const Indices & firstGlobalVertices,
+                                const VertexCache<Scalar> & firstVertexCache,
+                                const Indices & secondGlobalVertices,
+                                const VertexCache<Scalar> & secondVertexCache)
+{
+  const UnsignedInteger simplexSize = 4;
+  const UnsignedInteger dimension = 3;
+  const Scalar origin[3] = {firstVertexCache(firstGlobalVertices[0], 0),
+                            firstVertexCache(firstGlobalVertices[0], 1),
+                            firstVertexCache(firstGlobalVertices[0], 2)};
+  Scalar coordinates[8][3];
+  Scalar maxAbs = 0.0;
+  for (UnsignedInteger local = 0; local < simplexSize; ++local)
+    for (UnsignedInteger k = 0; k < dimension; ++k)
+    {
+      const Scalar value = firstVertexCache(firstGlobalVertices[local], k) - origin[k];
+      coordinates[local][k] = value;
+      maxAbs = std::max(maxAbs, std::abs(value));
+      const Scalar secondValue = secondVertexCache(secondGlobalVertices[local], k) - origin[k];
+      coordinates[simplexSize + local][k] = secondValue;
+      maxAbs = std::max(maxAbs, std::abs(secondValue));
+    }
+  if (!(maxAbs > 0.0)) return false;
+  // Generous multiple of the scalar epsilon covering the cross product and
+  // the dot products evaluated below.
+  const Scalar tolerance = 2048.0 * SpecFunc::ScalarEpsilon * maxAbs;
+  static const UnsignedInteger edgeVertices[6][2] = {{0, 1}, {0, 2}, {0, 3},
+                                                     {1, 2}, {1, 3}, {2, 3}};
+  Scalar firstEdges[6][3];
+  Scalar secondEdges[6][3];
+  for (UnsignedInteger edge = 0; edge < 6; ++edge)
+  {
+    const UnsignedInteger start = edgeVertices[edge][0];
+    const UnsignedInteger end = edgeVertices[edge][1];
+    for (UnsignedInteger k = 0; k < dimension; ++k)
+    {
+      firstEdges[edge][k] = coordinates[end][k] - coordinates[start][k];
+      secondEdges[edge][k] = coordinates[simplexSize + end][k]
+                             - coordinates[simplexSize + start][k];
+    }
+  }
+  for (UnsignedInteger firstEdge = 0; firstEdge < 6; ++firstEdge)
+  {
+    const Scalar firstLengthSquared = firstEdges[firstEdge][0] * firstEdges[firstEdge][0]
+                                      + firstEdges[firstEdge][1] * firstEdges[firstEdge][1]
+                                      + firstEdges[firstEdge][2] * firstEdges[firstEdge][2];
+    if (!(firstLengthSquared > 0.0)) continue;
+    for (UnsignedInteger secondEdge = 0; secondEdge < 6; ++secondEdge)
+    {
+      const Scalar secondLengthSquared = secondEdges[secondEdge][0] * secondEdges[secondEdge][0]
+                                         + secondEdges[secondEdge][1] * secondEdges[secondEdge][1]
+                                         + secondEdges[secondEdge][2] * secondEdges[secondEdge][2];
+      if (!(secondLengthSquared > 0.0)) continue;
+      const Scalar axisX = firstEdges[firstEdge][1] * secondEdges[secondEdge][2]
+                           - firstEdges[firstEdge][2] * secondEdges[secondEdge][1];
+      const Scalar axisY = firstEdges[firstEdge][2] * secondEdges[secondEdge][0]
+                           - firstEdges[firstEdge][0] * secondEdges[secondEdge][2];
+      const Scalar axisZ = firstEdges[firstEdge][0] * secondEdges[secondEdge][1]
+                           - firstEdges[firstEdge][1] * secondEdges[secondEdge][0];
+      const Scalar axisLengthSquared = axisX * axisX + axisY * axisY + axisZ * axisZ;
+      // Near-parallel edges define an ill-conditioned axis; skip it rather
+      // than normalising an almost-zero cross product.  The threshold requires
+      // the sine of the edge angle to exceed 1e-12.
+      if (!(axisLengthSquared > 1.0e-24 * firstLengthSquared * secondLengthSquared))
+        continue;
+      const Scalar inverseLength = 1.0 / std::sqrt(axisLengthSquared);
+      const Scalar unitX = axisX * inverseLength;
+      const Scalar unitY = axisY * inverseLength;
+      const Scalar unitZ = axisZ * inverseLength;
+      Scalar minimumFirst = unitX * coordinates[0][0] + unitY * coordinates[0][1]
+                            + unitZ * coordinates[0][2];
+      Scalar maximumFirst = minimumFirst;
+      Scalar minimumSecond = unitX * coordinates[simplexSize][0]
+                             + unitY * coordinates[simplexSize][1]
+                             + unitZ * coordinates[simplexSize][2];
+      Scalar maximumSecond = minimumSecond;
+      for (UnsignedInteger local = 1; local < simplexSize; ++local)
+      {
+        const Scalar projectionFirst = unitX * coordinates[local][0]
+                                       + unitY * coordinates[local][1]
+                                       + unitZ * coordinates[local][2];
+        minimumFirst = std::min(minimumFirst, projectionFirst);
+        maximumFirst = std::max(maximumFirst, projectionFirst);
+        const Scalar projectionSecond = unitX * coordinates[simplexSize + local][0]
+                                        + unitY * coordinates[simplexSize + local][1]
+                                        + unitZ * coordinates[simplexSize + local][2];
+        minimumSecond = std::min(minimumSecond, projectionSecond);
+        maximumSecond = std::max(maximumSecond, projectionSecond);
+      }
+      if ((maximumFirst < minimumSecond - tolerance)
+          || (maximumSecond < minimumFirst - tolerance))
+        return true;
+    }
+  }
+  return false;
+}
+
 template <typename Field>
 MatrixStatus ComputeSimplexConstraints(const Indices & globalVertices,
                                        const VertexCache<Field> & vertexCache,
@@ -2278,6 +2467,25 @@ MatrixStatus SolveEmbeddedSimplexPair(const Collection<HalfSpace<Field>> & volum
   const MatrixStatus lowerRankStatus = ComputeRank(offsets, dimension, lowerRank);
   if (lowerRankStatus == MatrixStatus::Uncertain) return MatrixStatus::Uncertain;
   if (lowerRank < intrinsicDimension) return MatrixStatus::Singular;
+
+  // Separating-axis pre-test in the ambient space: a volume facet half-space
+  // violated by every vertex of the lower-dimensional simplex proves that the
+  // two simplices are disjoint without clipping.  Running after the rank check
+  // keeps the degenerate-simplex error behaviour unchanged.
+  if constexpr (std::is_same<Field, Scalar>::value)
+  {
+    for (UnsignedInteger constraint = 0; constraint < volumeConstraints.getSize(); ++constraint)
+      if (ConstraintSeparatesVertices(volumeConstraints[constraint],
+                                      lowerGlobalVertices,
+                                      lowerVertexCache,
+                                      dimension))
+      {
+        result.vertices = Collection<Collection<Field>>(0);
+        result.activeConstraints = Collection<Indices>(0);
+        result.constraints = volumeConstraints;
+        return MatrixStatus::Success;
+      }
+  }
 
   // Standard q-simplex in barycentric coordinates: v_0 = 0, v_i = e_i.
   result.vertices = Collection<Collection<Field>>(lowerVertexCount);
@@ -2611,6 +2819,37 @@ MatrixStatus SolveCanonicalPoint(const CanonicalVertexKey & key,
   return MatrixStatus::Success;
 }
 
+Bool ComputeMeshBounds(const Mesh & mesh,
+                       Point & lower,
+                       Point & upper)
+{
+  const UnsignedInteger dimension = mesh.getDimension();
+  const Sample vertices = mesh.getVertices();
+  if (!vertices.getSize()) return false;
+  lower = vertices[0];
+  upper = vertices[0];
+  for (UnsignedInteger i = 1; i < vertices.getSize(); ++i)
+    for (UnsignedInteger k = 0; k < dimension; ++k)
+    {
+      const Scalar value = vertices(i, k);
+      if (value < lower[k]) lower[k] = value;
+      if (value > upper[k]) upper[k] = value;
+    }
+  return true;
+}
+
+Bool BoundsSeparated(const Point & lowerFirst,
+                     const Point & upperFirst,
+                     const Point & lowerSecond,
+                     const Point & upperSecond,
+                     const UnsignedInteger dimension)
+{
+  for (UnsignedInteger k = 0; k < dimension; ++k)
+    if ((upperFirst[k] < lowerSecond[k]) || (upperSecond[k] < lowerFirst[k]))
+      return true;
+  return false;
+}
+
 Bool OverlapAabb(const Sample & lowerFirst,
                  const Sample & upperFirst,
                  const UnsignedInteger firstIndex,
@@ -2845,6 +3084,22 @@ ConvexPolytope IntersectPolytope(const Mesh & first,
     return emptyPolytope;
   }
 
+  Point firstLower;
+  Point firstUpper;
+  Point secondLower;
+  Point secondUpper;
+  if (ComputeMeshBounds(first, firstLower, firstUpper)
+      && ComputeMeshBounds(second, secondLower, secondUpper)
+      && BoundsSeparated(firstLower, firstUpper, secondLower, secondUpper, dimension))
+  {
+    ConvexPolytope emptyPolytope;
+    emptyPolytope.dimension = dimension;
+    emptyPolytope.vertices = Sample(0, dimension);
+    emptyPolytope.halfSpaces = Collection<Collection<Scalar>>(0);
+    emptyPolytope.activeHalfSpaces = Collection<Indices>(0);
+    return emptyPolytope;
+  }
+
   const ConvexMeshTopology firstTopology = BuildMeshTopology(first);
   const ConvexMeshTopology secondTopology = BuildMeshTopology(second);
   DoubleGrouping firstGrouping;
@@ -2875,6 +3130,15 @@ Mesh Intersect(const Mesh & first,
 {
   const UnsignedInteger dimension = first.getDimension();
   if (ValidateIntersectionInputs(first, second))
+    return MakeEmptyMesh(dimension);
+
+  Point firstLower;
+  Point firstUpper;
+  Point secondLower;
+  Point secondUpper;
+  if (ComputeMeshBounds(first, firstLower, firstUpper)
+      && ComputeMeshBounds(second, secondLower, secondUpper)
+      && BoundsSeparated(firstLower, firstUpper, secondLower, secondUpper, dimension))
     return MakeEmptyMesh(dimension);
 
   const ConvexMeshTopology firstTopology = BuildMeshTopology(first);
@@ -3131,6 +3395,24 @@ Mesh IntersectGeneral(const Mesh & first,
       else if (volumeScalarConstraints.ready[volumeSimplex]
                && lowerScalarConstraints.ready[lowerSimplex])
       {
+        // Separating-axis pre-test: facet normals of both simplices, plus the
+        // edge-edge axes in dimension 3 (where facet normals alone are not
+        // complete).  Rejected pairs leave pairResult empty and skip both the
+        // double clipping and the rational fallback.
+        if (ConstraintsSeparateSimplex(volumeScalarConstraints.constraints[volumeSimplex],
+                                       lowerGlobalVertices,
+                                       lowerScalarCache,
+                                       dimension)
+            || ConstraintsSeparateSimplex(lowerScalarConstraints.constraints[lowerSimplex],
+                                          volumeGlobalVertices,
+                                          volumeScalarCache,
+                                          dimension)
+            || ((dimension == 3)
+                && EdgeAxesSeparateTetrahedra(volumeGlobalVertices,
+                                              volumeScalarCache,
+                                              lowerGlobalVertices,
+                                              lowerScalarCache)))
+          return;
         ConvexPolytopeDescription<Scalar> scalarDescription;
         if (SolveSimplexPair(volumeGlobalVertices,
                              volumeScalarCache,

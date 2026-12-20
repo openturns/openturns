@@ -323,3 +323,45 @@ assert face4_i.isConvex()
 assert face4_i.getVerticesNumber() == 0
 assert face4_i.getSimplicesNumber() == 0
 ott.assert_almost_equal(face4_i.getVolume(), 0.0, 1e-12, 1e-12)
+
+# Disjoint convex operands with overlapping bounding boxes: the separating
+# axis lies on a rotated facet, not on a coordinate axis.  In dimension 2 the
+# historical overlay path uses its triangle separating-axis pre-test, and in
+# higher dimensions the convex kernel tests the facet half-spaces before
+# clipping.
+angle = 0.25 * m.pi
+rotation2 = [[m.cos(angle), -m.sin(angle)], [m.sin(angle), m.cos(angle)]]
+for d in (2, 3, 4):
+    rotation = [[1.0 if i == j else 0.0 for j in range(d)] for i in range(d)]
+    rotation[0][0] = rotation2[0][0]
+    rotation[0][1] = rotation2[0][1]
+    rotation[1][0] = rotation2[1][0]
+    rotation[1][1] = rotation2[1][1]
+    # Rotating [0,1]^2 about the origin maps its center to (0, 1/sqrt(2)).
+    offset = [1.5, 1.5 - m.sqrt(0.5)] + [0.0] * (d - 2)
+    square_a = make_box([0.0] * d, [1.0] * d)
+    square_b = transform_mesh(make_box([0.0] * d, [1.0] * d), rotation, offset)
+    assert square_a.isConvex()
+    assert square_b.isConvex()
+    assert square_a.getLowerBound()[0] < square_b.getUpperBound()[0]
+    assert square_b.getLowerBound()[0] < square_a.getUpperBound()[0]
+    assert square_a.getLowerBound()[1] < square_b.getUpperBound()[1]
+    assert square_b.getLowerBound()[1] < square_a.getUpperBound()[1]
+    disjoint = square_a.intersect(square_b)
+    assert disjoint.isConvex()
+    assert disjoint.getSimplicesNumber() == 0
+    assert disjoint.getVerticesNumber() == 0
+    ott.assert_almost_equal(disjoint.getVolume(), 0.0, 1e-12, 1e-12)
+
+# Overlapping rotated square: the separating-axis pre-test must not prune
+# intersecting triangle pairs.  The intersection of [0,1]^2 with the 45-degree
+# diamond centered at (0.5, 0.5) has area 2*sqrt(2) - 2.
+offset_overlap = [0.5, 0.5 - m.sqrt(0.5)]
+diamond = transform_mesh(
+    make_box([0.0, 0.0], [1.0, 1.0], 2), rotation2, offset_overlap
+)
+square2 = make_box([0.0, 0.0], [1.0, 1.0], 2)
+diamond_intersection = square2.intersect(diamond)
+ott.assert_almost_equal(
+    diamond_intersection.getVolume(), 2.0 * m.sqrt(2.0) - 2.0, 1e-12, 1e-12
+)

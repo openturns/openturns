@@ -323,3 +323,21 @@ with ott.assert_raises(RuntimeError):
 # Ambient dimensions must match
 with ott.assert_raises(TypeError):
     cube.intersect(square2d)
+
+# Embedded surface whose bounding box overlaps the volume but which is
+# separated from every volume simplex by a facet half-space.
+outside_triangle = embed(
+    ot.Sample(
+        [[0.9, 1.6, 0.5], [1.6, 0.9, 0.5], [1.6, 1.6, 0.5]]
+    ),
+    [[0, 1, 2]],
+)
+assert outside_triangle.getIntrinsicDimension() == 2
+assert cube.getLowerBound()[0] <= outside_triangle.getUpperBound()[0]
+assert outside_triangle.getLowerBound()[0] <= cube.getUpperBound()[0]
+assert cube.getLowerBound()[1] <= outside_triangle.getUpperBound()[1]
+assert outside_triangle.getLowerBound()[1] <= cube.getUpperBound()[1]
+outside_intersection = cube.intersect(outside_triangle)
+assert outside_intersection.getIntrinsicDimension() == 0
+assert outside_intersection.getSimplicesNumber() == 0
+assert outside_intersection.getVerticesNumber() == 0

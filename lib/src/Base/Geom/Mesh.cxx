@@ -1241,6 +1241,64 @@ void Mesh::exportToVTKFile(const String & fileName,
   file.close();
 }
 
+namespace
+{
+// Conservative 2D separating-axis test for two triangles.  A separation is
+// reported only when an edge normal of either triangle yields a strict
+// projection gap beyond the scale-relative rounding bound, so touching or
+// nearly touching triangles fall through to the clipper.
+Bool Mesh_trianglesSeparated(const Point & s0, const Point & s1, const Point & s2,
+                             const Point & c0, const Point & c1, const Point & c2)
+{
+  const Scalar originX = s0[0];
+  const Scalar originY = s0[1];
+  const std::array<Scalar, 3> firstX = {s0[0] - originX, s1[0] - originX, s2[0] - originX};
+  const std::array<Scalar, 3> firstY = {s0[1] - originY, s1[1] - originY, s2[1] - originY};
+  const std::array<Scalar, 3> secondX = {c0[0] - originX, c1[0] - originX, c2[0] - originX};
+  const std::array<Scalar, 3> secondY = {c0[1] - originY, c1[1] - originY, c2[1] - originY};
+  Scalar maxAbs = 0.0;
+  for (UnsignedInteger i = 0; i < 3; ++i)
+  {
+    maxAbs = std::max(maxAbs, std::abs(firstX[i]));
+    maxAbs = std::max(maxAbs, std::abs(firstY[i]));
+    maxAbs = std::max(maxAbs, std::abs(secondX[i]));
+    maxAbs = std::max(maxAbs, std::abs(secondY[i]));
+  }
+  // Generous multiple of the scalar epsilon covering the edge-normal dot
+  // products evaluated below.
+  const Scalar tolerance = 1024.0 * SpecFunc::ScalarEpsilon * maxAbs;
+  const auto separates = [&](const Scalar normalX, const Scalar normalY)
+  {
+    const Scalar norm = std::sqrt(normalX * normalX + normalY * normalY);
+    if (!(norm > 0.0)) return false;
+    const Scalar unitX = normalX / norm;
+    const Scalar unitY = normalY / norm;
+    Scalar minimumFirst = unitX * firstX[0] + unitY * firstY[0];
+    Scalar maximumFirst = minimumFirst;
+    Scalar minimumSecond = unitX * secondX[0] + unitY * secondY[0];
+    Scalar maximumSecond = minimumSecond;
+    for (UnsignedInteger i = 1; i < 3; ++i)
+    {
+      const Scalar projectionFirst = unitX * firstX[i] + unitY * firstY[i];
+      minimumFirst = std::min(minimumFirst, projectionFirst);
+      maximumFirst = std::max(maximumFirst, projectionFirst);
+      const Scalar projectionSecond = unitX * secondX[i] + unitY * secondY[i];
+      minimumSecond = std::min(minimumSecond, projectionSecond);
+      maximumSecond = std::max(maximumSecond, projectionSecond);
+    }
+    return (maximumFirst < minimumSecond - tolerance)
+           || (maximumSecond < minimumFirst - tolerance);
+  };
+  for (UnsignedInteger i = 0; i < 3; ++i)
+  {
+    const UnsignedInteger j = (i + 1) % 3;
+    if (separates(-(firstY[j] - firstY[i]), firstX[j] - firstX[i])) return true;
+    if (separates(-(secondY[j] - secondY[i]), secondX[j] - secondX[i])) return true;
+  }
+  return false;
+}
+} // anonymous namespace
+
 /* Intersection */
 Mesh Mesh::intersect(const Mesh & other) const
 {
@@ -1516,6 +1574,13 @@ Mesh Mesh::intersect(const Mesh & other) const
           const Point s0(vertices_[simplices_(i1, 0)]);
           const Point s1(vertices_[simplices_(i1, 1)]);
           const Point s2(vertices_[simplices_(i1, 2)]);
+          const Point c0(other.vertices_[other.simplices_(i2, 0)]);
+          const Point c1(other.vertices_[other.simplices_(i2, 1)]);
+          const Point c2(other.vertices_[other.simplices_(i2, 2)]);
+          // Rotated triangles can have overlapping bounding boxes yet be
+          // separated along an edge normal; skip them before clipping.
+          if (Mesh_trianglesSeparated(s0, s1, s2, c0, c1, c2))
+            continue;
           std::array<Scalar, 3> subjectX = {s0[0], s1[0], s2[0]};
           std::array<Scalar, 3> subjectY = {s0[1], s1[1], s2[1]};
           if ((s1[0] - s0[0]) * (s2[1] - s0[1]) - (s1[1] - s0[1]) * (s2[0] - s0[0]) < 0.0)
@@ -1525,9 +1590,6 @@ Mesh Mesh::intersect(const Mesh & other) const
             subjectX[2] = s1[0];
             subjectY[2] = s1[1];
           }
-          const Point c0(other.vertices_[other.simplices_(i2, 0)]);
-          const Point c1(other.vertices_[other.simplices_(i2, 1)]);
-          const Point c2(other.vertices_[other.simplices_(i2, 2)]);
           // floating-point sign alternation near the clip line can add up to
           // floor(n/2) vertices per pass: 3 -> 4 -> 6 -> 9
           std::array<Scalar, 9> bufferX[2];
