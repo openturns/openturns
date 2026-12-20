@@ -105,3 +105,94 @@ mesh2 = mesher.build(
 uom = ot.UniformOverMesh(mesh2)
 uom.setDescription(["a", "b"])
 assert list(uom.getSample(5).getDescription()) == ["a", "b"]
+
+# --- CDF and interval probabilities use the mesh intersection ---
+segment1d = ot.UniformOverMesh(
+    ot.IntervalMesher([1]).build(ot.Interval([0.0], [1.0]))
+)
+ott.assert_almost_equal(segment1d.computeCDF([0.0]), 0.0, 1e-12, 0.0)
+ott.assert_almost_equal(segment1d.computeCDF([0.5]), 0.5, 1e-12, 0.0)
+ott.assert_almost_equal(
+    segment1d.computeProbability(ot.Interval([0.0], [0.0])),
+    0.0,
+    1e-12,
+    0.0,
+)
+
+
+def make_L_mesh(dimension):
+    subdivisions = [2, 2] + [1] * (dimension - 2)
+    upper = [2.0, 2.0] + [1.0] * (dimension - 2)
+    grid = ot.IntervalMesher(subdivisions).build(
+        ot.Interval([0.0] * dimension, upper)
+    )
+    kept = []
+    denominator = float(dimension + 1)
+    for index, simplex in enumerate(grid.getSimplices()):
+        centre_x = sum(grid.getVertex(int(v))[0] for v in simplex) / denominator
+        centre_y = sum(grid.getVertex(int(v))[1] for v in simplex) / denominator
+        if not (centre_x > 1.0 and centre_y > 1.0):
+            kept.append(index)
+    mesh = grid.getSubMesh(kept)
+    assert not mesh.isConvex()
+    return mesh
+
+
+for dimension in [2, 3, 4]:
+    L_mesh = make_L_mesh(dimension)
+    distribution_L = ot.UniformOverMesh(L_mesh)
+    ott.assert_almost_equal(L_mesh.getVolume(), 3.0, 1e-12, 0.0)
+    lower_point = [0.0] * dimension
+    ott.assert_almost_equal(
+        distribution_L.computeCDF(lower_point), 0.0, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        distribution_L.computeCDF([0.5] * dimension),
+        0.5**dimension / 3.0,
+        1e-12,
+        0.0,
+    )
+    ott.assert_almost_equal(
+        distribution_L.computeCDF([1.0] * dimension), 1.0 / 3.0, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        distribution_L.computeCDF([1.5] * dimension), 2.0 / 3.0, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        distribution_L.computeCDF([2.0] * dimension), 1.0, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        distribution_L.computeProbability(
+            ot.Interval([0.0] * dimension, [1.0] * dimension)
+        ),
+        1.0 / 3.0,
+        1e-12,
+        0.0,
+    )
+    ott.assert_almost_equal(
+        distribution_L.computeProbability(
+            ot.Interval([0.5] * dimension, [1.5] * dimension)
+        ),
+        0.25 * 0.5 ** (dimension - 2),
+        1e-12,
+        0.0,
+    )
+    # A zero-volume box has probability zero and must not fail in the
+    # intersection kernel.
+    ott.assert_almost_equal(
+        distribution_L.computeProbability(
+            ot.Interval([0.0] * dimension, [1.0] * (dimension - 1) + [0.0])
+        ),
+        0.0,
+        1e-12,
+        0.0,
+    )
+    # A box inside the bounding box but in the missing notch of the L.
+    notch_lower = [1.5, 1.5] + [0.2] * (dimension - 2)
+    notch_upper = [1.8, 1.8] + [0.8] * (dimension - 2)
+    ott.assert_almost_equal(
+        distribution_L.computeProbability(ot.Interval(notch_lower, notch_upper)),
+        0.0,
+        1e-12,
+        0.0,
+    )

@@ -239,16 +239,33 @@ Scalar UniformOverMesh::computeProbabilityContinuous(const Interval & interval) 
     throw NotYetImplementedException(HERE) << "In UniformOverMesh::computeProbabilityContinuous() const: for a mesh embedded in an ambient space of larger dimension, the probability of an interval is not yet implemented";
   else
   {
-    try
+    // A box with a zero-width direction has zero measure. Avoid handing the
+    // resulting degenerate mesh to Mesh::intersect(), which rejects degenerate
+    // simplices.
+    const Point lowerBound(interval2.getLowerBound());
+    const Point upperBound(interval2.getUpperBound());
+    Bool hasZeroWidth = false;
+    for (UnsignedInteger coordinate = 0; coordinate < getDimension(); ++coordinate)
+      if (!(lowerBound[coordinate] < upperBound[coordinate]))
+      {
+        hasZeroWidth = true;
+        break;
+      }
+    if (hasZeroWidth)
+      probability = 0.0;
+    else
     {
-      const Mesh intervalMesh(IntervalMesher(Indices(getDimension(), 1)).build(interval2));
-      const Mesh intersectionMesh(mesh_.intersect(intervalMesh));
-      probability = intersectionMesh.getVolume() / meshVolume_;
-    }
-    catch (const NotYetImplementedException &)
-    {
-      // no boost support
-      probability = integrationAlgorithm_.integrate(getPDF(), interval2)[0];
+      try
+      {
+        const Mesh intervalMesh(IntervalMesher(Indices(getDimension(), 1)).build(interval2));
+        const Mesh intersectionMesh(mesh_.intersect(intervalMesh));
+        probability = intersectionMesh.getVolume() / meshVolume_;
+      }
+      catch (const NotYetImplementedException &)
+      {
+        // no boost support
+        probability = integrationAlgorithm_.integrate(getPDF(), interval2)[0];
+      }
     }
   }
   return probability;
