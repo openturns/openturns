@@ -734,6 +734,7 @@ ot_add_python_module(optim optim_module.i
                       Pagmo.i Pagmo_doc.i
                       NLopt.i NLopt_doc.i
                       LevelSet.i LevelSet_doc.i
+                      LevelSetIntersectionMesher.i LevelSetIntersectionMesher_doc.i
                       LevelSetMesher.i LevelSetMesher_doc.i
                       BaseOptimTemplateDefs.i
                    )

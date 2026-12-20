@@ -771,6 +771,12 @@ void ResourceMap::loadDefaultConfiguration()
   addAsBool("LevelSetMesher-UseQEF", false);
   addAsUnsignedInteger("LevelSetMesher-MaxRefinementLevels", 0);
 
+  // LevelSetIntersectionMesher parameters //
+  addAsBool("LevelSetIntersectionMesher-UseQEF", true);
+  addAsBool("LevelSetIntersectionMesher-UseFeatureGraph", true);
+  addAsScalar("LevelSetIntersectionMesher-FeatureTolerance", 1.0e-8);
+  addAsScalar("LevelSetIntersectionMesher-FeatureSnapFactor", 0.75);
+
   // PointToPointEvaluation parameters //
   addAsUnsignedInteger("PointToPointEvaluation-BlockSize", 256);
 

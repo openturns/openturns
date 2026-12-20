@@ -1,0 +1,312 @@
+#! /usr/bin/env python
+
+import math as m
+
+import openturns as ot
+import openturns.testing as ott
+
+ot.TESTPREAMBLE()
+
+ot.ResourceMap.SetAsBool("LevelSetMesher-SolveEquation", True)
+
+# Default constructor and ResourceMap defaults
+defaultMesher = ot.LevelSetIntersectionMesher()
+assert defaultMesher.getUseQEF()
+assert defaultMesher.getUseFeatureGraph()
+print("defaultMesher=", defaultMesher)
+
+mesher = ot.LevelSetIntersectionMesher([8] * 2)
+assert list(mesher.getDiscretization()) == [8, 8]
+mesher.setUseQEF(False)
+assert not mesher.getUseQEF()
+mesher.setUseQEF(True)
+assert mesher.getUseQEF()
+mesher.setUseFeatureGraph(False)
+assert not mesher.getUseFeatureGraph()
+mesher.setUseFeatureGraph(True)
+assert mesher.getUseFeatureGraph()
+solver = ot.Cobyla()
+mesher.setOptimizationAlgorithm(solver)
+assert "Cobyla" in repr(mesher.getOptimizationAlgorithm())
+mesher.setOptimizationAlgorithm(ot.AbdoRackwitz())
+assert "AbdoRackwitz" in repr(mesher.getOptimizationAlgorithm())
+print("mesher=", mesher)
+
+# ResourceMap defaults are read at construction
+ot.ResourceMap.SetAsBool("LevelSetIntersectionMesher-UseQEF", False)
+ot.ResourceMap.SetAsBool("LevelSetIntersectionMesher-UseFeatureGraph", False)
+resourceMesher = ot.LevelSetIntersectionMesher([4] * 2)
+assert not resourceMesher.getUseQEF()
+assert not resourceMesher.getUseFeatureGraph()
+ot.ResourceMap.SetAsBool("LevelSetIntersectionMesher-UseQEF", True)
+ot.ResourceMap.SetAsBool("LevelSetIntersectionMesher-UseFeatureGraph", True)
+
+# Single level set parity with LevelSetMesher
+disk = ot.SymbolicFunction(["x", "y"], ["(x-0.2)^2+y^2"])
+diskLevelSet = ot.LevelSet(disk, ot.LessOrEqual(), 1.0)
+diskBox = ot.Interval([-1.5] * 2, [1.5] * 2)
+for qef in [False, True]:
+    singleMesher = ot.LevelSetIntersectionMesher([12] * 2)
+    singleMesher.setUseQEF(qef)
+    referenceMesher = ot.LevelSetMesher([12] * 2)
+    referenceMesher.setUseQEF(qef)
+    singleMesh = singleMesher.build([diskLevelSet], diskBox)
+    referenceMesh = referenceMesher.build(diskLevelSet, diskBox)
+    assert singleMesh == referenceMesh, "single level set must delegate exactly"
+    fieldMesh = ot.IntervalMesher([12] * 2).build(diskBox)
+    values = disk(fieldMesh.getVertices())
+    fieldSingle = singleMesher.build([diskLevelSet], ot.Field(fieldMesh, values))
+    assert fieldSingle == referenceMesh, "single level set field must delegate exactly"
+
+# 3D single level set parity
+sphere = ot.SymbolicFunction(["x", "y", "z"], ["x^2+y^2+z^2"])
+sphereLevelSet = ot.LevelSet(sphere, ot.LessOrEqual(), 1.0)
+sphereBox = ot.Interval([-1.5] * 3, [1.5] * 3)
+single3D = ot.LevelSetIntersectionMesher([6] * 3)
+reference3D = ot.LevelSetMesher([6] * 3)
+reference3D.setUseQEF(True)
+assert single3D.build([sphereLevelSet], sphereBox) == reference3D.build(
+    sphereLevelSet, sphereBox
+)
+
+# 2D lens of two disks: active-set feature points recover both tips
+disk1 = ot.SymbolicFunction(["x", "y"], ["(x+0.5)^2+y^2"])
+disk2 = ot.SymbolicFunction(["x", "y"], ["(x-0.5)^2+y^2"])
+lens = [
+    ot.LevelSet(disk1, ot.LessOrEqual(), 1.0),
+    ot.LevelSet(disk2, ot.LessOrEqual(), 1.0),
+]
+lensBox = ot.Interval([-1.6] * 2, [1.6] * 2)
+lensMesher = ot.LevelSetIntersectionMesher([16] * 2)
+lensMesh = lensMesher.build(lens, lensBox)
+assert lensMesh.isValid()
+lensExact = 2.0 * m.pi / 3.0 - m.sqrt(3.0) / 2.0
+ott.assert_almost_equal(lensMesh.getVolume(), lensExact, 1e-9, 3e-2)
+for tip in ([0.0, m.sqrt(3.0) / 2.0], [0.0, -m.sqrt(3.0) / 2.0]):
+    tipDistance = min((v - tip).norm() for v in lensMesh.getVertices())
+    assert tipDistance < 1e-5, "2D lens tip must be recovered"
+
+# Default bounding-box overload intersects the level-set bounds
+boundedLens = []
+for levelSet in lens:
+    bounded = ot.LevelSet(
+        levelSet.getFunction(), levelSet.getOperator(), levelSet.getLevel()
+    )
+    bounded.setLowerBound([-1.6] * 2)
+    bounded.setUpperBound([1.6] * 2)
+    boundedLens.append(bounded)
+defaultBoundsMesh = lensMesher.build(boundedLens)
+ott.assert_almost_equal(
+    defaultBoundsMesh.getVertices(), lensMesh.getVertices(), 1e-9, 1e-9
+)
+
+# Field overload: stacked values and recomputed values
+supportMesh = ot.IntervalMesher([16] * 2).build(lensBox)
+supportVertices = supportMesh.getVertices()
+values1 = disk1(supportVertices)
+values2 = disk2(supportVertices)
+stacked = ot.Sample(supportVertices.getSize(), 2)
+for i in range(supportVertices.getSize()):
+    stacked[i, 0] = values1[i, 0]
+    stacked[i, 1] = values2[i, 0]
+lensFieldMesh = lensMesher.build(lens, ot.Field(supportMesh, stacked))
+ott.assert_almost_equal(
+    lensFieldMesh.getVertices(), lensMesh.getVertices(), 1e-9, 1e-9
+)
+mismatchMesh = lensMesher.build(lens, ot.Field(supportMesh, values1))
+ott.assert_almost_equal(
+    mismatchMesh.getVertices(), lensMesh.getVertices(), 1e-9, 1e-9
+)
+
+# 2D box built from four half-spaces: feature graph recovers the exact corners
+boxFunctions2D = [
+    ot.SymbolicFunction(["x", "y"], ["x-0.5"]),
+    ot.SymbolicFunction(["x", "y"], ["y-0.5"]),
+    ot.SymbolicFunction(["x", "y"], ["-x-0.5"]),
+    ot.SymbolicFunction(["x", "y"], ["-y-0.5"]),
+]
+boxLevelSets2D = [ot.LevelSet(f, ot.LessOrEqual(), 0.0) for f in boxFunctions2D]
+boxBox2D = ot.Interval([-1.0] * 2, [1.0] * 2)
+boxMesher2D = ot.LevelSetIntersectionMesher([6] * 2)
+boxMesher2D.setUseQEF(False)
+boxFeatureMesh = boxMesher2D.build(boxLevelSets2D, boxBox2D)
+boxMesher2D.setUseFeatureGraph(False)
+boxNoFeatureMesh = boxMesher2D.build(boxLevelSets2D, boxBox2D)
+assert boxFeatureMesh.isValid()
+ott.assert_almost_equal(boxFeatureMesh.getVolume(), 1.0, 1e-9, 1e-9)
+assert boxFeatureMesh.getVolume() > boxNoFeatureMesh.getVolume() + 1e-2
+for corner in ([0.5, 0.5], [0.5, -0.5], [-0.5, 0.5], [-0.5, -0.5]):
+    cornerDistance = min((v - corner).norm() for v in boxFeatureMesh.getVertices())
+    assert cornerDistance < 1e-6, "2D box corner must be recovered"
+
+# 2D disk clipped by a half-space: both circle/line corners must be recovered
+clipDisk = ot.SymbolicFunction(["x", "y"], ["x^2+y^2"])
+clipLine = ot.SymbolicFunction(["x", "y"], ["y-0.5"])
+clipLevelSets = [
+    ot.LevelSet(clipDisk, ot.LessOrEqual(), 1.0),
+    ot.LevelSet(clipLine, ot.LessOrEqual(), 0.0),
+]
+clipBox = ot.Interval([-1.5] * 2, [1.5] * 2)
+clipCorners = [
+    [m.sqrt(0.75), 0.5],
+    [-m.sqrt(0.75), 0.5],
+]
+clipMesher = ot.LevelSetIntersectionMesher([12] * 2)
+clipMesher.setUseQEF(False)
+clipFeatureMesh = clipMesher.build(clipLevelSets, clipBox)
+clipMesher.setUseFeatureGraph(False)
+clipNoFeatureMesh = clipMesher.build(clipLevelSets, clipBox)
+assert clipFeatureMesh.isValid()
+clipFeatureDistance = max(
+    min((v - corner).norm() for v in clipFeatureMesh.getVertices())
+    for corner in clipCorners
+)
+clipNoFeatureDistance = max(
+    min((v - corner).norm() for v in clipNoFeatureMesh.getVertices())
+    for corner in clipCorners
+)
+assert clipFeatureDistance < 1e-5, "2D circle/line corners must be recovered"
+assert clipFeatureDistance < clipNoFeatureDistance
+
+# Snap factor zero disables feature snapping
+ot.ResourceMap.SetAsScalar("LevelSetIntersectionMesher-FeatureSnapFactor", 0.0)
+boxMesher2D.setUseFeatureGraph(True)
+boxDisabledMesh = boxMesher2D.build(boxLevelSets2D, boxBox2D)
+ott.assert_almost_equal(
+    boxDisabledMesh.getVolume(), boxNoFeatureMesh.getVolume(), 1e-12, 1e-12
+)
+ot.ResourceMap.SetAsScalar("LevelSetIntersectionMesher-FeatureSnapFactor", 0.75)
+
+# 3D lens of two spheres: exact intersection circle and triple-point tracing
+sphere1 = ot.SymbolicFunction(
+    ["x", "y", "z"], ["(x+0.5)^2+y^2+z^2"]
+)
+sphere2 = ot.SymbolicFunction(
+    ["x", "y", "z"], ["(x-0.5)^2+y^2+z^2"]
+)
+lens3D = [
+    ot.LevelSet(sphere1, ot.LessOrEqual(), 1.0),
+    ot.LevelSet(sphere2, ot.LessOrEqual(), 1.0),
+]
+lensBox3D = ot.Interval([-1.5, -1.0, -1.0], [1.5, 1.0, 1.0])
+lensMesher3D = ot.LevelSetIntersectionMesher([12] * 3)
+lensMesh3D = lensMesher3D.build(lens3D, lensBox3D)
+assert lensMesh3D.isValid()
+lensExact3D = 5.0 * m.pi / 12.0
+ott.assert_almost_equal(lensMesh3D.getVolume(), lensExact3D, 1e-9, 5e-2)
+circleRadiusSquared = 0.75
+circleVertices = 0
+for vertex in lensMesh3D.getVertices():
+    if abs(vertex[0]) < 1e-4 and abs(vertex[1] ** 2 + vertex[2] ** 2 - circleRadiusSquared) < 1e-6:
+        circleVertices += 1
+assert circleVertices > 0, "3D lens feature curve must carry exact vertices"
+
+# 3D sphere clipped by a plane: the intersection circle is traced exactly
+clipSphere = ot.SymbolicFunction(["x", "y", "z"], ["x^2+y^2+z^2"])
+clipPlane = ot.SymbolicFunction(["x", "y", "z"], ["z-0.5"])
+clipLevelSets3D = [
+    ot.LevelSet(clipSphere, ot.LessOrEqual(), 1.0),
+    ot.LevelSet(clipPlane, ot.LessOrEqual(), 0.0),
+]
+clipBox3D = ot.Interval([-1.3] * 3, [1.3] * 3)
+clipMesher3D = ot.LevelSetIntersectionMesher([10] * 3)
+clipMesher3D.setUseQEF(False)
+clipFeatureMesh3D = clipMesher3D.build(clipLevelSets3D, clipBox3D)
+clipMesher3D.setUseFeatureGraph(False)
+clipNoFeatureMesh3D = clipMesher3D.build(clipLevelSets3D, clipBox3D)
+assert clipFeatureMesh3D.isValid()
+circleRadiusSquared = 0.75
+clipFeatureCircleVertices = sum(
+    1
+    for v in clipFeatureMesh3D.getVertices()
+    if abs(v[2] - 0.5) < 1e-5 and abs(v[0] ** 2 + v[1] ** 2 - circleRadiusSquared) < 1e-6
+)
+clipNoFeatureCircleVertices = sum(
+    1
+    for v in clipNoFeatureMesh3D.getVertices()
+    if abs(v[2] - 0.5) < 1e-5 and abs(v[0] ** 2 + v[1] ** 2 - circleRadiusSquared) < 1e-6
+)
+assert clipFeatureCircleVertices > 0, "3D sphere/plane circle must be recovered"
+assert clipFeatureCircleVertices > clipNoFeatureCircleVertices
+
+# 3D box built from six half-spaces: feature graph recovers edges and corners
+boxFunctions3D = [
+    ot.SymbolicFunction(["x", "y", "z"], ["x-0.5"]),
+    ot.SymbolicFunction(["x", "y", "z"], ["y-0.5"]),
+    ot.SymbolicFunction(["x", "y", "z"], ["z-0.5"]),
+    ot.SymbolicFunction(["x", "y", "z"], ["-x-0.5"]),
+    ot.SymbolicFunction(["x", "y", "z"], ["-y-0.5"]),
+    ot.SymbolicFunction(["x", "y", "z"], ["-z-0.5"]),
+]
+boxLevelSets3D = [ot.LevelSet(f, ot.LessOrEqual(), 0.0) for f in boxFunctions3D]
+boxBox3D = ot.Interval([-1.0] * 3, [1.0] * 3)
+boxMesher3D = ot.LevelSetIntersectionMesher([6] * 3)
+boxMesher3D.setUseQEF(False)
+boxFeatureMesh3D = boxMesher3D.build(boxLevelSets3D, boxBox3D)
+boxMesher3D.setUseFeatureGraph(False)
+boxNoFeatureMesh3D = boxMesher3D.build(boxLevelSets3D, boxBox3D)
+assert boxFeatureMesh3D.isValid()
+assert boxFeatureMesh3D.getVolume() > boxNoFeatureMesh3D.getVolume() + 1e-2
+ott.assert_almost_equal(boxFeatureMesh3D.getVolume(), 0.9753086419753085, 1e-9, 1e-6)
+cornerDistance3D = min(
+    (v - [0.5, 0.5, 0.5]).norm() for v in boxFeatureMesh3D.getVertices()
+)
+assert cornerDistance3D < 1e-6, "3D box corner must be recovered"
+
+# Generic any-d path: collection intersection delegates to QEF core
+ball4D = ot.SymbolicFunction(
+    ["x0", "x1", "x2", "x3"], ["sqrt(x0^2+x1^2+x2^2+x3^2)"]
+)
+ball4DLevelSets = [
+    ot.LevelSet(ball4D, ot.LessOrEqual(), 0.5),
+    ot.LevelSet(ball4D, ot.LessOrEqual(), 0.5),
+]
+ball4DBox = ot.Interval([-0.5] * 4, [0.5] * 4)
+genericMesher = ot.LevelSetIntersectionMesher([2] * 4)
+genericMesh = genericMesher.build(ball4DLevelSets, ball4DBox)
+referenceGeneric = ot.LevelSetMesher([2] * 4)
+referenceGeneric.setUseQEF(True)
+referenceGenericMesh = referenceGeneric.build(ball4DLevelSets, ball4DBox)
+assert genericMesh == referenceGenericMesh, "generic any-d path must delegate"
+
+# Empty intersection of disjoint bounding boxes
+disjoint1 = ot.LevelSet(
+    ot.SymbolicFunction(["x"], ["x"]), ot.LessOrEqual(), 0.0
+)
+disjoint1.setLowerBound([-1.0])
+disjoint1.setUpperBound([-0.1])
+disjoint2 = ot.LevelSet(
+    ot.SymbolicFunction(["x"], ["x"]), ot.LessOrEqual(), 0.0
+)
+disjoint2.setLowerBound([0.1])
+disjoint2.setUpperBound([1.0])
+emptyMesh = ot.LevelSetIntersectionMesher([4]).build([disjoint1, disjoint2])
+assert emptyMesh.getVerticesNumber() == 0
+
+# Validation of collection, discretization, bounding box and field dimensions
+with ott.assert_raises(Exception):
+    ot.LevelSetIntersectionMesher([4] * 2).build([], lensBox)
+with ott.assert_raises(Exception):
+    ot.LevelSetIntersectionMesher([0, 4])
+with ott.assert_raises(Exception):
+    ot.LevelSetIntersectionMesher([4] * 2).setDiscretization([4, 0])
+with ott.assert_raises(Exception):
+    ot.LevelSetIntersectionMesher([4] * 3).build(lens, lensBox)
+with ott.assert_raises(Exception):
+    ot.LevelSetIntersectionMesher([4] * 2).build(
+        lens, ot.Interval([-1.0] * 3, [1.0] * 3)
+    )
+with ott.assert_raises(Exception):
+    badLevelSet = ot.LevelSet(
+        ot.SymbolicFunction(["x", "y", "z"], ["x^2+y^2+z^2"]),
+        ot.LessOrEqual(),
+        1.0,
+    )
+    ot.LevelSetIntersectionMesher([4] * 2).build([lens[0], badLevelSet], lensBox)
+with ott.assert_raises(Exception):
+    mesh3D = ot.IntervalMesher([2] * 3).build(ot.Interval([-1.0] * 3, [1.0] * 3))
+    ot.LevelSetIntersectionMesher([4] * 2).build(
+        lens, ot.Field(mesh3D, ot.Sample(mesh3D.getVerticesNumber(), 2))
+    )
+with ott.assert_raises(Exception):
+    ot.LevelSetIntersectionMesher().build(lens, lensBox)

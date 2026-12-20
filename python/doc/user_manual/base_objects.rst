@@ -35,6 +35,9 @@ Domains
     LevelSetMesher
 
     :template: class.rst_t
+    LevelSetIntersectionMesher
+
+    :template: class.rst_t
     RegularGrid
 
     :template: class.rst_t
