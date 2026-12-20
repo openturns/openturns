@@ -788,14 +788,26 @@ The following :class:`~openturns.ResourceMap` keys are used:
   used by the historical dimension-2 overlay to weld coincident vertices,
   applied to the vertex range plus the largest vertex coordinate magnitude.
 
-In dimension 2 the historical triangle-overlay algorithm is used.  In any
-other dimension, both meshes must have full intrinsic dimension.  When both
-meshes are flagged as convex, the intersection of their convex hulls is
-computed: a double-precision incremental clipping is used first, and ambiguous
-geometric decisions trigger an exact rational fallback.  Otherwise, the
-meshes are intersected simplex pair by simplex pair with the same
-double-first, exact-rational-fallback clipping kernel, and the resulting
-convex pieces are assembled into one conforming simplicial mesh.
+In dimension 2 the historical triangle-overlay algorithm is used for
+full-dimensional operands.  In any other dimension, both meshes may be
+full-dimensional, or one operand may have a lower intrinsic dimension than the
+ambient dimension, in which case the dimension-agnostic kernel is used.  The
+supported mixed-dimension case is one full-dimensional operand and
+one pure lower-dimensional mesh embedded in the same ambient space; the result
+is a lower-dimensional mesh with the intrinsic dimension of the lower-dimensional
+operand.  Lower-dimensional contacts (isolated points, tangencies and coincident
+boundaries) have zero intrinsic measure and are discarded, so the result is the
+intersection under the intrinsic-measure contract rather than point-set
+equality.  Intersection of two lower-dimensional meshes and intersection with a
+zero-dimensional mesh are not implemented.
+
+When both meshes have full intrinsic dimension and are flagged as convex, the
+intersection of their convex hulls is computed: a double-precision incremental
+clipping is used first, and ambiguous geometric decisions trigger an exact
+rational fallback.  Otherwise, the meshes are intersected simplex pair by
+simplex pair with the same double-first, exact-rational-fallback clipping
+kernel, and the resulting convex pieces are assembled into one conforming
+simplicial mesh.
 
 Non-convex assembly identifies overlay vertices by their exact canonical
 provenance (the minimal face of each input simplex containing the vertex),

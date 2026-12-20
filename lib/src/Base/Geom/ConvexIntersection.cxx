@@ -53,6 +53,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <type_traits>
 #include <unordered_map>
 
@@ -1233,21 +1234,24 @@ MatrixStatus BuildExtremeVertices(const Mesh & mesh,
 void InsertSortedUnique(Indices & sortedIndices,
                         const UnsignedInteger value)
 {
-  if (sortedIndices.getSize() == 0)
+  const UnsignedInteger size = sortedIndices.getSize();
+  if (size == 0)
   {
     sortedIndices.add(value);
     return;
   }
-  if (sortedIndices[sortedIndices.getSize() - 1] < value)
+  if (sortedIndices[size - 1] < value)
   {
     sortedIndices.add(value);
     return;
   }
   const auto position = std::lower_bound(sortedIndices.begin(), sortedIndices.end(), value);
   if ((position != sortedIndices.end()) && (*position == value)) return;
-  sortedIndices.add(value);
+  // The insertion offset must be computed before add() may reallocate the
+  // underlying array, which would invalidate the position iterator.
   const UnsignedInteger offset = static_cast<UnsignedInteger>(position - sortedIndices.begin());
-  for (UnsignedInteger i = sortedIndices.getSize() - 1; i > offset; --i)
+  sortedIndices.add(value);
+  for (UnsignedInteger i = size; i > offset; --i)
     sortedIndices[i] = sortedIndices[i - 1];
   sortedIndices[offset] = value;
 }
@@ -2237,22 +2241,153 @@ Bool SolveSimplexPair(const Indices & firstGlobalVertices,
                              dimension);
 }
 
+// Intersect a full-dimensional simplex with a simplex of intrinsic dimension
+// q < D.  The lower-dimensional simplex is parametrised by its barycentric
+// coordinates lambda in the standard q-simplex, and the facet half-spaces of
+// the full-dimensional simplex are pulled back to that coordinate system.  The
+// result is described and triangulated in the q-dimensional barycentric
+// coordinates with the same clipping, rank and triangulation code as the
+// full-dimensional case, so the only new piece is the affine pull-back.  A
+// return value of Singular means that the lower-dimensional simplex is
+// geometrically degenerate (its vertices do not span dimension q); Uncertain
+// means that the double-precision filter could not decide and the caller must
+// restart in exact arithmetic.
+template <typename Field>
+MatrixStatus SolveEmbeddedSimplexPair(const Collection<HalfSpace<Field>> & volumeConstraints,
+                                      const Indices & lowerGlobalVertices,
+                                      const VertexCache<Field> & lowerVertexCache,
+                                      const UnsignedInteger dimension,
+                                      const UnsignedInteger intrinsicDimension,
+                                      ConvexPolytopeDescription<Field> & result)
+{
+  const UnsignedInteger volumeConstraintCount = dimension + 1;
+  const UnsignedInteger lowerVertexCount = intrinsicDimension + 1;
+
+  // Affine parametrisation of the lower-dimensional simplex:
+  // x(lambda) = origin + sum_{i=1..q} lambda_i (v_i - v_0).
+  const Collection<Field> origin = lowerVertexCache.Point(lowerGlobalVertices[0]);
+  Collection<Collection<Field>> offsets(intrinsicDimension);
+  for (UnsignedInteger i = 0; i < intrinsicDimension; ++i)
+  {
+    offsets[i] = Collection<Field>(dimension);
+    const Collection<Field> target = lowerVertexCache.Point(lowerGlobalVertices[i + 1]);
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      offsets[i][coordinate] = target[coordinate] - origin[coordinate];
+  }
+  UnsignedInteger lowerRank = 0;
+  const MatrixStatus lowerRankStatus = ComputeRank(offsets, dimension, lowerRank);
+  if (lowerRankStatus == MatrixStatus::Uncertain) return MatrixStatus::Uncertain;
+  if (lowerRank < intrinsicDimension) return MatrixStatus::Singular;
+
+  // Standard q-simplex in barycentric coordinates: v_0 = 0, v_i = e_i.
+  result.vertices = Collection<Collection<Field>>(lowerVertexCount);
+  result.vertices[0] = Collection<Field>(intrinsicDimension, Field(0));
+  for (UnsignedInteger i = 0; i < intrinsicDimension; ++i)
+  {
+    result.vertices[i + 1] = Collection<Field>(intrinsicDimension, Field(0));
+    result.vertices[i + 1][i] = Field(1);
+  }
+
+  // Facet half-spaces of the standard simplex, in the same order as the
+  // vertices: constraint local is the facet opposite local vertex, with the
+  // barycentric coordinate lambda_0 = 1 - sum_{i>0} lambda_i.
+  //
+  // Constraint layout of the description: the full-dimensional facet
+  // constraints come first (indices 0 .. D), followed by the standard simplex
+  // facet constraints (indices D+1 .. D+1+q).  This matches the canonical
+  // provenance convention: constraint i < firstFacetCount is opposite the
+  // i-th full-dimensional vertex, and constraint firstFacetCount + j is
+  // opposite the j-th lower-dimensional vertex.
+  result.constraints = volumeConstraints;
+  {
+    HalfSpace<Field> firstFacet;
+    firstFacet.terms = Collection<Field>(intrinsicDimension + 1, Field(0));
+    for (UnsignedInteger i = 0; i < intrinsicDimension; ++i)
+      firstFacet.terms[i] = Field(-1);
+    firstFacet.terms[intrinsicDimension] = Field(1);
+    result.constraints.add(firstFacet);
+  }
+  for (UnsignedInteger i = 0; i < intrinsicDimension; ++i)
+  {
+    HalfSpace<Field> facet;
+    facet.terms = Collection<Field>(intrinsicDimension + 1, Field(0));
+    facet.terms[i] = Field(1);
+    result.constraints.add(facet);
+  }
+
+  // Pull the full-dimensional facet inequalities n . x + c >= 0 back to
+  // n . origin + c + sum_i lambda_i n . offsets_i >= 0.
+  for (UnsignedInteger constraint = 0; constraint < volumeConstraintCount; ++constraint)
+  {
+    const HalfSpace<Field> & volumeConstraint = volumeConstraints[constraint];
+    HalfSpace<Field> pulled;
+    pulled.terms = Collection<Field>(intrinsicDimension + 1, Field(0));
+    Field constant = volumeConstraint.terms[dimension];
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      constant += volumeConstraint.terms[coordinate] * origin[coordinate];
+    pulled.terms[intrinsicDimension] = constant;
+    for (UnsignedInteger i = 0; i < intrinsicDimension; ++i)
+    {
+      Field coefficient = Field(0);
+      for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+        coefficient += volumeConstraint.terms[coordinate] * offsets[i][coordinate];
+      pulled.terms[i] = coefficient;
+    }
+    result.constraints[constraint] = pulled;
+  }
+
+  result.activeConstraints = Collection<Indices>(lowerVertexCount);
+  Collection<Indices> neighbors(lowerVertexCount);
+  for (UnsignedInteger local = 0; local < lowerVertexCount; ++local)
+  {
+    Indices active(0);
+    for (UnsignedInteger omitted = 0; omitted < lowerVertexCount; ++omitted)
+      if (omitted != local)
+        InsertSortedUnique(active, volumeConstraintCount + omitted);
+    result.activeConstraints[local] = active;
+    neighbors[local] = Indices(0);
+  }
+  for (UnsignedInteger left = 0; left < lowerVertexCount; ++left)
+    for (UnsignedInteger right = left + 1; right < lowerVertexCount; ++right)
+    {
+      neighbors[left].add(right);
+      neighbors[right].add(left);
+    }
+
+  for (UnsignedInteger constraint = 0; constraint < volumeConstraintCount; ++constraint)
+  {
+    if (!ClipPolytopeState(result.constraints[constraint],
+                           constraint,
+                           intrinsicDimension,
+                           result.vertices,
+                           result.activeConstraints,
+                           neighbors))
+      return MatrixStatus::Uncertain;
+    if (!result.vertices.getSize()) break;
+  }
+  if (!result.vertices.getSize()) return MatrixStatus::Success;
+  if (!VerifyPolytopeState(result.vertices,
+                           result.activeConstraints,
+                           result.constraints,
+                           intrinsicDimension))
+    return MatrixStatus::Uncertain;
+  return MatrixStatus::Success;
+}
+
 Bool BuildCanonicalVertexKey(const Indices & activeConstraints,
                              const Indices & firstGlobalVertices,
                              const Indices & secondGlobalVertices,
-                             const UnsignedInteger dimension,
+                             const UnsignedInteger firstFacetCount,
                              CanonicalVertexKey & key)
 {
-  const UnsignedInteger simplexSize = dimension + 1;
   key.firstFace = Indices(0);
   key.secondFace = Indices(0);
-  for (UnsignedInteger local = 0; local < simplexSize; ++local)
-  {
+  for (UnsignedInteger local = 0; local < firstFacetCount; ++local)
     if (!ContainsIndex(activeConstraints, local))
       key.firstFace.add(firstGlobalVertices[local]);
-    if (!ContainsIndex(activeConstraints, simplexSize + local))
+  for (UnsignedInteger local = 0; local < secondGlobalVertices.getSize(); ++local)
+    if (!ContainsIndex(activeConstraints, firstFacetCount + local))
       key.secondFace.add(secondGlobalVertices[local]);
-  }
   if (!key.firstFace.getSize() || !key.secondFace.getSize()) return false;
   std::sort(key.firstFace.begin(), key.firstFace.end());
   std::sort(key.secondFace.begin(), key.secondFace.end());
@@ -2264,6 +2399,7 @@ Bool TriangulateWithCanonicalOrder(const ConvexPolytopeDescription<Field> & desc
                                    const Indices & firstGlobalVertices,
                                    const Indices & secondGlobalVertices,
                                    const UnsignedInteger dimension,
+                                   const UnsignedInteger firstFacetCount,
                                    Collection<UnsignedInteger> & flatSimplices,
                                    UnsignedInteger & simplexCount,
                                    Collection<CanonicalVertexKey> & sortedKeys,
@@ -2280,7 +2416,9 @@ Bool TriangulateWithCanonicalOrder(const ConvexPolytopeDescription<Field> & desc
   // carries zero volume and must be discarded before canonical keys are
   // inspected: every vertex of a coplanar overlap can share the same pair of
   // minimal input faces.  Rank is decided with the same conservative scalar
-  // filter / exact rational fallback as the clipping kernel.
+  // filter / exact rational fallback as the clipping kernel.  The vertices
+  // live in the q-dimensional working coordinates in which the description was
+  // built; an affine map into the ambient space preserves affine rank.
   if (vertexCount <= dimension) return true;
   Collection<Collection<Field>> differences(vertexCount - 1);
   for (UnsignedInteger vertex = 1; vertex < vertexCount; ++vertex)
@@ -2300,7 +2438,7 @@ Bool TriangulateWithCanonicalOrder(const ConvexPolytopeDescription<Field> & desc
     if (!BuildCanonicalVertexKey(description.activeConstraints[vertex],
                                  firstGlobalVertices,
                                  secondGlobalVertices,
-                                 dimension,
+                                 firstFacetCount,
                                  keys[vertex]))
       return false;
 
@@ -2512,7 +2650,10 @@ Collection<Indices> BuildCandidatePairs(const Mesh & first,
   const IndicesCollection secondSimplices = second.getSimplices();
   const Sample firstVertices = first.getVertices();
   const Sample secondVertices = second.getVertices();
-  const UnsignedInteger simplexSize = dimension + 1;
+  // Each mesh is scanned over its own intrinsic dimension: a mesh of intrinsic
+  // dimension q < D stores q+1 distinct vertex indices followed by padding.
+  const UnsignedInteger firstSimplexSize = first.getIntrinsicDimension() + 1;
+  const UnsignedInteger secondSimplexSize = second.getIntrinsicDimension() + 1;
 
   Sample firstLower(firstCount, dimension);
   Sample firstUpper(firstCount, dimension);
@@ -2522,7 +2663,7 @@ Collection<Indices> BuildCandidatePairs(const Mesh & first,
     {
       Scalar lower = firstVertices(firstSimplices(simplex, 0), coordinate);
       Scalar upper = lower;
-      for (UnsignedInteger local = 1; local < simplexSize; ++local)
+      for (UnsignedInteger local = 1; local < firstSimplexSize; ++local)
       {
         const Scalar value = firstVertices(firstSimplices(simplex, local), coordinate);
         lower = std::min(lower, value);
@@ -2541,7 +2682,7 @@ Collection<Indices> BuildCandidatePairs(const Mesh & first,
     {
       Scalar lower = secondVertices(secondSimplices(simplex, 0), coordinate);
       Scalar upper = lower;
-      for (UnsignedInteger local = 1; local < simplexSize; ++local)
+      for (UnsignedInteger local = 1; local < secondSimplexSize; ++local)
       {
         const Scalar value = secondVertices(secondSimplices(simplex, local), coordinate);
         lower = std::min(lower, value);
@@ -2785,39 +2926,59 @@ Mesh IntersectGeneral(const Mesh & first,
     result.setIsConvex(first.isConvex() && second.isConvex());
     return result;
   }
-  if ((first.getIntrinsicDimension() != dimension) || (second.getIntrinsicDimension() != dimension))
-    throw NotYetImplementedException(HERE) << "Intersection of lower-dimensional meshes is not yet implemented";
+  const UnsignedInteger firstIntrinsicDimension = first.getIntrinsicDimension();
+  const UnsignedInteger secondIntrinsicDimension = second.getIntrinsicDimension();
+  const Bool firstIsFullDimension = (firstIntrinsicDimension == dimension);
+  const Bool secondIsFullDimension = (secondIntrinsicDimension == dimension);
+  if (!firstIsFullDimension && !secondIsFullDimension)
+    throw NotYetImplementedException(HERE) << "Intersection of two lower-dimensional meshes is not yet implemented";
+  if ((firstIntrinsicDimension == 0) || (secondIntrinsicDimension == 0))
+    throw NotYetImplementedException(HERE) << "Intersection with a zero-dimensional mesh is not implemented";
 
-  const Sample firstSamples = first.getVertices();
-  const Sample secondSamples = second.getVertices();
-  for (UnsignedInteger i = 0; i < firstSamples.getSize(); ++i)
+  // Mixed intrinsic dimensions: one operand is full-dimensional and the other
+  // is a pure q-dimensional mesh embedded in the same ambient space.  The
+  // full-dimensional operand always plays the volume role, so the result is
+  // symmetric regardless of the argument order.  The result is a pure
+  // q-dimensional embedded mesh: lower-dimensional contacts (isolated points,
+  // tangencies, coincident boundaries) have zero q-measure and are discarded.
+  const Bool mixedDimension = !(firstIsFullDimension && secondIsFullDimension);
+  const UnsignedInteger resultIntrinsicDimension =
+    mixedDimension ? std::min(firstIntrinsicDimension, secondIntrinsicDimension) : dimension;
+  const Mesh & volumeMesh = (mixedDimension && !firstIsFullDimension) ? second : first;
+  const Mesh & lowerMesh = (mixedDimension && !firstIsFullDimension) ? first : second;
+
+  const Sample volumeSamples = volumeMesh.getVertices();
+  const Sample lowerSamples = lowerMesh.getVertices();
+  for (UnsignedInteger i = 0; i < volumeSamples.getSize(); ++i)
     for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
-      if (!std::isfinite(firstSamples(i, coordinate)))
+      if (!std::isfinite(volumeSamples(i, coordinate)))
         throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
-  for (UnsignedInteger i = 0; i < secondSamples.getSize(); ++i)
+  for (UnsignedInteger i = 0; i < lowerSamples.getSize(); ++i)
     for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
-      if (!std::isfinite(secondSamples(i, coordinate)))
+      if (!std::isfinite(lowerSamples(i, coordinate)))
         throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
 
-  const IndicesCollection firstSimplices = first.getSimplices();
-  const IndicesCollection secondSimplices = second.getSimplices();
-  const VertexCache<Scalar> firstScalarCache(firstSamples);
-  const VertexCache<Scalar> secondScalarCache(secondSamples);
-  const SimplexConstraintCache firstScalarConstraints =
-    BuildScalarSimplexConstraintCache(first, firstScalarCache, dimension);
-  const SimplexConstraintCache secondScalarConstraints =
-    BuildScalarSimplexConstraintCache(second, secondScalarCache, dimension);
+  const IndicesCollection volumeSimplices = volumeMesh.getSimplices();
+  const IndicesCollection lowerSimplices = lowerMesh.getSimplices();
+  const UnsignedInteger resultSimplexSize = resultIntrinsicDimension + 1;
+  const VertexCache<Scalar> volumeScalarCache(volumeSamples);
+  const VertexCache<Scalar> lowerScalarCache(lowerSamples);
+  const SimplexConstraintCache volumeScalarConstraints =
+    BuildScalarSimplexConstraintCache(volumeMesh, volumeScalarCache, dimension);
+  SimplexConstraintCache lowerScalarConstraints;
+  if (!mixedDimension)
+    lowerScalarConstraints = BuildScalarSimplexConstraintCache(lowerMesh, lowerScalarCache, dimension);
 
 #ifdef OPENTURNS_HAVE_BOOST
-  std::unique_ptr<VertexCache<Rational>> firstRationalCache;
-  std::unique_ptr<VertexCache<Rational>> secondRationalCache;
+  std::unique_ptr<VertexCache<Rational>> volumeRationalCache;
+  std::unique_ptr<VertexCache<Rational>> lowerRationalCache;
   std::once_flag rationalCacheFlag;
   const auto ensureRationalCaches = [&]()
   {
     std::call_once(rationalCacheFlag, [&]()
     {
-      firstRationalCache.reset(new VertexCache<Rational>(firstSamples));
-      secondRationalCache.reset(new VertexCache<Rational>(secondSamples));
+      volumeRationalCache.reset(new VertexCache<Rational>(volumeSamples));
+      lowerRationalCache.reset(new VertexCache<Rational>(lowerSamples));
     });
   };
 #endif
@@ -2830,7 +2991,7 @@ Mesh IntersectGeneral(const Mesh & first,
   {
     Collection<Scalar> scalarPoint;
     MatrixStatus scalarStatus =
-      SolveCanonicalPoint<Scalar>(key, firstScalarCache, secondScalarCache, dimension, scalarPoint);
+      SolveCanonicalPoint<Scalar>(key, volumeScalarCache, lowerScalarCache, dimension, scalarPoint);
     Point result(dimension);
     if (scalarStatus == MatrixStatus::Success)
     {
@@ -2842,10 +3003,11 @@ Mesh IntersectGeneral(const Mesh & first,
     ensureRationalCaches();
     Collection<Rational> exactPoint;
     const MatrixStatus exactStatus =
-      SolveCanonicalPoint<Rational>(key, *firstRationalCache, *secondRationalCache,
+      SolveCanonicalPoint<Rational>(key, *volumeRationalCache, *lowerRationalCache,
                                     dimension, exactPoint);
     if (exactStatus != MatrixStatus::Success)
-      throw InternalException(HERE) << "Inconsistent canonical vertex provenance during mesh intersection";
+      throw InternalException(HERE) << "Inconsistent canonical vertex provenance during mesh intersection ("
+                                    << key.firstFace << " / " << key.secondFace << ")";
     for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
       result[coordinate] = ConvertToScalar(exactPoint[coordinate]);
     return result;
@@ -2865,6 +3027,14 @@ Mesh IntersectGeneral(const Mesh & first,
     return index;
   };
 
+  // Two full-dimensional simplices sharing a facet can both produce the same
+  // intersection piece when the lower-dimensional simplex lies entirely in
+  // that shared facet.  Canonical vertex identity and the ordered pulling
+  // triangulation make those pieces identical, so they are merged here by
+  // their sorted vertex set; otherwise the shared contact would be counted
+  // twice in the intrinsic volume of the result.
+  std::set<Indices> emittedMixedSimplices;
+
   const auto appendPolytope = [&](const Collection<UnsignedInteger> & flatSimplices,
                                   const UnsignedInteger simplexCount,
                                   const Collection<CanonicalVertexKey> & sortedKeys)
@@ -2882,108 +3052,150 @@ Mesh IntersectGeneral(const Mesh & first,
     for (UnsignedInteger simplex = 0; simplex < simplexCount; ++simplex)
     {
       Indices outputSimplex(simplexSize);
-      for (UnsignedInteger local = 0; local < simplexSize; ++local)
-        outputSimplex[local] = localToGlobal[flatSimplices[simplex * simplexSize + local]];
+      for (UnsignedInteger local = 0; local < resultSimplexSize; ++local)
+        outputSimplex[local] = localToGlobal[flatSimplices[simplex * resultSimplexSize + local]];
+      // A lower-dimensional result uses the mesh convention of the leading
+      // distinct vertex indices followed by padding equal to the last distinct
+      // vertex index, so that the mesh reports its intrinsic dimension.
+      for (UnsignedInteger local = resultSimplexSize; local < simplexSize; ++local)
+        outputSimplex[local] = outputSimplex[resultSimplexSize - 1];
+      if (mixedDimension)
+      {
+        const Indices simplexKey(outputSimplex.begin(),
+                                 outputSimplex.begin() + resultSimplexSize);
+        Indices sortedKey(simplexKey);
+        std::sort(sortedKey.begin(), sortedKey.end());
+        if (!emittedMixedSimplices.insert(sortedKey).second) continue;
+      }
       outputSimplices.add(outputSimplex);
     }
   };
 
-  const Collection<Indices> candidatePairs = BuildCandidatePairs(first, second, dimension);
+  const Collection<Indices> candidatePairs = BuildCandidatePairs(volumeMesh, lowerMesh, dimension);
   const auto computeSimplexPair = [&](const UnsignedInteger pairIndex,
                                       SimplexPairIntersection & pairResult)
   {
     try
     {
-      const UnsignedInteger firstSimplex = candidatePairs[pairIndex][0];
-      const UnsignedInteger secondSimplex = candidatePairs[pairIndex][1];
-      Indices firstGlobalVertices(dimension + 1);
-      Indices secondGlobalVertices(dimension + 1);
+      const UnsignedInteger volumeSimplex = candidatePairs[pairIndex][0];
+      const UnsignedInteger lowerSimplex = candidatePairs[pairIndex][1];
+      Indices volumeGlobalVertices(dimension + 1);
+      Indices lowerGlobalVertices(resultSimplexSize);
       for (UnsignedInteger local = 0; local <= dimension; ++local)
-      {
-        firstGlobalVertices[local] = firstSimplices(firstSimplex, local);
-        secondGlobalVertices[local] = secondSimplices(secondSimplex, local);
-      }
+        volumeGlobalVertices[local] = volumeSimplices(volumeSimplex, local);
+      for (UnsignedInteger local = 0; local < resultSimplexSize; ++local)
+        lowerGlobalVertices[local] = lowerSimplices(lowerSimplex, local);
 
-      if (firstScalarConstraints.ready[firstSimplex]
-          && secondScalarConstraints.ready[secondSimplex])
+      const auto storeTriangulation = [&](const auto & description,
+                                          Bool & duplicateKey) -> Bool
+      {
+        Collection<UnsignedInteger> flatSimplices;
+        UnsignedInteger simplexCount = 0;
+        Collection<CanonicalVertexKey> sortedKeys;
+        duplicateKey = false;
+        if (!TriangulateWithCanonicalOrder(description,
+                                           volumeGlobalVertices,
+                                           lowerGlobalVertices,
+                                           resultIntrinsicDimension,
+                                           dimension + 1,
+                                           flatSimplices,
+                                           simplexCount,
+                                           sortedKeys,
+                                           duplicateKey))
+          return false;
+        if (duplicateKey) return false;
+        pairResult.flatSimplices = flatSimplices;
+        pairResult.simplexCount = simplexCount;
+        pairResult.sortedKeys = sortedKeys;
+        return true;
+      };
+
+      if (mixedDimension)
       {
         ConvexPolytopeDescription<Scalar> scalarDescription;
-        if (SolveSimplexPair(firstGlobalVertices,
-                             firstScalarCache,
-                             firstScalarConstraints.constraints[firstSimplex],
-                             secondScalarConstraints.constraints[secondSimplex],
+        const MatrixStatus scalarStatus =
+          SolveEmbeddedSimplexPair<Scalar>(volumeScalarConstraints.constraints[volumeSimplex],
+                                           lowerGlobalVertices,
+                                           lowerScalarCache,
+                                           dimension,
+                                           resultIntrinsicDimension,
+                                           scalarDescription);
+        if (scalarStatus == MatrixStatus::Singular)
+          throw InvalidArgumentException(HERE) << "Lower-dimensional mesh has a degenerate simplex at index " << lowerSimplex;
+        if (scalarStatus == MatrixStatus::Success)
+        {
+          Bool duplicateKey = false;
+          if (storeTriangulation(scalarDescription, duplicateKey)) return;
+        }
+      }
+      else if (volumeScalarConstraints.ready[volumeSimplex]
+               && lowerScalarConstraints.ready[lowerSimplex])
+      {
+        ConvexPolytopeDescription<Scalar> scalarDescription;
+        if (SolveSimplexPair(volumeGlobalVertices,
+                             volumeScalarCache,
+                             volumeScalarConstraints.constraints[volumeSimplex],
+                             lowerScalarConstraints.constraints[lowerSimplex],
                              dimension,
                              scalarDescription))
         {
-          Collection<UnsignedInteger> flatSimplices;
-          UnsignedInteger simplexCount = 0;
-          Collection<CanonicalVertexKey> sortedKeys;
           Bool duplicateKey = false;
-          if (TriangulateWithCanonicalOrder(scalarDescription,
-                                            firstGlobalVertices,
-                                            secondGlobalVertices,
-                                            dimension,
-                                            flatSimplices,
-                                            simplexCount,
-                                            sortedKeys,
-                                            duplicateKey)
-              && !duplicateKey)
-          {
-            pairResult.flatSimplices = flatSimplices;
-            pairResult.simplexCount = simplexCount;
-            pairResult.sortedKeys = sortedKeys;
-            return;
-          }
+          if (storeTriangulation(scalarDescription, duplicateKey)) return;
         }
       }
 
 #ifdef OPENTURNS_HAVE_BOOST
       ensureRationalCaches();
-      Collection<HalfSpace<Rational>> firstRationalConstraints;
-      Collection<HalfSpace<Rational>> secondRationalConstraints;
-      const MatrixStatus firstConstraintStatus =
-        ComputeSimplexConstraints(firstGlobalVertices, *firstRationalCache,
-                                  dimension, firstRationalConstraints);
-      if (firstConstraintStatus == MatrixStatus::Singular)
-        throw InvalidArgumentException(HERE) << "First mesh has a degenerate simplex at index " << firstSimplex;
-      if (firstConstraintStatus != MatrixStatus::Success)
-        throw InternalException(HERE) << "Failed to build exact constraints for first simplex " << firstSimplex;
-      const MatrixStatus secondConstraintStatus =
-        ComputeSimplexConstraints(secondGlobalVertices, *secondRationalCache,
-                                  dimension, secondRationalConstraints);
-      if (secondConstraintStatus == MatrixStatus::Singular)
-        throw InvalidArgumentException(HERE) << "Second mesh has a degenerate simplex at index " << secondSimplex;
-      if (secondConstraintStatus != MatrixStatus::Success)
-        throw InternalException(HERE) << "Failed to build exact constraints for second simplex " << secondSimplex;
+      Collection<HalfSpace<Rational>> volumeRationalConstraints;
+      Collection<HalfSpace<Rational>> lowerRationalConstraints;
+      const MatrixStatus volumeConstraintStatus =
+        ComputeSimplexConstraints(volumeGlobalVertices, *volumeRationalCache,
+                                  dimension, volumeRationalConstraints);
+      if (volumeConstraintStatus == MatrixStatus::Singular)
+        throw InvalidArgumentException(HERE) << "First mesh has a degenerate simplex at index " << volumeSimplex;
+      if (volumeConstraintStatus != MatrixStatus::Success)
+        throw InternalException(HERE) << "Failed to build exact constraints for first simplex " << volumeSimplex;
+      if (!mixedDimension)
+      {
+        const MatrixStatus lowerConstraintStatus =
+          ComputeSimplexConstraints(lowerGlobalVertices, *lowerRationalCache,
+                                    dimension, lowerRationalConstraints);
+        if (lowerConstraintStatus == MatrixStatus::Singular)
+          throw InvalidArgumentException(HERE) << "Second mesh has a degenerate simplex at index " << lowerSimplex;
+        if (lowerConstraintStatus != MatrixStatus::Success)
+          throw InternalException(HERE) << "Failed to build exact constraints for second simplex " << lowerSimplex;
+      }
 
       ConvexPolytopeDescription<Rational> exactDescription;
-      if (!SolveSimplexPair(firstGlobalVertices,
-                            *firstRationalCache,
-                            firstRationalConstraints,
-                            secondRationalConstraints,
-                            dimension,
-                            exactDescription))
+      if (mixedDimension)
+      {
+        const MatrixStatus pairStatus =
+          SolveEmbeddedSimplexPair<Rational>(volumeRationalConstraints,
+                                             lowerGlobalVertices,
+                                             *lowerRationalCache,
+                                             dimension,
+                                             resultIntrinsicDimension,
+                                             exactDescription);
+        if (pairStatus == MatrixStatus::Singular)
+          throw InvalidArgumentException(HERE) << "Lower-dimensional mesh has a degenerate simplex at index " << lowerSimplex;
+        if (pairStatus != MatrixStatus::Success)
+          throw InternalException(HERE) << "Exact rational simplex intersection failed to converge";
+      }
+      else if (!SolveSimplexPair(volumeGlobalVertices,
+                                 *volumeRationalCache,
+                                 volumeRationalConstraints,
+                                 lowerRationalConstraints,
+                                 dimension,
+                                 exactDescription))
         throw InternalException(HERE) << "Exact rational simplex intersection failed to converge";
-      Collection<UnsignedInteger> flatSimplices;
-      UnsignedInteger simplexCount = 0;
-      Collection<CanonicalVertexKey> sortedKeys;
       Bool duplicateKey = false;
-      if (!TriangulateWithCanonicalOrder(exactDescription,
-                                         firstGlobalVertices,
-                                         secondGlobalVertices,
-                                         dimension,
-                                         flatSimplices,
-                                         simplexCount,
-                                         sortedKeys,
-                                         duplicateKey))
+      if (!storeTriangulation(exactDescription, duplicateKey))
       {
         if (duplicateKey)
           throw InvalidArgumentException(HERE) << "Non-conforming input mesh produced repeated canonical vertex identity";
         throw InternalException(HERE) << "Exact rational polytope triangulation failed";
       }
-      pairResult.flatSimplices = flatSimplices;
-      pairResult.simplexCount = simplexCount;
-      pairResult.sortedKeys = sortedKeys;
+      return;
 #else
       throw NotYetImplementedException(HERE) << "Exact mesh intersection requires Boost.Multiprecision";
 #endif
@@ -3021,7 +3233,9 @@ Mesh IntersectGeneral(const Mesh & first,
     for (UnsignedInteger local = 0; local <= dimension; ++local)
       finalSimplices(simplex, local) = outputSimplices[simplex][local];
   Mesh result(outputVertices, finalSimplices);
-  result.setIsConvex(first.isConvex() && second.isConvex());
+  // A lower-dimensional intersection is not a convex domain in the ambient
+  // space, so the convex flag is only propagated for full-dimensional results.
+  result.setIsConvex(!mixedDimension && first.isConvex() && second.isConvex());
   return result;
 }
 

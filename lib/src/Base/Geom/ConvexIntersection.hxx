@@ -2,10 +2,12 @@
 /**
  *  @brief Internal convex mesh intersection kernel
  *
- *  This private header declares the kernel used by Mesh::intersect() when both
- *  meshes are full-dimensional convex meshes.  The kernel is kept out of the
- *  public headers so that it can be reorganised while the arbitrary mesh
- *  intersection work progresses.
+ *  This private header declares the kernel used by Mesh::intersect().  It
+ *  covers full-dimensional convex meshes in arbitrary dimension, full- or
+ *  lower-dimensional non-convex meshes in the same ambient space (including
+ *  one full-dimensional operand intersected with one pure lower-dimensional
+ *  embedded mesh), and keeps the kernel out of the public headers so that it
+ *  can be reorganised while the arbitrary mesh intersection work progresses.
  *
  *  Copyright 2026 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -74,17 +76,21 @@ ConvexPolytope IntersectPolytope(const Mesh & first,
 Mesh Intersect(const Mesh & first,
                const Mesh & second);
 
-/** Intersection of two full-dimensional meshes, possibly non-convex.
+/** Intersection of two meshes sharing the same ambient dimension.
  *
- *  The input meshes must be conforming face-to-face simplicial complexes.
- *  Each simplex pair is intersected by the same double-first, exact-rational
- *  fallback kernel, and the resulting convex pieces are assembled into a
- *  conforming triangulation by canonical vertex identity and a globally
- *  ordered pulling triangulation.  Candidate pairs are independent; they may
- *  be evaluated in parallel, while assembly always follows candidate order so
- *  the output is independent of the thread count.  No proximity-based vertex
- *  welding is used.  The result is not flagged convex unless both inputs carry
- *  the convex flag (which the convex dispatch normally handles before calling
+ *  Each operand is either full-dimensional or a pure lower-dimensional
+ *  embedded mesh; when at least one operand is lower-dimensional, the other
+ *  must be full-dimensional and the result is a pure lower-dimensional mesh
+ *  with the intrinsic dimension of the lower-dimensional operand.  The
+ *  inputs must be conforming face-to-face simplicial complexes.  Each simplex
+ *  pair is intersected by the same double-first, exact-rational fallback
+ *  kernel, and the resulting convex pieces are assembled into a conforming
+ *  triangulation by canonical vertex identity and a globally ordered pulling
+ *  triangulation.  Candidate pairs are independent; they may be evaluated in
+ *  parallel, while assembly always follows candidate order so the output is
+ *  independent of the thread count.  No proximity-based vertex welding is
+ *  used.  The result is not flagged convex unless both inputs carry the
+ *  convex flag (which the convex dispatch normally handles before calling
  *  this routine).
  */
 Mesh IntersectGeneral(const Mesh & first,

@@ -1246,18 +1246,17 @@ Mesh Mesh::intersect(const Mesh & other) const
 {
   if (getDimension() != other.getDimension())
     throw InvalidArgumentException(HERE) << "Expected a mesh of dimension " << getDimension() << " got " << other.getDimension();
-  if (getDimension() != 2)
+  const Bool oneEmpty = (getSimplicesNumber() == 0) || (other.getSimplicesNumber() == 0);
+  const Bool bothFullDimension = (getIntrinsicDimension() == getDimension())
+                                 && (other.getIntrinsicDimension() == other.getDimension());
+  const Bool bothConvex = bothFullDimension && isConvex() && other.isConvex();
+  // The historical dimension-2 triangle overlay assumes full-dimensional
+  // triangles.  Every other ambient dimension and every mixed intrinsic
+  // dimension case goes through the dimension-agnostic kernel.
+  const Bool mixedIntrinsicDimension = !oneEmpty && !bothFullDimension;
+  if ((getDimension() != 2) || mixedIntrinsicDimension)
   {
-    // The dimension-agnostic path handles the intersection of two
-    // full-dimensional convex meshes.  The historical two-dimensional
-    // triangle-overlay path below is kept unchanged for all dimension-2
-    // meshes, convex or not, to preserve its output and behavior.
-    const Bool bothConvex = isConvex() && other.isConvex();
-    const Bool oneEmpty = (getSimplicesNumber() == 0) || (other.getSimplicesNumber() == 0);
-    if ((getDimension() >= 1)
-        && (oneEmpty
-            || ((getIntrinsicDimension() == getDimension())
-                && (other.getIntrinsicDimension() == getDimension()))))
+    if (getDimension() >= 1)
     {
       if (bothConvex)
         return ConvexIntersection::Intersect(*this, other);
