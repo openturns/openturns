@@ -782,25 +782,37 @@ The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``Mesh-GridThreshold`` (``UnsignedInteger``, default: ``1024``): when the
   product of the numbers of simplices of the two meshes exceeds this value,
-  the candidate pairs are filtered through a uniform bounding-box grid before
-  the exact overlap test, instead of an exhaustive scan.
+  candidate simplex pairs are filtered through a bounding-box tree before the
+  exact overlap test, instead of an exhaustive scan.
 - ``Mesh-WeldEpsilon`` (``Scalar``, default: ``1.0e-12``): relative tolerance
-  used to weld coincident vertices of the intersection, applied to the vertex
-  range plus the largest vertex coordinate magnitude.
+  used by the historical dimension-2 overlay to weld coincident vertices,
+  applied to the vertex range plus the largest vertex coordinate magnitude.
 
-In dimension 2 the historical triangle-overlay algorithm above is used.  In
-any other dimension, when both meshes are flagged as convex and have full
-intrinsic dimension, the intersection of their convex hulls is computed: a
-double-precision incremental clipping is used first, and ambiguous geometric
-decisions trigger an exact rational fallback.  A zero-volume intersection is
-returned as an empty mesh.
+In dimension 2 the historical triangle-overlay algorithm is used.  In any
+other dimension, both meshes must have full intrinsic dimension.  When both
+meshes are flagged as convex, the intersection of their convex hulls is
+computed: a double-precision incremental clipping is used first, and ambiguous
+geometric decisions trigger an exact rational fallback.  Otherwise, the
+meshes are intersected simplex pair by simplex pair with the same
+double-first, exact-rational-fallback clipping kernel, and the resulting
+convex pieces are assembled into one conforming simplicial mesh.
+
+Non-convex assembly identifies overlay vertices by their exact canonical
+provenance (the minimal face of each input simplex containing the vertex),
+never by geometric-proximity welding.  Shared faces are triangulated by a
+pulling rule with one global vertex order, so adjacent pieces agree on their
+common boundary.  This requires face-to-face simplicial input meshes; this
+condition is not validated, and overlapping or non-conforming inputs must be
+preprocessed.  Candidate simplex pairs are evaluated in parallel through the
+OpenTURNS TBB layer when several threads are enabled; the assembled vertex and
+simplex order is deterministic and does not depend on the thread count.  A
+zero-volume intersection is returned as an empty mesh.
 
 The intersection result is flagged as convex when both input meshes are
 flagged as convex, including when the result is empty.  For dimensions other
-than 2, the returned mesh is a triangulation of the intersection polytope.
-Its number of simplices grows combinatorially with the dimension and can be
-much larger than the input meshes even when the intersection polytope has few
-facets.  Other meshes of dimension other than 2 are not supported yet."
+than 2, the returned mesh is a triangulation of the intersection.  Its number
+of simplices grows combinatorially with the dimension and can be much larger
+than the input meshes even when the intersection has few facets."
 
 // ---------------------------------------------------------------------
 

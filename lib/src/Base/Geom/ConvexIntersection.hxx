@@ -74,6 +74,22 @@ ConvexPolytope IntersectPolytope(const Mesh & first,
 Mesh Intersect(const Mesh & first,
                const Mesh & second);
 
+/** Intersection of two full-dimensional meshes, possibly non-convex.
+ *
+ *  The input meshes must be conforming face-to-face simplicial complexes.
+ *  Each simplex pair is intersected by the same double-first, exact-rational
+ *  fallback kernel, and the resulting convex pieces are assembled into a
+ *  conforming triangulation by canonical vertex identity and a globally
+ *  ordered pulling triangulation.  Candidate pairs are independent; they may
+ *  be evaluated in parallel, while assembly always follows candidate order so
+ *  the output is independent of the thread count.  No proximity-based vertex
+ *  welding is used.  The result is not flagged convex unless both inputs carry
+ *  the convex flag (which the convex dispatch normally handles before calling
+ *  this routine).
+ */
+Mesh IntersectGeneral(const Mesh & first,
+                      const Mesh & second);
+
 }
 
 END_NAMESPACE_OPENTURNS

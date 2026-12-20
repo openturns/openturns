@@ -184,7 +184,7 @@ ott.assert_almost_equal(slice_i.getVolume(), 1.0e-9, 1e-12, 1e-12)
 ott.assert_almost_equal(slice_i.getLowerBound()[0], 1.0 - 1.0e-9, 1e-12, 1e-12)
 ott.assert_almost_equal(slice_i.getUpperBound()[0], 1.0, 1e-12, 1e-12)
 
-# Non-full-dimensional convex meshes and unflagged meshes are rejected
+# Non-full-dimensional meshes are still rejected
 boundary = ot.BoundaryMesher().build(cube_a)
 assert boundary.isConvex()
 assert boundary.getIntrinsicDimension() == 2
@@ -194,13 +194,13 @@ try:
 except RuntimeError:
     pass
 
+# Unflagged full-dimensional meshes now take the conforming general path
+# instead of being rejected, and the result is not flagged convex.
 flagless = ot.Mesh(cube_a.getVertices(), cube_a.getSimplices())
 assert not flagless.isConvex()
-try:
-    flagless.intersect(cube_a)
-    raise AssertionError("expected RuntimeError")
-except RuntimeError:
-    pass
+flagless_i = flagless.intersect(cube_a)
+assert not flagless_i.isConvex()
+ott.assert_almost_equal(flagless_i.getVolume(), 1.0, 1e-12, 1e-12)
 
 # The historical 2D overlay preserves its output and now flags its result as
 # convex when both operands are convex, including empty results.

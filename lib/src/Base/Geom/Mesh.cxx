@@ -1254,12 +1254,15 @@ Mesh Mesh::intersect(const Mesh & other) const
     // meshes, convex or not, to preserve its output and behavior.
     const Bool bothConvex = isConvex() && other.isConvex();
     const Bool oneEmpty = (getSimplicesNumber() == 0) || (other.getSimplicesNumber() == 0);
-    if (bothConvex
-        && (getDimension() >= 1)
+    if ((getDimension() >= 1)
         && (oneEmpty
             || ((getIntrinsicDimension() == getDimension())
                 && (other.getIntrinsicDimension() == getDimension()))))
-      return ConvexIntersection::Intersect(*this, other);
+    {
+      if (bothConvex)
+        return ConvexIntersection::Intersect(*this, other);
+      return ConvexIntersection::IntersectGeneral(*this, other);
+    }
     throw NotYetImplementedException(HERE) << "Cannot compute intersection of a Mesh of dimension != 2";
   }
 

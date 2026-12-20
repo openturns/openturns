@@ -2,16 +2,23 @@
 /**
  *  @brief Internal convex mesh intersection kernel
  *
- *  License-compatible convex polytope kernel used by Mesh::intersect() when
- *  both meshes are full-dimensional convex meshes.  The mesh boundary is
- *  extracted as a flat sorted facet table, converted to a half-space
- *  description in double precision, intersected by an incremental
+ *  License-compatible arbitrary-dimension mesh intersection kernel used by
+ *  Mesh::intersect() for full-dimensional meshes.  The convex path extracts
+ *  the mesh boundary as a flat sorted facet table, converts it to a half-space
+ *  description in double precision, intersects by incremental
  *  double-description clipping that maintains explicit vertex/facet incidence
- *  and edge adjacency, and triangulated by a memoized pulling recursion.
+ *  and edge adjacency, and triangulates by a memoized pulling recursion.
  *  A conservative numerical filter sends ambiguous cases to an exact rational
  *  fallback that reuses the combinatorial topology and the double-precision
  *  facet grouping, verifies merged coplanar groups exactly and splits wrong
  *  merges instead of trusting them.
+ *
+ *  The non-convex path intersects face-to-face simplex pairs with the same
+ *  double-first, exact-rational-fallback clipping kernel and assembles the
+ *  cells into a conforming triangulation.  Overlay vertices are identified by
+ *  exact canonical provenance (the minimal input faces containing the vertex)
+ *  and each cell is pull-triangulated in one global vertex order, so shared
+ *  faces get identical triangulations without proximity welding.
  *
  *  References:
  *  - T. S. Motzkin, H. Raiffa, G. L. Thompson and R. M. Thrall,
@@ -40,9 +47,12 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <type_traits>
 #include <unordered_map>
 
@@ -52,6 +62,7 @@
 #include "openturns/IndicesCollection.hxx"
 #include "openturns/Sample.hxx"
 #include "openturns/SpecFunc.hxx"
+#include "openturns/TBBImplementation.hxx"
 
 #ifdef OPENTURNS_HAVE_BOOST
 #include <boost/multiprecision/cpp_int.hpp>
@@ -2054,6 +2065,626 @@ Bool ValidateIntersectionInputs(const Mesh & first,
   return false;
 }
 
+
+//----------------------------------------------------------------------
+// Non-convex assembly: direct simplex-pair clipping with canonical
+// vertex identity and globally ordered pulling triangulation.
+//----------------------------------------------------------------------
+
+struct CanonicalVertexKey
+{
+  Indices firstFace;
+  Indices secondFace;
+};
+
+struct CanonicalVertexKeyLess
+{
+  Bool operator()(const CanonicalVertexKey & left,
+                  const CanonicalVertexKey & right) const
+  {
+    if (std::lexicographical_compare(left.firstFace.begin(), left.firstFace.end(),
+                                     right.firstFace.begin(), right.firstFace.end()))
+      return true;
+    if (std::lexicographical_compare(right.firstFace.begin(), right.firstFace.end(),
+                                     left.firstFace.begin(), left.firstFace.end()))
+      return false;
+    return std::lexicographical_compare(left.secondFace.begin(), left.secondFace.end(),
+                                        right.secondFace.begin(), right.secondFace.end());
+  }
+};
+
+Bool SameCanonicalVertexKey(const CanonicalVertexKey & left,
+                            const CanonicalVertexKey & right)
+{
+  if (left.firstFace.getSize() != right.firstFace.getSize()) return false;
+  if (left.secondFace.getSize() != right.secondFace.getSize()) return false;
+  return std::equal(left.firstFace.begin(), left.firstFace.end(), right.firstFace.begin())
+         && std::equal(left.secondFace.begin(), left.secondFace.end(), right.secondFace.begin());
+}
+
+// Per-pair triangulation result, kept independent of the global vertex table
+// so that candidate pairs can be solved concurrently.  An error is stored
+// instead of propagated from the worker so that the first failing pair in
+// candidate order is reported deterministically after the parallel region.
+struct SimplexPairIntersection
+{
+  Collection<UnsignedInteger> flatSimplices;
+  UnsignedInteger simplexCount = 0;
+  Collection<CanonicalVertexKey> sortedKeys;
+  std::exception_ptr error;
+};
+
+template <typename Field>
+MatrixStatus ComputeSimplexConstraints(const Indices & globalVertices,
+                                       const VertexCache<Field> & vertexCache,
+                                       const UnsignedInteger dimension,
+                                       Collection<HalfSpace<Field>> & halfSpaces)
+{
+  const UnsignedInteger simplexSize = dimension + 1;
+  Collection<Collection<Field>> simplexVertices(simplexSize);
+  for (UnsignedInteger local = 0; local < simplexSize; ++local)
+    simplexVertices[local] = vertexCache.Point(globalVertices[local]);
+
+  Collection<Field> matrix(simplexSize * simplexSize);
+  for (UnsignedInteger row = 0; row < dimension; ++row)
+    for (UnsignedInteger column = 0; column < simplexSize; ++column)
+      matrix[row * simplexSize + column] = simplexVertices[column][row];
+  for (UnsignedInteger column = 0; column < simplexSize; ++column)
+    matrix[dimension * simplexSize + column] = Field(1);
+
+  Collection<Field> inverse;
+  const MatrixStatus status = InvertMatrix(matrix, simplexSize, inverse);
+  if (status != MatrixStatus::Success) return status;
+  halfSpaces = Collection<HalfSpace<Field>>(simplexSize);
+  for (UnsignedInteger local = 0; local < simplexSize; ++local)
+  {
+    halfSpaces[local].terms = Collection<Field>(simplexSize);
+    for (UnsignedInteger term = 0; term < simplexSize; ++term)
+      halfSpaces[local].terms[term] = inverse[local * simplexSize + term];
+  }
+  return MatrixStatus::Success;
+}
+
+struct SimplexConstraintCache
+{
+  Collection<UnsignedInteger> ready;
+  Collection<Collection<HalfSpace<Scalar>>> constraints;
+};
+
+SimplexConstraintCache BuildScalarSimplexConstraintCache(const Mesh & mesh,
+                                                        const VertexCache<Scalar> & vertexCache,
+                                                        const UnsignedInteger dimension)
+{
+  const UnsignedInteger simplicesNumber = mesh.getSimplicesNumber();
+  const IndicesCollection simplices = mesh.getSimplices();
+  SimplexConstraintCache cache;
+  cache.ready = Collection<UnsignedInteger>(simplicesNumber, 0);
+  cache.constraints = Collection<Collection<HalfSpace<Scalar>>>(simplicesNumber);
+  const auto processSimplexRange = [&](const TBBImplementation::BlockedRange<UnsignedInteger> & range)
+  {
+    for (UnsignedInteger simplexIndex = range.begin(); simplexIndex != range.end(); ++simplexIndex)
+    {
+      Indices globalVertices(dimension + 1);
+      for (UnsignedInteger local = 0; local <= dimension; ++local)
+        globalVertices[local] = simplices(simplexIndex, local);
+      Collection<HalfSpace<Scalar>> constraints;
+      if (ComputeSimplexConstraints(globalVertices, vertexCache, dimension, constraints)
+          == MatrixStatus::Success)
+      {
+        cache.ready[simplexIndex] = 1;
+        cache.constraints[simplexIndex] = constraints;
+      }
+    }
+  };
+  // Fixed work-size cutoff below which per-simplex matrix inversions are
+  // cheaper to run sequentially than to schedule through TBB.
+  const UnsignedInteger parallelSimplexThreshold = 128;
+  if ((simplicesNumber >= parallelSimplexThreshold)
+      && (TBBImplementation::GetThreadsNumber() > 1))
+    TBBImplementation::ParallelFor(0, simplicesNumber, processSimplexRange, 16);
+  else
+    processSimplexRange(TBBImplementation::BlockedRange<UnsignedInteger>(0, simplicesNumber));
+  return cache;
+}
+
+template <typename Field>
+Bool SolveSimplexPair(const Indices & firstGlobalVertices,
+                      const VertexCache<Field> & firstVertexCache,
+                      const Collection<HalfSpace<Field>> & firstConstraints,
+                      const Collection<HalfSpace<Field>> & secondConstraints,
+                      const UnsignedInteger dimension,
+                      ConvexPolytopeDescription<Field> & result)
+{
+  const UnsignedInteger simplexSize = dimension + 1;
+  result.vertices = Collection<Collection<Field>>(simplexSize);
+  result.activeConstraints = Collection<Indices>(simplexSize);
+  result.constraints = firstConstraints;
+  result.constraints.add(secondConstraints);
+
+  Collection<Indices> neighbors(simplexSize);
+  for (UnsignedInteger local = 0; local < simplexSize; ++local)
+  {
+    result.vertices[local] = firstVertexCache.Point(firstGlobalVertices[local]);
+    Indices active(0);
+    for (UnsignedInteger omitted = 0; omitted < simplexSize; ++omitted)
+      if (omitted != local)
+        active.add(omitted);
+    result.activeConstraints[local] = active;
+    neighbors[local] = Indices(0);
+  }
+  for (UnsignedInteger left = 0; left < simplexSize; ++left)
+    for (UnsignedInteger right = left + 1; right < simplexSize; ++right)
+    {
+      neighbors[left].add(right);
+      neighbors[right].add(left);
+    }
+
+  for (UnsignedInteger constraint = 0; constraint < simplexSize; ++constraint)
+  {
+    if (!ClipPolytopeState(secondConstraints[constraint],
+                           simplexSize + constraint,
+                           dimension,
+                           result.vertices,
+                           result.activeConstraints,
+                           neighbors))
+      return false;
+    if (!result.vertices.getSize()) break;
+  }
+  if (!result.vertices.getSize()) return true;
+  return VerifyPolytopeState(result.vertices,
+                             result.activeConstraints,
+                             result.constraints,
+                             dimension);
+}
+
+Bool BuildCanonicalVertexKey(const Indices & activeConstraints,
+                             const Indices & firstGlobalVertices,
+                             const Indices & secondGlobalVertices,
+                             const UnsignedInteger dimension,
+                             CanonicalVertexKey & key)
+{
+  const UnsignedInteger simplexSize = dimension + 1;
+  key.firstFace = Indices(0);
+  key.secondFace = Indices(0);
+  for (UnsignedInteger local = 0; local < simplexSize; ++local)
+  {
+    if (!ContainsIndex(activeConstraints, local))
+      key.firstFace.add(firstGlobalVertices[local]);
+    if (!ContainsIndex(activeConstraints, simplexSize + local))
+      key.secondFace.add(secondGlobalVertices[local]);
+  }
+  if (!key.firstFace.getSize() || !key.secondFace.getSize()) return false;
+  std::sort(key.firstFace.begin(), key.firstFace.end());
+  std::sort(key.secondFace.begin(), key.secondFace.end());
+  return true;
+}
+
+template <typename Field>
+Bool TriangulateWithCanonicalOrder(const ConvexPolytopeDescription<Field> & description,
+                                   const Indices & firstGlobalVertices,
+                                   const Indices & secondGlobalVertices,
+                                   const UnsignedInteger dimension,
+                                   Collection<UnsignedInteger> & flatSimplices,
+                                   UnsignedInteger & simplexCount,
+                                   Collection<CanonicalVertexKey> & sortedKeys,
+                                   Bool & duplicateKey)
+{
+  duplicateKey = false;
+  flatSimplices = Collection<UnsignedInteger>(0);
+  simplexCount = 0;
+  const UnsignedInteger vertexCount = description.vertices.getSize();
+  sortedKeys = Collection<CanonicalVertexKey>(vertexCount);
+  if (!vertexCount) return true;
+
+  // A lower-dimensional intersection (a touching face or edge, for example)
+  // carries zero volume and must be discarded before canonical keys are
+  // inspected: every vertex of a coplanar overlap can share the same pair of
+  // minimal input faces.  Rank is decided with the same conservative scalar
+  // filter / exact rational fallback as the clipping kernel.
+  if (vertexCount <= dimension) return true;
+  Collection<Collection<Field>> differences(vertexCount - 1);
+  for (UnsignedInteger vertex = 1; vertex < vertexCount; ++vertex)
+  {
+    differences[vertex - 1] = Collection<Field>(dimension);
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      differences[vertex - 1][coordinate] =
+        description.vertices[vertex][coordinate] - description.vertices[0][coordinate];
+  }
+  UnsignedInteger affineRank = 0;
+  const MatrixStatus rankStatus = ComputeRank(differences, dimension, affineRank);
+  if (rankStatus == MatrixStatus::Uncertain) return false;
+  if (affineRank < dimension) return true;
+
+  Collection<CanonicalVertexKey> keys(vertexCount);
+  for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
+    if (!BuildCanonicalVertexKey(description.activeConstraints[vertex],
+                                 firstGlobalVertices,
+                                 secondGlobalVertices,
+                                 dimension,
+                                 keys[vertex]))
+      return false;
+
+  Indices order(vertexCount);
+  for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
+    order[vertex] = vertex;
+  const CanonicalVertexKeyLess keyLess;
+  std::sort(order.begin(), order.end(),
+            [&](const UnsignedInteger left, const UnsignedInteger right)
+            {
+              return keyLess(keys[left], keys[right]);
+            });
+  for (UnsignedInteger position = 1; position < vertexCount; ++position)
+    if (SameCanonicalVertexKey(keys[order[position - 1]], keys[order[position]]))
+    {
+      duplicateKey = true;
+      return false;
+    }
+
+  Collection<Collection<Field>> sortedVertices(vertexCount);
+  Collection<Indices> sortedActiveConstraints(vertexCount);
+  for (UnsignedInteger position = 0; position < vertexCount; ++position)
+  {
+    const UnsignedInteger source = order[position];
+    sortedVertices[position] = description.vertices[source];
+    sortedActiveConstraints[position] = description.activeConstraints[source];
+    sortedKeys[position] = keys[source];
+  }
+
+  PolytopeTriangulator<Field> triangulator(sortedVertices,
+                                           sortedActiveConstraints,
+                                           dimension);
+  return triangulator.triangulate(flatSimplices, simplexCount);
+}
+
+template <typename Field>
+MatrixStatus SolveCanonicalPoint(const CanonicalVertexKey & key,
+                                 const VertexCache<Field> & firstVertexCache,
+                                 const VertexCache<Field> & secondVertexCache,
+                                 const UnsignedInteger dimension,
+                                 Collection<Field> & point)
+{
+  const UnsignedInteger firstCount = key.firstFace.getSize();
+  const UnsignedInteger secondCount = key.secondFace.getSize();
+  if (!firstCount || !secondCount) return MatrixStatus::Singular;
+  if (firstCount == 1)
+  {
+    point = firstVertexCache.Point(key.firstFace[0]);
+    return MatrixStatus::Success;
+  }
+  if (secondCount == 1)
+  {
+    point = secondVertexCache.Point(key.secondFace[0]);
+    return MatrixStatus::Success;
+  }
+
+  const UnsignedInteger firstFree = firstCount - 1;
+  const UnsignedInteger secondFree = secondCount - 1;
+  const UnsignedInteger unknownCount = firstFree + secondFree;
+  if (unknownCount > dimension) return MatrixStatus::Singular;
+  const UnsignedInteger stride = unknownCount + 1;
+  Collection<Field> augmented(dimension * stride, Field(0));
+  const Collection<Field> firstOrigin = firstVertexCache.Point(key.firstFace[0]);
+  const Collection<Field> secondOrigin = secondVertexCache.Point(key.secondFace[0]);
+
+  Scalar coordinateScale = 0.0;
+  if constexpr (std::is_same<Field, Scalar>::value)
+  {
+    for (UnsignedInteger i = 0; i < firstCount; ++i)
+      for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+        coordinateScale = std::max(coordinateScale,
+                                   ConvertToScalar(AbsValue(firstVertexCache(key.firstFace[i], coordinate))));
+    for (UnsignedInteger i = 0; i < secondCount; ++i)
+      for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+        coordinateScale = std::max(coordinateScale,
+                                   ConvertToScalar(AbsValue(secondVertexCache(key.secondFace[i], coordinate))));
+  }
+
+  for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+  {
+    augmented[coordinate * stride + unknownCount] = secondOrigin[coordinate] - firstOrigin[coordinate];
+    for (UnsignedInteger i = 1; i < firstCount; ++i)
+      augmented[coordinate * stride + (i - 1)] =
+        firstVertexCache(key.firstFace[i], coordinate) - firstOrigin[coordinate];
+    for (UnsignedInteger j = 1; j < secondCount; ++j)
+      augmented[coordinate * stride + firstFree + (j - 1)] =
+        -(secondVertexCache(key.secondFace[j], coordinate) - secondOrigin[coordinate]);
+  }
+
+  Scalar matrixScale = 0.0;
+  if constexpr (std::is_same<Field, Scalar>::value)
+    for (UnsignedInteger index = 0; index < augmented.getSize(); ++index)
+      matrixScale = std::max(matrixScale, ConvertToScalar(AbsValue(augmented[index])));
+  if constexpr (std::is_same<Field, Scalar>::value)
+  {
+    if (matrixScale == 0.0)
+    {
+      point = firstOrigin;
+      return MatrixStatus::Success;
+    }
+  }
+
+  for (UnsignedInteger column = 0; column < unknownCount; ++column)
+  {
+    UnsignedInteger pivotRow = column;
+    Field best = AbsValue(augmented[column * stride + column]);
+    for (UnsignedInteger row = column + 1; row < dimension; ++row)
+    {
+      const Field candidate = AbsValue(augmented[row * stride + column]);
+      if (candidate > best)
+      {
+        best = candidate;
+        pivotRow = row;
+      }
+    }
+    if constexpr (std::is_same<Field, Scalar>::value)
+    {
+      if (ConvertToScalar(best) <= std::sqrt(SpecFunc::ScalarEpsilon) * matrixScale)
+        return MatrixStatus::Uncertain;
+    }
+    else
+    {
+      if (best == Field(0)) return MatrixStatus::Singular;
+    }
+    if (pivotRow != column)
+      for (UnsignedInteger j = column; j < stride; ++j)
+        std::swap(augmented[column * stride + j], augmented[pivotRow * stride + j]);
+    const Field pivot = augmented[column * stride + column];
+    for (UnsignedInteger row = column + 1; row < dimension; ++row)
+    {
+      const Field factor = augmented[row * stride + column] / pivot;
+      if (factor == Field(0)) continue;
+      for (UnsignedInteger j = column; j < stride; ++j)
+        augmented[row * stride + j] -= factor * augmented[column * stride + j];
+    }
+  }
+
+  if constexpr (std::is_same<Field, Scalar>::value)
+  {
+    const Scalar residualTolerance = 100.0 * SpecFunc::ScalarEpsilon * coordinateScale;
+    for (UnsignedInteger row = unknownCount; row < dimension; ++row)
+      if (ConvertToScalar(AbsValue(augmented[row * stride + unknownCount])) > residualTolerance)
+        return MatrixStatus::Uncertain;
+  }
+  else
+  {
+    for (UnsignedInteger row = unknownCount; row < dimension; ++row)
+      if (augmented[row * stride + unknownCount] != Field(0))
+        return MatrixStatus::Singular;
+  }
+
+  Collection<Field> coefficients(unknownCount, Field(0));
+  for (UnsignedInteger position = unknownCount; position > 0; --position)
+  {
+    const UnsignedInteger row = position - 1;
+    Field value = augmented[row * stride + unknownCount];
+    for (UnsignedInteger column = row + 1; column < unknownCount; ++column)
+      value -= augmented[row * stride + column] * coefficients[column];
+    coefficients[row] = value / augmented[row * stride + row];
+  }
+  point = firstOrigin;
+  for (UnsignedInteger i = 1; i < firstCount; ++i)
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      point[coordinate] += coefficients[i - 1]
+                           * (firstVertexCache(key.firstFace[i], coordinate) - firstOrigin[coordinate]);
+  if constexpr (std::is_same<Field, Scalar>::value)
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      if (!std::isfinite(ConvertToScalar(point[coordinate])))
+        return MatrixStatus::Uncertain;
+  return MatrixStatus::Success;
+}
+
+Bool OverlapAabb(const Sample & lowerFirst,
+                 const Sample & upperFirst,
+                 const UnsignedInteger firstIndex,
+                 const Sample & lowerSecond,
+                 const Sample & upperSecond,
+                 const UnsignedInteger secondIndex,
+                 const UnsignedInteger dimension)
+{
+  for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+  {
+    if (upperFirst(firstIndex, coordinate) < lowerSecond(secondIndex, coordinate)) return false;
+    if (upperSecond(secondIndex, coordinate) < lowerFirst(firstIndex, coordinate)) return false;
+  }
+  return true;
+}
+
+struct AabbNode
+{
+  Point lower;
+  Point upper;
+  UnsignedInteger left = NoIndex;
+  UnsignedInteger right = NoIndex;
+  UnsignedInteger begin = 0;
+  UnsignedInteger end = 0;
+};
+
+Collection<Indices> BuildCandidatePairs(const Mesh & first,
+                                        const Mesh & second,
+                                        const UnsignedInteger dimension)
+{
+  const UnsignedInteger firstCount = first.getSimplicesNumber();
+  const UnsignedInteger secondCount = second.getSimplicesNumber();
+  Collection<Indices> pairs;
+  if (!firstCount || !secondCount) return pairs;
+
+  const IndicesCollection firstSimplices = first.getSimplices();
+  const IndicesCollection secondSimplices = second.getSimplices();
+  const Sample firstVertices = first.getVertices();
+  const Sample secondVertices = second.getVertices();
+  const UnsignedInteger simplexSize = dimension + 1;
+
+  Sample firstLower(firstCount, dimension);
+  Sample firstUpper(firstCount, dimension);
+  for (UnsignedInteger simplex = 0; simplex < firstCount; ++simplex)
+  {
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+    {
+      Scalar lower = firstVertices(firstSimplices(simplex, 0), coordinate);
+      Scalar upper = lower;
+      for (UnsignedInteger local = 1; local < simplexSize; ++local)
+      {
+        const Scalar value = firstVertices(firstSimplices(simplex, local), coordinate);
+        lower = std::min(lower, value);
+        upper = std::max(upper, value);
+      }
+      firstLower(simplex, coordinate) = lower;
+      firstUpper(simplex, coordinate) = upper;
+    }
+  }
+
+  Sample secondLower(secondCount, dimension);
+  Sample secondUpper(secondCount, dimension);
+  for (UnsignedInteger simplex = 0; simplex < secondCount; ++simplex)
+  {
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+    {
+      Scalar lower = secondVertices(secondSimplices(simplex, 0), coordinate);
+      Scalar upper = lower;
+      for (UnsignedInteger local = 1; local < simplexSize; ++local)
+      {
+        const Scalar value = secondVertices(secondSimplices(simplex, local), coordinate);
+        lower = std::min(lower, value);
+        upper = std::max(upper, value);
+      }
+      secondLower(simplex, coordinate) = lower;
+      secondUpper(simplex, coordinate) = upper;
+    }
+  }
+
+  Collection<Unsigned64BitsInteger> keys;
+  const UnsignedInteger gridThreshold = ResourceMap::GetAsUnsignedInteger("Mesh-GridThreshold");
+  const Bool exhaustive = (secondCount <= gridThreshold)
+                          && (firstCount <= gridThreshold / std::max<UnsignedInteger>(secondCount, 1));
+  if (exhaustive)
+  {
+    for (UnsignedInteger firstIndex = 0; firstIndex < firstCount; ++firstIndex)
+      for (UnsignedInteger secondIndex = 0; secondIndex < secondCount; ++secondIndex)
+        if (OverlapAabb(firstLower, firstUpper, firstIndex,
+                        secondLower, secondUpper, secondIndex, dimension))
+          keys.add((static_cast<Unsigned64BitsInteger>(firstIndex) << 32)
+                   | static_cast<Unsigned64BitsInteger>(secondIndex));
+  }
+  else
+  {
+    Collection<UnsignedInteger> order(secondCount);
+    for (UnsignedInteger index = 0; index < secondCount; ++index) order[index] = index;
+    Collection<AabbNode> nodes;
+    const auto center = [&](const UnsignedInteger index, const UnsignedInteger coordinate)
+    {
+      return 0.5 * (secondLower(index, coordinate) + secondUpper(index, coordinate));
+    };
+    const auto buildNode = [&](auto & self,
+                               const UnsignedInteger begin,
+                               const UnsignedInteger end) -> UnsignedInteger
+    {
+      Point nodeLower(dimension, 0.0);
+      Point nodeUpper(dimension, 0.0);
+      for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      {
+        nodeLower[coordinate] = secondLower(order[begin], coordinate);
+        nodeUpper[coordinate] = secondUpper(order[begin], coordinate);
+      }
+      for (UnsignedInteger position = begin + 1; position < end; ++position)
+      {
+        const UnsignedInteger index = order[position];
+        for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+        {
+          nodeLower[coordinate] = std::min(nodeLower[coordinate], secondLower(index, coordinate));
+          nodeUpper[coordinate] = std::max(nodeUpper[coordinate], secondUpper(index, coordinate));
+        }
+      }
+      AabbNode node;
+      node.lower = nodeLower;
+      node.upper = nodeUpper;
+      node.begin = begin;
+      node.end = end;
+      const UnsignedInteger nodeIndex = nodes.getSize();
+      nodes.add(node);
+      if (end - begin <= 8)
+        return nodeIndex;
+
+      UnsignedInteger splitAxis = 0;
+      Scalar largestExtent = nodeUpper[0] - nodeLower[0];
+      for (UnsignedInteger coordinate = 1; coordinate < dimension; ++coordinate)
+      {
+        const Scalar extent = nodeUpper[coordinate] - nodeLower[coordinate];
+        if (extent > largestExtent)
+        {
+          largestExtent = extent;
+          splitAxis = coordinate;
+        }
+      }
+      const UnsignedInteger middle = begin + (end - begin) / 2;
+      std::nth_element(order.begin() + begin, order.begin() + middle, order.begin() + end,
+                       [&](const UnsignedInteger left, const UnsignedInteger right)
+                       {
+                         const Scalar leftCenter = center(left, splitAxis);
+                         const Scalar rightCenter = center(right, splitAxis);
+                         if (leftCenter < rightCenter) return true;
+                         if (leftCenter > rightCenter) return false;
+                         return left < right;
+                       });
+      const UnsignedInteger leftChild = self(self, begin, middle);
+      const UnsignedInteger rightChild = self(self, middle, end);
+      nodes[nodeIndex].left = leftChild;
+      nodes[nodeIndex].right = rightChild;
+      return nodeIndex;
+    };
+    const UnsignedInteger root = buildNode(buildNode, 0, secondCount);
+
+    Collection<UnsignedInteger> stack;
+    for (UnsignedInteger firstIndex = 0; firstIndex < firstCount; ++firstIndex)
+    {
+      stack = Collection<UnsignedInteger>(0);
+      stack.add(root);
+      while (stack.getSize())
+      {
+        const UnsignedInteger nodeIndex = stack[stack.getSize() - 1];
+        stack.resize(stack.getSize() - 1);
+        const AabbNode & node = nodes[nodeIndex];
+        Bool disjoint = false;
+        for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+          if ((firstUpper(firstIndex, coordinate) < node.lower[coordinate])
+              || (node.upper[coordinate] < firstLower(firstIndex, coordinate)))
+          {
+            disjoint = true;
+            break;
+          }
+        if (disjoint) continue;
+        if (node.left == NoIndex)
+        {
+          for (UnsignedInteger position = node.begin; position < node.end; ++position)
+          {
+            const UnsignedInteger secondIndex = order[position];
+            if (OverlapAabb(firstLower, firstUpper, firstIndex,
+                            secondLower, secondUpper, secondIndex, dimension))
+              keys.add((static_cast<Unsigned64BitsInteger>(firstIndex) << 32)
+                       | static_cast<Unsigned64BitsInteger>(secondIndex));
+          }
+        }
+        else
+        {
+          stack.add(node.left);
+          stack.add(node.right);
+        }
+      }
+    }
+  }
+
+  std::sort(keys.begin(), keys.end());
+  keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+  pairs = Collection<Indices>(keys.getSize());
+  for (UnsignedInteger index = 0; index < keys.getSize(); ++index)
+  {
+    Indices pair(2);
+    pair[0] = static_cast<UnsignedInteger>(keys[index] >> 32);
+    pair[1] = static_cast<UnsignedInteger>(keys[index] & 0xffffffffULL);
+    pairs[index] = pair;
+  }
+  return pairs;
+}
+
 } // anonymous namespace
 
 namespace ConvexIntersection
@@ -2136,6 +2767,262 @@ Mesh Intersect(const Mesh & first,
 #else
   throw NotYetImplementedException(HERE) << "Exact convex mesh intersection requires Boost.Multiprecision";
 #endif
+}
+
+
+Mesh IntersectGeneral(const Mesh & first,
+                      const Mesh & second)
+{
+  const UnsignedInteger dimension = first.getDimension();
+  if (second.getDimension() != dimension)
+    throw InvalidArgumentException(HERE) << "Cannot intersect meshes of different dimensions ("
+                                          << dimension << " and " << second.getDimension() << ")";
+  if (dimension == 0)
+    throw NotYetImplementedException(HERE) << "Intersection of zero-dimensional meshes is not implemented";
+  if ((first.getSimplicesNumber() == 0) || (second.getSimplicesNumber() == 0))
+  {
+    Mesh result = MakeEmptyMesh(dimension);
+    result.setIsConvex(first.isConvex() && second.isConvex());
+    return result;
+  }
+  if ((first.getIntrinsicDimension() != dimension) || (second.getIntrinsicDimension() != dimension))
+    throw NotYetImplementedException(HERE) << "Intersection of lower-dimensional meshes is not yet implemented";
+
+  const Sample firstSamples = first.getVertices();
+  const Sample secondSamples = second.getVertices();
+  for (UnsignedInteger i = 0; i < firstSamples.getSize(); ++i)
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      if (!std::isfinite(firstSamples(i, coordinate)))
+        throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
+  for (UnsignedInteger i = 0; i < secondSamples.getSize(); ++i)
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      if (!std::isfinite(secondSamples(i, coordinate)))
+        throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
+
+  const IndicesCollection firstSimplices = first.getSimplices();
+  const IndicesCollection secondSimplices = second.getSimplices();
+  const VertexCache<Scalar> firstScalarCache(firstSamples);
+  const VertexCache<Scalar> secondScalarCache(secondSamples);
+  const SimplexConstraintCache firstScalarConstraints =
+    BuildScalarSimplexConstraintCache(first, firstScalarCache, dimension);
+  const SimplexConstraintCache secondScalarConstraints =
+    BuildScalarSimplexConstraintCache(second, secondScalarCache, dimension);
+
+#ifdef OPENTURNS_HAVE_BOOST
+  std::unique_ptr<VertexCache<Rational>> firstRationalCache;
+  std::unique_ptr<VertexCache<Rational>> secondRationalCache;
+  std::once_flag rationalCacheFlag;
+  const auto ensureRationalCaches = [&]()
+  {
+    std::call_once(rationalCacheFlag, [&]()
+    {
+      firstRationalCache.reset(new VertexCache<Rational>(firstSamples));
+      secondRationalCache.reset(new VertexCache<Rational>(secondSamples));
+    });
+  };
+#endif
+
+  std::map<CanonicalVertexKey, UnsignedInteger, CanonicalVertexKeyLess> vertexIndexByKey;
+  Sample outputVertices(0, dimension);
+  Collection<Indices> outputSimplices;
+
+  const auto resolveCanonicalPoint = [&](const CanonicalVertexKey & key) -> Point
+  {
+    Collection<Scalar> scalarPoint;
+    MatrixStatus scalarStatus =
+      SolveCanonicalPoint<Scalar>(key, firstScalarCache, secondScalarCache, dimension, scalarPoint);
+    Point result(dimension);
+    if (scalarStatus == MatrixStatus::Success)
+    {
+      for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+        result[coordinate] = ConvertToScalar(scalarPoint[coordinate]);
+      return result;
+    }
+#ifdef OPENTURNS_HAVE_BOOST
+    ensureRationalCaches();
+    Collection<Rational> exactPoint;
+    const MatrixStatus exactStatus =
+      SolveCanonicalPoint<Rational>(key, *firstRationalCache, *secondRationalCache,
+                                    dimension, exactPoint);
+    if (exactStatus != MatrixStatus::Success)
+      throw InternalException(HERE) << "Inconsistent canonical vertex provenance during mesh intersection";
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      result[coordinate] = ConvertToScalar(exactPoint[coordinate]);
+    return result;
+#else
+    throw NotYetImplementedException(HERE) << "Exact mesh intersection requires Boost.Multiprecision";
+#endif
+  };
+
+  const auto getGlobalVertexIndex = [&](const CanonicalVertexKey & key) -> UnsignedInteger
+  {
+    const auto found = vertexIndexByKey.find(key);
+    if (found != vertexIndexByKey.end()) return found->second;
+    const Point coordinate = resolveCanonicalPoint(key);
+    const UnsignedInteger index = outputVertices.getSize();
+    outputVertices.add(coordinate);
+    vertexIndexByKey.emplace(key, index);
+    return index;
+  };
+
+  const auto appendPolytope = [&](const Collection<UnsignedInteger> & flatSimplices,
+                                  const UnsignedInteger simplexCount,
+                                  const Collection<CanonicalVertexKey> & sortedKeys)
+  {
+    if (!simplexCount) return;
+    const UnsignedInteger vertexCount = sortedKeys.getSize();
+    Collection<UnsignedInteger> localToGlobal(vertexCount, NoIndex);
+    for (UnsignedInteger index = 0; index < flatSimplices.getSize(); ++index)
+    {
+      const UnsignedInteger local = flatSimplices[index];
+      if (localToGlobal[local] != NoIndex) continue;
+      localToGlobal[local] = getGlobalVertexIndex(sortedKeys[local]);
+    }
+    const UnsignedInteger simplexSize = dimension + 1;
+    for (UnsignedInteger simplex = 0; simplex < simplexCount; ++simplex)
+    {
+      Indices outputSimplex(simplexSize);
+      for (UnsignedInteger local = 0; local < simplexSize; ++local)
+        outputSimplex[local] = localToGlobal[flatSimplices[simplex * simplexSize + local]];
+      outputSimplices.add(outputSimplex);
+    }
+  };
+
+  const Collection<Indices> candidatePairs = BuildCandidatePairs(first, second, dimension);
+  const auto computeSimplexPair = [&](const UnsignedInteger pairIndex,
+                                      SimplexPairIntersection & pairResult)
+  {
+    try
+    {
+      const UnsignedInteger firstSimplex = candidatePairs[pairIndex][0];
+      const UnsignedInteger secondSimplex = candidatePairs[pairIndex][1];
+      Indices firstGlobalVertices(dimension + 1);
+      Indices secondGlobalVertices(dimension + 1);
+      for (UnsignedInteger local = 0; local <= dimension; ++local)
+      {
+        firstGlobalVertices[local] = firstSimplices(firstSimplex, local);
+        secondGlobalVertices[local] = secondSimplices(secondSimplex, local);
+      }
+
+      if (firstScalarConstraints.ready[firstSimplex]
+          && secondScalarConstraints.ready[secondSimplex])
+      {
+        ConvexPolytopeDescription<Scalar> scalarDescription;
+        if (SolveSimplexPair(firstGlobalVertices,
+                             firstScalarCache,
+                             firstScalarConstraints.constraints[firstSimplex],
+                             secondScalarConstraints.constraints[secondSimplex],
+                             dimension,
+                             scalarDescription))
+        {
+          Collection<UnsignedInteger> flatSimplices;
+          UnsignedInteger simplexCount = 0;
+          Collection<CanonicalVertexKey> sortedKeys;
+          Bool duplicateKey = false;
+          if (TriangulateWithCanonicalOrder(scalarDescription,
+                                            firstGlobalVertices,
+                                            secondGlobalVertices,
+                                            dimension,
+                                            flatSimplices,
+                                            simplexCount,
+                                            sortedKeys,
+                                            duplicateKey)
+              && !duplicateKey)
+          {
+            pairResult.flatSimplices = flatSimplices;
+            pairResult.simplexCount = simplexCount;
+            pairResult.sortedKeys = sortedKeys;
+            return;
+          }
+        }
+      }
+
+#ifdef OPENTURNS_HAVE_BOOST
+      ensureRationalCaches();
+      Collection<HalfSpace<Rational>> firstRationalConstraints;
+      Collection<HalfSpace<Rational>> secondRationalConstraints;
+      const MatrixStatus firstConstraintStatus =
+        ComputeSimplexConstraints(firstGlobalVertices, *firstRationalCache,
+                                  dimension, firstRationalConstraints);
+      if (firstConstraintStatus == MatrixStatus::Singular)
+        throw InvalidArgumentException(HERE) << "First mesh has a degenerate simplex at index " << firstSimplex;
+      if (firstConstraintStatus != MatrixStatus::Success)
+        throw InternalException(HERE) << "Failed to build exact constraints for first simplex " << firstSimplex;
+      const MatrixStatus secondConstraintStatus =
+        ComputeSimplexConstraints(secondGlobalVertices, *secondRationalCache,
+                                  dimension, secondRationalConstraints);
+      if (secondConstraintStatus == MatrixStatus::Singular)
+        throw InvalidArgumentException(HERE) << "Second mesh has a degenerate simplex at index " << secondSimplex;
+      if (secondConstraintStatus != MatrixStatus::Success)
+        throw InternalException(HERE) << "Failed to build exact constraints for second simplex " << secondSimplex;
+
+      ConvexPolytopeDescription<Rational> exactDescription;
+      if (!SolveSimplexPair(firstGlobalVertices,
+                            *firstRationalCache,
+                            firstRationalConstraints,
+                            secondRationalConstraints,
+                            dimension,
+                            exactDescription))
+        throw InternalException(HERE) << "Exact rational simplex intersection failed to converge";
+      Collection<UnsignedInteger> flatSimplices;
+      UnsignedInteger simplexCount = 0;
+      Collection<CanonicalVertexKey> sortedKeys;
+      Bool duplicateKey = false;
+      if (!TriangulateWithCanonicalOrder(exactDescription,
+                                         firstGlobalVertices,
+                                         secondGlobalVertices,
+                                         dimension,
+                                         flatSimplices,
+                                         simplexCount,
+                                         sortedKeys,
+                                         duplicateKey))
+      {
+        if (duplicateKey)
+          throw InvalidArgumentException(HERE) << "Non-conforming input mesh produced repeated canonical vertex identity";
+        throw InternalException(HERE) << "Exact rational polytope triangulation failed";
+      }
+      pairResult.flatSimplices = flatSimplices;
+      pairResult.simplexCount = simplexCount;
+      pairResult.sortedKeys = sortedKeys;
+#else
+      throw NotYetImplementedException(HERE) << "Exact mesh intersection requires Boost.Multiprecision";
+#endif
+    }
+    catch (...)
+    {
+      pairResult.error = std::current_exception();
+    }
+  };
+
+  const UnsignedInteger pairCount = candidatePairs.getSize();
+  Collection<SimplexPairIntersection> pairResults(pairCount);
+  const auto processPairRange = [&](const TBBImplementation::BlockedRange<UnsignedInteger> & range)
+  {
+    for (UnsignedInteger pairIndex = range.begin(); pairIndex != range.end(); ++pairIndex)
+      computeSimplexPair(pairIndex, pairResults[pairIndex]);
+  };
+  // Fixed scheduler work-size cutoff: below this candidate count the serial
+  // loop avoids TBB startup cost that can exceed the pair work.
+  const UnsignedInteger parallelPairThreshold = 16;
+  if ((pairCount >= parallelPairThreshold) && (TBBImplementation::GetThreadsNumber() > 1))
+    TBBImplementation::ParallelFor(0, pairCount, processPairRange, 1);
+  else
+    processPairRange(TBBImplementation::BlockedRange<UnsignedInteger>(0, pairCount));
+
+  for (UnsignedInteger pairIndex = 0; pairIndex < pairCount; ++pairIndex)
+  {
+    const SimplexPairIntersection & pairResult = pairResults[pairIndex];
+    if (pairResult.error) std::rethrow_exception(pairResult.error);
+    appendPolytope(pairResult.flatSimplices, pairResult.simplexCount, pairResult.sortedKeys);
+  }
+
+  IndicesCollection finalSimplices(outputSimplices.getSize(), dimension + 1);
+  for (UnsignedInteger simplex = 0; simplex < outputSimplices.getSize(); ++simplex)
+    for (UnsignedInteger local = 0; local <= dimension; ++local)
+      finalSimplices(simplex, local) = outputSimplices[simplex][local];
+  Mesh result(outputVertices, finalSimplices);
+  result.setIsConvex(first.isConvex() && second.isConvex());
+  return result;
 }
 
 } // namespace ConvexIntersection
