@@ -18,6 +18,19 @@ def make_unflagged(mesh):
     return unflagged
 
 
+def make_L_2d():
+    grid = ot.IntervalMesher([2, 2]).build(ot.Interval([0, 0], [2, 2]))
+    kept = []
+    for index, simplex in enumerate(grid.getSimplices()):
+        centre_x = sum(grid.getVertex(int(v))[0] for v in simplex) / 3.0
+        centre_y = sum(grid.getVertex(int(v))[1] for v in simplex) / 3.0
+        if not (centre_x > 1.0 and centre_y > 1.0):
+            kept.append(index)
+    mesh = grid.getSubMesh(kept)
+    assert not mesh.isConvex()
+    return mesh
+
+
 def make_L():
     grid = ot.IntervalMesher([2, 2, 1]).build(ot.Interval([0, 0, 0], [2, 1, 1]))
     kept = []
@@ -87,6 +100,97 @@ def simplex_halfspaces(vertices):
                 ]
     inverse = [row[count:] for row in augmented]
     return [inverse[i][:dimension] + [inverse[i][dimension]] for i in range(count)]
+
+
+def solve_dimension_two(matrix_rows, rhs):
+    a00, a01 = matrix_rows[0]
+    a10, a11 = matrix_rows[1]
+    determinant = a00 * a11 - a01 * a10
+    if abs(determinant) < 1.0e-12:
+        return None
+    return [
+        (rhs[0] * a11 - a01 * rhs[1]) / determinant,
+        (a00 * rhs[1] - rhs[0] * a10) / determinant,
+    ]
+
+
+def assert_conformal_two_dimensional(mesh):
+    assert mesh.getDimension() == 2
+    vertex_count = mesh.getVerticesNumber()
+    vertices = [
+        tuple(float(mesh.getVertex(i)[k]) for k in range(2))
+        for i in range(vertex_count)
+    ]
+    simplices = [tuple(int(v) for v in simplex) for simplex in mesh.getSimplices()]
+    seen_simplices = set()
+    constraints = []
+    boxes = []
+    for simplex in simplices:
+        assert len(simplex) == 3
+        assert len(set(simplex)) == 3
+        assert all(0 <= index < vertex_count for index in simplex)
+        assert tuple(sorted(simplex)) not in seen_simplices
+        seen_simplices.add(tuple(sorted(simplex)))
+        points = [vertices[index] for index in simplex]
+        halfspaces = simplex_halfspaces(points)
+        assert halfspaces is not None
+        constraints.append(halfspaces)
+        boxes.append(
+            (
+                [min(point[k] for point in points) for k in range(2)],
+                [max(point[k] for point in points) for k in range(2)],
+            )
+        )
+    tolerance = 1.0e-7
+    for first in range(len(simplices)):
+        first_simplex = simplices[first]
+        first_lower, first_upper = boxes[first]
+        shared_first = set(first_simplex)
+        for second in range(first + 1, len(simplices)):
+            second_lower, second_upper = boxes[second]
+            if any(
+                first_upper[k] < second_lower[k] - 1.0e-9
+                or second_upper[k] < first_lower[k] - 1.0e-9
+                for k in range(2)
+            ):
+                continue
+            shared = shared_first & set(simplices[second])
+            rows = constraints[first] + constraints[second]
+            intersection_points = []
+            for plane_indices in itertools.combinations(range(len(rows)), 2):
+                matrix_rows = [rows[plane][:2] for plane in plane_indices]
+                rhs = [-rows[plane][2] for plane in plane_indices]
+                point = solve_dimension_two(matrix_rows, rhs)
+                if point is None:
+                    continue
+                feasible = True
+                for row in rows:
+                    value = sum(row[k] * point[k] for k in range(2)) + row[2]
+                    scale = 1.0 + sum(abs(row[k]) * abs(point[k]) for k in range(2)) + abs(row[2])
+                    if value < -tolerance * scale:
+                        feasible = False
+                        break
+                if not feasible:
+                    continue
+                norm = math.sqrt(sum(value * value for value in point))
+                if not any(
+                    math.dist(point, previous) <= tolerance * (1.0 + norm)
+                    for previous in intersection_points
+                ):
+                    intersection_points.append(point)
+            expected = [vertices[index] for index in shared]
+            for point in intersection_points:
+                norm = math.sqrt(sum(value * value for value in point))
+                assert any(
+                    math.dist(point, vertex) <= tolerance * (1.0 + norm)
+                    for vertex in expected
+                ), (first, second, point, sorted(shared))
+            for vertex in expected:
+                norm = math.sqrt(sum(value * value for value in vertex))
+                assert any(
+                    math.dist(point, vertex) <= tolerance * (1.0 + norm)
+                    for point in intersection_points
+                ), (first, second, vertex, sorted(shared))
 
 
 def solve_dimension_three(matrix_rows, rhs):
@@ -207,6 +311,54 @@ disconnected_self = disconnected.intersect(disconnected)
 assert not disconnected_self.isConvex()
 ott.assert_almost_equal(disconnected_self.getVolume(), 2.0, 1e-12, 1e-12)
 
+# 2D L-shaped non-convex mesh: the dimension-agnostic general path assembles
+# a conforming triangulation, preserves the area, and handles self, reversed,
+# empty and narrow-slice intersections.
+L2_mesh = make_L_2d()
+L2_self = L2_mesh.intersect(L2_mesh)
+assert not L2_self.isConvex()
+ott.assert_almost_equal(L2_self.getVolume(), 3.0, 1e-12, 1e-12)
+assert_conformal_two_dimensional(L2_self)
+box2 = make_box([0.5, 0.5], [1.5, 1.5])
+L2_intersection = L2_mesh.intersect(box2)
+assert not L2_intersection.isConvex()
+ott.assert_almost_equal(L2_intersection.getVolume(), 0.75, 1e-12, 1e-12)
+assert L2_intersection.getVerticesNumber() > 0
+assert_conformal_two_dimensional(L2_intersection)
+L2_reversed = box2.intersect(L2_mesh)
+assert not L2_reversed.isConvex()
+ott.assert_almost_equal(L2_reversed.getVolume(), 0.75, 1e-12, 1e-12)
+assert_conformal_two_dimensional(L2_reversed)
+far_box2 = make_box([3.0, 3.0], [4.0, 4.0])
+L2_empty = L2_mesh.intersect(far_box2)
+assert not L2_empty.isConvex()
+assert L2_empty.getDimension() == 2
+assert L2_empty.getSimplicesNumber() == 0
+assert L2_empty.getVerticesNumber() == 0
+ott.assert_almost_equal(L2_empty.getVolume(), 0.0, 1e-12, 1e-12)
+epsilon = 1.0e-9
+narrow_box2 = make_box([1.0 - epsilon, 0.0], [2.0, 2.0])
+L2_narrow = L2_mesh.intersect(narrow_box2)
+assert not L2_narrow.isConvex()
+ott.assert_almost_equal(L2_narrow.getVolume(), 1.0 + 2.0 * epsilon, 1e-12, 1e-12)
+# The narrow strip contains vertices separated by less than the floating-point
+# conformity oracle tolerance; check well-formed indices and distinct vertices.
+L2_narrow_vertex_count = L2_narrow.getVerticesNumber()
+for simplex in L2_narrow.getSimplices():
+    indices = [int(v) for v in simplex]
+    assert len(set(indices)) == 3
+    assert all(0 <= index < L2_narrow_vertex_count for index in indices)
+shear_matrix2 = [[1.0, 1.0], [0.0, 1.0]]
+offset2 = [0.25, -0.5]
+sheared_L2 = shear_and_translate(L2_mesh, shear_matrix2, offset2)
+sheared_box2 = shear_and_translate(box2, shear_matrix2, offset2)
+sheared_L2_intersection = sheared_L2.intersect(sheared_box2)
+assert not sheared_L2_intersection.isConvex()
+ott.assert_almost_equal(
+    sheared_L2_intersection.getVolume(), 0.75, 1e-12, 1e-12
+)
+assert_conformal_two_dimensional(sheared_L2_intersection)
+
 # 3D L-shaped non-convex mesh: intersection with a box, self-intersection,
 # conformality of the assembled triangulation, and empty disjoint result.
 L_mesh = make_L()
@@ -295,22 +447,18 @@ assert not intersection_four.isConvex()
 assert intersection_four.getDimension() == 4
 ott.assert_almost_equal(intersection_four.getVolume(), 0.27, 1e-12, 1e-12)
 
-# ResourceMap controls: forcing the bounding-box-tree candidate path and
-# changing the historical weld tolerance leave the general intersection
-# unchanged, since identity is exact canonical provenance.
+# ResourceMap controls: forcing the bounding-box-tree candidate path leaves
+# the general intersection unchanged, since identity is exact canonical
+# provenance.
 grid_threshold = ot.ResourceMap.GetAsUnsignedInteger("Mesh-GridThreshold")
-weld_epsilon = ot.ResourceMap.GetAsScalar("Mesh-WeldEpsilon")
 try:
     ot.ResourceMap.SetAsUnsignedInteger("Mesh-GridThreshold", 1000000)
     exhaustive_result = L_mesh.intersect(box)
     ot.ResourceMap.SetAsUnsignedInteger("Mesh-GridThreshold", 1)
     tree_result = L_mesh.intersect(box)
-    ot.ResourceMap.SetAsScalar("Mesh-WeldEpsilon", 1.0e9)
-    large_weld_result = L_mesh.intersect(box)
 finally:
     ot.ResourceMap.SetAsUnsignedInteger("Mesh-GridThreshold", grid_threshold)
-    ot.ResourceMap.SetAsScalar("Mesh-WeldEpsilon", weld_epsilon)
-for result in (exhaustive_result, tree_result, large_weld_result):
+for result in (exhaustive_result, tree_result):
     assert not result.isConvex()
     ott.assert_almost_equal(result.getVolume(), 0.75, 1e-12, 1e-12)
     assert result.getVerticesNumber() == exhaustive_result.getVerticesNumber()
@@ -335,16 +483,21 @@ def mesh_signature(mesh):
 previous_threads = ot.TBB.GetThreadsNumber()
 try:
     ot.TBB.SetThreadsNumber(1)
+    sequential_two = L2_mesh.intersect(box2)
     sequential_three = L_mesh.intersect(box)
     sequential_four = L_four.intersect(box_four)
     ot.TBB.SetThreadsNumber(4)
+    parallel_two = L2_mesh.intersect(box2)
     parallel_three = L_mesh.intersect(box)
     parallel_four = L_four.intersect(box_four)
     assert ot.TBB.GetThreadsNumber() == 4
 finally:
     ot.TBB.SetThreadsNumber(previous_threads)
+assert mesh_signature(parallel_two) == mesh_signature(sequential_two)
 assert mesh_signature(parallel_three) == mesh_signature(sequential_three)
 assert mesh_signature(parallel_four) == mesh_signature(sequential_four)
+assert_conformal_two_dimensional(parallel_two)
+ott.assert_almost_equal(parallel_two.getVolume(), 0.75, 1e-12, 1e-12)
 assert_conformal_three_dimensional(parallel_three)
 ott.assert_almost_equal(parallel_three.getVolume(), 0.75, 1e-12, 1e-12)
 ott.assert_almost_equal(parallel_four.getVolume(), 0.27, 1e-12, 1e-12)
@@ -371,8 +524,9 @@ edge_separated = tetrahedron_a.intersect(tetrahedron_b)
 assert edge_separated.getSimplicesNumber() == 0
 assert edge_separated.getVerticesNumber() == 0
 
-# Two-dimensional triangle pairs on the historical overlay path: rotated
-# meshes exercise the separating-axis pre-test without changing the area.
+# Two-dimensional triangle pairs through the dimension-agnostic kernel:
+# rotated meshes exercise the separating-axis pre-test without changing the
+# area.
 rotation = [[m.cos(0.25 * m.pi), -m.sin(0.25 * m.pi)],
             [m.sin(0.25 * m.pi), m.cos(0.25 * m.pi)]]
 rotated_square = shear_and_translate(

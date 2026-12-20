@@ -202,8 +202,8 @@ flagless_i = flagless.intersect(cube_a)
 assert not flagless_i.isConvex()
 ott.assert_almost_equal(flagless_i.getVolume(), 1.0, 1e-12, 1e-12)
 
-# The historical 2D overlay preserves its output and now flags its result as
-# convex when both operands are convex, including empty results.
+# Full-dimensional 2D meshes use the dimension-agnostic kernel and flag their
+# result as convex when both operands are convex, including empty results.
 box2_a = make_box([0.0, 0.0], [1.0, 1.0])
 box2_b = make_box([0.5, 0.0], [1.5, 1.0])
 box2_i = box2_a.intersect(box2_b)
@@ -325,10 +325,8 @@ assert face4_i.getSimplicesNumber() == 0
 ott.assert_almost_equal(face4_i.getVolume(), 0.0, 1e-12, 1e-12)
 
 # Disjoint convex operands with overlapping bounding boxes: the separating
-# axis lies on a rotated facet, not on a coordinate axis.  In dimension 2 the
-# historical overlay path uses its triangle separating-axis pre-test, and in
-# higher dimensions the convex kernel tests the facet half-spaces before
-# clipping.
+# axis lies on a rotated facet, not on a coordinate axis.  The convex kernel
+# tests the facet half-spaces before clipping in every dimension.
 angle = 0.25 * m.pi
 rotation2 = [[m.cos(angle), -m.sin(angle)], [m.sin(angle), m.cos(angle)]]
 for d in (2, 3, 4):

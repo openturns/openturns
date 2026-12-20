@@ -199,8 +199,8 @@ assert result.getSimplicesNumber() == 0
 assert result.getVolume() == 0.0
 
 # ---------------------------------------------------------------------------
-# 2D volume intersected with an embedded segment (routed around the historical
-# triangle overlay)
+# 2D volume intersected with an embedded segment through the
+# dimension-agnostic kernel
 # ---------------------------------------------------------------------------
 square2d = make_box([0.0, 0.0], [1.0, 1.0])
 segment2d = embed(ot.Sample([[-1.0, 0.5], [2.0, 0.5]]), [[0, 1]])

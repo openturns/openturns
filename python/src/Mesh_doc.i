@@ -784,22 +784,18 @@ The following :class:`~openturns.ResourceMap` keys are used:
   product of the numbers of simplices of the two meshes exceeds this value,
   candidate simplex pairs are filtered through a bounding-box tree before the
   exact overlap test, instead of an exhaustive scan.
-- ``Mesh-WeldEpsilon`` (``Scalar``, default: ``1.0e-12``): relative tolerance
-  used by the historical dimension-2 overlay to weld coincident vertices,
-  applied to the vertex range plus the largest vertex coordinate magnitude.
 
-In dimension 2 the historical triangle-overlay algorithm is used for
-full-dimensional operands.  In any other dimension, both meshes may be
-full-dimensional, or one operand may have a lower intrinsic dimension than the
-ambient dimension, in which case the dimension-agnostic kernel is used.  The
-supported mixed-dimension case is one full-dimensional operand and
-one pure lower-dimensional mesh embedded in the same ambient space; the result
-is a lower-dimensional mesh with the intrinsic dimension of the lower-dimensional
-operand.  Lower-dimensional contacts (isolated points, tangencies and coincident
-boundaries) have zero intrinsic measure and are discarded, so the result is the
-intersection under the intrinsic-measure contract rather than point-set
-equality.  Intersection of two lower-dimensional meshes and intersection with a
-zero-dimensional mesh are not implemented.
+In every ambient dimension the dimension-agnostic kernel is used.  Both meshes
+may be full-dimensional, or one operand may have a lower intrinsic dimension
+than the ambient dimension.  The supported mixed-dimension case is one
+full-dimensional operand and one pure lower-dimensional mesh embedded in the
+same ambient space; the result is a lower-dimensional mesh with the intrinsic
+dimension of the lower-dimensional operand.  Lower-dimensional contacts
+(isolated points, tangencies and coincident boundaries) have zero intrinsic
+measure and are discarded, so the result is the intersection under the
+intrinsic-measure contract rather than point-set equality.  Intersection of
+two lower-dimensional meshes and intersection with a zero-dimensional mesh
+are not implemented.
 
 When both meshes have full intrinsic dimension and are flagged as convex, the
 intersection of their convex hulls is computed: a double-precision incremental
@@ -821,10 +817,10 @@ simplex order is deterministic and does not depend on the thread count.  A
 zero-volume intersection is returned as an empty mesh.
 
 The intersection result is flagged as convex when both input meshes are
-flagged as convex, including when the result is empty.  For dimensions other
-than 2, the returned mesh is a triangulation of the intersection.  Its number
-of simplices grows combinatorially with the dimension and can be much larger
-than the input meshes even when the intersection has few facets."
+flagged as convex, including when the result is empty.  The returned mesh is a
+triangulation of the intersection in every dimension.  Its number of simplices
+grows combinatorially with the dimension and can be much larger than the input
+meshes even when the intersection has few facets."
 
 // ---------------------------------------------------------------------
 
