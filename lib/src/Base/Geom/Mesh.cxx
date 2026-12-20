@@ -111,18 +111,22 @@ UnsignedInteger Mesh::getIntrinsicDimension() const
   UnsignedInteger intrinsicDimension = verticesPerSimplex - 1;
   for (UnsignedInteger i = 0; i < simplicesNumber; ++i)
   {
-    std::set< UnsignedInteger > indices;
-    indices.insert(simplices_(i, 0));
+    // Find the first repeated vertex index with a small quadratic scan.  A
+    // std::set here allocated one tree node per vertex index and dominated
+    // every call to intersect() in low dimension.  Read the simplex row once
+    // through its iterator instead of paying a virtual accessor per entry.
+    const IndicesCollection::const_iterator row = simplices_.cbegin_at(i);
     UnsignedInteger firstRepeat = verticesPerSimplex;
     for (UnsignedInteger j = 1; j < verticesPerSimplex; ++j)
     {
-      const UnsignedInteger vertexIndex = simplices_(i, j);
-      if (indices.find(vertexIndex) != indices.end())
-      {
-        firstRepeat = j;
-        break;
-      }
-      indices.insert(vertexIndex);
+      const UnsignedInteger vertexIndex = row[j];
+      for (UnsignedInteger k = 0; k < j; ++k)
+        if (row[k] == vertexIndex)
+        {
+          firstRepeat = j;
+          break;
+        }
+      if (firstRepeat != verticesPerSimplex) break;
     }
     if (i == 0)
       intrinsicDimension = firstRepeat - 1;

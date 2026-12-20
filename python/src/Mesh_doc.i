@@ -800,10 +800,15 @@ are not implemented.
 When both meshes have full intrinsic dimension and are flagged as convex, the
 intersection of their convex hulls is computed: a double-precision incremental
 clipping is used first, and ambiguous geometric decisions trigger an exact
-rational fallback.  Otherwise, the meshes are intersected simplex pair by
-simplex pair with the same double-first, exact-rational-fallback clipping
-kernel, and the resulting convex pieces are assembled into one conforming
-simplicial mesh.
+rational fallback.  In dimension 1, two conforming convex meshes are instead
+intersected directly on their intervals: the result is the segment delimited by
+the largest lower endpoint and the smallest upper endpoint, with the endpoints
+copied verbatim from the input coordinates and the two vertices ordered
+increasingly.
+
+Otherwise, the meshes are intersected simplex pair by simplex pair with the
+same double-first, exact-rational-fallback clipping kernel, and the resulting
+convex pieces are assembled into one conforming simplicial mesh.
 
 Non-convex assembly identifies overlay vertices by their exact canonical
 provenance (the minimal face of each input simplex containing the vertex),

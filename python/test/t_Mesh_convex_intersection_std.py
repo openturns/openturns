@@ -77,6 +77,20 @@ assert interval_i.getSimplicesNumber() == 1
 assert interval_i.getVerticesNumber() == 2
 ott.assert_almost_equal(interval_i.getLowerBound()[0], 0.5, 1e-12, 1e-12)
 ott.assert_almost_equal(interval_i.getUpperBound()[0], 1.0, 1e-12, 1e-12)
+# 1D convex fast path: endpoints copied verbatim, vertices ordered increasingly
+assert interval_i.getVertex(0)[0] == 0.5
+assert interval_i.getVertex(1)[0] == 1.0
+assert [[int(v) for v in simplex] for simplex in interval_i.getSimplices()] == [[0, 1]]
+# Touching intervals have a zero-length intersection: empty result
+interval_touch = interval_a.intersect(make_box([1.0], [2.0]))
+assert interval_touch.getSimplicesNumber() == 0
+# Disjoint intervals give an empty result as well
+assert interval_a.intersect(make_box([1.5], [2.5])).getSimplicesNumber() == 0
+# Nested intervals: the inner one is returned verbatim
+interval_nested = make_box([0.0], [3.0]).intersect(make_box([1.5], [2.0]))
+ott.assert_almost_equal(interval_nested.getVolume(), 0.5, 1e-12, 1e-12)
+assert interval_nested.getVertex(0)[0] == 1.5
+assert interval_nested.getVertex(1)[0] == 2.0
 
 # 3D overlapping boxes
 cube_a = make_box([0.0] * 3, [1.0] * 3)

@@ -262,9 +262,10 @@ public:
     : dimension_(vertices.getDimension())
     , data_(vertices.getSize() * dimension_)
   {
+    const Scalar * vertexData = vertices.data();
     for (UnsignedInteger vertex = 0; vertex < vertices.getSize(); ++vertex)
       for (UnsignedInteger k = 0; k < dimension_; ++k)
-        data_[vertex * dimension_ + k] = FieldConverter<Field>::Convert(vertices(vertex, k));
+        data_[vertex * dimension_ + k] = FieldConverter<Field>::Convert(vertexData[vertex * dimension_ + k]);
   }
 
   UnsignedInteger GetDimension() const
@@ -536,9 +537,178 @@ Collection<Field> NormalizeTerms(const Collection<Field> & terms)
   return normalized;
 }
 
+struct FacetSortEntry
+{
+  UnsignedInteger key0 = 0;
+  UnsignedInteger key1 = 0;
+  UnsignedInteger key2 = 0;
+  UnsignedInteger code = 0;
+};
+
+Bool FacetKeyEqual(const FacetSortEntry & left,
+                   const FacetSortEntry & right,
+                   const UnsignedInteger dimension)
+{
+  if (left.key0 != right.key0) return false;
+  if ((dimension >= 2) && (left.key1 != right.key1)) return false;
+  if ((dimension >= 3) && (left.key2 != right.key2)) return false;
+  return true;
+}
+
+UnsignedInteger FacetKeyValue(const FacetSortEntry & entry,
+                              const UnsignedInteger keyIndex)
+{
+  if (keyIndex == 0) return entry.key0;
+  if (keyIndex == 1) return entry.key1;
+  return entry.key2;
+}
+
+// Linear-time facet extraction for dimensions 1 to 3.  The facet keys are
+// sorted by a stable least-significant-digit counting sort over the vertex
+// indices instead of the comparison sort used in higher dimensions.  The
+// boundary facets are emitted in the same order as the generic path (by
+// simplex index, then by omitted vertex descending) so the public result and
+// the exact-rational fallback keep their deterministic ordering.
+ConvexMeshTopology BuildMeshTopologySmallDimension(const Mesh & mesh)
+{
+  const UnsignedInteger dimension = mesh.getDimension();
+  const UnsignedInteger simplexSize = dimension + 1;
+  const UnsignedInteger simplicesNumber = mesh.getSimplicesNumber();
+  const IndicesCollection simplices = mesh.getSimplices();
+
+  ConvexMeshTopology topology;
+  topology.dimension = dimension;
+  topology.vertexCount = mesh.getVertices().getSize();
+
+  const UnsignedInteger entryCount = simplicesNumber * simplexSize;
+  Collection<FacetSortEntry> entries(entryCount);
+  UnsignedInteger maxVertex = 0;
+  UnsignedInteger entryIndex = 0;
+  for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
+  {
+    const IndicesCollection::const_iterator simplexRow = simplices.cbegin_at(simplexIndex);
+    UnsignedInteger originalRow[4] = {0, 0, 0, 0};
+    UnsignedInteger sortedRow[4] = {0, 0, 0, 0};
+    for (UnsignedInteger j = 0; j < simplexSize; ++j)
+    {
+      originalRow[j] = simplexRow[j];
+      sortedRow[j] = simplexRow[j];
+    }
+    for (UnsignedInteger j = 1; j < simplexSize; ++j)
+    {
+      const UnsignedInteger value = sortedRow[j];
+      UnsignedInteger position = j;
+      while ((position > 0) && (sortedRow[position - 1] > value))
+      {
+        sortedRow[position] = sortedRow[position - 1];
+        --position;
+      }
+      sortedRow[position] = value;
+    }
+    for (UnsignedInteger j = 1; j < simplexSize; ++j)
+      if (sortedRow[j] == sortedRow[j - 1])
+        throw InvalidArgumentException(HERE) << "Convex mesh has a degenerate simplex at index " << simplexIndex;
+    if (sortedRow[simplexSize - 1] > maxVertex)
+      maxVertex = sortedRow[simplexSize - 1];
+
+    for (UnsignedInteger skipped = 0; skipped < simplexSize; ++skipped)
+    {
+      const UnsignedInteger omittedVertex = sortedRow[skipped];
+      UnsignedInteger localFacet = 0;
+      while (originalRow[localFacet] != omittedVertex)
+        ++localFacet;
+      FacetSortEntry entry;
+      UnsignedInteger keyPosition = 0;
+      for (UnsignedInteger j = 0; j < simplexSize; ++j)
+      {
+        if (j == skipped) continue;
+        if (keyPosition == 0) entry.key0 = sortedRow[j];
+        else if (keyPosition == 1) entry.key1 = sortedRow[j];
+        else entry.key2 = sortedRow[j];
+        ++keyPosition;
+      }
+      // dimension <= 3: skipped and localFacet each fit in two bits.
+      entry.code = (simplexIndex << 4) | (skipped << 2) | localFacet;
+      entries[entryIndex++] = entry;
+    }
+  }
+
+  Collection<FacetSortEntry> buffer(entryCount);
+  Collection<UnsignedInteger> counts(maxVertex + 2, 0);
+  Collection<FacetSortEntry> * source = &entries;
+  Collection<FacetSortEntry> * destination = &buffer;
+  for (UnsignedInteger pass = 0; pass < dimension; ++pass)
+  {
+    const UnsignedInteger keyIndex = dimension - 1 - pass;
+    std::fill(counts.begin(), counts.end(), 0);
+    for (UnsignedInteger i = 0; i < entryCount; ++i)
+      ++counts[FacetKeyValue((*source)[i], keyIndex) + 1];
+    for (UnsignedInteger i = 1; i < counts.getSize(); ++i)
+      counts[i] += counts[i - 1];
+    for (UnsignedInteger i = 0; i < entryCount; ++i)
+    {
+      const FacetSortEntry & entry = (*source)[i];
+      const UnsignedInteger key = FacetKeyValue(entry, keyIndex);
+      (*destination)[counts[key]++] = entry;
+    }
+    std::swap(source, destination);
+  }
+
+  Collection<UnsignedInteger> boundarySlot(simplicesNumber * simplexSize, NoIndex);
+  for (UnsignedInteger begin = 0; begin < entryCount;)
+  {
+    UnsignedInteger end = begin + 1;
+    while ((end < entryCount) && FacetKeyEqual((*source)[begin], (*source)[end], dimension))
+      ++end;
+    const UnsignedInteger count = end - begin;
+    if (count > 2)
+      throw InvalidArgumentException(HERE) << "Convex mesh is not a valid manifold mesh: facet shared by more than two simplices";
+    if (count == 1)
+    {
+      const UnsignedInteger code = (*source)[begin].code;
+      const UnsignedInteger simplexIndex = code >> 4;
+      const UnsignedInteger skipped = (code >> 2) & 3;
+      const UnsignedInteger localFacet = code & 3;
+      boundarySlot[simplexIndex * simplexSize + skipped] = localFacet;
+    }
+    begin = end;
+  }
+
+  topology.boundaryOffsets = Collection<UnsignedInteger>(simplicesNumber + 1, 0);
+  for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
+  {
+    UnsignedInteger boundaryCount = 0;
+    for (UnsignedInteger skipped = 0; skipped < simplexSize; ++skipped)
+      if (boundarySlot[simplexIndex * simplexSize + skipped] != NoIndex)
+        ++boundaryCount;
+    topology.boundaryOffsets[simplexIndex + 1] = boundaryCount;
+  }
+  for (UnsignedInteger simplexIndex = 1; simplexIndex <= simplicesNumber; ++simplexIndex)
+    topology.boundaryOffsets[simplexIndex] += topology.boundaryOffsets[simplexIndex - 1];
+  const UnsignedInteger boundaryFacetCount = topology.boundaryOffsets[simplicesNumber];
+  topology.boundaryFacets = Collection<BoundaryFacet>(boundaryFacetCount);
+  Collection<UnsignedInteger> cursor(topology.boundaryOffsets);
+  for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
+  {
+    for (UnsignedInteger position = simplexSize; position > 0; --position)
+    {
+      const UnsignedInteger skipped = position - 1;
+      const UnsignedInteger localFacet = boundarySlot[simplexIndex * simplexSize + skipped];
+      if (localFacet == NoIndex) continue;
+      BoundaryFacet facet;
+      facet.simplexIndex = simplexIndex;
+      facet.localFacetIndex = localFacet;
+      topology.boundaryFacets[cursor[simplexIndex]++] = facet;
+    }
+  }
+  return topology;
+}
+
 ConvexMeshTopology BuildMeshTopology(const Mesh & mesh)
 {
   const UnsignedInteger dimension = mesh.getDimension();
+  if ((dimension >= 1) && (dimension <= 3))
+    return BuildMeshTopologySmallDimension(mesh);
   const UnsignedInteger simplexSize = dimension + 1;
   const UnsignedInteger simplicesNumber = mesh.getSimplicesNumber();
   const IndicesCollection simplices = mesh.getSimplices();
@@ -1984,6 +2154,84 @@ Mesh MakeEmptyMesh(const UnsignedInteger dimension)
   return result;
 }
 
+// Fast path for a full-dimensional convex 1D mesh.  A conforming convex
+// interval mesh has exactly two boundary vertices and every other vertex is
+// shared by two intervals; its convex hull is simply the segment between its
+// extreme simplex vertices.  The incidence scan also reproduces the generic
+// topology validation (degenerate simplex, facet shared by more than two
+// simplices) and falls back to the generic kernel for any non-conforming
+// input so that invalid-mesh behaviour is unchanged.  The returned segment has
+// its endpoints copied verbatim from the input coordinates and its vertices
+// ordered increasingly; the generic kernel obtains the same endpoints from a
+// linear solve, so it may round them by one ulp and emit them in either order.
+// The intersected set and its measure are identical.
+Bool ComputeConvexInterval(const Mesh & mesh,
+                           Scalar & lower,
+                           Scalar & upper)
+{
+  const Sample vertices = mesh.getVertices();
+  const IndicesCollection simplices = mesh.getSimplices();
+  const UnsignedInteger vertexCount = vertices.getSize();
+  const UnsignedInteger simplexCount = mesh.getSimplicesNumber();
+  const Scalar * vertexData = vertices.data();
+  Collection<UnsignedInteger> incidence(vertexCount, 0);
+  Bool hasSimplexVertex = false;
+  Scalar simplexLower = 0.0;
+  Scalar simplexUpper = 0.0;
+  for (UnsignedInteger simplexIndex = 0; simplexIndex < simplexCount; ++simplexIndex)
+  {
+    const IndicesCollection::const_iterator row = simplices.cbegin_at(simplexIndex);
+    const UnsignedInteger firstVertex = row[0];
+    const UnsignedInteger secondVertex = row[1];
+    if (firstVertex == secondVertex)
+      throw InvalidArgumentException(HERE) << "Convex mesh has a degenerate simplex at index " << simplexIndex;
+    if ((incidence[firstVertex] >= 2) || (incidence[secondVertex] >= 2))
+      throw InvalidArgumentException(HERE) << "Convex mesh is not a valid manifold mesh: facet shared by more than two simplices";
+    ++incidence[firstVertex];
+    ++incidence[secondVertex];
+    const Scalar firstCoordinate = vertexData[firstVertex];
+    const Scalar secondCoordinate = vertexData[secondVertex];
+    if (!hasSimplexVertex)
+    {
+      simplexLower = std::min(firstCoordinate, secondCoordinate);
+      simplexUpper = std::max(firstCoordinate, secondCoordinate);
+      hasSimplexVertex = true;
+    }
+    else
+    {
+      simplexLower = std::min(simplexLower, std::min(firstCoordinate, secondCoordinate));
+      simplexUpper = std::max(simplexUpper, std::max(firstCoordinate, secondCoordinate));
+    }
+  }
+  if (!hasSimplexVertex) return false;
+  UnsignedInteger boundaryVertices = 0;
+  Bool hasBoundaryVertex = false;
+  Scalar boundaryLower = 0.0;
+  Scalar boundaryUpper = 0.0;
+  for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
+  {
+    if (incidence[vertex] != 1) continue;
+    ++boundaryVertices;
+    const Scalar coordinate = vertexData[vertex];
+    if (!hasBoundaryVertex)
+    {
+      boundaryLower = coordinate;
+      boundaryUpper = coordinate;
+      hasBoundaryVertex = true;
+    }
+    else
+    {
+      boundaryLower = std::min(boundaryLower, coordinate);
+      boundaryUpper = std::max(boundaryUpper, coordinate);
+    }
+  }
+  if ((boundaryVertices != 2) || (boundaryLower != simplexLower) || (boundaryUpper != simplexUpper))
+    return false;
+  lower = boundaryLower;
+  upper = boundaryUpper;
+  return true;
+}
+
 template <typename Field>
 Bool BuildMeshFromPolytope(const ConvexPolytopeDescription<Field> & polytope,
                            const UnsignedInteger dimension,
@@ -2071,14 +2319,14 @@ Bool ValidateIntersectionInputs(const Mesh & first,
 
   const Sample firstVertices = first.getVertices();
   const Sample secondVertices = second.getVertices();
-  for (UnsignedInteger i = 0; i < firstVertices.getSize(); ++i)
-    for (UnsignedInteger k = 0; k < dimension; ++k)
-      if (!std::isfinite(firstVertices(i, k)))
-        throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
-  for (UnsignedInteger i = 0; i < secondVertices.getSize(); ++i)
-    for (UnsignedInteger k = 0; k < dimension; ++k)
-      if (!std::isfinite(secondVertices(i, k)))
-        throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
+  const Scalar * firstData = firstVertices.data();
+  const Scalar * secondData = secondVertices.data();
+  for (UnsignedInteger i = 0; i < firstVertices.getSize() * dimension; ++i)
+    if (!std::isfinite(firstData[i]))
+      throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
+  for (UnsignedInteger i = 0; i < secondVertices.getSize() * dimension; ++i)
+    if (!std::isfinite(secondData[i]))
+      throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
   return false;
 }
 
@@ -2826,12 +3074,18 @@ Bool ComputeMeshBounds(const Mesh & mesh,
   const UnsignedInteger dimension = mesh.getDimension();
   const Sample vertices = mesh.getVertices();
   if (!vertices.getSize()) return false;
-  lower = vertices[0];
-  upper = vertices[0];
+  const Scalar * vertexData = vertices.data();
+  lower = Point(dimension);
+  upper = Point(dimension);
+  for (UnsignedInteger k = 0; k < dimension; ++k)
+  {
+    lower[k] = vertexData[k];
+    upper[k] = vertexData[k];
+  }
   for (UnsignedInteger i = 1; i < vertices.getSize(); ++i)
     for (UnsignedInteger k = 0; k < dimension; ++k)
     {
-      const Scalar value = vertices(i, k);
+      const Scalar value = vertexData[i * dimension + k];
       if (value < lower[k]) lower[k] = value;
       if (value > upper[k]) upper[k] = value;
     }
@@ -3140,6 +3394,31 @@ Mesh Intersect(const Mesh & first,
       && ComputeMeshBounds(second, secondLower, secondUpper)
       && BoundsSeparated(firstLower, firstUpper, secondLower, secondUpper, dimension))
     return MakeEmptyMesh(dimension);
+
+  if (dimension == 1)
+  {
+    Scalar firstIntervalLower = 0.0;
+    Scalar firstIntervalUpper = 0.0;
+    Scalar secondIntervalLower = 0.0;
+    Scalar secondIntervalUpper = 0.0;
+    if (ComputeConvexInterval(first, firstIntervalLower, firstIntervalUpper)
+        && ComputeConvexInterval(second, secondIntervalLower, secondIntervalUpper))
+    {
+      const Scalar intersectionLower = std::max(firstIntervalLower, secondIntervalLower);
+      const Scalar intersectionUpper = std::min(firstIntervalUpper, secondIntervalUpper);
+      if (!(intersectionUpper > intersectionLower))
+        return MakeEmptyMesh(1);
+      Sample resultVertices(2, 1);
+      resultVertices(0, 0) = intersectionLower;
+      resultVertices(1, 0) = intersectionUpper;
+      IndicesCollection resultSimplices(1, 2);
+      resultSimplices(0, 0) = 0;
+      resultSimplices(0, 1) = 1;
+      Mesh result(resultVertices, resultSimplices);
+      result.setIsConvex(true);
+      return result;
+    }
+  }
 
   const ConvexMeshTopology firstTopology = BuildMeshTopology(first);
   const ConvexMeshTopology secondTopology = BuildMeshTopology(second);
