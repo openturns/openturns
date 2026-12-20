@@ -1252,10 +1252,13 @@ Mesh Mesh::intersect(const Mesh & other) const
     // full-dimensional convex meshes.  The historical two-dimensional
     // triangle-overlay path below is kept unchanged for all dimension-2
     // meshes, convex or not, to preserve its output and behavior.
-    if (isConvex() && other.isConvex()
+    const Bool bothConvex = isConvex() && other.isConvex();
+    const Bool oneEmpty = (getSimplicesNumber() == 0) || (other.getSimplicesNumber() == 0);
+    if (bothConvex
         && (getDimension() >= 1)
-        && (getIntrinsicDimension() == getDimension())
-        && (other.getIntrinsicDimension() == getDimension()))
+        && (oneEmpty
+            || ((getIntrinsicDimension() == getDimension())
+                && (other.getIntrinsicDimension() == getDimension()))))
       return ConvexIntersection::Intersect(*this, other);
     throw NotYetImplementedException(HERE) << "Cannot compute intersection of a Mesh of dimension != 2";
   }
@@ -1570,7 +1573,10 @@ Mesh Mesh::intersect(const Mesh & other) const
   if (!fullSize)
   {
     const IndicesCollection simplices2(0, 3);
-    return Mesh(vertices, simplices2);
+    Mesh result(vertices, simplices2);
+    if (isConvex() && other.isConvex())
+      result.setIsConvex(true);
+    return result;
   }
   // Weld coincident vertices: shared input edges produce duplicated points,
   // one per intersecting pair, which must be merged (transitive closure).
@@ -1717,7 +1723,10 @@ Mesh Mesh::intersect(const Mesh & other) const
   for (UnsignedInteger i = 0; i < weldedSimplices.getSize(); ++ i)
     for (UnsignedInteger j = 0; j < 3; ++ j)
       simplices2(i, j) = compactMap[weldedSimplices[i][j]];
-  return Mesh(compactVertices, simplices2);
+  Mesh result(compactVertices, simplices2);
+  if (isConvex() && other.isConvex())
+    result.setIsConvex(true);
+  return result;
 }
 
 Mesh Mesh::getSubMesh(const Indices & simplicesIndices) const

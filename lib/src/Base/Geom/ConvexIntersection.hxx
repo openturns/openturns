@@ -26,19 +26,50 @@
 #ifndef OPENTURNS_CONVEXINTERSECTION_HXX
 #define OPENTURNS_CONVEXINTERSECTION_HXX
 
+#include "openturns/Collection.hxx"
+#include "openturns/Indices.hxx"
 #include "openturns/Mesh.hxx"
+#include "openturns/Sample.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
 namespace ConvexIntersection
 {
 
+/** Half-space description of a convex polytope.
+ *
+ *  The object stores the intersection vertices, the unique supporting
+ *  half-spaces c_0 x_0 + ... + c_{d-1} x_{d-1} + c_d >= 0 (coplanar facet
+ *  constraints are merged, first-mesh half-spaces followed by second-mesh
+ *  half-spaces), and for each vertex the indices of the half-spaces active at
+ *  that vertex.  An empty polytope has no vertices and no active sets.  This
+ *  path avoids the combinatorial triangulation cost when a caller only needs
+ *  the convex intersection as a polytope; Mesh::intersect() still returns a
+ *  triangulated mesh.
+ */
+struct ConvexPolytope
+{
+  UnsignedInteger dimension = 0;
+  Sample vertices;
+  Collection<Collection<Scalar>> halfSpaces;
+  Collection<Indices> activeHalfSpaces;
+};
+
+/** Intersection of two full-dimensional convex meshes, returned without
+ *  triangulating the resulting convex polytope.
+ *
+ *  The convex flag of both meshes is assumed to be set.  A zero-volume
+ *  intersection is returned as an empty polytope with the right dimension.
+ */
+ConvexPolytope IntersectPolytope(const Mesh & first,
+                                 const Mesh & second);
+
 /** Intersection of two full-dimensional convex meshes in arbitrary dimension.
  *
- * The convex flag of both meshes is assumed to be set.  The routine computes
- * the intersection of their convex hulls, triangulates the resulting convex
- * polytope and returns a mesh with that triangulation.  A zero-volume
- * intersection is returned as an empty mesh.
+ *  The convex flag of both meshes is assumed to be set.  The routine computes
+ *  the intersection of their convex hulls, triangulates the resulting convex
+ *  polytope and returns a mesh with that triangulation.  A zero-volume
+ *  intersection is returned as an empty convex mesh.
  */
 Mesh Intersect(const Mesh & first,
                const Mesh & second);

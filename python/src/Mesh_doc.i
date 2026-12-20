@@ -793,8 +793,14 @@ any other dimension, when both meshes are flagged as convex and have full
 intrinsic dimension, the intersection of their convex hulls is computed: a
 double-precision incremental clipping is used first, and ambiguous geometric
 decisions trigger an exact rational fallback.  A zero-volume intersection is
-returned as an empty mesh.  Other meshes of dimension other than 2 are not
-supported yet."
+returned as an empty mesh.
+
+The intersection result is flagged as convex when both input meshes are
+flagged as convex, including when the result is empty.  For dimensions other
+than 2, the returned mesh is a triangulation of the intersection polytope.
+Its number of simplices grows combinatorially with the dimension and can be
+much larger than the input meshes even when the intersection polytope has few
+facets.  Other meshes of dimension other than 2 are not supported yet."
 
 // ---------------------------------------------------------------------
 

@@ -1,4 +1,6 @@
 import math as m
+import random
+from fractions import Fraction
 import openturns as ot
 import openturns.testing as ott
 
@@ -6,6 +8,63 @@ import openturns.testing as ott
 def make_box(lower, upper, n=1):
     dimension = len(lower)
     return ot.IntervalMesher([n] * dimension).build(ot.Interval(lower, upper))
+
+
+def make_cross_polytope(dimension, center=0.0, scale=1.0):
+    vertices = [[center] * dimension]
+    for k in range(dimension):
+        for sign in (1.0, -1.0):
+            point = [center] * dimension
+            point[k] += sign * scale
+            vertices.append(point)
+    simplices = []
+    for mask in range(1 << dimension):
+        simplex = [0]
+        for k in range(dimension):
+            simplex.append(1 + 2 * k + (0 if (mask >> k) & 1 else 1))
+        simplices.append(simplex)
+    mesh = ot.Mesh(vertices, simplices)
+    mesh.setIsConvex(True)
+    return mesh
+
+
+def transform_mesh(mesh, matrix, offset):
+    dimension = mesh.getDimension()
+    vertices = []
+    for vertex in mesh.getVertices():
+        vertices.append([
+            sum(matrix[i][j] * float(vertex[j]) for j in range(dimension)) + offset[i]
+            for i in range(dimension)
+        ])
+    simplices = [[int(index) for index in simplex] for simplex in mesh.getSimplices()]
+    transformed = ot.Mesh(vertices, simplices)
+    transformed.setIsConvex(True)
+    return transformed
+
+
+def determinant(matrix):
+    size = len(matrix)
+    work = [[Fraction(value) for value in row] for row in matrix]
+    result = Fraction(1)
+    for k in range(size):
+        pivot_row = None
+        for i in range(k, size):
+            if work[i][k] != 0:
+                pivot_row = i
+                break
+        if pivot_row is None:
+            return Fraction(0)
+        if pivot_row != k:
+            work[k], work[pivot_row] = work[pivot_row], work[k]
+            result = -result
+        pivot = work[k][k]
+        result *= pivot
+        for i in range(k + 1, size):
+            factor = work[i][k] / pivot
+            if factor != 0:
+                for j in range(k, size):
+                    work[i][j] -= factor * work[k][j]
+    return result
 
 
 # 1D convex intervals
@@ -142,3 +201,125 @@ try:
     raise AssertionError("expected RuntimeError")
 except RuntimeError:
     pass
+
+# The historical 2D overlay preserves its output and now flags its result as
+# convex when both operands are convex, including empty results.
+box2_a = make_box([0.0, 0.0], [1.0, 1.0])
+box2_b = make_box([0.5, 0.0], [1.5, 1.0])
+box2_i = box2_a.intersect(box2_b)
+assert box2_i.isConvex()
+ott.assert_almost_equal(box2_i.getVolume(), 0.5, 1e-12, 1e-12)
+box2_empty = box2_a.intersect(make_box([3.0, 3.0], [4.0, 4.0]))
+assert box2_empty.isConvex()
+assert box2_empty.getSimplicesNumber() == 0
+assert box2_empty.getVerticesNumber() == 0
+box2_raw = ot.Mesh(box2_b.getVertices(), box2_b.getSimplices())
+assert not box2_raw.isConvex()
+box2_mixed = box2_a.intersect(box2_raw)
+assert not box2_mixed.isConvex()
+ott.assert_almost_equal(box2_mixed.getVolume(), 0.5, 1e-12, 1e-12)
+
+# Empty non-2D results are flagged as convex as well and an empty convex mesh
+# can be intersected again without losing its dimension.
+assert cube_touch.isConvex()
+assert cube_disjoint.isConvex()
+cube_touch_again = cube_touch.intersect(cube_a)
+assert cube_touch_again.getDimension() == 3
+assert cube_touch_again.getSimplicesNumber() == 0
+assert cube_touch_again.getVerticesNumber() == 0
+assert cube_touch_again.isConvex()
+
+# Cross-polytopes have non-box supporting hyperplanes and an interior input
+# vertex that must vanish from the extreme-vertex output.  The clipped
+# cross-polytope by [-1/2, 1/2]^d removes d disjoint caps per orthant, giving
+# the exact volume 2^d / d! * (1 - d * 2^-d).
+for d in (3, 4, 5, 6):
+    cross = make_cross_polytope(d)
+    cross_volume = 2.0**d / float(m.factorial(d))
+    ott.assert_almost_equal(cross.getVolume(), cross_volume, 1e-12, 1e-12)
+    cross_self = cross.intersect(cross)
+    assert cross_self.isConvex()
+    ott.assert_almost_equal(cross_self.getVolume(), cross_volume, 1e-12, 1e-12)
+    half_box = make_box([-0.5] * d, [0.5] * d)
+    clipped_expected = cross_volume * (1.0 - d * 0.5**d)
+    clipped = cross.intersect(half_box)
+    assert clipped.isConvex()
+    ott.assert_almost_equal(clipped.getVolume(), clipped_expected, 1e-12, 1e-12)
+    reverse_clipped = half_box.intersect(cross)
+    assert reverse_clipped.isConvex()
+    ott.assert_almost_equal(
+        reverse_clipped.getVolume(), clipped_expected, 1e-12, 1e-12
+    )
+
+# Random rational affine transforms of overlapping boxes: all mesh
+# coordinates stay exact dyadic rationals while the facet normals become
+# general oblique directions.  The volume scales by |det(matrix)|.
+rng = random.Random(20261220)
+entries = [0.0, 0.5, -0.5, 1.0, -1.0, 2.0]
+offsets = [-0.25, 0.0, 0.5]
+for d in (3, 4):
+    base_a = make_box([0.0] * d, [1.0] * d)
+    base_b = make_box([0.5] * d, [1.5] * d)
+    for _ in range(6):
+        while True:
+            matrix = [[rng.choice(entries) for _ in range(d)] for _ in range(d)]
+            det = determinant(matrix)
+            if det != 0:
+                break
+        offset = [rng.choice(offsets) for _ in range(d)]
+        transformed_a = transform_mesh(base_a, matrix, offset)
+        transformed_b = transform_mesh(base_b, matrix, offset)
+        transformed_i = transformed_a.intersect(transformed_b)
+        assert transformed_i.isConvex()
+        expected_volume = abs(float(det)) * (0.5**d)
+        ott.assert_almost_equal(
+            transformed_i.getVolume(), expected_volume, 1e-10, 1e-12
+        )
+
+# Strongly anisotropic scales and an oblique narrow band: the exact fallback
+# is exercised on non-axis-aligned constraints and ill-conditioned input.
+scales = [2.0**10, 2.0**-10, 2.0**5, 2.0**-5]
+scale_matrix = [[scales[i] if i == j else 0.0 for j in range(4)] for i in range(4)]
+scaled_a = transform_mesh(make_box([0.0] * 4, [1.0] * 4), scale_matrix, [0.0] * 4)
+scaled_b = transform_mesh(make_box([0.5] * 4, [1.5] * 4), scale_matrix, [0.0] * 4)
+scaled_i = scaled_a.intersect(scaled_b)
+assert scaled_i.isConvex()
+ott.assert_almost_equal(scaled_i.getVolume(), 0.5**4, 1e-12, 1e-12)
+
+shear = [
+    [1.0, 2.0, 0.0, 0.0],
+    [0.0, 1.0, 3.0, 0.0],
+    [0.0, 0.0, 1.0, 2.0],
+    [0.0, 0.0, 0.0, 1.0],
+]
+shift = 1.0e-10
+oblique_a = transform_mesh(make_box([0.0] * 4, [1.0] * 4), shear, [0.0] * 4)
+oblique_b = transform_mesh(
+    make_box([shift] * 4, [1.0 + shift] * 4), shear, [0.0] * 4
+)
+oblique_i = oblique_a.intersect(oblique_b)
+assert oblique_i.isConvex()
+ott.assert_almost_equal(oblique_i.getVolume(), (1.0 - shift) ** 4, 1e-10, 1e-12)
+
+# High-dimensional narrow slices trigger the exact rational fallback.
+for d in (3, 4, 5):
+    epsilon = 1.0e-10
+    slab_a = make_box([0.0] * d, [1.0] * d)
+    slab_b = make_box([1.0 - epsilon] + [0.0] * (d - 1), [2.0] + [1.0] * (d - 1))
+    slab_i = slab_a.intersect(slab_b)
+    assert slab_i.isConvex()
+    assert slab_i.getVerticesNumber() == 2**d
+    expected_width = 1.0 - (1.0 - epsilon)
+    ott.assert_almost_equal(
+        slab_i.getVolume(), expected_width, 1e-12, 1e-25
+    )
+
+# A higher-dimensional intersection that is only a lower-dimensional face is
+# zero-volume and returns an empty convex mesh.
+face4_a = make_box([0.0] * 4, [1.0] * 4)
+face4_b = make_box([1.0, 1.0, 0.0, 0.0], [2.0, 2.0, 1.0, 1.0])
+face4_i = face4_a.intersect(face4_b)
+assert face4_i.isConvex()
+assert face4_i.getVerticesNumber() == 0
+assert face4_i.getSimplicesNumber() == 0
+ott.assert_almost_equal(face4_i.getVolume(), 0.0, 1e-12, 1e-12)

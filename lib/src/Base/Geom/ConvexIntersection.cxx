@@ -2,12 +2,16 @@
 /**
  *  @brief Internal convex mesh intersection kernel
  *
- *  First implementation of the license-compatible convex polytope kernel used
- *  by Mesh::intersect() when both meshes are full-dimensional convex meshes.
- *  The mesh is converted to a half-space representation using its boundary
- *  simplices, the half-space descriptions are intersected by an incremental
- *  double-description clipping in double precision, and a conservative
- *  numerical filter sends ambiguous cases to an exact rational fallback.
+ *  License-compatible convex polytope kernel used by Mesh::intersect() when
+ *  both meshes are full-dimensional convex meshes.  The mesh boundary is
+ *  extracted as a flat sorted facet table, converted to a half-space
+ *  description in double precision, intersected by an incremental
+ *  double-description clipping that maintains explicit vertex/facet incidence
+ *  and edge adjacency, and triangulated by a memoized pulling recursion.
+ *  A conservative numerical filter sends ambiguous cases to an exact rational
+ *  fallback that reuses the combinatorial topology and the double-precision
+ *  facet grouping, verifies merged coplanar groups exactly and splits wrong
+ *  merges instead of trusting them.
  *
  *  References:
  *  - T. S. Motzkin, H. Raiffa, G. L. Thompson and R. M. Thrall,
@@ -16,8 +20,7 @@
  *    vertex clipping by half-spaces.
  *  - K. Fukuda and A. Prodon, "Double description method revisited",
  *    Combinatorics and Computer Science, Lecture Notes in Computer Science
- *    1120 (1996), pp. 91-111.  Combinatorial adjacency test used to update
- *    the rays without maintaining the face lattice explicitly.
+ *    1120 (1996), pp. 91-111.  Combinatorial description-vertex adjacency.
  *
  *  Copyright 2026 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -37,10 +40,11 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
-#include <set>
 #include <type_traits>
+#include <unordered_map>
 
 #include "ConvexIntersection.hxx"
 #include "openturns/Exception.hxx"
@@ -63,7 +67,7 @@ namespace
 // residual is treated as exact zero, and sqrt(SpecFunc::ScalarEpsilon) as the
 // uncertainty threshold beyond which a double decision is trusted.  A value in
 // between, or a pivot below the uncertainty threshold, returns Uncertain and
-// restarts the whole computation in exact rational arithmetic.
+// restarts the computation in exact rational arithmetic.
 enum class Sign
 {
   Negative,
@@ -86,6 +90,8 @@ enum class DeterminantStatus
   Uncertain
 };
 
+const UnsignedInteger NoIndex = std::numeric_limits<UnsignedInteger>::max();
+
 template <typename Field>
 struct HalfSpace
 {
@@ -95,18 +101,35 @@ struct HalfSpace
 };
 
 template <typename Field>
-struct ConvexMeshDescription
+struct ConvexPolytopeDescription
 {
+  Collection<Collection<Field>> vertices;
+  Collection<Indices> activeConstraints;
   Collection<HalfSpace<Field>> constraints;
-  Collection<Collection<Field>> extremeVertices;
-  Collection<Indices> extremeActiveConstraints;
 };
 
-struct FacetRecord
+struct BoundaryFacet
 {
-  UnsignedInteger count = 0;
   UnsignedInteger simplexIndex = 0;
   UnsignedInteger localFacetIndex = 0;
+};
+
+struct ConvexMeshTopology
+{
+  UnsignedInteger dimension = 0;
+  UnsignedInteger vertexCount = 0;
+  // Boundary facets grouped by simplex: simplex s owns the range
+  // [boundaryOffsets[s], boundaryOffsets[s + 1]).
+  Collection<UnsignedInteger> boundaryOffsets;
+  Collection<BoundaryFacet> boundaryFacets;
+};
+
+struct DoubleGrouping
+{
+  Bool complete = false;
+  Collection<HalfSpace<Scalar>> constraints;
+  Collection<UnsignedInteger> facetConstraint;
+  Collection<UnsignedInteger> groupRepresentative;
 };
 
 template <typename Field>
@@ -119,14 +142,6 @@ Field AbsValue(const Field & value)
 
 inline Sign ClassifySlack(const Scalar value, const Scalar scale)
 {
-  // A deliberately conservative floating-point filter: values whose sign is
-  // separated from zero by many orders of magnitude above the rounding error
-  // are decided in double precision.  Values within the rounding-error band
-  // are treated as zero so that a vertex lying on a supporting hyperplane,
-  // or a duplicated coplanar facet constraint, remains active; the narrow
-  // band in between is sent to the exact rational fallback.  The filter
-  // tolerance is not an output tolerance: the fallback path is
-  // decision-exact.
   const Scalar noiseTolerance = 100.0 * SpecFunc::ScalarEpsilon * scale;
   const Scalar tolerance = std::sqrt(SpecFunc::ScalarEpsilon) * scale;
   if (value > tolerance) return Sign::Positive;
@@ -196,8 +211,6 @@ Rational ToRational(const Scalar value)
   int binaryExponent = 0;
   const Scalar fraction = std::frexp(value, &binaryExponent);
   const Scalar scaledFraction = std::ldexp(fraction, 53);
-  // scaledFraction is an integer in (-2^53, 2^53), exactly representable in
-  // a double and in a signed 64-bit integer.
   const SignedInteger integerMantissa = static_cast<SignedInteger>(scaledFraction);
   boost::multiprecision::cpp_int numerator(integerMantissa);
   boost::multiprecision::cpp_int denominator(1);
@@ -227,6 +240,49 @@ inline Scalar ConvertToScalar(const Scalar value)
 {
   return value;
 }
+
+// Flat vertex-coordinate table, converted once per precision level.
+template <typename Field>
+class VertexCache
+{
+public:
+  VertexCache(const Sample & vertices)
+    : dimension_(vertices.getDimension())
+    , data_(vertices.getSize() * dimension_)
+  {
+    for (UnsignedInteger vertex = 0; vertex < vertices.getSize(); ++vertex)
+      for (UnsignedInteger k = 0; k < dimension_; ++k)
+        data_[vertex * dimension_ + k] = FieldConverter<Field>::Convert(vertices(vertex, k));
+  }
+
+  UnsignedInteger GetDimension() const
+  {
+    return dimension_;
+  }
+
+  UnsignedInteger GetSize() const
+  {
+    return dimension_ ? data_.getSize() / dimension_ : 0;
+  }
+
+  const Field & operator()(const UnsignedInteger vertex,
+                           const UnsignedInteger coordinate) const
+  {
+    return data_[vertex * dimension_ + coordinate];
+  }
+
+  Collection<Field> Point(const UnsignedInteger vertex) const
+  {
+    Collection<Field> point(dimension_);
+    for (UnsignedInteger k = 0; k < dimension_; ++k)
+      point[k] = (*this)(vertex, k);
+    return point;
+  }
+
+private:
+  UnsignedInteger dimension_ = 0;
+  Collection<Field> data_;
+};
 
 template <typename Field>
 MatrixStatus InvertMatrix(const Collection<Field> & matrix,
@@ -452,244 +508,664 @@ Indices UnionSorted(const Indices & first,
   return result;
 }
 
-Indices BuildFacetKey(const IndicesCollection & simplices,
-                      const UnsignedInteger simplexIndex,
-                      const UnsignedInteger localFacetIndex,
-                      const UnsignedInteger dimension)
-{
-  Indices key(dimension);
-  UnsignedInteger position = 0;
-  for (UnsignedInteger j = 0; j <= dimension; ++j)
-  {
-    if (j == localFacetIndex) continue;
-    key[position] = simplices(simplexIndex, j);
-    ++position;
-  }
-  std::sort(key.begin(), key.end());
-  for (UnsignedInteger j = 1; j < dimension; ++j)
-    if (key[j] == key[j - 1])
-      throw InvalidArgumentException(HERE) << "Convex mesh has a degenerate simplex at index " << simplexIndex;
-  return key;
-}
-
-Bool AreAdjacent(const UnsignedInteger first,
-                 const UnsignedInteger second,
-                 const Collection<Indices> & activeConstraints,
-                 const UnsignedInteger vertexCount)
-{
-  const Indices common = IntersectSorted(activeConstraints[first],
-                                         activeConstraints[second]);
-  for (UnsignedInteger k = 0; k < vertexCount; ++k)
-  {
-    if ((k == first) || (k == second)) continue;
-    if (ContainsAll(activeConstraints[k], common)) return false;
-  }
-  return true;
-}
-
 template <typename Field>
-MatrixStatus BuildConvexDescription(const Mesh & mesh,
-                                    const Bool buildVertices,
-                                    ConvexMeshDescription<Field> & description)
+Collection<Field> NormalizeTerms(const Collection<Field> & terms)
+{
+  const UnsignedInteger size = terms.getSize();
+  UnsignedInteger pivot = 0;
+  while ((pivot < size) && (terms[pivot] == Field(0)))
+    ++pivot;
+  if (pivot == size)
+    throw InvalidArgumentException(HERE) << "Convex mesh produced a zero boundary inequality";
+  const Field magnitude = AbsValue(terms[pivot]);
+  Collection<Field> normalized(size);
+  for (UnsignedInteger k = 0; k < size; ++k)
+    normalized[k] = terms[k] / magnitude;
+  return normalized;
+}
+
+ConvexMeshTopology BuildMeshTopology(const Mesh & mesh)
 {
   const UnsignedInteger dimension = mesh.getDimension();
   const UnsignedInteger simplexSize = dimension + 1;
   const UnsignedInteger simplicesNumber = mesh.getSimplicesNumber();
-  const Sample meshVertices = mesh.getVertices();
   const IndicesCollection simplices = mesh.getSimplices();
 
-  struct IndicesLess
+  ConvexMeshTopology topology;
+  topology.dimension = dimension;
+  topology.vertexCount = mesh.getVertices().getSize();
+
+  Collection<BoundaryFacet> rawBoundary(0);
   {
-    Bool operator()(const Indices & left, const Indices & right) const
+    // The facet key is a sorted subset of the sorted simplex vertices.  Rather
+    // than storing M facet keys, store the sorted simplex rows and one packed
+    // entry per (simplex, omitted vertex) pair.
+    Collection<UnsignedInteger> sortedVertices(simplicesNumber * simplexSize);
+    UnsignedInteger skipBits = 1;
+    while ((UnsignedInteger(1) << skipBits) < simplexSize)
+      ++skipBits;
+    const UnsignedInteger skipMask = (UnsignedInteger(1) << skipBits) - 1;
+    Collection<UnsignedInteger> entries(simplicesNumber * simplexSize);
+    for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
     {
-      return std::lexicographical_compare(left.begin(), left.end(),
-                                          right.begin(), right.end());
+      const UnsignedInteger rowOffset = simplexIndex * simplexSize;
+      for (UnsignedInteger j = 0; j < simplexSize; ++j)
+        sortedVertices[rowOffset + j] = simplices(simplexIndex, j);
+      UnsignedInteger * row = &sortedVertices[rowOffset];
+      std::sort(row, row + simplexSize);
+      for (UnsignedInteger j = 1; j < simplexSize; ++j)
+        if (row[j] == row[j - 1])
+          throw InvalidArgumentException(HERE) << "Convex mesh has a degenerate simplex at index " << simplexIndex;
+      for (UnsignedInteger skipped = 0; skipped < simplexSize; ++skipped)
+        entries[rowOffset + skipped] = (simplexIndex << skipBits) | skipped;
     }
+
+    const UnsignedInteger * sortedData = &sortedVertices[0];
+    const auto facetLess = [&](const UnsignedInteger leftCode, const UnsignedInteger rightCode)
+    {
+      const UnsignedInteger leftSimplex = leftCode >> skipBits;
+      const UnsignedInteger leftSkip = leftCode & skipMask;
+      const UnsignedInteger rightSimplex = rightCode >> skipBits;
+      const UnsignedInteger rightSkip = rightCode & skipMask;
+      const UnsignedInteger * leftRow = sortedData + leftSimplex * simplexSize;
+      const UnsignedInteger * rightRow = sortedData + rightSimplex * simplexSize;
+      UnsignedInteger leftPosition = 0;
+      UnsignedInteger rightPosition = 0;
+      for (UnsignedInteger k = 0; k < dimension; ++k)
+      {
+        if (leftPosition == leftSkip) ++leftPosition;
+        if (rightPosition == rightSkip) ++rightPosition;
+        const UnsignedInteger leftValue = leftRow[leftPosition++];
+        const UnsignedInteger rightValue = rightRow[rightPosition++];
+        if (leftValue < rightValue) return true;
+        if (leftValue > rightValue) return false;
+      }
+      return false;
+    };
+    const auto facetEqual = [&](const UnsignedInteger leftCode, const UnsignedInteger rightCode)
+    {
+      const UnsignedInteger leftSimplex = leftCode >> skipBits;
+      const UnsignedInteger leftSkip = leftCode & skipMask;
+      const UnsignedInteger rightSimplex = rightCode >> skipBits;
+      const UnsignedInteger rightSkip = rightCode & skipMask;
+      const UnsignedInteger * leftRow = sortedData + leftSimplex * simplexSize;
+      const UnsignedInteger * rightRow = sortedData + rightSimplex * simplexSize;
+      UnsignedInteger leftPosition = 0;
+      UnsignedInteger rightPosition = 0;
+      for (UnsignedInteger k = 0; k < dimension; ++k)
+      {
+        if (leftPosition == leftSkip) ++leftPosition;
+        if (rightPosition == rightSkip) ++rightPosition;
+        const UnsignedInteger leftValue = leftRow[leftPosition++];
+        const UnsignedInteger rightValue = rightRow[rightPosition++];
+        if (leftValue != rightValue) return false;
+      }
+      return true;
+    };
+    std::sort(entries.begin(), entries.end(), facetLess);
+    const UnsignedInteger entryCount = entries.getSize();
+    for (UnsignedInteger begin = 0; begin < entryCount;)
+    {
+      UnsignedInteger end = begin + 1;
+      while ((end < entryCount) && facetEqual(entries[begin], entries[end]))
+        ++end;
+      const UnsignedInteger count = end - begin;
+      if (count > 2)
+        throw InvalidArgumentException(HERE) << "Convex mesh is not a valid manifold mesh: facet shared by more than two simplices";
+      if (count == 1)
+      {
+        const UnsignedInteger simplexIndex = entries[begin] >> skipBits;
+        const UnsignedInteger skipPosition = entries[begin] & skipMask;
+        const UnsignedInteger vertex = sortedData[simplexIndex * simplexSize + skipPosition];
+        UnsignedInteger localFacet = 0;
+        while (simplices(simplexIndex, localFacet) != vertex)
+          ++localFacet;
+        BoundaryFacet facet;
+        facet.simplexIndex = simplexIndex;
+        facet.localFacetIndex = localFacet;
+        rawBoundary.add(facet);
+      }
+      begin = end;
+    }
+  }
+
+  // Counting sort the boundary facets by simplex index so that each simplex
+  // range owns its boundary facets contiguously.
+  Collection<UnsignedInteger> offsets(simplicesNumber + 1, 0);
+  for (UnsignedInteger b = 0; b < rawBoundary.getSize(); ++b)
+    ++offsets[rawBoundary[b].simplexIndex + 1];
+  for (UnsignedInteger s = 1; s <= simplicesNumber; ++s)
+    offsets[s] += offsets[s - 1];
+  Collection<UnsignedInteger> cursor(offsets);
+  topology.boundaryFacets = Collection<BoundaryFacet>(rawBoundary.getSize());
+  for (UnsignedInteger b = 0; b < rawBoundary.getSize(); ++b)
+  {
+    const UnsignedInteger simplexIndex = rawBoundary[b].simplexIndex;
+    topology.boundaryFacets[cursor[simplexIndex]++] = rawBoundary[b];
+  }
+  topology.boundaryOffsets = offsets;
+  return topology;
+}
+
+template <typename Field>
+class PointHashTable
+{
+public:
+  PointHashTable()
+    : slots_(16, 0)
+  {
+  }
+
+  Bool Find(const Collection<Collection<Field>> & points,
+            const Collection<Field> & point,
+            UnsignedInteger & foundIndex) const
+  {
+    const UnsignedInteger mask = slots_.getSize() - 1;
+    UnsignedInteger position = HashPoint(point) & mask;
+    while (slots_[position] != 0)
+    {
+      const UnsignedInteger candidate = slots_[position] - 1;
+      if (points[candidate] == point)
+      {
+        foundIndex = candidate;
+        return true;
+      }
+      position = (position + 1) & mask;
+    }
+    return false;
+  }
+
+  void Insert(const Collection<Collection<Field>> & points,
+              const UnsignedInteger index)
+  {
+    if ((count_ + 1) * 10 >= slots_.getSize() * 7)
+      Rehash(points, 2 * slots_.getSize());
+    const UnsignedInteger mask = slots_.getSize() - 1;
+    UnsignedInteger position = HashPoint(points[index]) & mask;
+    while (slots_[position] != 0)
+      position = (position + 1) & mask;
+    slots_[position] = index + 1;
+    ++count_;
+  }
+
+private:
+  static std::size_t HashPoint(const Collection<Field> & point)
+  {
+    std::size_t result = 1469598103934665603ULL;
+    for (UnsignedInteger k = 0; k < point.getSize(); ++k)
+    {
+      const std::size_t valueHash = std::hash<Field>()(point[k]);
+      result ^= valueHash + 0x9e3779b97f4a7c15ULL + (result << 6) + (result >> 2);
+    }
+    return result;
+  }
+
+  void Rehash(const Collection<Collection<Field>> & points,
+              const UnsignedInteger newCapacity)
+  {
+    Collection<UnsignedInteger> newSlots(newCapacity, 0);
+    const UnsignedInteger mask = newCapacity - 1;
+    for (UnsignedInteger position = 0; position < slots_.getSize(); ++position)
+    {
+      if (slots_[position] == 0) continue;
+      const UnsignedInteger index = slots_[position] - 1;
+      UnsignedInteger destination = HashPoint(points[index]) & mask;
+      while (newSlots[destination] != 0)
+        destination = (destination + 1) & mask;
+      newSlots[destination] = index + 1;
+    }
+    slots_ = newSlots;
+  }
+
+  Collection<UnsignedInteger> slots_;
+  UnsignedInteger count_ = 0;
+};
+
+MatrixStatus BuildDoubleConstraints(const Mesh & mesh,
+                                    const ConvexMeshTopology & topology,
+                                    const VertexCache<Scalar> & vertexCache,
+                                    DoubleGrouping & grouping)
+{
+  const UnsignedInteger dimension = topology.dimension;
+  const UnsignedInteger simplexSize = dimension + 1;
+  const UnsignedInteger simplicesNumber = mesh.getSimplicesNumber();
+  const IndicesCollection simplices = mesh.getSimplices();
+  const UnsignedInteger boundaryFacetCount = topology.boundaryFacets.getSize();
+
+  grouping.complete = false;
+  grouping.constraints = Collection<HalfSpace<Scalar>>();
+  grouping.facetConstraint = Collection<UnsignedInteger>(boundaryFacetCount, NoIndex);
+  grouping.groupRepresentative = Collection<UnsignedInteger>();
+
+  // Quantized-key open-addressing table over the normalized double
+  // constraints.  One entry per unique facet group plus a linked list for the
+  // rare case of two groups sharing the same quantized cell.
+  const Scalar quantizationScale = 1099511627776.0;
+  const Scalar mergeTolerance = 1024.0 * SpecFunc::ScalarEpsilon;
+  Collection<UnsignedInteger> table(16, NoIndex);
+  Collection<SignedInteger> quantizedKeys(0);
+  Collection<Scalar> storedNormalized(0);
+  Collection<UnsignedInteger> nextGroup(0);
+
+  const auto hashQuantized = [&](const SignedInteger * key)
+  {
+    std::size_t result = 1469598103934665603ULL;
+    for (UnsignedInteger k = 0; k < simplexSize; ++k)
+    {
+      const std::size_t valueHash = std::hash<SignedInteger>()(key[k]);
+      result ^= valueHash + 0x9e3779b97f4a7c15ULL + (result << 6) + (result >> 2);
+    }
+    return result;
   };
 
-  std::map<Indices, FacetRecord, IndicesLess> facetRecords;
-  for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
+  const auto rebuildTable = [&](const UnsignedInteger newCapacity)
   {
-    for (UnsignedInteger localFacet = 0; localFacet <= dimension; ++localFacet)
+    Collection<UnsignedInteger> newTable(newCapacity, NoIndex);
+    const UnsignedInteger mask = newCapacity - 1;
+    const UnsignedInteger groups = nextGroup.getSize();
+    for (UnsignedInteger g = 0; g < groups; ++g)
+      nextGroup[g] = NoIndex;
+    for (UnsignedInteger g = 0; g < groups; ++g)
     {
-      const Indices key = BuildFacetKey(simplices, simplexIndex, localFacet, dimension);
-      const auto found = facetRecords.find(key);
-      if (found == facetRecords.end())
+      const SignedInteger * key = &quantizedKeys[0] + g * simplexSize;
+      UnsignedInteger position = hashQuantized(key) & mask;
+      while (newTable[position] != NoIndex)
       {
-        FacetRecord record;
-        record.count = 1;
-        record.simplexIndex = simplexIndex;
-        record.localFacetIndex = localFacet;
-        facetRecords.emplace(key, record);
+        const UnsignedInteger head = newTable[position];
+        const SignedInteger * headKey = &quantizedKeys[0] + head * simplexSize;
+        Bool sameKey = true;
+        for (UnsignedInteger k = 0; k < simplexSize; ++k)
+          if (headKey[k] != key[k])
+          {
+            sameKey = false;
+            break;
+          }
+        if (sameKey) break;
+        position = (position + 1) & mask;
       }
+      if (newTable[position] == NoIndex)
+        newTable[position] = g;
       else
       {
-        ++found->second.count;
-        if (found->second.count > 2)
-          throw InvalidArgumentException(HERE) << "Convex mesh is not a valid manifold mesh: facet shared by more than two simplices";
+        nextGroup[g] = newTable[position];
+        newTable[position] = g;
       }
     }
-  }
+    table = newTable;
+  };
 
-  description.constraints = Collection<HalfSpace<Field>>();
-  description.extremeVertices = Collection<Collection<Field>>();
-  description.extremeActiveConstraints = Collection<Indices>();
-  const UnsignedInteger vertexCount = meshVertices.getSize();
-  Collection<Collection<Field>> convertedVertices(vertexCount);
-  for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
-  {
-    Collection<Field> point(dimension);
-    for (UnsignedInteger k = 0; k < dimension; ++k)
-      point[k] = FieldConverter<Field>::Convert(meshVertices(vertex, k));
-    convertedVertices[vertex] = point;
-  }
+  Collection<Scalar> matrix(simplexSize * simplexSize);
+  Collection<Scalar> inverse;
+  Collection<Scalar> rawTerms(simplexSize);
+  Collection<Scalar> normalized(simplexSize);
+  Collection<SignedInteger> quantizedKey(simplexSize);
 
-  Collection<HalfSpace<Field>> rawConstraints(0);
-  Collection<Indices> rawConstraintVertices(0);
   for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
   {
-    Indices boundaryLocals(0);
-    for (UnsignedInteger localFacet = 0; localFacet <= dimension; ++localFacet)
-    {
-      const Indices key = BuildFacetKey(simplices, simplexIndex, localFacet, dimension);
-      if (facetRecords.find(key)->second.count == 1)
-        boundaryLocals.add(localFacet);
-    }
-    if (!boundaryLocals.getSize()) continue;
+    const UnsignedInteger begin = topology.boundaryOffsets[simplexIndex];
+    const UnsignedInteger end = topology.boundaryOffsets[simplexIndex + 1];
+    if (begin == end) continue;
 
-    Collection<Field> matrix(simplexSize * simplexSize);
     for (UnsignedInteger row = 0; row < dimension; ++row)
       for (UnsignedInteger column = 0; column < simplexSize; ++column)
-        matrix[row * simplexSize + column] = convertedVertices[simplices(simplexIndex, column)][row];
+        matrix[row * simplexSize + column] = vertexCache(simplices(simplexIndex, column), row);
     for (UnsignedInteger column = 0; column < simplexSize; ++column)
-      matrix[dimension * simplexSize + column] = Field(1);
+      matrix[dimension * simplexSize + column] = 1.0;
 
-    Collection<Field> inverse;
     const MatrixStatus inversionStatus = InvertMatrix(matrix, simplexSize, inverse);
     if (inversionStatus == MatrixStatus::Uncertain) return MatrixStatus::Uncertain;
     if (inversionStatus == MatrixStatus::Singular)
       throw InvalidArgumentException(HERE) << "Convex mesh has a degenerate simplex at index " << simplexIndex;
 
-    for (UnsignedInteger b = 0; b < boundaryLocals.getSize(); ++b)
+    for (UnsignedInteger facetIndex = begin; facetIndex < end; ++facetIndex)
     {
-      const UnsignedInteger localFacet = boundaryLocals[b];
-      HalfSpace<Field> halfSpace;
-      halfSpace.terms = Collection<Field>(simplexSize);
-      for (UnsignedInteger k = 0; k < simplexSize; ++k)
-        halfSpace.terms[k] = inverse[localFacet * simplexSize + k];
-      rawConstraints.add(halfSpace);
-      rawConstraintVertices.add(BuildFacetKey(simplices, simplexIndex, localFacet, dimension));
-    }
-  }
-
-  // Several boundary simplices may lie in the same supporting hyperplane: a
-  // polytope facet triangulated into several (d-1)-simplices yields one
-  // inequality per simplex.  Keeping all those copies would bloat every
-  // active set and the adjacency tests, so coplanar facets are merged here.
-  // The exact path groups proportional rational vectors exactly; the double
-  // path uses a normalized vector quantized on a grid coarser than the merge
-  // tolerance, and only merges candidates already in the same grid cell.
-  Indices rawToUnique(rawConstraints.getSize(), 0);
-  if constexpr (std::is_same<Field, Scalar>::value)
-  {
-    // 2^40: a grid cell is about 9e-13, comfortably above the rounding error
-    // of a normalized coefficient and far below any meaningful geometry.
-    const Scalar quantizationScale = 1099511627776.0;
-    const Scalar mergeTolerance = 1024.0 * SpecFunc::ScalarEpsilon;
-    Collection<Collection<Scalar>> normalizedTerms(0);
-    std::map<Collection<SignedInteger>, Collection<UnsignedInteger>> buckets;
-    for (UnsignedInteger r = 0; r < rawConstraints.getSize(); ++r)
-    {
-      const Collection<Scalar> & terms = rawConstraints[r].terms;
+      const UnsignedInteger localFacet = topology.boundaryFacets[facetIndex].localFacetIndex;
       Scalar magnitude = 0.0;
-      for (UnsignedInteger k = 0; k < terms.getSize(); ++k)
-        magnitude = std::max(magnitude, AbsValue(terms[k]));
+      for (UnsignedInteger k = 0; k < simplexSize; ++k)
+      {
+        rawTerms[k] = inverse[localFacet * simplexSize + k];
+        magnitude = std::max(magnitude, AbsValue(rawTerms[k]));
+      }
       if (!(magnitude > 0.0))
         throw InvalidArgumentException(HERE) << "Convex mesh produced a zero boundary inequality";
-      Collection<Scalar> normalized(simplexSize);
-      Collection<SignedInteger> bucketKey(simplexSize);
       for (UnsignedInteger k = 0; k < simplexSize; ++k)
       {
-        normalized[k] = terms[k] / magnitude;
-        bucketKey[k] = static_cast<SignedInteger>(std::llround(normalized[k] * quantizationScale));
+        normalized[k] = rawTerms[k] / magnitude;
+        quantizedKey[k] = static_cast<SignedInteger>(std::llround(normalized[k] * quantizationScale));
       }
-      Collection<UnsignedInteger> & bucket = buckets[bucketKey];
-      Bool merged = false;
-      for (UnsignedInteger b = 0; b < bucket.getSize(); ++b)
+
+      if ((nextGroup.getSize() + 1) * 10 >= table.getSize() * 7)
+        rebuildTable(2 * table.getSize());
+      const UnsignedInteger mask = table.getSize() - 1;
+      UnsignedInteger position = hashQuantized(&quantizedKey[0]) & mask;
+      UnsignedInteger foundGroup = NoIndex;
+      while (true)
       {
-        const UnsignedInteger candidate = bucket[b];
-        Scalar maximumDifference = 0.0;
-        for (UnsignedInteger k = 0; k < simplexSize; ++k)
-          maximumDifference = std::max(maximumDifference,
-                                       AbsValue(normalizedTerms[candidate][k] - normalized[k]));
-        if (maximumDifference <= mergeTolerance)
+        if (table[position] == NoIndex)
         {
-          rawToUnique[r] = candidate;
-          merged = true;
+          const UnsignedInteger newGroup = nextGroup.getSize();
+          HalfSpace<Scalar> halfSpace;
+          halfSpace.terms = rawTerms;
+          quantizedKeys.add(quantizedKey);
+          storedNormalized.add(normalized);
+          nextGroup.add(NoIndex);
+          grouping.constraints.add(halfSpace);
+          grouping.groupRepresentative.add(facetIndex);
+          table[position] = newGroup;
+          grouping.facetConstraint[facetIndex] = newGroup;
+          break;
+        }
+        const UnsignedInteger head = table[position];
+        const SignedInteger * headKey = &quantizedKeys[0] + head * simplexSize;
+        Bool sameKey = true;
+        for (UnsignedInteger k = 0; k < simplexSize; ++k)
+          if (headKey[k] != quantizedKey[k])
+          {
+            sameKey = false;
+            break;
+          }
+        if (!sameKey)
+        {
+          position = (position + 1) & mask;
+          continue;
+        }
+        for (UnsignedInteger candidate = head; candidate != NoIndex; candidate = nextGroup[candidate])
+        {
+          const Scalar * stored = &storedNormalized[0] + candidate * simplexSize;
+          Scalar maximumDifference = 0.0;
+          for (UnsignedInteger k = 0; k < simplexSize; ++k)
+            maximumDifference = std::max(maximumDifference, AbsValue(stored[k] - normalized[k]));
+          if (maximumDifference <= mergeTolerance)
+          {
+            foundGroup = candidate;
+            break;
+          }
+        }
+        if (foundGroup != NoIndex)
+        {
+          grouping.facetConstraint[facetIndex] = foundGroup;
+        }
+        else
+        {
+          const UnsignedInteger newGroup = nextGroup.getSize();
+          HalfSpace<Scalar> halfSpace;
+          halfSpace.terms = rawTerms;
+          quantizedKeys.add(quantizedKey);
+          storedNormalized.add(normalized);
+          nextGroup.add(head);
+          grouping.constraints.add(halfSpace);
+          grouping.groupRepresentative.add(facetIndex);
+          table[position] = newGroup;
+          grouping.facetConstraint[facetIndex] = newGroup;
+        }
+        break;
+      }
+    }
+  }
+  grouping.complete = true;
+  return MatrixStatus::Success;
+}
+
+template <typename Field>
+MatrixStatus BuildRationalConstraints(const Mesh & mesh,
+                                      const ConvexMeshTopology & topology,
+                                      const VertexCache<Field> & vertexCache,
+                                      const DoubleGrouping * grouping,
+                                      Collection<HalfSpace<Field>> & constraints,
+                                      Collection<UnsignedInteger> & facetConstraint)
+{
+  const UnsignedInteger dimension = topology.dimension;
+  const UnsignedInteger simplexSize = dimension + 1;
+  const UnsignedInteger simplicesNumber = mesh.getSimplicesNumber();
+  const IndicesCollection simplices = mesh.getSimplices();
+  const UnsignedInteger boundaryFacetCount = topology.boundaryFacets.getSize();
+  const UnsignedInteger vertexCount = topology.vertexCount;
+
+  constraints = Collection<HalfSpace<Field>>();
+  facetConstraint = Collection<UnsignedInteger>(boundaryFacetCount, NoIndex);
+
+  std::map<Collection<Field>, UnsignedInteger> uniqueByNormalizedTerms;
+  const auto addConstraint = [&](const Collection<Field> & rawTerms)
+  {
+    const Collection<Field> normalized = NormalizeTerms(rawTerms);
+    const auto found = uniqueByNormalizedTerms.find(normalized);
+    if (found != uniqueByNormalizedTerms.end())
+      return found->second;
+    const UnsignedInteger newIndex = constraints.getSize();
+    HalfSpace<Field> halfSpace;
+    halfSpace.terms = normalized;
+    constraints.add(halfSpace);
+    uniqueByNormalizedTerms.emplace(normalized, newIndex);
+    return newIndex;
+  };
+
+  Collection<Field> matrix(simplexSize * simplexSize);
+  Collection<Field> inverse;
+  Collection<Field> rawTerms(simplexSize);
+  const auto fillMatrix = [&](const UnsignedInteger simplexIndex)
+  {
+    for (UnsignedInteger row = 0; row < dimension; ++row)
+      for (UnsignedInteger column = 0; column < simplexSize; ++column)
+        matrix[row * simplexSize + column] = vertexCache(simplices(simplexIndex, column), row);
+    for (UnsignedInteger column = 0; column < simplexSize; ++column)
+      matrix[dimension * simplexSize + column] = Field(1);
+  };
+
+  const Bool useGrouping = (grouping != nullptr) && grouping->complete;
+  if (useGrouping)
+  {
+    const UnsignedInteger groupCount = grouping->groupRepresentative.getSize();
+    Collection<UnsignedInteger> groupConstraint(groupCount, NoIndex);
+
+    // Recompute exact coefficients only for one representative facet per
+    // double-precision constraint group.  All facets of one simplex share the
+    // same inverse matrix, so invert each needed simplex only once.
+    for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
+    {
+      const UnsignedInteger begin = topology.boundaryOffsets[simplexIndex];
+      const UnsignedInteger end = topology.boundaryOffsets[simplexIndex + 1];
+      Bool hasRepresentative = false;
+      for (UnsignedInteger facetIndex = begin; facetIndex < end; ++facetIndex)
+      {
+        const UnsignedInteger group = grouping->facetConstraint[facetIndex];
+        if ((group < groupCount) && (grouping->groupRepresentative[group] == facetIndex))
+        {
+          hasRepresentative = true;
           break;
         }
       }
-      if (!merged)
+      if (!hasRepresentative) continue;
+
+      fillMatrix(simplexIndex);
+      const MatrixStatus inversionStatus = InvertMatrix(matrix, simplexSize, inverse);
+      if (inversionStatus == MatrixStatus::Uncertain) return MatrixStatus::Uncertain;
+      if (inversionStatus == MatrixStatus::Singular)
+        throw InvalidArgumentException(HERE) << "Convex mesh has a degenerate simplex at index " << simplexIndex;
+
+      for (UnsignedInteger facetIndex = begin; facetIndex < end; ++facetIndex)
       {
-        const UnsignedInteger newIndex = description.constraints.getSize();
-        description.constraints.add(rawConstraints[r]);
-        normalizedTerms.add(normalized);
-        bucket.add(newIndex);
-        rawToUnique[r] = newIndex;
+        const UnsignedInteger group = grouping->facetConstraint[facetIndex];
+        if ((group >= groupCount) || (grouping->groupRepresentative[group] != facetIndex)) continue;
+        const UnsignedInteger localFacet = topology.boundaryFacets[facetIndex].localFacetIndex;
+        for (UnsignedInteger k = 0; k < simplexSize; ++k)
+          rawTerms[k] = inverse[localFacet * simplexSize + k];
+        groupConstraint[group] = addConstraint(rawTerms);
       }
     }
-  }
-  else
-  {
-    std::map<Collection<Field>, UnsignedInteger> uniqueByNormalizedTerms;
-    for (UnsignedInteger r = 0; r < rawConstraints.getSize(); ++r)
+    for (UnsignedInteger group = 0; group < groupCount; ++group)
+      if (groupConstraint[group] == NoIndex)
+        throw InternalException(HERE) << "Missing representative facet for a convex mesh constraint group";
+
+    // Group the boundary facets by their double-precision group so that exact
+    // coplanarity verification can cache vertex evaluations within each group.
+    Collection<UnsignedInteger> groupOffsets(groupCount + 1, 0);
+    for (UnsignedInteger facetIndex = 0; facetIndex < boundaryFacetCount; ++facetIndex)
+      ++groupOffsets[grouping->facetConstraint[facetIndex] + 1];
+    for (UnsignedInteger group = 1; group <= groupCount; ++group)
+      groupOffsets[group] += groupOffsets[group - 1];
+    Collection<UnsignedInteger> groupFacets(boundaryFacetCount);
+    Collection<UnsignedInteger> cursor(groupOffsets);
+    for (UnsignedInteger facetIndex = 0; facetIndex < boundaryFacetCount; ++facetIndex)
     {
-      const Collection<Field> & terms = rawConstraints[r].terms;
-      UnsignedInteger pivot = 0;
-      while ((pivot < simplexSize) && (terms[pivot] == Field(0)))
-        ++pivot;
-      if (pivot == simplexSize)
-        throw InvalidArgumentException(HERE) << "Convex mesh produced a zero boundary inequality";
-      const Field magnitude = AbsValue(terms[pivot]);
-      Collection<Field> normalized(simplexSize);
-      for (UnsignedInteger k = 0; k < simplexSize; ++k)
-        normalized[k] = terms[k] / magnitude;
-      const auto found = uniqueByNormalizedTerms.find(normalized);
-      if (found == uniqueByNormalizedTerms.end())
-      {
-        const UnsignedInteger newIndex = description.constraints.getSize();
-        description.constraints.add(rawConstraints[r]);
-        uniqueByNormalizedTerms.emplace(normalized, newIndex);
-        rawToUnique[r] = newIndex;
-      }
-      else
-        rawToUnique[r] = found->second;
+      const UnsignedInteger group = grouping->facetConstraint[facetIndex];
+      groupFacets[cursor[group]++] = facetIndex;
     }
+
+    Collection<Field> cachedValue(vertexCount);
+    Collection<UnsignedInteger> cachedStamp(vertexCount, 0);
+    UnsignedInteger stamp = 0;
+    for (UnsignedInteger group = 0; group < groupCount; ++group)
+    {
+      ++stamp;
+      if (stamp == 0)
+      {
+        cachedStamp = Collection<UnsignedInteger>(vertexCount, 0);
+        stamp = 1;
+      }
+      const HalfSpace<Field> & representative = constraints[groupConstraint[group]];
+      const auto vertexValue = [&](const UnsignedInteger vertex) -> const Field &
+      {
+        if (cachedStamp[vertex] != stamp)
+        {
+          Field value = representative.terms[dimension];
+          for (UnsignedInteger k = 0; k < dimension; ++k)
+            value += representative.terms[k] * vertexCache(vertex, k);
+          cachedValue[vertex] = value;
+          cachedStamp[vertex] = stamp;
+        }
+        return cachedValue[vertex];
+      };
+      for (UnsignedInteger index = groupOffsets[group]; index < groupOffsets[group + 1]; ++index)
+      {
+        const UnsignedInteger facetIndex = groupFacets[index];
+        const BoundaryFacet & facet = topology.boundaryFacets[facetIndex];
+        const UnsignedInteger simplexIndex = facet.simplexIndex;
+        Bool valid = true;
+        for (UnsignedInteger j = 0; j < simplexSize; ++j)
+        {
+          if (j == facet.localFacetIndex) continue;
+          const UnsignedInteger vertex = simplices(simplexIndex, j);
+          if (vertexValue(vertex) != Field(0))
+          {
+            valid = false;
+            break;
+          }
+        }
+        if (valid)
+        {
+          const UnsignedInteger excluded = simplices(simplexIndex, facet.localFacetIndex);
+          if (!(vertexValue(excluded) > Field(0)))
+            valid = false;
+        }
+        if (valid)
+          facetConstraint[facetIndex] = groupConstraint[group];
+      }
+    }
+
+    // Any facet whose double-precision group was not exactly coplanar with the
+    // representative (wrong quantization merge) gets its own exact constraint.
+    for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
+    {
+      const UnsignedInteger begin = topology.boundaryOffsets[simplexIndex];
+      const UnsignedInteger end = topology.boundaryOffsets[simplexIndex + 1];
+      Bool needsSplit = false;
+      for (UnsignedInteger facetIndex = begin; facetIndex < end; ++facetIndex)
+        if (facetConstraint[facetIndex] == NoIndex)
+        {
+          needsSplit = true;
+          break;
+        }
+      if (!needsSplit) continue;
+
+      fillMatrix(simplexIndex);
+      const MatrixStatus inversionStatus = InvertMatrix(matrix, simplexSize, inverse);
+      if (inversionStatus == MatrixStatus::Uncertain) return MatrixStatus::Uncertain;
+      if (inversionStatus == MatrixStatus::Singular)
+        throw InvalidArgumentException(HERE) << "Convex mesh has a degenerate simplex at index " << simplexIndex;
+
+      for (UnsignedInteger facetIndex = begin; facetIndex < end; ++facetIndex)
+      {
+        if (facetConstraint[facetIndex] != NoIndex) continue;
+        const UnsignedInteger localFacet = topology.boundaryFacets[facetIndex].localFacetIndex;
+        for (UnsignedInteger k = 0; k < simplexSize; ++k)
+          rawTerms[k] = inverse[localFacet * simplexSize + k];
+        facetConstraint[facetIndex] = addConstraint(rawTerms);
+      }
+    }
+    return MatrixStatus::Success;
   }
 
-  Collection<Indices> vertexIncidence(vertexCount);
-  for (UnsignedInteger r = 0; r < rawConstraints.getSize(); ++r)
+  // No reliable double-precision grouping (the double inversion itself was
+  // ambiguous): reconstruct all exact constraints from the shared topology.
+  for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
   {
-    const UnsignedInteger constraintIndex = rawToUnique[r];
-    const Indices & key = rawConstraintVertices[r];
-    for (UnsignedInteger v = 0; v < key.getSize(); ++v)
-      vertexIncidence[key[v]].add(constraintIndex);
+    const UnsignedInteger begin = topology.boundaryOffsets[simplexIndex];
+    const UnsignedInteger end = topology.boundaryOffsets[simplexIndex + 1];
+    if (begin == end) continue;
+
+    fillMatrix(simplexIndex);
+    const MatrixStatus inversionStatus = InvertMatrix(matrix, simplexSize, inverse);
+    if (inversionStatus == MatrixStatus::Uncertain) return MatrixStatus::Uncertain;
+    if (inversionStatus == MatrixStatus::Singular)
+      throw InvalidArgumentException(HERE) << "Convex mesh has a degenerate simplex at index " << simplexIndex;
+
+    for (UnsignedInteger facetIndex = begin; facetIndex < end; ++facetIndex)
+    {
+      const UnsignedInteger localFacet = topology.boundaryFacets[facetIndex].localFacetIndex;
+      for (UnsignedInteger k = 0; k < simplexSize; ++k)
+        rawTerms[k] = inverse[localFacet * simplexSize + k];
+      facetConstraint[facetIndex] = addConstraint(rawTerms);
+    }
+  }
+  return MatrixStatus::Success;
+}
+
+template <typename Field>
+MatrixStatus BuildExtremeVertices(const Mesh & mesh,
+                                  const ConvexMeshTopology & topology,
+                                  const VertexCache<Field> & vertexCache,
+                                  const Collection<HalfSpace<Field>> & constraints,
+                                  const Collection<UnsignedInteger> & facetConstraint,
+                                  ConvexPolytopeDescription<Field> & description)
+{
+  const UnsignedInteger dimension = topology.dimension;
+  const UnsignedInteger simplexSize = dimension + 1;
+  const UnsignedInteger simplicesNumber = mesh.getSimplicesNumber();
+  const IndicesCollection simplices = mesh.getSimplices();
+  const UnsignedInteger vertexCount = topology.vertexCount;
+  const UnsignedInteger constraintCount = constraints.getSize();
+
+  description.vertices = Collection<Collection<Field>>();
+  description.activeConstraints = Collection<Indices>();
+
+  Collection<Indices> vertexIncidence(vertexCount);
+  for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
+  {
+    const UnsignedInteger begin = topology.boundaryOffsets[simplexIndex];
+    const UnsignedInteger end = topology.boundaryOffsets[simplexIndex + 1];
+    for (UnsignedInteger facetIndex = begin; facetIndex < end; ++facetIndex)
+    {
+      const UnsignedInteger constraintIndex = facetConstraint[facetIndex];
+      const UnsignedInteger localFacet = topology.boundaryFacets[facetIndex].localFacetIndex;
+      for (UnsignedInteger j = 0; j < simplexSize; ++j)
+      {
+        if (j == localFacet) continue;
+        vertexIncidence[simplices(simplexIndex, j)].add(constraintIndex);
+      }
+    }
   }
   for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
   {
     Indices & incidence = vertexIncidence[vertex];
     if (!incidence.getSize()) continue;
     std::sort(incidence.begin(), incidence.end());
-    Indices sortedUnique(0);
+    Indices uniqueIncidence(0);
     for (UnsignedInteger k = 0; k < incidence.getSize(); ++k)
       if ((k == 0) || (incidence[k] != incidence[k - 1]))
-        sortedUnique.add(incidence[k]);
-    incidence = sortedUnique;
+        uniqueIncidence.add(incidence[k]);
+    incidence = uniqueIncidence;
   }
 
-  if (!buildVertices) return MatrixStatus::Success;
-
-  const UnsignedInteger constraintCount = description.constraints.getSize();
   for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
   {
     const Indices & incidence = vertexIncidence[vertex];
@@ -699,7 +1175,7 @@ MatrixStatus BuildConvexDescription(const Mesh & mesh,
     for (UnsignedInteger c = 0; c < incidence.getSize(); ++c)
     {
       Collection<Field> normal(dimension);
-      const HalfSpace<Field> & halfSpace = description.constraints[incidence[c]];
+      const HalfSpace<Field> & halfSpace = constraints[incidence[c]];
       for (UnsignedInteger k = 0; k < dimension; ++k)
         normal[k] = halfSpace.terms[k];
       normalRows[c] = normal;
@@ -709,21 +1185,17 @@ MatrixStatus BuildConvexDescription(const Mesh & mesh,
     if (rankStatus == MatrixStatus::Uncertain) return MatrixStatus::Uncertain;
     if (rank < dimension) continue;
 
-    const Collection<Field> & point = convertedVertices[vertex];
+    const Collection<Field> point = vertexCache.Point(vertex);
     Indices activeConstraints(0);
     for (UnsignedInteger c = 0; c < constraintCount; ++c)
     {
-      const HalfSpace<Field> & halfSpace = description.constraints[c];
+      const HalfSpace<Field> & halfSpace = constraints[c];
       const Field value = EvaluateConstraint(halfSpace, point);
       if constexpr (std::is_same<Field, Scalar>::value)
       {
         const Scalar scalarValue = ConvertToScalar(value);
         const Scalar scale = ConstraintScale(halfSpace, point);
         const Scalar magnitude = AbsValue(scalarValue);
-        // Same rounding-error band as the clipping sign filter: a residual
-        // below 100 machine-epsilon multiples of the evaluation scale is
-        // treated as an active constraint, while the band up to the
-        // conservative uncertainty threshold triggers the exact fallback.
         const Scalar noiseTolerance = 100.0 * SpecFunc::ScalarEpsilon * scale;
         const Scalar filterTolerance = std::sqrt(SpecFunc::ScalarEpsilon) * scale;
         if (magnitude <= noiseTolerance)
@@ -741,50 +1213,260 @@ MatrixStatus BuildConvexDescription(const Mesh & mesh,
         activeConstraints.add(c);
       }
     }
-    description.extremeVertices.add(point);
-    description.extremeActiveConstraints.add(activeConstraints);
+    description.vertices.add(point);
+    description.activeConstraints.add(activeConstraints);
   }
   return MatrixStatus::Success;
 }
 
+void InsertSortedUnique(Indices & sortedIndices,
+                        const UnsignedInteger value)
+{
+  if (sortedIndices.getSize() == 0)
+  {
+    sortedIndices.add(value);
+    return;
+  }
+  if (sortedIndices[sortedIndices.getSize() - 1] < value)
+  {
+    sortedIndices.add(value);
+    return;
+  }
+  const auto position = std::lower_bound(sortedIndices.begin(), sortedIndices.end(), value);
+  if ((position != sortedIndices.end()) && (*position == value)) return;
+  sortedIndices.add(value);
+  const UnsignedInteger offset = static_cast<UnsignedInteger>(position - sortedIndices.begin());
+  for (UnsignedInteger i = sortedIndices.getSize() - 1; i > offset; --i)
+    sortedIndices[i] = sortedIndices[i - 1];
+  sortedIndices[offset] = value;
+}
+
+// Append the adjacency edges of the convex face whose sorted vertex list is
+// face to neighbors (indexed by global vertex index).  Two vertices of a
+// convex polytope are adjacent when the set C of their common active
+// constraints defines a face containing exactly those two vertices.  A lower
+// bound on C's size is dimension - 1: fewer common constraints define a face
+// of dimension >= 2, which has at least three vertices.  Candidates are
+// inspected only inside face, which is valid when face is the complete vertex
+// set of that face (the full polytope initially, then the cut face during
+// clipping).
+void AppendFaceAdjacency(const Collection<Indices> & activeConstraints,
+                         const UnsignedInteger dimension,
+                         const Indices & face,
+                         Collection<Indices> & neighbors)
+{
+  const UnsignedInteger faceSize = face.getSize();
+  if (faceSize < 2) return;
+
+  std::map<UnsignedInteger, Indices> constraintVertices;
+  for (UnsignedInteger position = 0; position < faceSize; ++position)
+  {
+    const Indices & active = activeConstraints[face[position]];
+    for (UnsignedInteger k = 0; k < active.getSize(); ++k)
+      constraintVertices[active[k]].add(position);
+  }
+
+  const UnsignedInteger minimumCommon = (dimension > 1) ? (dimension - 1) : 0;
+  for (UnsignedInteger left = 0; left < faceSize; ++left)
+  {
+    const Indices & leftActive = activeConstraints[face[left]];
+    for (UnsignedInteger right = left + 1; right < faceSize; ++right)
+    {
+      const Indices common = IntersectSorted(leftActive, activeConstraints[face[right]]);
+      if (common.getSize() < minimumCommon) continue;
+      Bool hasThirdVertex = false;
+      if (common.getSize() == 0)
+        hasThirdVertex = (faceSize > 2);
+      else
+      {
+        UnsignedInteger smallestList = NoIndex;
+        const Indices * witnessList = nullptr;
+        for (UnsignedInteger k = 0; k < common.getSize(); ++k)
+        {
+          const auto found = constraintVertices.find(common[k]);
+          if (found == constraintVertices.end())
+          {
+            witnessList = nullptr;
+            break;
+          }
+          if (found->second.getSize() < smallestList)
+          {
+            smallestList = found->second.getSize();
+            witnessList = &found->second;
+          }
+        }
+        if (witnessList != nullptr)
+        {
+          for (UnsignedInteger p = 0; p < witnessList->getSize(); ++p)
+          {
+            const UnsignedInteger candidate = (*witnessList)[p];
+            if ((candidate == left) || (candidate == right)) continue;
+            if (ContainsAll(activeConstraints[face[candidate]], common))
+            {
+              hasThirdVertex = true;
+              break;
+            }
+          }
+        }
+      }
+      if (hasThirdVertex) continue;
+      neighbors[face[left]].add(face[right]);
+      neighbors[face[right]].add(face[left]);
+    }
+  }
+}
+
 template <typename Field>
-Bool ClipPolytope(const HalfSpace<Field> & halfSpace,
-                  const UnsignedInteger newConstraintIndex,
-                  Collection<Collection<Field>> & vertices,
-                  Collection<Indices> & activeConstraints)
+Bool ClipPolytopeState(const HalfSpace<Field> & halfSpace,
+                       const UnsignedInteger newConstraintIndex,
+                       const UnsignedInteger dimension,
+                       Collection<Collection<Field>> & vertices,
+                       Collection<Indices> & activeConstraints,
+                       Collection<Indices> & neighbors)
 {
   const UnsignedInteger vertexCount = vertices.getSize();
   if (!vertexCount) return true;
-  const UnsignedInteger dimension = vertices[0].getSize();
+
   Collection<Field> slacks(vertexCount);
   Collection<Sign> signs(vertexCount);
+  Bool hasPositive = false;
+  Bool hasNegative = false;
   for (UnsignedInteger i = 0; i < vertexCount; ++i)
   {
     slacks[i] = EvaluateConstraint(halfSpace, vertices[i]);
     const Field scale = ConstraintScale(halfSpace, vertices[i]);
     signs[i] = ClassifySlack(slacks[i], scale);
     if (signs[i] == Sign::Uncertain) return false;
+    if (signs[i] == Sign::Positive) hasPositive = true;
+    if (signs[i] == Sign::Negative) hasNegative = true;
   }
 
+  // No vertex is cut away.  The constraint is either redundant or supports
+  // the polytope at a face; existing vertices and adjacencies are unchanged,
+  // only the active sets of vertices on the supporting face gain the new
+  // constraint.
+  if (!hasNegative)
+  {
+    if (!hasPositive)
+    {
+      // All vertices are on the new hyperplane: the new constraint is
+      // already satisfied with equality everywhere.
+      for (UnsignedInteger i = 0; i < vertexCount; ++i)
+        InsertSortedUnique(activeConstraints[i], newConstraintIndex);
+      return true;
+    }
+    for (UnsignedInteger i = 0; i < vertexCount; ++i)
+      if (signs[i] == Sign::Zero)
+        InsertSortedUnique(activeConstraints[i], newConstraintIndex);
+    return true;
+  }
+
+  // Every vertex is on the non-positive side: the intersection is the face
+  // supported by the new hyperplane, whose edges are edges of the original
+  // polytope restricted to its vertices on that hyperplane.
+  if (!hasPositive)
+  {
+    Collection<UnsignedInteger> oldToNew(vertexCount, NoIndex);
+    Collection<Collection<Field>> nextVertices(0);
+    Collection<Indices> nextActiveConstraints(0);
+    for (UnsignedInteger i = 0; i < vertexCount; ++i)
+    {
+      if (signs[i] != Sign::Zero) continue;
+      oldToNew[i] = nextVertices.getSize();
+      nextVertices.add(vertices[i]);
+      Indices active = activeConstraints[i];
+      InsertSortedUnique(active, newConstraintIndex);
+      nextActiveConstraints.add(active);
+    }
+    const UnsignedInteger nextCount = nextVertices.getSize();
+    Collection<Indices> nextNeighbors(nextCount);
+    for (UnsignedInteger i = 0; i < vertexCount; ++i)
+    {
+      if (oldToNew[i] == NoIndex) continue;
+      const UnsignedInteger mapped = oldToNew[i];
+      const Indices & oldNeighbors = neighbors[i];
+      for (UnsignedInteger k = 0; k < oldNeighbors.getSize(); ++k)
+      {
+        const UnsignedInteger other = oldNeighbors[k];
+        if (other >= vertexCount) continue;
+        if (oldToNew[other] == NoIndex) continue;
+        if (other < i) continue;
+        nextNeighbors[mapped].add(oldToNew[other]);
+        nextNeighbors[oldToNew[other]].add(mapped);
+      }
+    }
+    for (UnsignedInteger i = 0; i < nextCount; ++i)
+    {
+      Indices & list = nextNeighbors[i];
+      std::sort(list.begin(), list.end());
+      Indices uniqueList(0);
+      for (UnsignedInteger k = 0; k < list.getSize(); ++k)
+        if ((k == 0) || (list[k] != list[k - 1]))
+          uniqueList.add(list[k]);
+      list = uniqueList;
+    }
+    vertices = nextVertices;
+    activeConstraints = nextActiveConstraints;
+    neighbors = nextNeighbors;
+    return true;
+  }
+
+  // Strict clipping.  Kept old vertices retain their relative adjacency; each
+  // crossing edge yields one new vertex, connected to its positive endpoint
+  // and to the other vertices of the cut face.
+  Collection<UnsignedInteger> oldToNew(vertexCount, NoIndex);
   Collection<Collection<Field>> nextVertices(0);
   Collection<Indices> nextActiveConstraints(0);
+  Collection<Indices> nextNeighbors(0);
   for (UnsignedInteger i = 0; i < vertexCount; ++i)
   {
     if (signs[i] == Sign::Negative) continue;
+    oldToNew[i] = nextVertices.getSize();
     nextVertices.add(vertices[i]);
     Indices active = activeConstraints[i];
-    if (signs[i] == Sign::Zero) active.add(newConstraintIndex);
+    if (signs[i] == Sign::Zero)
+      InsertSortedUnique(active, newConstraintIndex);
     nextActiveConstraints.add(active);
+    nextNeighbors.add(Indices(0));
   }
 
   for (UnsignedInteger i = 0; i < vertexCount; ++i)
   {
-    for (UnsignedInteger j = i + 1; j < vertexCount; ++j)
+    if (oldToNew[i] == NoIndex) continue;
+    const UnsignedInteger mapped = oldToNew[i];
+    const Indices & oldNeighbors = neighbors[i];
+    for (UnsignedInteger k = 0; k < oldNeighbors.getSize(); ++k)
     {
+      const UnsignedInteger other = oldNeighbors[k];
+      if (other >= vertexCount) continue;
+      if (other < i) continue;
+      if (oldToNew[other] == NoIndex) continue;
+      const UnsignedInteger otherMapped = oldToNew[other];
+      nextNeighbors[mapped].add(otherMapped);
+      nextNeighbors[otherMapped].add(mapped);
+    }
+  }
+
+#ifdef OPENTURNS_HAVE_BOOST
+  PointHashTable<Field> nextPointTable;
+  if constexpr (!std::is_same<Field, Scalar>::value)
+  {
+    for (UnsignedInteger v = 0; v < nextVertices.getSize(); ++v)
+      nextPointTable.Insert(nextVertices, v);
+  }
+#endif
+
+  for (UnsignedInteger i = 0; i < vertexCount; ++i)
+  {
+    const Indices & oldNeighbors = neighbors[i];
+    for (UnsignedInteger k = 0; k < oldNeighbors.getSize(); ++k)
+    {
+      const UnsignedInteger j = oldNeighbors[k];
+      if (j >= vertexCount) continue;
+      if (j <= i) continue;
       const Bool crosses = ((signs[i] == Sign::Positive) && (signs[j] == Sign::Negative))
                            || ((signs[i] == Sign::Negative) && (signs[j] == Sign::Positive));
       if (!crosses) continue;
-      if (!AreAdjacent(i, j, activeConstraints, vertexCount)) continue;
       const UnsignedInteger positive = (signs[i] == Sign::Positive) ? i : j;
       const UnsignedInteger negative = (signs[i] == Sign::Positive) ? j : i;
       const Field positiveSlack = slacks[positive];
@@ -793,31 +1475,65 @@ Bool ClipPolytope(const HalfSpace<Field> & halfSpace,
       if constexpr (std::is_same<Field, Scalar>::value)
         if (!(denominator > 0.0)) return false;
       Collection<Field> point(dimension);
-      for (UnsignedInteger k = 0; k < dimension; ++k)
-        point[k] = (positiveSlack * vertices[negative][k] - negativeSlack * vertices[positive][k]) / denominator;
+      for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+        point[coordinate] = (positiveSlack * vertices[negative][coordinate]
+                             - negativeSlack * vertices[positive][coordinate]) / denominator;
       Indices active = IntersectSorted(activeConstraints[positive],
                                        activeConstraints[negative]);
-      active.add(newConstraintIndex);
+      InsertSortedUnique(active, newConstraintIndex);
+
+      UnsignedInteger newVertex = NoIndex;
+#ifdef OPENTURNS_HAVE_BOOST
       if constexpr (!std::is_same<Field, Scalar>::value)
       {
-        Bool merged = false;
-        for (UnsignedInteger existing = 0; existing < nextVertices.getSize(); ++existing)
+        UnsignedInteger existing = NoIndex;
+        if (nextPointTable.Find(nextVertices, point, existing))
         {
-          if (nextVertices[existing] == point)
-          {
-            nextActiveConstraints[existing] = UnionSorted(nextActiveConstraints[existing], active);
-            merged = true;
-            break;
-          }
+          nextActiveConstraints[existing] = UnionSorted(nextActiveConstraints[existing], active);
+          newVertex = existing;
         }
-        if (merged) continue;
       }
-      nextVertices.add(point);
-      nextActiveConstraints.add(active);
+#endif
+      if (newVertex == NoIndex)
+      {
+        newVertex = nextVertices.getSize();
+        nextVertices.add(point);
+        nextActiveConstraints.add(active);
+        nextNeighbors.add(Indices(0));
+#ifdef OPENTURNS_HAVE_BOOST
+        if constexpr (!std::is_same<Field, Scalar>::value)
+          nextPointTable.Insert(nextVertices, newVertex);
+#endif
+      }
+      const UnsignedInteger positiveMapped = oldToNew[positive];
+      nextNeighbors[newVertex].add(positiveMapped);
+      nextNeighbors[positiveMapped].add(newVertex);
     }
   }
+
+  const UnsignedInteger nextCount = nextVertices.getSize();
+  Indices cutVertexIndices(0);
+  for (UnsignedInteger v = 0; v < nextCount; ++v)
+    if (ContainsIndex(nextActiveConstraints[v], newConstraintIndex))
+      cutVertexIndices.add(v);
+
+  if (cutVertexIndices.getSize() >= 2)
+    AppendFaceAdjacency(nextActiveConstraints, dimension, cutVertexIndices, nextNeighbors);
+
+  for (UnsignedInteger v = 0; v < nextCount; ++v)
+  {
+    Indices & list = nextNeighbors[v];
+    std::sort(list.begin(), list.end());
+    Indices uniqueList(0);
+    for (UnsignedInteger k = 0; k < list.getSize(); ++k)
+      if (((k == 0) || (list[k] != list[k - 1])) && (list[k] != v))
+        uniqueList.add(list[k]);
+    list = uniqueList;
+  }
+
   vertices = nextVertices;
   activeConstraints = nextActiveConstraints;
+  neighbors = nextNeighbors;
   return true;
 }
 
@@ -881,6 +1597,100 @@ DeterminantStatus ComputeSimplexDeterminant(const Collection<Collection<Field>> 
 }
 
 template <typename Field>
+Bool VerifyPolytopeState(const Collection<Collection<Field>> & vertices,
+                         const Collection<Indices> & activeConstraints,
+                         const Collection<HalfSpace<Field>> & constraints,
+                         const UnsignedInteger dimension)
+{
+  const UnsignedInteger vertexCount = vertices.getSize();
+  if (activeConstraints.getSize() != vertexCount) return false;
+
+  // Reject duplicate vertices explicitly: every retained point must be a
+  // distinct extreme vertex.  In the scalar path a duplicate indicates a
+  // numerical degeneracy and triggers the exact path, where clipping dedups.
+  {
+    PointHashTable<Field> pointTable;
+    for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
+    {
+      UnsignedInteger duplicate = NoIndex;
+      if (pointTable.Find(vertices, vertices[vertex], duplicate)) return false;
+      pointTable.Insert(vertices, vertex);
+    }
+  }
+
+  for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
+  {
+    const Indices & active = activeConstraints[vertex];
+    for (UnsignedInteger k = 0; k < active.getSize(); ++k)
+    {
+      if (active[k] >= constraints.getSize()) return false;
+      if ((k > 0) && !(active[k - 1] < active[k])) return false;
+    }
+    if (active.getSize() < dimension) return false;
+    Collection<Collection<Field>> normalRows(active.getSize());
+    for (UnsignedInteger row = 0; row < active.getSize(); ++row)
+    {
+      normalRows[row] = Collection<Field>(dimension);
+      const HalfSpace<Field> & halfSpace = constraints[active[row]];
+      for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+        normalRows[row][coordinate] = halfSpace.terms[coordinate];
+    }
+    UnsignedInteger rank = 0;
+    const MatrixStatus rankStatus = ComputeRank(normalRows, dimension, rank);
+    if (rankStatus == MatrixStatus::Uncertain) return false;
+    if (rank < dimension) return false;
+
+    const Collection<Field> & point = vertices[vertex];
+    for (UnsignedInteger constraint = 0; constraint < constraints.getSize(); ++constraint)
+    {
+      const HalfSpace<Field> & halfSpace = constraints[constraint];
+      const Field value = EvaluateConstraint(halfSpace, point);
+      const Bool isActive = ContainsIndex(active, constraint);
+      if constexpr (std::is_same<Field, Scalar>::value)
+      {
+        const Scalar scalarValue = ConvertToScalar(value);
+        const Scalar scale = ConstraintScale(halfSpace, point);
+        const Scalar noiseTolerance = 100.0 * SpecFunc::ScalarEpsilon * scale;
+        const Scalar filterTolerance = std::sqrt(SpecFunc::ScalarEpsilon) * scale;
+        if (AbsValue(scalarValue) <= noiseTolerance)
+        {
+          if (!isActive) return false;
+        }
+        else if (scalarValue > filterTolerance)
+        {
+          if (isActive) return false;
+        }
+        else
+          return false;
+      }
+      else
+      {
+        if (value == Field(0))
+        {
+          if (!isActive) return false;
+        }
+        else if (value > Field(0))
+        {
+          if (isActive) return false;
+        }
+        else
+          return false;
+      }
+    }
+  }
+  return true;
+}
+
+struct IndicesLexicographicLess
+{
+  Bool operator()(const Indices & left, const Indices & right) const
+  {
+    return std::lexicographical_compare(left.begin(), left.end(),
+                                        right.begin(), right.end());
+  }
+};
+
+template <typename Field>
 class PolytopeTriangulator
 {
 public:
@@ -890,182 +1700,344 @@ public:
     : vertices_(vertices)
     , activeConstraints_(activeConstraints)
     , dimension_(dimension)
+    , candidate_(dimension + 1)
   {
-    for (UnsignedInteger v = 0; v < activeConstraints_.getSize(); ++v)
-      for (UnsignedInteger k = 0; k < activeConstraints_[v].getSize(); ++k)
-        constraintIds_.insert(activeConstraints_[v][k]);
   }
 
-  Bool triangulate(Collection<Indices> & simplices) const
+  Bool triangulate(Collection<UnsignedInteger> & flatSimplices,
+                   UnsignedInteger & simplexCount)
   {
-    simplices = Collection<Indices>(0);
-    std::set<UnsignedInteger> allVertices;
-    for (UnsignedInteger v = 0; v < vertices_.getSize(); ++v)
-      allVertices.insert(v);
-    const Collection<Indices> rawSimplices = triangulateFace(allVertices);
-    for (UnsignedInteger i = 0; i < rawSimplices.getSize(); ++i)
+    flatSimplices = Collection<UnsignedInteger>(0);
+    simplexCount = 0;
+    const UnsignedInteger vertexCount = vertices_.getSize();
+    if (vertexCount == 0) return true;
+    if (dimension_ == 0)
     {
-      const Indices & simplex = rawSimplices[i];
-      if (simplex.getSize() != dimension_ + 1) continue;
-      const DeterminantStatus determinantStatus = ComputeSimplexDeterminant(vertices_, simplex, dimension_);
-      if (determinantStatus == DeterminantStatus::Uncertain) return false;
-      if (determinantStatus == DeterminantStatus::Zero) continue;
-      simplices.add(simplex);
+      for (UnsignedInteger v = 0; v < vertexCount; ++v)
+      {
+        flatSimplices.add(v);
+        ++simplexCount;
+      }
+      return true;
     }
-    return true;
+    if (vertexCount <= dimension_) return true;
+
+    Collection<Collection<Field>> differences(vertexCount - 1);
+    for (UnsignedInteger vertex = 1; vertex < vertexCount; ++vertex)
+    {
+      differences[vertex - 1] = Collection<Field>(dimension_);
+      for (UnsignedInteger coordinate = 0; coordinate < dimension_; ++coordinate)
+        differences[vertex - 1][coordinate] = vertices_[vertex][coordinate] - vertices_[0][coordinate];
+    }
+    UnsignedInteger rank = 0;
+    const MatrixStatus rankStatus = ComputeRank(differences, dimension_, rank);
+    if (rankStatus == MatrixStatus::Uncertain) return false;
+    if (rank < dimension_) return true;
+
+    Indices allVertices(vertexCount);
+    for (UnsignedInteger vertex = 0; vertex < vertexCount; ++vertex)
+      allVertices[vertex] = vertex;
+    Indices prefix(0);
+    return emitFace(allVertices, prefix, flatSimplices, simplexCount);
   }
 
 private:
-  Collection<Indices> triangulateFace(const std::set<UnsignedInteger> & face) const
+  const Collection<Indices> & getFacets(const Indices & face)
   {
-    Collection<Indices> result(0);
-    if (face.empty()) return result;
-    if (face.size() == 1)
+    const auto cached = facetCache_.find(face);
+    if (cached != facetCache_.end()) return cached->second;
+
+    std::map<UnsignedInteger, Indices> subsetByConstraint;
+    for (UnsignedInteger position = 0; position < face.getSize(); ++position)
     {
-      Indices simplex(1);
-      simplex[0] = *face.begin();
-      result.add(simplex);
-      return result;
+      const UnsignedInteger vertex = face[position];
+      const Indices & active = activeConstraints_[vertex];
+      for (UnsignedInteger k = 0; k < active.getSize(); ++k)
+        subsetByConstraint[active[k]].add(vertex);
     }
 
-    std::set<std::set<UnsignedInteger>> candidates;
-    for (const UnsignedInteger constraintId : constraintIds_)
+    Collection<Indices> candidates(0);
+    for (const auto & entry : subsetByConstraint)
     {
-      std::set<UnsignedInteger> subset;
-      for (const UnsignedInteger vertex : face)
-        if (ContainsIndex(activeConstraints_[vertex], constraintId))
-          subset.insert(vertex);
-      if (!subset.empty() && (subset.size() < face.size()))
-        candidates.insert(subset);
+      if (entry.second.getSize() == face.getSize()) continue;
+      candidates.add(entry.second);
     }
+    const IndicesLexicographicLess lexLess;
+    std::sort(candidates.begin(), candidates.end(), lexLess);
+    Collection<Indices> uniqueCandidates(0);
+    for (UnsignedInteger i = 0; i < candidates.getSize(); ++i)
+      if ((i == 0) || (candidates[i] != candidates[i - 1]))
+        uniqueCandidates.add(candidates[i]);
 
-    std::set<std::set<UnsignedInteger>> facets;
-    for (const std::set<UnsignedInteger> & candidate : candidates)
+    // Maximal subsets under inclusion (the facets of face): process larger
+    // subsets first, then keep a candidate only if no already kept larger
+    // candidate contains it.
+    std::sort(uniqueCandidates.begin(), uniqueCandidates.end(),
+              [](const Indices & left, const Indices & right)
+              {
+                if (left.getSize() != right.getSize())
+                  return left.getSize() > right.getSize();
+                return std::lexicographical_compare(left.begin(), left.end(),
+                                                    right.begin(), right.end());
+              });
+    Collection<Indices> facets(0);
+    for (UnsignedInteger i = 0; i < uniqueCandidates.getSize(); ++i)
     {
       Bool included = false;
-      for (const std::set<UnsignedInteger> & other : candidates)
+      for (UnsignedInteger j = 0; j < facets.getSize(); ++j)
       {
-        if (other.size() <= candidate.size()) continue;
-        if (std::includes(other.begin(), other.end(), candidate.begin(), candidate.end()))
+        if (facets[j].getSize() <= uniqueCandidates[i].getSize()) continue;
+        if (ContainsAll(facets[j], uniqueCandidates[i]))
         {
           included = true;
           break;
         }
       }
-      if (!included) facets.insert(candidate);
+      if (!included) facets.add(uniqueCandidates[i]);
+    }
+    std::sort(facets.begin(), facets.end(), lexLess);
+    const auto inserted = facetCache_.emplace(face, facets);
+    return inserted.first->second;
+  }
+
+  Bool emitFace(const Indices & face,
+                Indices & prefix,
+                Collection<UnsignedInteger> & flatSimplices,
+                UnsignedInteger & simplexCount)
+  {
+    if (face.getSize() == 1)
+    {
+      if (prefix.getSize() + 1 == dimension_ + 1)
+      {
+        for (UnsignedInteger k = 0; k < prefix.getSize(); ++k)
+          candidate_[k] = prefix[k];
+        candidate_[prefix.getSize()] = face[0];
+        const DeterminantStatus determinantStatus =
+          ComputeSimplexDeterminant(vertices_, candidate_, dimension_);
+        if (determinantStatus == DeterminantStatus::Uncertain) return false;
+        if (determinantStatus == DeterminantStatus::NonZero)
+        {
+          for (UnsignedInteger k = 0; k < candidate_.getSize(); ++k)
+            flatSimplices.add(candidate_[k]);
+          ++simplexCount;
+        }
+      }
+      return true;
     }
 
-    const UnsignedInteger apex = *face.begin();
-    for (const std::set<UnsignedInteger> & facet : facets)
+    const Collection<Indices> & facets = getFacets(face);
+    const UnsignedInteger apex = face[0];
+    prefix.add(apex);
+    for (UnsignedInteger i = 0; i < facets.getSize(); ++i)
     {
-      if (facet.count(apex)) continue;
-      const Collection<Indices> subSimplices = triangulateFace(facet);
-      for (UnsignedInteger i = 0; i < subSimplices.getSize(); ++i)
-      {
-        const Indices & sub = subSimplices[i];
-        Indices simplex(sub.getSize() + 1);
-        simplex[0] = apex;
-        for (UnsignedInteger k = 0; k < sub.getSize(); ++k)
-          simplex[k + 1] = sub[k];
-        result.add(simplex);
-      }
+      const Indices & facet = facets[i];
+      if (ContainsIndex(facet, apex)) continue;
+      if (!emitFace(facet, prefix, flatSimplices, simplexCount))
+        return false;
     }
-    return result;
+    prefix.resize(prefix.getSize() - 1);
+    return true;
   }
 
   const Collection<Collection<Field>> & vertices_;
   const Collection<Indices> & activeConstraints_;
   UnsignedInteger dimension_ = 0;
-  std::set<UnsignedInteger> constraintIds_;
+  Indices candidate_;
+  std::map<Indices, Collection<Indices>, IndicesLexicographicLess> facetCache_;
 };
+
+template <typename Field>
+Bool BuildIntersectionPolytope(
+  const Mesh & first,
+  const ConvexMeshTopology & firstTopology,
+  const VertexCache<Field> & firstVertexCache,
+  const Collection<HalfSpace<Field>> & firstConstraints,
+  const Collection<UnsignedInteger> & firstFacetConstraint,
+  const Collection<HalfSpace<Field>> & secondConstraints,
+  ConvexPolytopeDescription<Field> & result)
+{
+  const UnsignedInteger dimension = firstTopology.dimension;
+  const UnsignedInteger firstConstraintCount = firstConstraints.getSize();
+
+  const MatrixStatus buildStatus = BuildExtremeVertices<Field>(
+    first, firstTopology, firstVertexCache, firstConstraints, firstFacetConstraint, result);
+  if (buildStatus != MatrixStatus::Success) return false;
+
+  result.constraints = firstConstraints;
+  result.constraints.add(secondConstraints);
+
+  const UnsignedInteger vertexCount = result.vertices.getSize();
+  if (!vertexCount) return true;
+
+  Collection<Indices> neighbors(vertexCount);
+  {
+    Indices allVertices(vertexCount);
+    for (UnsignedInteger v = 0; v < vertexCount; ++v)
+      allVertices[v] = v;
+    AppendFaceAdjacency(result.activeConstraints, dimension, allVertices, neighbors);
+  }
+
+  for (UnsignedInteger c = 0; (c < secondConstraints.getSize()) && result.vertices.getSize(); ++c)
+  {
+    if (!ClipPolytopeState<Field>(secondConstraints[c],
+                                  firstConstraintCount + c,
+                                  dimension,
+                                  result.vertices,
+                                  result.activeConstraints,
+                                  neighbors))
+      return false;
+  }
+
+  if (!result.vertices.getSize()) return true;
+  return VerifyPolytopeState<Field>(result.vertices,
+                                    result.activeConstraints,
+                                    result.constraints,
+                                    dimension);
+}
+
+template <typename Field>
+Bool SolveIntersectionPolytope(const Mesh & first,
+                               const Mesh & second,
+                               const ConvexMeshTopology & firstTopology,
+                               const ConvexMeshTopology & secondTopology,
+                               DoubleGrouping * firstGrouping,
+                               DoubleGrouping * secondGrouping,
+                               ConvexPolytopeDescription<Field> & result)
+{
+  const VertexCache<Field> firstVertexCache(first.getVertices());
+  const VertexCache<Field> secondVertexCache(second.getVertices());
+  Collection<HalfSpace<Field>> firstConstraints;
+  Collection<HalfSpace<Field>> secondConstraints;
+  Collection<UnsignedInteger> firstFacetConstraint;
+  Collection<UnsignedInteger> secondFacetConstraint;
+
+  if constexpr (std::is_same<Field, Scalar>::value)
+  {
+    if ((firstGrouping == nullptr) || (secondGrouping == nullptr))
+      throw InternalException(HERE) << "Missing double grouping storage for the convex intersection";
+    const MatrixStatus firstStatus =
+      BuildDoubleConstraints(first, firstTopology, firstVertexCache, *firstGrouping);
+    if (firstStatus != MatrixStatus::Success) return false;
+    const MatrixStatus secondStatus =
+      BuildDoubleConstraints(second, secondTopology, secondVertexCache, *secondGrouping);
+    if (secondStatus != MatrixStatus::Success) return false;
+    firstConstraints = firstGrouping->constraints;
+    firstFacetConstraint = firstGrouping->facetConstraint;
+    secondConstraints = secondGrouping->constraints;
+    secondFacetConstraint = secondGrouping->facetConstraint;
+  }
+  else
+  {
+    const MatrixStatus firstStatus =
+      BuildRationalConstraints<Field>(first, firstTopology, firstVertexCache,
+                                       firstGrouping, firstConstraints, firstFacetConstraint);
+    if (firstStatus != MatrixStatus::Success) return false;
+    const MatrixStatus secondStatus =
+      BuildRationalConstraints<Field>(second, secondTopology, secondVertexCache,
+                                       secondGrouping, secondConstraints, secondFacetConstraint);
+    if (secondStatus != MatrixStatus::Success) return false;
+  }
+
+  return BuildIntersectionPolytope<Field>(first,
+                                          firstTopology,
+                                          firstVertexCache,
+                                          firstConstraints,
+                                          firstFacetConstraint,
+                                          secondConstraints,
+                                          result);
+}
 
 Mesh MakeEmptyMesh(const UnsignedInteger dimension)
 {
   const Sample vertices(0, dimension);
   const IndicesCollection simplices(0, dimension + 1);
-  return Mesh(vertices, simplices);
+  Mesh result(vertices, simplices);
+  result.setIsConvex(true);
+  return result;
 }
 
 template <typename Field>
-Bool IntersectWithField(const Mesh & first,
-                        const Mesh & second,
-                        Mesh & result)
+Bool BuildMeshFromPolytope(const ConvexPolytopeDescription<Field> & polytope,
+                           const UnsignedInteger dimension,
+                           Mesh & result)
 {
-  const UnsignedInteger dimension = first.getDimension();
-
-  ConvexMeshDescription<Field> firstDescription;
-  MatrixStatus status = BuildConvexDescription<Field>(first, true, firstDescription);
-  if (status != MatrixStatus::Success) return false;
-
-  ConvexMeshDescription<Field> secondDescription;
-  status = BuildConvexDescription<Field>(second, false, secondDescription);
-  if (status != MatrixStatus::Success) return false;
-
-  Collection<Collection<Field>> vertices = firstDescription.extremeVertices;
-  Collection<Indices> activeConstraints = firstDescription.extremeActiveConstraints;
-  const UnsignedInteger firstConstraintCount = firstDescription.constraints.getSize();
-  for (UnsignedInteger c = 0; (c < secondDescription.constraints.getSize()) && vertices.getSize(); ++c)
-  {
-    if (!ClipPolytope(secondDescription.constraints[c],
-                      firstConstraintCount + c,
-                      vertices,
-                      activeConstraints))
-      return false;
-  }
-
-  if (!vertices.getSize())
+  if (!polytope.vertices.getSize())
   {
     result = MakeEmptyMesh(dimension);
     return true;
   }
 
-  PolytopeTriangulator<Field> triangulator(vertices, activeConstraints, dimension);
-  Collection<Indices> simplices;
-  if (!triangulator.triangulate(simplices))
-    return false;
-
-  if (!simplices.getSize())
+  PolytopeTriangulator<Field> triangulator(polytope.vertices,
+                                           polytope.activeConstraints,
+                                           dimension);
+  Collection<UnsignedInteger> flatSimplices;
+  UnsignedInteger simplexCount = 0;
+  if (!triangulator.triangulate(flatSimplices, simplexCount)) return false;
+  if (!simplexCount)
   {
     result = MakeEmptyMesh(dimension);
     return true;
   }
 
-  Indices used(vertices.getSize(), 0);
-  for (UnsignedInteger i = 0; i < simplices.getSize(); ++i)
-    for (UnsignedInteger j = 0; j < simplices[i].getSize(); ++j)
-      used[simplices[i][j]] = 1;
-  Indices compactMap(vertices.getSize(), vertices.getSize());
+  const UnsignedInteger vertexCount = polytope.vertices.getSize();
+  Collection<UnsignedInteger> used(vertexCount, 0);
+  for (UnsignedInteger k = 0; k < flatSimplices.getSize(); ++k)
+    used[flatSimplices[k]] = 1;
+  Collection<UnsignedInteger> compactMap(vertexCount, vertexCount);
   UnsignedInteger compactCount = 0;
-  for (UnsignedInteger v = 0; v < vertices.getSize(); ++v)
+  for (UnsignedInteger v = 0; v < vertexCount; ++v)
     if (used[v]) compactMap[v] = compactCount++;
   Sample outputVertices(compactCount, dimension);
-  for (UnsignedInteger v = 0; v < vertices.getSize(); ++v)
+  for (UnsignedInteger v = 0; v < vertexCount; ++v)
   {
     if (!used[v]) continue;
     const UnsignedInteger newIndex = compactMap[v];
-    for (UnsignedInteger k = 0; k < dimension; ++k)
-      outputVertices(newIndex, k) = ConvertToScalar(vertices[v][k]);
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      outputVertices(newIndex, coordinate) = ConvertToScalar(polytope.vertices[v][coordinate]);
   }
-  IndicesCollection outputSimplices(simplices.getSize(), dimension + 1);
-  for (UnsignedInteger i = 0; i < simplices.getSize(); ++i)
-    for (UnsignedInteger j = 0; j < dimension + 1; ++j)
-      outputSimplices(i, j) = compactMap[simplices[i][j]];
+  IndicesCollection outputSimplices(simplexCount, dimension + 1);
+  const UnsignedInteger simplexSize = dimension + 1;
+  for (UnsignedInteger i = 0; i < simplexCount; ++i)
+    for (UnsignedInteger j = 0; j < simplexSize; ++j)
+      outputSimplices(i, j) = compactMap[flatSimplices[i * simplexSize + j]];
   result = Mesh(outputVertices, outputSimplices);
   result.setIsConvex(true);
   return true;
 }
 
-} // anonymous namespace
-
-namespace ConvexIntersection
+template <typename Field>
+ConvexIntersection::ConvexPolytope ConvertToPublicPolytope(const ConvexPolytopeDescription<Field> & description,
+                                       const UnsignedInteger dimension)
 {
+  ConvexIntersection::ConvexPolytope result;
+  result.dimension = dimension;
+  const UnsignedInteger vertexCount = description.vertices.getSize();
+  result.vertices = Sample(vertexCount, dimension);
+  for (UnsignedInteger v = 0; v < vertexCount; ++v)
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      result.vertices(v, coordinate) = ConvertToScalar(description.vertices[v][coordinate]);
+  const UnsignedInteger constraintCount = description.constraints.getSize();
+  result.halfSpaces = Collection<Collection<Scalar>>(constraintCount);
+  for (UnsignedInteger c = 0; c < constraintCount; ++c)
+  {
+    Collection<Scalar> terms(dimension + 1);
+    for (UnsignedInteger k = 0; k <= dimension; ++k)
+      terms[k] = ConvertToScalar(description.constraints[c].terms[k]);
+    result.halfSpaces[c] = terms;
+  }
+  result.activeHalfSpaces = description.activeConstraints;
+  return result;
+}
 
-Mesh Intersect(const Mesh & first,
-               const Mesh & second)
+Bool ValidateIntersectionInputs(const Mesh & first,
+                                const Mesh & second)
 {
   const UnsignedInteger dimension = first.getDimension();
-  if (first.getSimplicesNumber() == 0 || second.getSimplicesNumber() == 0)
-    return MakeEmptyMesh(dimension);
+  if (second.getDimension() != dimension)
+    throw InvalidArgumentException(HERE) << "Cannot intersect meshes of different dimensions ("
+                                          << dimension << " and " << second.getDimension() << ")";
+  if ((first.getSimplicesNumber() == 0) || (second.getSimplicesNumber() == 0))
+    return true;
   if ((first.getIntrinsicDimension() != dimension) || (second.getIntrinsicDimension() != dimension))
     throw NotYetImplementedException(HERE) << "Intersection of lower-dimensional convex meshes is not yet implemented";
 
@@ -1079,20 +2051,93 @@ Mesh Intersect(const Mesh & first,
     for (UnsignedInteger k = 0; k < dimension; ++k)
       if (!std::isfinite(secondVertices(i, k)))
         throw InvalidArgumentException(HERE) << "Mesh vertices must have finite coordinates";
+  return false;
+}
 
-  Mesh result;
-  if (IntersectWithField<Scalar>(first, second, result))
-    return result;
+} // anonymous namespace
+
+namespace ConvexIntersection
+{
+
+ConvexPolytope IntersectPolytope(const Mesh & first,
+                                 const Mesh & second)
+{
+  const UnsignedInteger dimension = first.getDimension();
+  if (ValidateIntersectionInputs(first, second))
+  {
+    ConvexPolytope emptyPolytope;
+    emptyPolytope.dimension = dimension;
+    emptyPolytope.vertices = Sample(0, dimension);
+    emptyPolytope.halfSpaces = Collection<Collection<Scalar>>(0);
+    emptyPolytope.activeHalfSpaces = Collection<Indices>(0);
+    return emptyPolytope;
+  }
+
+  const ConvexMeshTopology firstTopology = BuildMeshTopology(first);
+  const ConvexMeshTopology secondTopology = BuildMeshTopology(second);
+  DoubleGrouping firstGrouping;
+  DoubleGrouping secondGrouping;
+
+  ConvexPolytopeDescription<Scalar> scalarDescription;
+  if (SolveIntersectionPolytope<Scalar>(first, second,
+                                        firstTopology, secondTopology,
+                                        &firstGrouping, &secondGrouping,
+                                        scalarDescription))
+    return ConvertToPublicPolytope<Scalar>(scalarDescription, dimension);
 
 #ifdef OPENTURNS_HAVE_BOOST
-  if (IntersectWithField<Rational>(first, second, result))
-    return result;
+  ConvexPolytopeDescription<Rational> exactDescription;
+  if (SolveIntersectionPolytope<Rational>(first, second,
+                                          firstTopology, secondTopology,
+                                          &firstGrouping, &secondGrouping,
+                                          exactDescription))
+    return ConvertToPublicPolytope<Rational>(exactDescription, dimension);
   throw InternalException(HERE) << "Exact convex mesh intersection failed to converge";
 #else
   throw NotYetImplementedException(HERE) << "Exact convex mesh intersection requires Boost.Multiprecision";
 #endif
 }
 
+Mesh Intersect(const Mesh & first,
+               const Mesh & second)
+{
+  const UnsignedInteger dimension = first.getDimension();
+  if (ValidateIntersectionInputs(first, second))
+    return MakeEmptyMesh(dimension);
+
+  const ConvexMeshTopology firstTopology = BuildMeshTopology(first);
+  const ConvexMeshTopology secondTopology = BuildMeshTopology(second);
+  DoubleGrouping firstGrouping;
+  DoubleGrouping secondGrouping;
+
+  ConvexPolytopeDescription<Scalar> scalarDescription;
+  Mesh result;
+  if (SolveIntersectionPolytope<Scalar>(first, second,
+                                        firstTopology, secondTopology,
+                                        &firstGrouping, &secondGrouping,
+                                        scalarDescription))
+  {
+    if (BuildMeshFromPolytope<Scalar>(scalarDescription, dimension, result))
+      return result;
+  }
+
+#ifdef OPENTURNS_HAVE_BOOST
+  ConvexPolytopeDescription<Rational> exactDescription;
+  if (SolveIntersectionPolytope<Rational>(first, second,
+                                          firstTopology, secondTopology,
+                                          &firstGrouping, &secondGrouping,
+                                          exactDescription))
+  {
+    if (BuildMeshFromPolytope<Rational>(exactDescription, dimension, result))
+      return result;
+    throw InternalException(HERE) << "Exact convex mesh intersection triangulation failed";
+  }
+  throw InternalException(HERE) << "Exact convex mesh intersection failed to converge";
+#else
+  throw NotYetImplementedException(HERE) << "Exact convex mesh intersection requires Boost.Multiprecision";
+#endif
 }
+
+} // namespace ConvexIntersection
 
 END_NAMESPACE_OPENTURNS
