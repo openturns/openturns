@@ -57,6 +57,12 @@ Domains
     Mesh
     BoundaryMesher
 
+.. autosummary::
+    :toctree: _generated/
+    :template: class.rst_t
+
+    experimental.ConvexPolytope
+
 Manifolds
 =========
 

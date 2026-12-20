@@ -35,6 +35,7 @@
 #include "openturns/SphereManifold.hxx"
 #include "openturns/SO3Manifold.hxx"
 #include "openturns/BoundaryMesher.hxx"
+#include "openturns/ConvexPolytope.hxx"
 #include "openturns/RegularGrid.hxx"
 #include "openturns/DomainComplement.hxx"
 #include "openturns/DomainIntersection.hxx"

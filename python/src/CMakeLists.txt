@@ -248,6 +248,7 @@ ot_add_python_module(experimental experimental_module.i
                      LinearProgrammingProblem.i LinearProgrammingProblem_doc.i
                      QuadraticProgrammingProblem.i QuadraticProgrammingProblem_doc.i
                      SparseMatrix.i SparseMatrix_doc.i
+                     ConvexPolytope.i ConvexPolytope_doc.i
                      BasisOrthonormalizationAlgorithm.i BasisOrthonormalizationAlgorithm_doc.i
                      GaussLPQuadrature.i GaussLPQuadrature_doc.i
                      GaussLPQuadratureRule.i GaussLPQuadratureRule_doc.i
