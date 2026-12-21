@@ -163,7 +163,7 @@ int main(int, char *[])
     Mesh boxNoFeatureMesh3D = boxMesher3D.build(box3D, box3DBox);
     if (!(boxFeatureMesh3D.getVolume() > boxNoFeatureMesh3D.getVolume() + 1.0e-2))
       throw TestFailed("feature graph must improve 3D box volume");
-    assert_almost_equal(boxFeatureMesh3D.getVolume(), 0.9753086419753085, 1.0e-9, 1.0e-6, "wrong 3D box volume");
+    assert_almost_equal(boxFeatureMesh3D.getVolume(), 0.9718364197530864, 1.0e-9, 1.0e-6, "wrong 3D box volume");
 
     // Validation
     try

@@ -658,6 +658,39 @@ Scalar ComputeSimplexDeterminant(const Sample & vertices,
   return matrix.computeDeterminant();
 }
 
+Scalar ComputeSimplexDeterminantTolerance(const Sample & vertices,
+                                          const IndicesCollection & simplices,
+                                          const UnsignedInteger simplex,
+                                          const UnsignedInteger dimension,
+                                          const UnsignedInteger movedVertex,
+                                          const Point & movedPoint)
+{
+  // Scale the degeneracy threshold with the simplex edge length so that
+  // roundoff-level slivers are consistently classified as zero across libm
+  // implementations and processor architectures.
+  Scalar maxSquaredEdge = 0.0;
+  for (UnsignedInteger first = 0; first <= dimension; ++first)
+    for (UnsignedInteger second = first + 1; second <= dimension; ++second)
+    {
+      const UnsignedInteger firstIndex = simplices(simplex, first);
+      const UnsignedInteger secondIndex = simplices(simplex, second);
+      const Point firstPoint((firstIndex == movedVertex) ? movedPoint : vertices[firstIndex]);
+      const Point secondPoint((secondIndex == movedVertex) ? movedPoint : vertices[secondIndex]);
+      maxSquaredEdge = std::max(maxSquaredEdge, (firstPoint - secondPoint).normSquare());
+    }
+  const Scalar relativeTolerance = 1.0e-12;
+  return relativeTolerance * std::pow(std::sqrt(maxSquaredEdge), 1.0 * dimension);
+}
+
+Scalar ComputeSimplexDeterminantTolerance(const Sample & vertices,
+                                          const IndicesCollection & simplices,
+                                          const UnsignedInteger simplex,
+                                          const UnsignedInteger dimension)
+{
+  return ComputeSimplexDeterminantTolerance(vertices, simplices, simplex, dimension,
+                                            simplices(simplex, 0), vertices[simplices(simplex, 0)]);
+}
+
 Scalar ComputeMeshOrientation(const Sample & vertices,
                               const IndicesCollection & simplices,
                               const UnsignedInteger dimension)
@@ -666,9 +699,10 @@ Scalar ComputeMeshOrientation(const Sample & vertices,
   for (UnsignedInteger simplex = 0; simplex < numSimplices; ++simplex)
   {
     const Scalar determinant = ComputeSimplexDeterminant(vertices, simplices, simplex, dimension, simplices(simplex, 0), vertices[simplices(simplex, 0)]);
-    if (determinant > 0.0)
+    const Scalar tolerance = ComputeSimplexDeterminantTolerance(vertices, simplices, simplex, dimension);
+    if (determinant > tolerance)
       return 1.0;
-    if (determinant < 0.0)
+    if (determinant < -tolerance)
       return -1.0;
   }
   return 0.0;
@@ -699,12 +733,18 @@ Bool CanMoveVertex(const Sample & vertices,
     const Scalar newDet = ComputeSimplexDeterminant(vertices, simplices, simplex, dimension, vertexIndex, newPoint);
     if (!std::isfinite(oldDet) || !std::isfinite(newDet))
       return false;
-    if (oldDet == 0.0)
+    const Scalar oldTolerance = ComputeSimplexDeterminantTolerance(vertices, simplices, simplex, dimension, vertexIndex, vertices[vertexIndex]);
+    const Scalar newTolerance = ComputeSimplexDeterminantTolerance(vertices, simplices, simplex, dimension, vertexIndex, newPoint);
+    const Bool oldDegenerate = std::abs(oldDet) <= oldTolerance;
+    const Bool newDegenerate = std::abs(newDet) <= newTolerance;
+    if (oldDegenerate)
     {
-      if ((newDet != 0.0) && (meshOrientation != 0.0) && ((newDet > 0.0) != (meshOrientation > 0.0)))
+      if (!newDegenerate && (meshOrientation != 0.0) && ((newDet > 0.0) != (meshOrientation > 0.0)))
         return false;
       continue;
     }
+    if (newDegenerate)
+      return false;
     if ((oldDet > 0.0) != (newDet > 0.0))
       return false;
     if (std::abs(newDet) < 1.0e-12 * std::abs(oldDet))
