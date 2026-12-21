@@ -6,7 +6,7 @@
 
 ==== New classes ====
 
- * SCIP mixed-integer nonlinear solver (openturns.experimental), with its evaluation and node budgets set through the SCIP-DefaultMaximumCallsNumber and SCIP-DefaultMaximumIterationNumber keys
+ * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
 

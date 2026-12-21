@@ -17,6 +17,10 @@ Parameters
 problem : :class:`~openturns.OptimizationProblem`, optional
     Optimization problem to solve. Default is an empty problem.
 
+See Also
+--------
+openturns.Bonmin, openturns.OptimizationProblem
+
 Notes
 -----
 The objective and constraint functions are passed to SCIP as black-box
@@ -80,10 +84,6 @@ prove optimality for a nonlinear problem: the solve stops on the node budget
 with the best incumbent. When no feasible point has been found, the solve
 reports a failure and the optimal point is empty. Linear and mixed-integer
 linear problems are solved to optimality.
-
-See Also
---------
-openturns.Bonmin, openturns.OptimizationProblem
 
 Examples
 --------
