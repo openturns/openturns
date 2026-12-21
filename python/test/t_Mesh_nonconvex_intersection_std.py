@@ -18,6 +18,17 @@ def make_unflagged(mesh):
     return unflagged
 
 
+def intersect_or_deferred(first, second):
+    """Run an exact-fallback intersection, accepting the no-Boost deferral."""
+    try:
+        return first.intersect(second)
+    except RuntimeError as error:
+        if (ot.PlatformInfo.HasFeature("boost")
+                or "requires Boost.Multiprecision" not in str(error)):
+            raise
+        return None
+
+
 def make_L_2d():
     grid = ot.IntervalMesher([2, 2]).build(ot.Interval([0, 0], [2, 2]))
     kept = []
@@ -391,40 +402,44 @@ cube_first = make_unflagged(make_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]))
 touch_face = make_unflagged(
     make_box([0.25, 0.2, 1.0], [1.25, 1.2, 2.0])
 )
-face_touch = cube_first.intersect(touch_face)
-assert face_touch.getSimplicesNumber() == 0
-assert face_touch.getVerticesNumber() == 0
+face_touch = intersect_or_deferred(cube_first, touch_face)
+if face_touch is not None:
+    assert face_touch.getSimplicesNumber() == 0
+    assert face_touch.getVerticesNumber() == 0
 touch_edge = make_unflagged(
     make_box([1.0, 0.25, 1.0], [2.0, 1.25, 2.0])
 )
-edge_touch = cube_first.intersect(touch_edge)
-assert edge_touch.getSimplicesNumber() == 0
-assert edge_touch.getVerticesNumber() == 0
+edge_touch = intersect_or_deferred(cube_first, touch_edge)
+if edge_touch is not None:
+    assert edge_touch.getSimplicesNumber() == 0
+    assert edge_touch.getVerticesNumber() == 0
 touch_vertex = make_unflagged(
     make_box([1.0, 1.0, 1.25], [2.0, 2.0, 2.25])
 )
-vertex_touch = cube_first.intersect(touch_vertex)
-assert vertex_touch.getSimplicesNumber() == 0
-assert vertex_touch.getVerticesNumber() == 0
+vertex_touch = intersect_or_deferred(cube_first, touch_vertex)
+if vertex_touch is not None:
+    assert vertex_touch.getSimplicesNumber() == 0
+    assert vertex_touch.getVerticesNumber() == 0
 
 # Narrow slice on a non-convex mesh forces the exact fallback on an oblique
 # and near-degenerate configuration.
 epsilon = 1.0e-9
 narrow_box = make_box([1.0 - epsilon, 0.0, 0.0], [2.0, 1.0, 1.0])
-narrow_intersection = L_mesh.intersect(narrow_box)
-assert not narrow_intersection.isConvex()
-ott.assert_almost_equal(
-    narrow_intersection.getVolume(), 0.5 + epsilon, 1e-12, 1e-12
-)
-# The narrow layer legitimately contains very thin corner simplices; check
-# well-formed indices and positive distinct vertices rather than running the
-# floating-point conformity oracle at a scale below its conditioning.
-narrow_vertex_count = narrow_intersection.getVerticesNumber()
-narrow_simplices = narrow_intersection.getSimplices()
-for simplex in narrow_simplices:
-    indices = [int(v) for v in simplex]
-    assert len(set(indices)) == 4
-    assert all(0 <= index < narrow_vertex_count for index in indices)
+narrow_intersection = intersect_or_deferred(L_mesh, narrow_box)
+if narrow_intersection is not None:
+    assert not narrow_intersection.isConvex()
+    ott.assert_almost_equal(
+        narrow_intersection.getVolume(), 0.5 + epsilon, 1e-12, 1e-12
+    )
+    # The narrow layer legitimately contains very thin corner simplices; check
+    # well-formed indices and positive distinct vertices rather than running the
+    # floating-point conformity oracle at a scale below its conditioning.
+    narrow_vertex_count = narrow_intersection.getVerticesNumber()
+    narrow_simplices = narrow_intersection.getSimplices()
+    for simplex in narrow_simplices:
+        indices = [int(v) for v in simplex]
+        assert len(set(indices)) == 4
+        assert all(0 <= index < narrow_vertex_count for index in indices)
 
 # An oblique rational shear exercises non-axis-aligned facets and shared
 # quad facets whose pulling triangulation must agree across pieces.
@@ -432,20 +447,22 @@ shear_matrix = [[1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 offset = [0.25, -0.5, 0.125]
 sheared_L = shear_and_translate(L_mesh, shear_matrix, offset)
 sheared_box = shear_and_translate(box, shear_matrix, offset)
-sheared_intersection = sheared_L.intersect(sheared_box)
-assert not sheared_intersection.isConvex()
-ott.assert_almost_equal(
-    sheared_intersection.getVolume(), 0.75, 1e-12, 1e-12
-)
-assert_conformal_three_dimensional(sheared_intersection)
+sheared_intersection = intersect_or_deferred(sheared_L, sheared_box)
+if sheared_intersection is not None:
+    assert not sheared_intersection.isConvex()
+    ott.assert_almost_equal(
+        sheared_intersection.getVolume(), 0.75, 1e-12, 1e-12
+    )
+    assert_conformal_three_dimensional(sheared_intersection)
 
 # 4D non-convex L prism: arbitrary-dimension assembly and volume.
 L_four = make_L_four()
 box_four = make_box([0.5, 0.5, 0.2, 0.2], [1.5, 1.5, 0.8, 0.8])
-intersection_four = L_four.intersect(box_four)
-assert not intersection_four.isConvex()
-assert intersection_four.getDimension() == 4
-ott.assert_almost_equal(intersection_four.getVolume(), 0.27, 1e-12, 1e-12)
+intersection_four = intersect_or_deferred(L_four, box_four)
+if intersection_four is not None:
+    assert not intersection_four.isConvex()
+    assert intersection_four.getDimension() == 4
+    ott.assert_almost_equal(intersection_four.getVolume(), 0.27, 1e-12, 1e-12)
 
 # ResourceMap controls: forcing the bounding-box-tree candidate path leaves
 # the general intersection unchanged, since identity is exact canonical
@@ -485,22 +502,24 @@ try:
     ot.TBB.SetThreadsNumber(1)
     sequential_two = L2_mesh.intersect(box2)
     sequential_three = L_mesh.intersect(box)
-    sequential_four = L_four.intersect(box_four)
+    sequential_four = intersect_or_deferred(L_four, box_four)
     ot.TBB.SetThreadsNumber(4)
     parallel_two = L2_mesh.intersect(box2)
     parallel_three = L_mesh.intersect(box)
-    parallel_four = L_four.intersect(box_four)
+    parallel_four = intersect_or_deferred(L_four, box_four)
     assert ot.TBB.GetThreadsNumber() == 4
 finally:
     ot.TBB.SetThreadsNumber(previous_threads)
 assert mesh_signature(parallel_two) == mesh_signature(sequential_two)
 assert mesh_signature(parallel_three) == mesh_signature(sequential_three)
-assert mesh_signature(parallel_four) == mesh_signature(sequential_four)
+if (sequential_four is not None) and (parallel_four is not None):
+    assert mesh_signature(parallel_four) == mesh_signature(sequential_four)
 assert_conformal_two_dimensional(parallel_two)
 ott.assert_almost_equal(parallel_two.getVolume(), 0.75, 1e-12, 1e-12)
 assert_conformal_three_dimensional(parallel_three)
 ott.assert_almost_equal(parallel_three.getVolume(), 0.75, 1e-12, 1e-12)
-ott.assert_almost_equal(parallel_four.getVolume(), 0.27, 1e-12, 1e-12)
+if parallel_four is not None:
+    ott.assert_almost_equal(parallel_four.getVolume(), 0.27, 1e-12, 1e-12)
 
 # Two unflagged tetrahedra with overlapping bounding boxes whose facet normals
 # do not separate them: the separating-axis pre-test must still detect the

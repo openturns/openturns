@@ -1251,9 +1251,20 @@ Mesh Mesh::intersect(const Mesh & other) const
   const Bool bothConvex = bothFullDimension && isConvex() && other.isConvex();
   if (getDimension() >= 1)
   {
-    if (bothConvex)
-      return ConvexIntersection::Intersect(*this, other);
-    return ConvexIntersection::IntersectGeneral(*this, other);
+    try
+    {
+      if (bothConvex)
+        return ConvexIntersection::Intersect(*this, other);
+      return ConvexIntersection::IntersectGeneral(*this, other);
+    }
+    catch (const NotYetImplementedException &)
+    {
+#ifndef OPENTURNS_HAVE_BOOST
+      if ((getDimension() == 2) && bothFullDimension)
+        return ConvexIntersection::IntersectLegacy2D(*this, other);
+#endif
+      throw;
+    }
   }
   throw NotYetImplementedException(HERE) << "Cannot compute intersection of a zero-dimensional mesh";
 }

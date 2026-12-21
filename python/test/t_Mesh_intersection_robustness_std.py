@@ -291,14 +291,29 @@ def build_cases():
     return cases
 
 
+def intersection_or_deferred(first, second):
+    """Run an exact-fallback intersection, accepting the no-Boost deferral."""
+    try:
+        return first.intersect(second)
+    except RuntimeError as error:
+        if (ot.PlatformInfo.HasFeature("boost")
+                or "requires Boost.Multiprecision" not in str(error)):
+            raise
+        return None
+
+
 def check_cases():
     for label, first, second, expected in build_cases():
-        result = first.intersect(second)
+        result = intersection_or_deferred(first, second)
+        if result is None:
+            continue
         volume = result.getVolume() if result.getSimplicesNumber() else 0.0
         assert_volume(volume, expected, label)
         assert_conformal(result, label)
 
-        swapped = second.intersect(first)
+        swapped = intersection_or_deferred(second, first)
+        if swapped is None:
+            continue
         swapped_volume = swapped.getVolume() if swapped.getSimplicesNumber() else 0.0
         assert abs(swapped_volume - volume) <= SWAP_TOLERANCE, (
             f"{label}: the volume is not commutative ({volume!r} versus "

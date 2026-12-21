@@ -76,6 +76,17 @@ ConvexPolytope IntersectPolytope(const Mesh & first,
 Mesh Intersect(const Mesh & first,
                const Mesh & second);
 
+/** Legacy triangle overlay used as the no-Boost fallback for deferred 2D
+ *  full-dimensional mesh intersections.
+ *
+ *  Both meshes must be triangle meshes embedded in dimension 2.  The overlay
+ *  clips each intersecting triangle pair as a convex polygon, welds the
+ *  resulting crossings and returns a conforming triangulation, matching the
+ *  2D behaviour available before the generic exact-fallback kernel.
+ */
+Mesh IntersectLegacy2D(const Mesh & first,
+                       const Mesh & second);
+
 /** Intersection of two meshes sharing the same ambient dimension.
  *
  *  Each operand is either full-dimensional or a pure lower-dimensional

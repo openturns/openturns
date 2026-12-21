@@ -185,6 +185,58 @@ nonsymCornerDistance = min(
 )
 assert nonsymCornerDistance < 1e-5, "nonsymmetric-gradient corner must be recovered"
 
+# An anisotropic simplex whose only triangle is below the determinant
+# degeneracy scale must still reject a feature snap that reverses its
+# orientation (the area would grow from 500 to 50000).
+sliverMesh = ot.Mesh([[0.0, 0.0], [1e8, 0.0], [5e7, 1e-5]], [[0, 1, 2]])
+sliverFunctions = [
+    ot.SymbolicFunction(["x", "y"], ["-1000*y - 2*x/1e8"]),
+    ot.SymbolicFunction(["x", "y"], ["-1000*y + 2*x/1e8 - 2"]),
+]
+sliverLevelSets = [
+    ot.LevelSet(f, ot.LessOrEqual(), 0.0) for f in sliverFunctions
+]
+sliverValues = ot.Sample(3, 2)
+for i, vertex in enumerate(sliverMesh.getVertices()):
+    for k, f in enumerate(sliverFunctions):
+        sliverValues[i, k] = f(vertex)[0]
+sliverField = ot.Field(sliverMesh, sliverValues)
+sliverMesher = ot.LevelSetIntersectionMesher([1] * 2)
+sliverResult = sliverMesher.build(sliverLevelSets, sliverField, True)
+ott.assert_almost_equal(sliverResult.getVolume(), 500.0, 1e-12, 1e-12)
+assert min(vertex[1] for vertex in sliverResult.getVertices()) >= 0.0
+
+# A huge triangle with a finite determinant must still accept a valid feature
+# snap: normalizing the edge matrix before evaluating the determinant avoids
+# the intermediate overflow of the raw 2x2 products.
+largeSlope = 1.01 + 1e-15
+largeFeaturePoint = [1e155, largeSlope * 1e155]
+largeMesh = ot.Mesh(
+    [[0.0, 0.0], [1e155, 1e155], [1e155, 1.01e155]], [[0, 1, 2]]
+)
+largeFunctions = [
+    ot.LinearFunction(
+        largeFeaturePoint, [0.0], ot.Matrix([[-largeSlope, 1.0]])
+    ),
+    ot.LinearFunction(largeFeaturePoint, [0.0], ot.Matrix([[1.0, 0.0]])),
+]
+largeLevelSets = [
+    ot.LevelSet(f, ot.LessOrEqual(), 0.0) for f in largeFunctions
+]
+largeValues = ot.Sample(3, 2)
+for i, vertex in enumerate(largeMesh.getVertices()):
+    for k, f in enumerate(largeFunctions):
+        largeValues[i, k] = f(vertex)[0]
+largeField = ot.Field(largeMesh, largeValues)
+largeMesher = ot.LevelSetIntersectionMesher([1] * 2)
+largeMesher.setUseQEF(False)
+largeResult = largeMesher.build(largeLevelSets, largeField, True)
+assert largeResult.isValid()
+largeSnapDistance = min(
+    (v - largeFeaturePoint).norm() for v in largeResult.getVertices()
+)
+assert largeSnapDistance < 1e138, "huge finite determinant must allow the snap"
+
 # project=false must keep the delegate's linear placement and skip feature snapping
 boxMesher2D.setUseFeatureGraph(True)
 projectFalseMesh = boxMesher2D.build(boxLevelSets2D, boxBox2D, False)

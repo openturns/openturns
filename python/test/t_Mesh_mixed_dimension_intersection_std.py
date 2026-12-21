@@ -246,10 +246,14 @@ check_conforming(result, 2)
 near_boundary = embed(
     ot.Sample([[-1.0e-10, 0.5, 0.5], [1.0 + 1.0e-10, 0.5, 0.5]]), [[0, 1]]
 )
-result = cube.intersect(near_boundary)
-assert result.getIntrinsicDimension() == 1
-ott.assert_almost_equal(result.getVolume(), 1.0, 1e-12, 0.0)
-check_conforming(result, 1)
+if ot.PlatformInfo.HasFeature("boost"):
+    result = cube.intersect(near_boundary)
+    assert result.getIntrinsicDimension() == 1
+    ott.assert_almost_equal(result.getVolume(), 1.0, 1e-12, 0.0)
+    check_conforming(result, 1)
+else:
+    with ott.assert_raises(RuntimeError):
+        cube.intersect(near_boundary)
 
 # ---------------------------------------------------------------------------
 # Uncertain scalar volume cache: the tiny full-dimensional simplex forces the

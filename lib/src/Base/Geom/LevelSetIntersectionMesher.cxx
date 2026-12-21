@@ -445,15 +445,15 @@ Scalar ComputeEdgeScale(const Mesh & mesh)
   const IndicesCollection simplices(mesh.getSimplices());
   const Sample vertices(mesh.getVertices());
   const UnsignedInteger numSimplices = simplices.getSize();
-  Scalar maxSquaredLength = 0.0;
+  Scalar maxEdgeLength = 0.0;
   for (UnsignedInteger simplex = 0; simplex < numSimplices; ++simplex)
     for (UnsignedInteger first = 0; first <= dimension; ++first)
       for (UnsignedInteger second = first + 1; second <= dimension; ++second)
       {
         const Point difference(vertices[simplices(simplex, first)] - vertices[simplices(simplex, second)]);
-        maxSquaredLength = std::max(maxSquaredLength, difference.normSquare());
+        maxEdgeLength = std::max(maxEdgeLength, difference.norm());
       }
-  return std::sqrt(maxSquaredLength);
+  return maxEdgeLength;
 }
 
 Bool ComputeFaceIntersection(const Sample & vertices,
@@ -639,56 +639,82 @@ Collection<FeatureSegment> ExtractFeatureSegments3D(const ConstraintSystem & sys
   return segments;
 }
 
-Scalar ComputeSimplexDeterminant(const Sample & vertices,
-                                 const IndicesCollection & simplices,
-                                 const UnsignedInteger simplex,
-                                 const UnsignedInteger dimension,
-                                 const UnsignedInteger movedVertex,
-                                 const Point & movedPoint)
+struct SimplexDeterminant
 {
-  SquareMatrix matrix(dimension + 1);
-  for (UnsignedInteger column = 0; column <= dimension; ++column)
+  Scalar value = 0.0;
+  Scalar scale = 0.0;
+  Bool valid = false;
+};
+
+SimplexDeterminant ComputeSimplexDeterminant(const Sample & vertices,
+                                             const IndicesCollection & simplices,
+                                             const UnsignedInteger simplex,
+                                             const UnsignedInteger dimension,
+                                             const UnsignedInteger movedVertex,
+                                             const Point & movedPoint)
+{
+  // Compute the determinant from edge vectors rather than absolute
+  // coordinates so that translated meshes keep their determinant accuracy.
+  // Normalize the edges by their largest norm before evaluating the
+  // determinant: this keeps the matrix entries bounded and avoids the
+  // intermediate overflow of large finite determinants.
+  SimplexDeterminant result;
+  const UnsignedInteger baseIndex = simplices(simplex, 0);
+  const Point basePoint = (baseIndex == movedVertex) ? movedPoint : vertices[baseIndex];
+  Collection<Point> edges(dimension);
+  Scalar maxEdge = 0.0;
+  for (UnsignedInteger column = 1; column <= dimension; ++column)
   {
     const UnsignedInteger vertexIndex = simplices(simplex, column);
     const Point vertex = (vertexIndex == movedVertex) ? movedPoint : vertices[vertexIndex];
+    Point edge(vertex - basePoint);
     for (UnsignedInteger row = 0; row < dimension; ++row)
-      matrix(row, column) = vertex[row];
-    matrix(dimension, column) = 1.0;
+      if (!std::isfinite(edge[row]))
+        return result;
+    const Scalar edgeLength = edge.norm();
+    if (!std::isfinite(edgeLength))
+      return result;
+    maxEdge = std::max(maxEdge, edgeLength);
+    edges[column - 1] = edge;
   }
-  return matrix.computeDeterminant();
+  result.scale = maxEdge;
+  if (!(maxEdge > 0.0))
+  {
+    result.value = 0.0;
+    result.valid = true;
+    return result;
+  }
+  SquareMatrix matrix(dimension);
+  for (UnsignedInteger column = 1; column <= dimension; ++column)
+  {
+    const Point & edge = edges[column - 1];
+    for (UnsignedInteger row = 0; row < dimension; ++row)
+      matrix(row, column - 1) = edge[row] / maxEdge;
+  }
+  const Scalar determinant = matrix.computeDeterminant();
+  if (!std::isfinite(determinant))
+    return result;
+  result.value = (dimension % 2 == 0) ? determinant : -determinant;
+  result.valid = true;
+  return result;
 }
 
-Scalar ComputeSimplexDeterminantTolerance(const Sample & vertices,
-                                          const IndicesCollection & simplices,
-                                          const UnsignedInteger simplex,
-                                          const UnsignedInteger dimension,
-                                          const UnsignedInteger movedVertex,
-                                          const Point & movedPoint)
+Bool IsSimplexDeterminantDegenerate(const SimplexDeterminant & determinant)
 {
-  // Scale the degeneracy threshold with the simplex edge length so that
-  // roundoff-level slivers are consistently classified as zero across libm
-  // implementations and processor architectures.
-  Scalar maxSquaredEdge = 0.0;
-  for (UnsignedInteger first = 0; first <= dimension; ++first)
-    for (UnsignedInteger second = first + 1; second <= dimension; ++second)
-    {
-      const UnsignedInteger firstIndex = simplices(simplex, first);
-      const UnsignedInteger secondIndex = simplices(simplex, second);
-      const Point firstPoint((firstIndex == movedVertex) ? movedPoint : vertices[firstIndex]);
-      const Point secondPoint((secondIndex == movedVertex) ? movedPoint : vertices[secondIndex]);
-      maxSquaredEdge = std::max(maxSquaredEdge, (firstPoint - secondPoint).normSquare());
-    }
+  if (!determinant.valid)
+    return true;
+  if ((determinant.value == 0.0) || !(determinant.scale > 0.0))
+    return true;
+  // The determinant is already normalized by the largest edge norm raised
+  // to the dimension, so the relative threshold is scale-independent.
   const Scalar relativeTolerance = 1.0e-12;
-  return relativeTolerance * std::pow(std::sqrt(maxSquaredEdge), 1.0 * dimension);
+  return std::abs(determinant.value) <= relativeTolerance;
 }
 
-Scalar ComputeSimplexDeterminantTolerance(const Sample & vertices,
-                                          const IndicesCollection & simplices,
-                                          const UnsignedInteger simplex,
-                                          const UnsignedInteger dimension)
+Scalar ComputeLogDeterminantMagnitude(const SimplexDeterminant & determinant,
+                                      const UnsignedInteger dimension)
 {
-  return ComputeSimplexDeterminantTolerance(vertices, simplices, simplex, dimension,
-                                            simplices(simplex, 0), vertices[simplices(simplex, 0)]);
+  return std::log(std::abs(determinant.value)) + 1.0 * dimension * std::log(determinant.scale);
 }
 
 Scalar ComputeMeshOrientation(const Sample & vertices,
@@ -698,12 +724,12 @@ Scalar ComputeMeshOrientation(const Sample & vertices,
   const UnsignedInteger numSimplices = simplices.getSize();
   for (UnsignedInteger simplex = 0; simplex < numSimplices; ++simplex)
   {
-    const Scalar determinant = ComputeSimplexDeterminant(vertices, simplices, simplex, dimension, simplices(simplex, 0), vertices[simplices(simplex, 0)]);
-    const Scalar tolerance = ComputeSimplexDeterminantTolerance(vertices, simplices, simplex, dimension);
-    if (determinant > tolerance)
-      return 1.0;
-    if (determinant < -tolerance)
-      return -1.0;
+    const SimplexDeterminant determinant = ComputeSimplexDeterminant(vertices, simplices, simplex, dimension, simplices(simplex, 0), vertices[simplices(simplex, 0)]);
+    if (!determinant.valid)
+      continue;
+    if (IsSimplexDeterminantDegenerate(determinant))
+      continue;
+    return (determinant.value > 0.0) ? 1.0 : -1.0;
   }
   return 0.0;
 }
@@ -729,25 +755,35 @@ Bool CanMoveVertex(const Sample & vertices,
     if (!contains)
       continue;
     found = true;
-    const Scalar oldDet = ComputeSimplexDeterminant(vertices, simplices, simplex, dimension, vertexIndex, vertices[vertexIndex]);
-    const Scalar newDet = ComputeSimplexDeterminant(vertices, simplices, simplex, dimension, vertexIndex, newPoint);
-    if (!std::isfinite(oldDet) || !std::isfinite(newDet))
+    const Point oldPoint(vertices[vertexIndex]);
+    const SimplexDeterminant oldDet = ComputeSimplexDeterminant(vertices, simplices, simplex, dimension, vertexIndex, oldPoint);
+    const SimplexDeterminant newDet = ComputeSimplexDeterminant(vertices, simplices, simplex, dimension, vertexIndex, newPoint);
+    if (!oldDet.valid || !newDet.valid)
       return false;
-    const Scalar oldTolerance = ComputeSimplexDeterminantTolerance(vertices, simplices, simplex, dimension, vertexIndex, vertices[vertexIndex]);
-    const Scalar newTolerance = ComputeSimplexDeterminantTolerance(vertices, simplices, simplex, dimension, vertexIndex, newPoint);
-    const Bool oldDegenerate = std::abs(oldDet) <= oldTolerance;
-    const Bool newDegenerate = std::abs(newDet) <= newTolerance;
-    if (oldDegenerate)
+    const Bool oldDegenerate = IsSimplexDeterminantDegenerate(oldDet);
+    const Bool newDegenerate = IsSimplexDeterminantDegenerate(newDet);
+    if (oldDet.value == 0.0)
     {
-      if (!newDegenerate && (meshOrientation != 0.0) && ((newDet > 0.0) != (meshOrientation > 0.0)))
+      if (!newDegenerate && (meshOrientation != 0.0) && ((newDet.value > 0.0) != (meshOrientation > 0.0)))
         return false;
       continue;
     }
-    if (newDegenerate)
+    if (newDet.value == 0.0)
       return false;
-    if ((oldDet > 0.0) != (newDet > 0.0))
+    if (!oldDegenerate && newDegenerate)
       return false;
-    if (std::abs(newDet) < 1.0e-12 * std::abs(oldDet))
+    // Both determinants are finite and non-zero (clear simplices or
+    // roundoff-level slivers): preserve sign and collapse protection even
+    // when the simplex is too thin to provide a reliable orientation.  The
+    // old sliver sign is unreliable, so rely on the mesh orientation when
+    // one is available, and otherwise still require the new sign to match
+    // the old non-zero determinant.
+    const Scalar referenceDet = (oldDegenerate && (meshOrientation != 0.0)) ? meshOrientation : oldDet.value;
+    if ((newDet.value > 0.0) != (referenceDet > 0.0))
+      return false;
+    const Scalar oldLogMagnitude = ComputeLogDeterminantMagnitude(oldDet, dimension);
+    const Scalar newLogMagnitude = ComputeLogDeterminantMagnitude(newDet, dimension);
+    if (newLogMagnitude < oldLogMagnitude + std::log(1.0e-12))
       return false;
   }
   return found;

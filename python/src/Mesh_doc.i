@@ -784,6 +784,9 @@ The following :class:`~openturns.ResourceMap` keys are used:
   product of the numbers of simplices of the two meshes exceeds this value,
   candidate simplex pairs are filtered through a bounding-box tree before the
   exact overlap test, instead of an exhaustive scan.
+- ``Mesh-WeldEpsilon`` (``Scalar``, default: ``1.0e-12``): relative tolerance
+  used to weld coincident vertices of the 2D triangle-overlay fallback, applied
+  to the vertex range plus the largest vertex coordinate magnitude.
 
 In every ambient dimension the dimension-agnostic kernel is used.  Both meshes
 may be full-dimensional, or one operand may have a lower intrinsic dimension
@@ -801,12 +804,13 @@ When both meshes have full intrinsic dimension and are flagged as convex, the
 intersection of their convex hulls is computed: a double-precision incremental
 clipping is used first, and ambiguous geometric decisions trigger an exact
 rational fallback when OpenTURNS is built with Boost.Multiprecision.  Without
-Boost, an ambiguous intersection throws ``NotYetImplementedException``
-instead of resolving it in exact arithmetic.  In dimension 1, two conforming
-convex meshes are instead intersected directly on their intervals: the result is
-the segment delimited by the largest lower endpoint and the smallest upper
-endpoint, with the endpoints copied verbatim from the input coordinates and the
-two vertices ordered increasingly.
+Boost, an ambiguous full-dimensional 2D intersection falls back to the
+historical triangle overlay, while higher-dimensional or lower-dimensional
+ambiguous intersections throw ``NotYetImplementedException``.  In dimension 1,
+two conforming convex meshes are instead intersected directly on their
+intervals: the result is the segment delimited by the largest lower endpoint
+and the smallest upper endpoint, with the endpoints copied verbatim from the
+input coordinates and the two vertices ordered increasingly.
 
 Otherwise, the meshes are intersected simplex pair by simplex pair with the
 same double-first clipping kernel and the same Boost-dependent exact rational

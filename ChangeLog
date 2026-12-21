@@ -21,7 +21,7 @@
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
  * Deprecated IteratedQuadrature for NestedQuadrature
  * Mesh.intersect now supports full-dimensional convex and face-to-face non-convex meshes in arbitrary dimension, with a conforming triangulation for non-convex meshes, and the mixed-dimension case of a full-dimensional mesh intersected with a pure lower-dimensional embedded mesh
- * Removed the historical 2D triangle-overlay path from Mesh.intersect and the unused Mesh-WeldEpsilon ResourceMap key
+ * Mesh.intersect retains the historical 2D triangle overlay as the deferred-intersection fallback in builds without Boost.Multiprecision
  * LevelSetIntersectionMesher meshes intersections of level-set collections with active-set feature graph tracing and snapping in 2D and 3D
  * Added the LevelSetIntersectionMesher-UseQEF/UseFeatureGraph/FeatureTolerance/FeatureSnapFactor ResourceMap keys to control QEF, feature graph tracing and snapping
  * Added SpecFunc.HasNaN(Point/Sample)
