@@ -237,7 +237,7 @@ Bool SolveSquareSystem(const ConstraintSystem & system,
       if (!GetGradientMatrix(system, constraints[column], point, gradientMatrix))
         return false;
       for (UnsignedInteger row = 0; row < size; ++row)
-        jacobian(row, column) = gradientMatrix(row, 0);
+        jacobian(column, row) = gradientMatrix(row, 0);
     }
     Point delta;
     try
@@ -317,10 +317,7 @@ Bool ProjectOntoPair(const ConstraintSystem & system,
           sum += jacobian(coordinate, row) * jacobian(coordinate, column);
         normal(row, column) = sum;
       }
-      Scalar sum = 0.0;
-      for (UnsignedInteger coordinate = 0; coordinate < system.dimension; ++coordinate)
-        sum += jacobian(coordinate, row) * residual[row];
-      rightHandSide[row] = sum;
+      rightHandSide[row] = residual[row];
     }
     Point parameters;
     try
@@ -747,39 +744,65 @@ Mesh SnapMeshVertices(const Mesh & mesh,
   const UnsignedInteger dimension = mesh.getDimension();
   const UnsignedInteger numVertices = vertices.getSize();
   const Scalar insideTolerance = 10.0 * system.residualTolerance;
+  const Scalar coordinateScale = 1.0 + boundingBox.getLowerBound().norm() + boundingBox.getUpperBound().norm();
+  const Scalar tieTolerance = 1.0e-12 * coordinateScale;
   const Scalar meshOrientation = ComputeMeshOrientation(vertices, simplices, dimension);
   Indices assigned(numVertices, 0);
 
   Collection<PointSnapCandidate> candidates(0);
   for (UnsignedInteger p = 0; p < featurePoints.getSize(); ++p)
   {
-    Scalar bestDistance = snapTolerance;
+    Scalar nearestDistance = std::numeric_limits<Scalar>::infinity();
+    for (UnsignedInteger v = 0; v < numVertices; ++v)
+      nearestDistance = std::min(nearestDistance, (vertices[v] - featurePoints[p]).norm());
+    if (!(nearestDistance <= snapTolerance + tieTolerance))
+      continue;
     UnsignedInteger bestVertex = numVertices;
     for (UnsignedInteger v = 0; v < numVertices; ++v)
     {
       const Scalar distance = (vertices[v] - featurePoints[p]).norm();
-      if (distance <= bestDistance)
+      if ((distance <= nearestDistance + tieTolerance) && (distance <= snapTolerance + tieTolerance))
       {
-        bestDistance = distance;
         bestVertex = v;
+        break;
       }
     }
     if (bestVertex < numVertices)
     {
       PointSnapCandidate candidate;
-      candidate.distance = bestDistance;
+      candidate.distance = nearestDistance;
       candidate.pointIndex = p;
       candidate.vertexIndex = bestVertex;
       candidates.add(candidate);
     }
   }
-  std::sort(candidates.begin(), candidates.end(), [](const PointSnapCandidate & first, const PointSnapCandidate & second)
-  {
-    return first.distance < second.distance;
-  });
+  // Process feature points in distance order with explicit tie-breaking so that
+  // symmetric configurations choose the same vertex independently of the
+  // standard library sort implementation and of libm rounding differences.
+  Collection<UnsignedInteger> pending(candidates.getSize());
   for (UnsignedInteger i = 0; i < candidates.getSize(); ++i)
+    pending[i] = i;
+  while (pending.getSize())
   {
-    const PointSnapCandidate & candidate = candidates[i];
+    Scalar minimumDistance = std::numeric_limits<Scalar>::infinity();
+    for (UnsignedInteger i = 0; i < pending.getSize(); ++i)
+      minimumDistance = std::min(minimumDistance, candidates[pending[i]].distance);
+    UnsignedInteger bestPosition = 0;
+    for (UnsignedInteger i = 1; i < pending.getSize(); ++i)
+    {
+      const PointSnapCandidate & current = candidates[pending[i]];
+      const PointSnapCandidate & best = candidates[pending[bestPosition]];
+      if (current.distance > minimumDistance + tieTolerance)
+        continue;
+      if ((best.distance > minimumDistance + tieTolerance)
+          || (current.pointIndex < best.pointIndex)
+          || ((current.pointIndex == best.pointIndex) && (current.vertexIndex < best.vertexIndex)))
+        bestPosition = i;
+    }
+    const PointSnapCandidate candidate = candidates[pending[bestPosition]];
+    for (UnsignedInteger i = bestPosition + 1; i < pending.getSize(); ++i)
+      pending[i - 1] = pending[i];
+    pending.resize(pending.getSize() - 1);
     if (assigned[candidate.vertexIndex])
       continue;
     const Point & point = featurePoints[candidate.pointIndex];
@@ -795,22 +818,27 @@ Mesh SnapMeshVertices(const Mesh & mesh,
   {
     if (assigned[v] || !featureSegments.getSize())
       continue;
-    Scalar bestDistance = snapTolerance;
-    UnsignedInteger bestSegment = featureSegments.getSize();
-    Point bestProjected;
+    Scalar nearestDistance = std::numeric_limits<Scalar>::infinity();
+    Collection<Scalar> distances(featureSegments.getSize());
     for (UnsignedInteger s = 0; s < featureSegments.getSize(); ++s)
     {
       Point projected;
-      const Scalar distance = DistanceToSegment(vertices[v], featureSegments[s], projected);
-      if (distance < bestDistance)
-      {
-        bestDistance = distance;
-        bestSegment = s;
-        bestProjected = projected;
-      }
+      distances[s] = DistanceToSegment(vertices[v], featureSegments[s], projected);
+      nearestDistance = std::min(nearestDistance, distances[s]);
     }
+    if (!(nearestDistance <= snapTolerance + tieTolerance))
+      continue;
+    UnsignedInteger bestSegment = featureSegments.getSize();
+    for (UnsignedInteger s = 0; s < featureSegments.getSize(); ++s)
+      if ((distances[s] <= nearestDistance + tieTolerance) && (distances[s] <= snapTolerance + tieTolerance))
+      {
+        bestSegment = s;
+        break;
+      }
     if (bestSegment == featureSegments.getSize())
       continue;
+    Point bestProjected;
+    DistanceToSegment(vertices[v], featureSegments[bestSegment], bestProjected);
     Point candidate(bestProjected);
     const FeatureSegment & segment = featureSegments[bestSegment];
     if (!ProjectOntoPair(system, segment.firstConstraint, segment.secondConstraint, candidate, boundingBox))
@@ -1014,7 +1042,7 @@ Mesh LevelSetIntersectionMesher::build(const Collection<LevelSet> & collection,
     return CreateDelegateMesher(discretization_, solver_, useQEF_).build(collection[0], field, project);
   const LevelSetMesher delegate(CreateDelegateMesher(discretization_, solver_, useQEF_));
   Mesh result(delegate.build(collection, field, project));
-  if (!useFeatureGraph_ || ((dimension != 2) && (dimension != 3)) || (result.getVerticesNumber() == 0))
+  if (!project || !useFeatureGraph_ || ((dimension != 2) && (dimension != 3)) || (result.getVerticesNumber() == 0))
     return result;
   const Mesh backgroundMesh(field.getMesh());
   if ((backgroundMesh.getVerticesNumber() == 0) || (backgroundMesh.getSimplicesNumber() == 0))

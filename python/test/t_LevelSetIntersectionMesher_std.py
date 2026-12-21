@@ -168,6 +168,32 @@ clipNoFeatureDistance = max(
 assert clipFeatureDistance < 1e-5, "2D circle/line corners must be recovered"
 assert clipFeatureDistance < clipNoFeatureDistance
 
+# Nonsymmetric linear constraints: the Newton Jacobian is not symmetric, so the
+# corner solve must use the true constraint Jacobian rather than its transpose.
+nonsymFunctions = [
+    ot.SymbolicFunction(["x", "y"], ["y-0.2"]),
+    ot.SymbolicFunction(["x", "y"], ["0.1-x"]),
+]
+nonsymLevelSets = [ot.LevelSet(f, ot.LessOrEqual(), 0.0) for f in nonsymFunctions]
+nonsymBox = ot.Interval([-1.0] * 2, [1.0] * 2)
+nonsymMesher = ot.LevelSetIntersectionMesher([8] * 2)
+nonsymMesher.setUseQEF(False)
+nonsymMesh = nonsymMesher.build(nonsymLevelSets, nonsymBox)
+assert nonsymMesh.isValid()
+nonsymCornerDistance = min(
+    (v - [0.1, 0.2]).norm() for v in nonsymMesh.getVertices()
+)
+assert nonsymCornerDistance < 1e-5, "nonsymmetric-gradient corner must be recovered"
+
+# project=false must keep the delegate's linear placement and skip feature snapping
+boxMesher2D.setUseFeatureGraph(True)
+projectFalseMesh = boxMesher2D.build(boxLevelSets2D, boxBox2D, False)
+projectTrueMesh = boxMesher2D.build(boxLevelSets2D, boxBox2D, True)
+assert projectFalseMesh != projectTrueMesh, "project=false must skip feature snapping"
+ott.assert_almost_equal(
+    projectFalseMesh.getVolume(), boxNoFeatureMesh.getVolume(), 1e-12, 1e-12
+)
+
 # Snap factor zero disables feature snapping
 ot.ResourceMap.SetAsScalar("LevelSetIntersectionMesher-FeatureSnapFactor", 0.0)
 boxMesher2D.setUseFeatureGraph(True)
@@ -229,6 +255,38 @@ clipNoFeatureCircleVertices = sum(
 assert clipFeatureCircleVertices > 0, "3D sphere/plane circle must be recovered"
 assert clipFeatureCircleVertices > clipNoFeatureCircleVertices
 
+# Nonsymmetric gradients on a 3D feature curve: the Gram projection must use
+# the residual vector itself as right-hand side.  The cylinder/plane circle
+# z=0.5, x^2+y^2=1 must carry feature vertices accurate to the projection
+# tolerance, which the plain mesher does not produce.
+curveCylinder = ot.SymbolicFunction(["x", "y", "z"], ["x^2+y^2-1"])
+curvePlane = ot.SymbolicFunction(["x", "y", "z"], ["z-0.5"])
+curveLevelSets = [
+    ot.LevelSet(curveCylinder, ot.LessOrEqual(), 0.0),
+    ot.LevelSet(curvePlane, ot.LessOrEqual(), 0.0),
+]
+curveBox = ot.Interval([-1.5, -1.5, 0.0], [1.5, 1.5, 1.0])
+curveMesher = ot.LevelSetIntersectionMesher([10] * 3)
+curveMesher.setUseQEF(False)
+curveMesh = curveMesher.build(curveLevelSets, curveBox)
+assert curveMesh.isValid()
+curveMesher.setUseFeatureGraph(False)
+curveNoFeatureMesh = curveMesher.build(curveLevelSets, curveBox)
+curveFeatureVertices = [
+    v
+    for v in curveMesh.getVertices()
+    if abs(v[2] - 0.5) < 1e-7
+    and abs(m.sqrt(v[0] ** 2 + v[1] ** 2) - 1.0) < 1e-7
+]
+curveNoFeatureVertices = [
+    v
+    for v in curveNoFeatureMesh.getVertices()
+    if abs(v[2] - 0.5) < 1e-7
+    and abs(m.sqrt(v[0] ** 2 + v[1] ** 2) - 1.0) < 1e-7
+]
+assert len(curveFeatureVertices) > 0, "3D cylinder/plane feature curve must be traced"
+assert len(curveFeatureVertices) > len(curveNoFeatureVertices)
+
 # 3D box built from six half-spaces: feature graph recovers edges and corners
 boxFunctions3D = [
     ot.SymbolicFunction(["x", "y", "z"], ["x-0.5"]),
@@ -247,7 +305,9 @@ boxMesher3D.setUseFeatureGraph(False)
 boxNoFeatureMesh3D = boxMesher3D.build(boxLevelSets3D, boxBox3D)
 assert boxFeatureMesh3D.isValid()
 assert boxFeatureMesh3D.getVolume() > boxNoFeatureMesh3D.getVolume() + 1e-2
-ott.assert_almost_equal(boxFeatureMesh3D.getVolume(), 0.9753086419753085, 1e-9, 1e-6)
+# The volume is pinned to the deterministic snapping tie-breaking rule so that
+# symmetric configurations give the same mesh on every standard library.
+ott.assert_almost_equal(boxFeatureMesh3D.getVolume(), 0.9718364197530864, 1e-9, 1e-6)
 cornerDistance3D = min(
     (v - [0.5, 0.5, 0.5]).norm() for v in boxFeatureMesh3D.getVertices()
 )
