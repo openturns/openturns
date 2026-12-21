@@ -70,6 +70,33 @@ assert len(square.getActiveHalfSpaces()) == 4
 for active in square.getActiveHalfSpaces():
     assert len(active) == 2
 
+# Zero-volume contacts are discarded before conversion: a shared endpoint in
+# 1D, a shared face in 2D and a shared boundary face in 3D leave no volume.
+touch1d_a = make_box([0.0], [1.0])
+touch1d_b = make_box([1.0], [2.0])
+touch1d = otexp.ConvexPolytope.Intersect(touch1d_a, touch1d_b)
+assert touch1d.getDimension() == 1
+assert touch1d.isEmpty()
+assert touch1d.getVertices().getSize() == 0
+assert touch1d.getHalfSpaces().getSize() == 0
+assert touch1d.getActiveHalfSpaces().getSize() == 0
+
+touch2d_b = make_box([1.0, 0.0], [2.0, 1.0])
+touch2d = otexp.ConvexPolytope.Intersect(square_a, touch2d_b)
+assert touch2d.getDimension() == 2
+assert touch2d.isEmpty()
+assert touch2d.getVertices().getSize() == 0
+assert touch2d.getHalfSpaces().getSize() == 0
+assert touch2d.getActiveHalfSpaces().getSize() == 0
+
+touch3d_b = make_box([1.0, 0.0, 0.0], [2.0, 1.0, 1.0])
+touch3d = otexp.ConvexPolytope.Intersect(first, touch3d_b)
+assert touch3d.getDimension() == 3
+assert touch3d.isEmpty()
+assert touch3d.getVertices().getSize() == 0
+assert touch3d.getHalfSpaces().getSize() == 0
+assert touch3d.getActiveHalfSpaces().getSize() == 0
+
 # Empty polytope constructors.
 default_polytope = otexp.ConvexPolytope()
 assert default_polytope.getDimension() == 0

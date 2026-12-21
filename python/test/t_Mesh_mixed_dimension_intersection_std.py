@@ -252,6 +252,25 @@ ott.assert_almost_equal(result.getVolume(), 1.0, 1e-12, 0.0)
 check_conforming(result, 1)
 
 # ---------------------------------------------------------------------------
+# Uncertain scalar volume cache: the tiny full-dimensional simplex forces the
+# embedded-simplex pair to skip the double path and use the exact fallback
+# instead of indexing an empty cached constraint collection.
+# ---------------------------------------------------------------------------
+tiny_triangle = ot.Mesh(
+    ot.Sample([[0.0, 0.0], [1.0e-10, 0.0], [0.0, 1.0e-10]]),
+    ot.IndicesCollection([[0, 1, 2]]),
+)
+tiny_edge = embed(ot.Sample([[0.0, 0.0], [1.0e-10, 0.0]]), [[0, 1]])
+if ot.PlatformInfo.HasFeature("boost"):
+    tiny_result = tiny_triangle.intersect(tiny_edge)
+    assert tiny_result.getIntrinsicDimension() == 1
+    ott.assert_almost_equal(tiny_result.getVolume(), 1.0e-10, 1e-12, 1e-25)
+    check_conforming(tiny_result, 1)
+else:
+    with ott.assert_raises(RuntimeError):
+        tiny_triangle.intersect(tiny_edge)
+
+# ---------------------------------------------------------------------------
 # Deterministic output independent of the TBB thread count
 # ---------------------------------------------------------------------------
 fine_cube = make_box([0.0] * 3, [1.0] * 3, 4)

@@ -4,6 +4,8 @@ from fractions import Fraction
 import openturns as ot
 import openturns.testing as ott
 
+has_boost = ot.PlatformInfo.HasFeature("boost")
+
 
 def make_box(lower, upper, n=1):
     dimension = len(lower)
@@ -193,10 +195,30 @@ assert cube_disjoint.getVerticesNumber() == 0
 # uncertainty band of vertices of the first box, forcing the exact fallback.
 slice_a = make_box([0.0] * 3, [1.0] * 3)
 slice_b = make_box([1.0 - 1.0e-9, 0.0, 0.0], [2.0, 1.0, 1.0])
-slice_i = slice_a.intersect(slice_b)
-ott.assert_almost_equal(slice_i.getVolume(), 1.0e-9, 1e-12, 1e-12)
-ott.assert_almost_equal(slice_i.getLowerBound()[0], 1.0 - 1.0e-9, 1e-12, 1e-12)
-ott.assert_almost_equal(slice_i.getUpperBound()[0], 1.0, 1e-12, 1e-12)
+if has_boost:
+    slice_i = slice_a.intersect(slice_b)
+    ott.assert_almost_equal(slice_i.getVolume(), 1.0e-9, 1e-12, 1e-12)
+    ott.assert_almost_equal(slice_i.getLowerBound()[0], 1.0 - 1.0e-9, 1e-12, 1e-12)
+    ott.assert_almost_equal(slice_i.getUpperBound()[0], 1.0, 1e-12, 1e-12)
+else:
+    with ott.assert_raises(RuntimeError):
+        slice_a.intersect(slice_b)
+
+# Small positive slack below the rounding-noise floor: a nonzero slack must not
+# be mistaken for exact incidence, so this positive-area overlap requires the
+# exact fallback as well.
+slack_a = make_box([0.0, 0.0], [1.0, 1.0])
+slack_width = 2.0**-48
+slack_b = make_box([1.0 - slack_width, 0.0], [2.0, 1.0])
+if has_boost:
+    slack_i = slack_a.intersect(slack_b)
+    assert slack_i.isConvex()
+    ott.assert_almost_equal(slack_i.getVolume(), slack_width, 1e-12, 1e-25)
+    ott.assert_almost_equal(slack_i.getLowerBound()[0], 1.0 - slack_width, 1e-12, 1e-25)
+    ott.assert_almost_equal(slack_i.getUpperBound()[0], 1.0, 1e-12, 1e-25)
+else:
+    with ott.assert_raises(RuntimeError):
+        slack_a.intersect(slack_b)
 
 # Non-full-dimensional meshes are still rejected
 boundary = ot.BoundaryMesher().build(cube_a)
@@ -296,9 +318,6 @@ scales = [2.0**10, 2.0**-10, 2.0**5, 2.0**-5]
 scale_matrix = [[scales[i] if i == j else 0.0 for j in range(4)] for i in range(4)]
 scaled_a = transform_mesh(make_box([0.0] * 4, [1.0] * 4), scale_matrix, [0.0] * 4)
 scaled_b = transform_mesh(make_box([0.5] * 4, [1.5] * 4), scale_matrix, [0.0] * 4)
-scaled_i = scaled_a.intersect(scaled_b)
-assert scaled_i.isConvex()
-ott.assert_almost_equal(scaled_i.getVolume(), 0.5**4, 1e-12, 1e-12)
 
 shear = [
     [1.0, 2.0, 0.0, 0.0],
@@ -311,22 +330,36 @@ oblique_a = transform_mesh(make_box([0.0] * 4, [1.0] * 4), shear, [0.0] * 4)
 oblique_b = transform_mesh(
     make_box([shift] * 4, [1.0 + shift] * 4), shear, [0.0] * 4
 )
-oblique_i = oblique_a.intersect(oblique_b)
-assert oblique_i.isConvex()
-ott.assert_almost_equal(oblique_i.getVolume(), (1.0 - shift) ** 4, 1e-10, 1e-12)
+
+if has_boost:
+    scaled_i = scaled_a.intersect(scaled_b)
+    assert scaled_i.isConvex()
+    ott.assert_almost_equal(scaled_i.getVolume(), 0.5**4, 1e-12, 1e-12)
+    oblique_i = oblique_a.intersect(oblique_b)
+    assert oblique_i.isConvex()
+    ott.assert_almost_equal(oblique_i.getVolume(), (1.0 - shift) ** 4, 1e-10, 1e-12)
+else:
+    with ott.assert_raises(RuntimeError):
+        scaled_a.intersect(scaled_b)
+    with ott.assert_raises(RuntimeError):
+        oblique_a.intersect(oblique_b)
 
 # High-dimensional narrow slices trigger the exact rational fallback.
 for d in (3, 4, 5):
     epsilon = 1.0e-10
     slab_a = make_box([0.0] * d, [1.0] * d)
     slab_b = make_box([1.0 - epsilon] + [0.0] * (d - 1), [2.0] + [1.0] * (d - 1))
-    slab_i = slab_a.intersect(slab_b)
-    assert slab_i.isConvex()
-    assert slab_i.getVerticesNumber() == 2**d
-    expected_width = 1.0 - (1.0 - epsilon)
-    ott.assert_almost_equal(
-        slab_i.getVolume(), expected_width, 1e-12, 1e-25
-    )
+    if has_boost:
+        slab_i = slab_a.intersect(slab_b)
+        assert slab_i.isConvex()
+        assert slab_i.getVerticesNumber() == 2**d
+        expected_width = 1.0 - (1.0 - epsilon)
+        ott.assert_almost_equal(
+            slab_i.getVolume(), expected_width, 1e-12, 1e-25
+        )
+    else:
+        with ott.assert_raises(RuntimeError):
+            slab_a.intersect(slab_b)
 
 # A higher-dimensional intersection that is only a lower-dimensional face is
 # zero-volume and returns an empty convex mesh.

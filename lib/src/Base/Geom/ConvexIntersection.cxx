@@ -82,12 +82,12 @@ BEGIN_NAMESPACE_OPENTURNS
 namespace
 {
 
-// The double-precision path uses two scale-relative thresholds throughout:
-// 100.0 * SpecFunc::ScalarEpsilon as the rounding-noise floor, below which a
-// residual is treated as exact zero, and sqrt(SpecFunc::ScalarEpsilon) as the
-// uncertainty threshold beyond which a double decision is trusted.  A value in
-// between, or a pivot below the uncertainty threshold, returns Uncertain and
-// restarts the computation in exact rational arithmetic.
+// The double-precision path uses two scale-relative thresholds: values with
+// magnitude above sqrt(SpecFunc::ScalarEpsilon) * scale are trusted, while any
+// other value (including a small nonzero residual below the rounding-noise
+// floor) returns Uncertain and restarts the computation in exact rational
+// arithmetic.  Only an exact zero certifies boundary incidence; a small nonzero
+// residual never does.
 enum class Sign
 {
   Negative,
@@ -202,22 +202,21 @@ inline void SwapRowRange(Field * OT_CONVEX_RESTRICT left,
 // Exact half-away-from-zero rounding for scaled values in the quantisation
 // range (below 2^53).  It matches std::llround bitwise but avoids the libm call
 // on every boundary facet coefficient.
-inline SignedInteger RoundHalfAwayFromZero(const Scalar value)
+inline Signed64BitsInteger RoundHalfAwayFromZero(const Scalar value)
 {
   const Scalar magnitude = std::abs(value);
-  const SignedInteger truncated = static_cast<SignedInteger>(magnitude);
+  const Signed64BitsInteger truncated = static_cast<Signed64BitsInteger>(magnitude);
   const Scalar fraction = magnitude - 1.0 * truncated;
-  const SignedInteger rounded = truncated + ((fraction >= 0.5) ? 1 : 0);
+  const Signed64BitsInteger rounded = truncated + ((fraction >= 0.5) ? 1 : 0);
   return (value < 0.0) ? -rounded : rounded;
 }
 
 inline Sign ClassifySlack(const Scalar value, const Scalar scale)
 {
-  const Scalar noiseTolerance = 100.0 * SpecFunc::ScalarEpsilon * scale;
   const Scalar tolerance = std::sqrt(SpecFunc::ScalarEpsilon) * scale;
   if (value > tolerance) return Sign::Positive;
   if (value < -tolerance) return Sign::Negative;
-  if ((value >= -noiseTolerance) && (value <= noiseTolerance)) return Sign::Zero;
+  if (value == 0.0) return Sign::Zero;
   return Sign::Uncertain;
 }
 
@@ -282,7 +281,7 @@ Rational ToRational(const Scalar value)
   int binaryExponent = 0;
   const Scalar fraction = std::frexp(value, &binaryExponent);
   const Scalar scaledFraction = std::ldexp(fraction, 53);
-  const SignedInteger integerMantissa = static_cast<SignedInteger>(scaledFraction);
+  const Signed64BitsInteger integerMantissa = static_cast<Signed64BitsInteger>(scaledFraction);
   boost::multiprecision::cpp_int numerator(integerMantissa);
   boost::multiprecision::cpp_int denominator(1);
   const SignedInteger exponent = static_cast<SignedInteger>(binaryExponent) - 53;
@@ -1252,7 +1251,7 @@ MatrixStatus BuildDoubleConstraints(const Mesh & mesh,
   const Scalar quantizationScale = 1099511627776.0;
   const Scalar mergeTolerance = 1024.0 * SpecFunc::ScalarEpsilon;
   Collection<UnsignedInteger> table(16, NoIndex);
-  Collection<SignedInteger> quantizedKeys(0);
+  Collection<Signed64BitsInteger> quantizedKeys(0);
   Collection<Scalar> storedNormalized(0);
   Collection<UnsignedInteger> nextGroup(0);
   Collection<Unsigned64BitsInteger> groupHashes(0);
@@ -1275,8 +1274,8 @@ MatrixStatus BuildDoubleConstraints(const Mesh & mesh,
         Bool sameKey = groupHashData[head] == hash;
         if (sameKey)
         {
-          const SignedInteger * key = &quantizedKeys[0] + g * simplexSize;
-          const SignedInteger * headKey = &quantizedKeys[0] + head * simplexSize;
+          const Signed64BitsInteger * key = &quantizedKeys[0] + g * simplexSize;
+          const Signed64BitsInteger * headKey = &quantizedKeys[0] + head * simplexSize;
           for (UnsignedInteger k = 0; k < simplexSize; ++k)
             if (headKey[k] != key[k])
             {
@@ -1305,12 +1304,12 @@ MatrixStatus BuildDoubleConstraints(const Mesh & mesh,
   UnsignedInteger * neededInverseRowsData = &neededInverseRows[0];
   Collection<Scalar> rawTerms(simplexSize);
   Collection<Scalar> normalized(simplexSize);
-  Collection<SignedInteger> quantizedKey(simplexSize);
+  Collection<Signed64BitsInteger> quantizedKey(simplexSize);
   Scalar * matrixData = &matrix[0];
   const Scalar * vertexData = vertexCache.Data();
   Scalar * rawTermsData = &rawTerms[0];
   Scalar * normalizedData = &normalized[0];
-  SignedInteger * quantizedKeyData = &quantizedKey[0];
+  Signed64BitsInteger * quantizedKeyData = &quantizedKey[0];
 
   for (UnsignedInteger simplexIndex = 0; simplexIndex < simplicesNumber; ++simplexIndex)
   {
@@ -1359,7 +1358,7 @@ MatrixStatus BuildDoubleConstraints(const Mesh & mesh,
       for (UnsignedInteger k = 0; k < simplexSize; ++k)
       {
         normalizedData[k] = rawTermsData[k] / magnitude;
-        const SignedInteger quantized =
+        const Signed64BitsInteger quantized =
           RoundHalfAwayFromZero(normalizedData[k] * quantizationScale);
         quantizedKeyData[k] = quantized;
         quantizedHash = (quantizedHash ^ static_cast<Unsigned64BitsInteger>(quantized))
@@ -1395,7 +1394,7 @@ MatrixStatus BuildDoubleConstraints(const Mesh & mesh,
           position = (position + 1) & mask;
           continue;
         }
-        const SignedInteger * headKey = &quantizedKeys[0] + head * simplexSize;
+        const Signed64BitsInteger * headKey = &quantizedKeys[0] + head * simplexSize;
         Bool sameKey = true;
         for (UnsignedInteger k = 0; k < simplexSize; ++k)
           if (headKey[k] != quantizedKeyData[k])
@@ -1743,10 +1742,8 @@ MatrixStatus BuildExtremeVertices(const Mesh & mesh,
       {
         const Scalar scalarValue = ConvertToScalar(value);
         const Scalar scale = ConstraintScale(halfSpace, point);
-        const Scalar magnitude = AbsValue(scalarValue);
-        const Scalar noiseTolerance = 100.0 * SpecFunc::ScalarEpsilon * scale;
         const Scalar filterTolerance = std::sqrt(SpecFunc::ScalarEpsilon) * scale;
-        if (magnitude <= noiseTolerance)
+        if (scalarValue == 0.0)
           activeConstraints.add(c);
         else if (scalarValue > filterTolerance)
           continue;
@@ -2207,9 +2204,8 @@ Bool VerifyPolytopeState(const Collection<Collection<Field>> & vertices,
       {
         const Scalar scalarValue = ConvertToScalar(value);
         const Scalar scale = ConstraintScale(halfSpace, point);
-        const Scalar noiseTolerance = 100.0 * SpecFunc::ScalarEpsilon * scale;
         const Scalar filterTolerance = std::sqrt(SpecFunc::ScalarEpsilon) * scale;
-        if (AbsValue(scalarValue) <= noiseTolerance)
+        if (scalarValue == 0.0)
         {
           if (!isActive) return false;
         }
@@ -2753,6 +2749,33 @@ Bool BuildMeshFromPolytope(const ConvexPolytopeDescription<Field> & polytope,
   result = Mesh(outputVertices, outputSimplices);
   result.setIsConvex(true);
   return true;
+}
+
+ConvexIntersection::ConvexPolytope MakeEmptyPolytope(const UnsignedInteger dimension)
+{
+  ConvexIntersection::ConvexPolytope emptyPolytope;
+  emptyPolytope.dimension = dimension;
+  emptyPolytope.vertices = Sample(0, dimension);
+  emptyPolytope.halfSpaces = Collection<Collection<Scalar>>(0);
+  emptyPolytope.activeHalfSpaces = Collection<Indices>(0);
+  return emptyPolytope;
+}
+
+template <typename Field>
+MatrixStatus ComputePolytopeAffineDimension(const ConvexPolytopeDescription<Field> & description,
+                                            const UnsignedInteger dimension,
+                                            UnsignedInteger & affineDimension)
+{
+  const UnsignedInteger vertexCount = description.vertices.getSize();
+  Collection<Collection<Field>> differences(vertexCount ? vertexCount - 1 : 0);
+  for (UnsignedInteger vertex = 1; vertex < vertexCount; ++vertex)
+  {
+    differences[vertex - 1] = Collection<Field>(dimension);
+    for (UnsignedInteger coordinate = 0; coordinate < dimension; ++coordinate)
+      differences[vertex - 1][coordinate] =
+        description.vertices[vertex][coordinate] - description.vertices[0][coordinate];
+  }
+  return ComputeRank(differences, dimension, affineDimension);
 }
 
 template <typename Field>
@@ -3839,7 +3862,15 @@ ConvexPolytope IntersectPolytope(const Mesh & first,
                                         firstTopology, secondTopology,
                                         &firstGrouping, &secondGrouping,
                                         scalarDescription))
-    return ConvertToPublicPolytope<Scalar>(scalarDescription, dimension);
+  {
+    UnsignedInteger affineDimension = 0;
+    const MatrixStatus rankStatus = ComputePolytopeAffineDimension(scalarDescription, dimension, affineDimension);
+    if (rankStatus == MatrixStatus::Success)
+    {
+      if (affineDimension < dimension) return MakeEmptyPolytope(dimension);
+      return ConvertToPublicPolytope<Scalar>(scalarDescription, dimension);
+    }
+  }
 
 #ifdef OPENTURNS_HAVE_BOOST
   ConvexPolytopeDescription<Rational> exactDescription;
@@ -3847,7 +3878,14 @@ ConvexPolytope IntersectPolytope(const Mesh & first,
                                           firstTopology, secondTopology,
                                           &firstGrouping, &secondGrouping,
                                           exactDescription))
+  {
+    UnsignedInteger affineDimension = 0;
+    const MatrixStatus rankStatus = ComputePolytopeAffineDimension(exactDescription, dimension, affineDimension);
+    if (rankStatus != MatrixStatus::Success)
+      throw InternalException(HERE) << "Exact convex polytope affine rank computation failed";
+    if (affineDimension < dimension) return MakeEmptyPolytope(dimension);
     return ConvertToPublicPolytope<Rational>(exactDescription, dimension);
+  }
   throw InternalException(HERE) << "Exact convex mesh intersection failed to converge";
 #else
   throw NotYetImplementedException(HERE) << "Exact convex mesh intersection requires Boost.Multiprecision";
@@ -4130,20 +4168,23 @@ Mesh IntersectGeneral(const Mesh & first,
 
       if (mixedDimension)
       {
-        ConvexPolytopeDescription<Scalar> scalarDescription;
-        const MatrixStatus scalarStatus =
-          SolveEmbeddedSimplexPair<Scalar>(volumeScalarConstraints.constraints[volumeSimplex],
-                                           lowerGlobalVertices,
-                                           lowerScalarCache,
-                                           dimension,
-                                           resultIntrinsicDimension,
-                                           scalarDescription);
-        if (scalarStatus == MatrixStatus::Singular)
-          throw InvalidArgumentException(HERE) << "Lower-dimensional mesh has a degenerate simplex at index " << lowerSimplex;
-        if (scalarStatus == MatrixStatus::Success)
+        if (volumeScalarConstraints.ready[volumeSimplex])
         {
-          Bool duplicateKey = false;
-          if (storeTriangulation(scalarDescription, duplicateKey)) return;
+          ConvexPolytopeDescription<Scalar> scalarDescription;
+          const MatrixStatus scalarStatus =
+            SolveEmbeddedSimplexPair<Scalar>(volumeScalarConstraints.constraints[volumeSimplex],
+                                             lowerGlobalVertices,
+                                             lowerScalarCache,
+                                             dimension,
+                                             resultIntrinsicDimension,
+                                             scalarDescription);
+          if (scalarStatus == MatrixStatus::Singular)
+            throw InvalidArgumentException(HERE) << "Lower-dimensional mesh has a degenerate simplex at index " << lowerSimplex;
+          if (scalarStatus == MatrixStatus::Success)
+          {
+            Bool duplicateKey = false;
+            if (storeTriangulation(scalarDescription, duplicateKey)) return;
+          }
         }
       }
       else if (volumeScalarConstraints.ready[volumeSimplex]
