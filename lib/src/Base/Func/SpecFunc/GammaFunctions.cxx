@@ -160,16 +160,6 @@ Scalar RegularizedIncompleteGammaInverse(const Scalar a,
   }
   catch (const boost::math::evaluation_error & ex)
   {
-    // Boost 1.93 halley_iterate throws when the iteration converges onto
-    // the lower search bound (smallest normal) without f changing sign,
-    // e.g. gamma_p_inv(1, MinScalar) whose root is MinScalar itself.
-    // The leading term gamma_p(a, x) = x^a / Gamma(a + 1) + O(x^(a+1))
-    // inverts to an accurate estimate at such a tiny root.
-    if (!tail)
-    {
-      const Scalar estimate = std::exp((std::log(x) + SpecFunc::LogGamma(a + 1.0)) / a);
-      if (estimate <= 2.0 * SpecFunc::MinScalar) return estimate;
-    }
     throw InvalidArgumentException(HERE) << ex.what();
   }
 #else
