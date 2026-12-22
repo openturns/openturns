@@ -910,6 +910,18 @@ ott.assert_almost_equal(covariance[1, 1], 1.0 / 12.0, 1e-4, 1e-4)
 ott.assert_almost_equal(covariance[0, 1], 0.0, 0.0, 5e-4)
 assert covariance[0, 0] > 0.0
 
+# With a still smaller standardized interval, the standardized second
+# moment underflows while the covariance after rescaling by the marginal
+# deviation is representable: the scaling is applied before rounding
+correlation = ot.CorrelationMatrix(2)
+correlation[1, 0] = 0.5
+normal = ot.Normal([0.0, 0.0], [1.0e100, 1.0e100], correlation)
+truncated = ot.TruncatedDistribution(
+    normal, ot.Interval([0.0, -1.0], [1.0e-70, 1.0])
+)
+ott.assert_almost_equal(truncated.getMean()[0], 5.0e-71, 1e-6, 0.0)
+ott.assert_almost_equal(truncated.getCovariance()[0, 0], 1.0e-140 / 12.0, 1e-6, 0.0)
+
 # A narrow single-active-coordinate truncation goes through the simplified
 # TruncatedNormal representation and keeps its mean offset
 correlation = ot.CorrelationMatrix(2)

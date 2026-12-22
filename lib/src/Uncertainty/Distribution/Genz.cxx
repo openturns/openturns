@@ -70,6 +70,70 @@ struct CompensatedSum
   }
 };
 
+/* Finite value represented as mantissa * 2^exponent with a normalized
+   mantissa. Delaying a rescaling until after the standardized moments have
+   been combined avoids underflowing a moment that is representable once the
+   marginal deviation is applied */
+struct ScaledValue
+{
+  Scalar mantissa_ = 0.0;
+  SignedInteger exponent_ = 0;
+};
+
+ScaledValue scaleValue(const Scalar value)
+{
+  if (value == 0.0) return {};
+  // The int exponent is required by std::frexp
+  int exponent = 0;
+  const Scalar mantissa = std::frexp(value, &exponent);
+  return {mantissa, static_cast<SignedInteger>(exponent)};
+}
+
+ScaledValue multiplyScaledValues(const ScaledValue & first,
+                                 const ScaledValue & second)
+{
+  if ((first.mantissa_ == 0.0) || (second.mantissa_ == 0.0)) return {};
+  int exponent = 0;
+  const Scalar mantissa = std::frexp(first.mantissa_ * second.mantissa_, &exponent);
+  return {mantissa, first.exponent_ + second.exponent_ + static_cast<SignedInteger>(exponent)};
+}
+
+ScaledValue divideScaledValues(const ScaledValue & numerator,
+                               const ScaledValue & denominator)
+{
+  if ((numerator.mantissa_ == 0.0) || (denominator.mantissa_ == 0.0)) return {};
+  int exponent = 0;
+  const Scalar mantissa = std::frexp(numerator.mantissa_ / denominator.mantissa_, &exponent);
+  return {mantissa, numerator.exponent_ - denominator.exponent_ + static_cast<SignedInteger>(exponent)};
+}
+
+ScaledValue subtractScaledValues(const ScaledValue & first,
+                                 const ScaledValue & second)
+{
+  if (first.mantissa_ == 0.0) return {-second.mantissa_, second.exponent_};
+  if (second.mantissa_ == 0.0) return first;
+  const SignedInteger exponent = std::max(first.exponent_, second.exponent_);
+  const SignedInteger firstShift = first.exponent_ - exponent;
+  const SignedInteger secondShift = second.exponent_ - exponent;
+  // A mantissa shifted down by more than the double precision cannot change
+  // the difference
+  const SignedInteger largestEffectiveShift = std::numeric_limits<Scalar>::digits + 1;
+  Scalar mantissa = 0.0;
+  if (firstShift >= -largestEffectiveShift)
+    mantissa += std::ldexp(first.mantissa_, static_cast<int>(firstShift));
+  if (secondShift >= -largestEffectiveShift)
+    mantissa -= std::ldexp(second.mantissa_, static_cast<int>(secondShift));
+  if (mantissa == 0.0) return {};
+  int normalizationExponent = 0;
+  const Scalar normalizedMantissa = std::frexp(mantissa, &normalizationExponent);
+  return {normalizedMantissa, exponent + static_cast<SignedInteger>(normalizationExponent)};
+}
+
+Scalar getScalarValue(const ScaledValue & value)
+{
+  return std::ldexp(value.mantissa_, static_cast<int>(value.exponent_));
+}
+
 /* Compensated sum with a binary exponent: the accumulated quantity is
    getValue() * 2^exponent_. Keeping the exponent separate makes a weighted
    moment representable even when a single term, such as a tiny weight times a
@@ -159,15 +223,23 @@ struct ScaledCompensatedSum
     return std::ldexp(value_.getValue(), static_cast<int>(exponent_));
   }
 
-  /* Ratio numerator / denominator, computed from the mantissas and the
-     difference of exponents so that the ratio stays representable even when
-     both sums would underflow as doubles */
-  Scalar divideBy(const ScaledCompensatedSum & denominator) const
+  ScaledValue getScaledValue() const
   {
-    if (isEmpty_ || denominator.isEmpty_) return 0.0;
-    const SignedInteger exponentDifference = exponent_ - denominator.exponent_;
-    return std::ldexp(value_.getValue() / denominator.value_.getValue(),
-                      static_cast<int>(exponentDifference));
+    if (isEmpty_) return {};
+    const Scalar value = value_.getValue();
+    if (value == 0.0) return {};
+    // The int exponent is required by std::frexp
+    int mantissaExponent = 0;
+    const Scalar mantissa = std::frexp(value, &mantissaExponent);
+    return {mantissa, exponent_ + static_cast<SignedInteger>(mantissaExponent)};
+  }
+
+  /* Ratio numerator / denominator, kept in scaled form so that it can be
+     rescaled before being rounded even when both sums would underflow as
+     doubles */
+  ScaledValue divideByScaled(const ScaledCompensatedSum & denominator) const
+  {
+    return divideScaledValues(getScaledValue(), denominator.getScaledValue());
   }
 
   void join(const ScaledCompensatedSum & other)
@@ -212,12 +284,14 @@ private:
    and integrate the power series of exp(A t + B t^2) term by term. The
    expansion converges rapidly when |m| h + h^2 <= 2, which covers the narrow
    intervals where the closed forms cancel, including far tails. Returns false
-   outside this regime. */
+   outside this regime, and returns the dimensionless variance on t in
+   [-1, 1] so that the half-width can be combined with the deviation before
+   squaring. */
 Bool computeNarrowStandardNormalInterval(const Scalar alpha,
                                          const Scalar beta,
                                          Scalar & logProbability,
                                          Scalar & mean,
-                                         Scalar & variance)
+                                         Scalar & varianceFactor)
 {
   if (!std::isfinite(alpha) || !std::isfinite(beta)) return false;
   const Scalar halfWidth = 0.5 * (beta - alpha);
@@ -251,7 +325,7 @@ Bool computeNarrowStandardNormalInterval(const Scalar alpha,
   const Scalar centeredMean = oddMoment / evenIntegral;
   logProbability = std::log(2.0 * halfWidth) - 0.5 * midpoint * midpoint - SpecFunc::LOGSQRT2PI + std::log(evenIntegral);
   mean = midpoint + halfWidth * centeredMean;
-  variance = halfWidth * halfWidth * std::max(0.0, evenSecondMoment / evenIntegral - centeredMean * centeredMean);
+  varianceFactor = std::max(0.0, evenSecondMoment / evenIntegral - centeredMean * centeredMean);
   return true;
 }
 
@@ -613,20 +687,26 @@ GenzMoments mvn_rectangular_moments(
     const Scalar sigma = L(0, 0);
     const Scalar alpha = a0[0] / sigma;
     const Scalar beta = b0[0] / sigma;
+    Scalar standardMean = 0.0;
+    Scalar varianceFactor = 0.0;
+    Scalar logNarrowProbability = 0.0;
+    if (computeNarrowStandardNormalInterval(alpha, beta, logNarrowProbability, standardMean, varianceFactor))
+    {
+      const Scalar halfWidth = 0.5 * (beta - alpha);
+      const Scalar scaledDeviation = sigma * halfWidth * std::sqrt(varianceFactor);
+      moments.probability = SpecFunc::Clip01(std::exp(logNarrowProbability));
+      moments.mean = Point(1, mu[0] + sigma * standardMean);
+      moments.covariance(0, 0) = scaledDeviation * scaledDeviation;
+      return moments;
+    }
     const Scalar probability = getStandardNormalIntervalProbability(alpha, beta);
     if (!(probability > 0.0))
       throw InvalidArgumentException(HERE) << "Error: the rectangular probability is zero, the moments are undefined";
-    Scalar standardMean = 0.0;
-    Scalar standardVariance = 0.0;
-    Scalar logNarrowProbability = 0.0;
-    if (!computeNarrowStandardNormalInterval(alpha, beta, logNarrowProbability, standardMean, standardVariance))
-    {
-      const Scalar alphaPDF = std::isfinite(alpha) ? alpha * DistFunc::dNormal(alpha) : 0.0;
-      const Scalar betaPDF = std::isfinite(beta) ? beta * DistFunc::dNormal(beta) : 0.0;
-      standardMean = (DistFunc::dNormal(alpha) - DistFunc::dNormal(beta)) / probability;
-      const Scalar standardSecondMoment = 1.0 + (alphaPDF - betaPDF) / probability;
-      standardVariance = std::max(0.0, standardSecondMoment - standardMean * standardMean);
-    }
+    const Scalar alphaPDF = std::isfinite(alpha) ? alpha * DistFunc::dNormal(alpha) : 0.0;
+    const Scalar betaPDF = std::isfinite(beta) ? beta * DistFunc::dNormal(beta) : 0.0;
+    standardMean = (DistFunc::dNormal(alpha) - DistFunc::dNormal(beta)) / probability;
+    const Scalar standardSecondMoment = 1.0 + (alphaPDF - betaPDF) / probability;
+    const Scalar standardVariance = std::max(0.0, standardSecondMoment - standardMean * standardMean);
     const Scalar standardDeviation = std::sqrt(standardVariance);
     moments.probability = SpecFunc::Clip01(probability);
     moments.mean = Point(1, mu[0] + sigma * standardMean);
@@ -728,8 +808,9 @@ GenzMoments mvn_rectangular_moments(
         // contribution to the moments is negligible
         const Scalar p = std::exp(logWeight);
         if (!(p > 0.0)) continue;
-        // Both effective-sample-size sums use the same retained samples
-        logSumSquaredProbability_ = SpecFunc::LogSumExp(logSumSquaredProbability_, 2.0 * logWeight);
+        // Both effective-sample-size sums use the same retained samples, so
+        // the squared weights are accumulated from the rounded value
+        logSumSquaredProbability_ = SpecFunc::LogSumExp(logSumSquaredProbability_, 2.0 * std::log(p));
         probability_.add(p);
         for (UnsignedInteger i = 0; i < d_; ++i)
           centerDeviation_[i] = (shift_[i] + meanDeviation_[i]) / marginalSigma_[i];
@@ -764,22 +845,29 @@ GenzMoments mvn_rectangular_moments(
   // (sum p)^2 / sum p^2, computed in logarithmic space: the squared weights
   // of a deep tail box underflow when they are summed as numbers
   moments.effectiveSampleSize = std::exp(2.0 * std::log(sumProbability) - body.logSumSquaredProbability_);
-  Point centeredMean(d);
+  Collection<ScaledValue> centeredMean(d);
   for (UnsignedInteger i = 0; i < d; ++i)
-    centeredMean[i] = body.firstMoment_[i].divideBy(body.probability_);
+    centeredMean[i] = body.firstMoment_[i].divideByScaled(body.probability_);
   moments.mean = Point(d);
   for (UnsignedInteger i = 0; i < d; ++i)
-    moments.mean[i] = center[i] + marginalSigma[i] * centeredMean[i];
+  {
+    const ScaledValue scaledMean = multiplyScaledValues(centeredMean[i], scaleValue(marginalSigma[i]));
+    moments.mean[i] = center[i] + getScalarValue(scaledMean);
+  }
   SymmetricMatrix covariance(d);
   for (UnsignedInteger i = 0; i < d; ++i)
   {
+    const ScaledValue sigmaI = scaleValue(marginalSigma[i]);
     for (UnsignedInteger j = 0; j <= i; ++j)
     {
-      Scalar value = body.secondMoment_[i * (i + 1) / 2 + j].divideBy(body.probability_)
-                     - centeredMean[i] * centeredMean[j];
+      const ScaledValue standardizedSecondMoment = body.secondMoment_[i * (i + 1) / 2 + j].divideByScaled(body.probability_);
+      const ScaledValue centeredProduct = multiplyScaledValues(centeredMean[i], centeredMean[j]);
+      const ScaledValue centeredSecondMoment = subtractScaledValues(standardizedSecondMoment, centeredProduct);
+      const ScaledValue sigmaProduct = multiplyScaledValues(sigmaI, scaleValue(marginalSigma[j]));
+      ScaledValue scaledCovariance = multiplyScaledValues(centeredSecondMoment, sigmaProduct);
       // A round-off negative variance is meaningless
-      if (i == j) value = std::max(0.0, value);
-      covariance(i, j) = value * marginalSigma[i] * marginalSigma[j];
+      if ((i == j) && (scaledCovariance.mantissa_ < 0.0)) scaledCovariance = {};
+      covariance(i, j) = getScalarValue(scaledCovariance);
     }
   }
   moments.covariance = CovarianceMatrix(covariance);

@@ -291,3 +291,10 @@ ott.assert_almost_equal(
     narrow.computeComplementaryCDF([0.25e-17]), 0.75, 1e-6, 0.0
 )
 ott.assert_almost_equal(narrow.computeLogPDF([0.5e-17]), math.log(1.0e17), 1e-6, 0.0)
+
+# A narrow standardized interval with a huge sigma: the physical width is
+# one, while the standardized half-width squared underflows; combining the
+# deviation with the half-width before squaring keeps the variance
+huge = ot.TruncatedNormal(0.0, 1.0e170, 0.0, 1.0)
+ott.assert_almost_equal(huge.getMean(), [0.5], 1e-6, 0.0)
+ott.assert_almost_equal(huge.getCovariance()[0, 0], 1.0 / 12.0, 1e-6, 0.0)

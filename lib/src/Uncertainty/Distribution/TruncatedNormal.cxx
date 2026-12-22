@@ -56,7 +56,7 @@ Bool computeNarrowStandardNormalInterval(const Scalar alpha,
                                          const Scalar beta,
                                          Scalar & logProbability,
                                          Scalar & mean,
-                                         Scalar & variance)
+                                         Scalar & varianceFactor)
 {
   if (!std::isfinite(alpha) || !std::isfinite(beta)) return false;
   const Scalar halfWidth = 0.5 * (beta - alpha);
@@ -90,7 +90,7 @@ Bool computeNarrowStandardNormalInterval(const Scalar alpha,
   const Scalar centeredMean = oddMoment / evenIntegral;
   logProbability = std::log(2.0 * halfWidth) - 0.5 * midpoint * midpoint - SpecFunc::LOGSQRT2PI + std::log(evenIntegral);
   mean = midpoint + halfWidth * centeredMean;
-  variance = halfWidth * halfWidth * std::max(0.0, evenSecondMoment / evenIntegral - centeredMean * centeredMean);
+  varianceFactor = std::max(0.0, evenSecondMoment / evenIntegral - centeredMean * centeredMean);
   return true;
 }
 
@@ -291,8 +291,8 @@ Scalar TruncatedNormal::computeCDF(const Point & point) const
   const Scalar xNorm = (x - mu_)  / sigma_;
   Scalar narrowLogProbability = 0.0;
   Scalar narrowMean = 0.0;
-  Scalar narrowVariance = 0.0;
-  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVariance))
+  Scalar narrowVarianceFactor = 0.0;
+  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVarianceFactor))
   {
     const Scalar logSubProbability = getStandardNormalIntervalLogProbability(aNorm_, xNorm);
     return SpecFunc::Clip01(std::exp(logSubProbability + normalizationFactor_));
@@ -318,8 +318,8 @@ Scalar TruncatedNormal::computeComplementaryCDF(const Point & point) const
   const Scalar xNorm = (x - mu_) / sigma_;
   Scalar narrowLogProbability = 0.0;
   Scalar narrowMean = 0.0;
-  Scalar narrowVariance = 0.0;
-  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVariance))
+  Scalar narrowVarianceFactor = 0.0;
+  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVarianceFactor))
   {
     const Scalar logSubProbability = getStandardNormalIntervalLogProbability(xNorm, bNorm_);
     return SpecFunc::Clip01(std::exp(logSubProbability + normalizationFactor_));
@@ -578,8 +578,8 @@ void TruncatedNormal::computeMean() const
 {
   Scalar narrowLogProbability = 0.0;
   Scalar narrowMean = 0.0;
-  Scalar narrowVariance = 0.0;
-  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVariance))
+  Scalar narrowVarianceFactor = 0.0;
+  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVarianceFactor))
   {
     mean_ = Point(1, mu_ + sigma_ * narrowMean);
     isAlreadyComputedMean_ = true;
@@ -658,11 +658,12 @@ void TruncatedNormal::computeCovariance() const
   const Scalar z = PhiBNorm_ - PhiANorm_;
   Scalar narrowLogProbability = 0.0;
   Scalar narrowMean = 0.0;
-  Scalar narrowVariance = 0.0;
-  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVariance))
+  Scalar narrowVarianceFactor = 0.0;
+  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVarianceFactor))
   {
     covariance_ = CovarianceMatrix(1);
-    const Scalar standardDeviation = sigma_ * std::sqrt(narrowVariance);
+    const Scalar halfWidth = 0.5 * (bNorm_ - aNorm_);
+    const Scalar standardDeviation = sigma_ * halfWidth * std::sqrt(narrowVarianceFactor);
     covariance_(0, 0) = standardDeviation * standardDeviation;
   }
   else if (!(z >= minimalNaturalMass))
