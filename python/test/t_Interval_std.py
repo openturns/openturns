@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math
 import openturns as ot
 
 ot.TESTPREAMBLE()
@@ -57,3 +58,16 @@ p6 = p2 * 2.0
 print("is point", p6, "inside", repr(interval1), "? ", p6 in interval1)
 print("marginal(1)=", interval2.getMarginal(1))
 print("marginal(1,0)=", interval2.getMarginal([1, 0]))
+# NaN belongs to no interval (no print to keep expout stable)
+nan = float("nan")
+assert not ot.Interval([0.0], [1.0]).contains([nan]), "bounded interval must not contain NaN"
+assert not ot.Interval([0.0], [1.0]).numericallyContains([nan])
+assert not ot.Interval(2.0, float("inf")).contains([nan]), "unbounded interval must not contain NaN"
+assert ot.Interval(2.0, float("inf")).contains([float("inf")]), "unbounded interval must contain +inf"
+assert not ot.Interval(p1, p2).contains(ot.Point([nan, 0.5])), "NaN in any component rejects the point"
+assert list(ot.Interval([0.0], [1.0]).contains([[0.5], [nan]])) == [True, False]
+assert math.isnan(ot.Interval([0.0], [1.0]).computeDistance([nan]))
+# NaN distance agrees across empty and non-empty representations
+assert ot.Interval(1.0, 0.0).computeDistance([0.5]) == float("inf")
+assert math.isnan(ot.Interval(1.0, 0.0).computeDistance([nan]))
+assert math.isnan(ot.DomainUnion([ot.Interval(1.0, 0.0)]).computeDistance([nan]))

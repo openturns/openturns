@@ -50,3 +50,5 @@ u = ot.DomainUnion([l1, l2])
 x = ot.Normal(2).getSample(1000)
 y = u.contains(x)
 assert len(y) == 1000
+# NaN belongs to no domain (no print to keep expout stable)
+assert not domain.contains([float("nan"), 0.0]), "Union must not contain NaN"

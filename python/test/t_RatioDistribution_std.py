@@ -137,6 +137,59 @@ assert not negative_unbounded_numerator.getRange().getFiniteUpperBound()[0]
 half_bounded = otexp.RatioDistribution(ot.Exponential(), ot.Uniform(1.0, 2.0))
 assert half_bounded.getRange().getFiniteLowerBound()[0]
 assert not half_bounded.getRange().getFiniteUpperBound()[0]
+
+# A nonnegative denominator whose support only touches zero at its lower bound
+# gives a nonnegative ratio: its range must not span negative values, and the
+# ratio must accept a fractional power, see issue #3516.
+gumbel = ot.TruncatedDistribution(
+    ot.Gumbel(1013.0, 558.0), 0.0, ot.TruncatedDistribution.LOWER
+)
+normal_truncated = ot.TruncatedDistribution(
+    ot.Normal(30.0, 7.5), 0.0, ot.TruncatedDistribution.LOWER
+)
+nonnegative_ratio = gumbel / normal_truncated
+assert nonnegative_ratio.getImplementation().getClassName() == "RatioDistribution"
+range_ = nonnegative_ratio.getRange()
+ott.assert_almost_equal(range_.getLowerBound(), [0.0])
+assert range_.getFiniteLowerBound()[0]
+assert not range_.getFiniteUpperBound()[0]
+powered = nonnegative_ratio**0.6
+assert powered.getRange().getLowerBound()[0] >= 0.0
+ott.assert_almost_equal(nonnegative_ratio.computeCDF(1.0), 0.0111324486, 1e-8, 1e-6)
+
+# Symmetrically for a nonpositive denominator touching zero at its upper bound.
+nonpositive_denominator = ot.Uniform(0.0, 1.0) * -1.0
+negative_ratio = ot.Uniform(1.0, 2.0) / nonpositive_denominator
+range_ = negative_ratio.getRange()
+ott.assert_almost_equal(range_.getUpperBound(), [-1.0])
+assert range_.getFiniteUpperBound()[0]
+assert not range_.getFiniteLowerBound()[0]
+
+# An unbounded denominator endpoint must not leak its numerical cutoff into
+# the finite-side ratio bound.
+positive_exponential = ot.Exponential()
+negative_exponential = positive_exponential * -1.0
+for numerator, denominator, lower, upper in [
+    (ot.Uniform(1.0, 2.0), positive_exponential, 0.0, None),
+    (ot.Uniform(-2.0, -1.0), positive_exponential, None, 0.0),
+    (ot.Uniform(1.0, 2.0), negative_exponential, None, 0.0),
+    (ot.Uniform(-2.0, -1.0), negative_exponential, 0.0, None),
+]:
+    range_ = otexp.RatioDistribution(numerator, denominator).getRange()
+    if lower is None:
+        assert not range_.getFiniteLowerBound()[0]
+    else:
+        assert range_.getFiniteLowerBound()[0]
+        ott.assert_almost_equal(range_.getLowerBound(), [lower])
+    if upper is None:
+        assert not range_.getFiniteUpperBound()[0]
+    else:
+        assert range_.getFiniteUpperBound()[0]
+        ott.assert_almost_equal(range_.getUpperBound(), [upper])
+
+half_bounded = otexp.RatioDistribution(ot.Uniform(1.0, 2.0), positive_exponential)
+ott.assert_almost_equal(half_bounded.computeQuantile(0.0), [0.0])
+
 ott.assert_almost_equal(bounded.computePDF([0.25]), 1.5, 1e-10, 1e-10)
 ott.assert_almost_equal(bounded.computePDF([0.75]), 7.0 / 18.0, 1e-10, 1e-10)
 ott.assert_almost_equal(bounded.computeCDF([0.25]), 0.375, 1e-10, 1e-10)

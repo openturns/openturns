@@ -77,7 +77,7 @@
 %include GaussKronrodRule.i
 %include GaussKronrod.i
 %include GaussLegendre.i
-%include IteratedQuadrature.i
+%include NestedQuadrature.i
 %include ExpertMixture.i
 %include KarhunenLoeveResultImplementation.i
 %include KarhunenLoeveResult.i

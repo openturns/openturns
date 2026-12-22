@@ -18,7 +18,7 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/DatabaseFunction.hxx"
@@ -30,24 +30,25 @@
 BEGIN_NAMESPACE_OPENTURNS
 
 /**
- * @class IteratedQuadrature
+ * @class NestedQuadrature
  */
 
-CLASSNAMEINIT(IteratedQuadrature)
+CLASSNAMEINIT(NestedQuadrature)
 
-static const Factory<IteratedQuadrature> Factory_IteratedQuadrature;
+static const Factory<NestedQuadrature> Factory_NestedQuadrature;
+static const Factory<NestedQuadrature> Factory_IteratedQuadrature("IteratedQuadrature");
 
 /* Constructor without parameters */
-IteratedQuadrature::IteratedQuadrature()
+NestedQuadrature::NestedQuadrature()
   : IntegrationAlgorithmImplementation()
-    // It must be initialized here in order to avoid a recursive call to IteratedQuadrature::IteratedQuadrature()
-  , algorithm_(GaussKronrod(ResourceMap::GetAsUnsignedInteger("IteratedQuadrature-MaximumSubIntervals"), ResourceMap::GetAsScalar("IteratedQuadrature-MaximumError"), GaussKronrod::GetRuleFromName(ResourceMap::GetAsString("IteratedQuadrature-Rule"))))
+    // It must be initialized here in order to avoid a recursive call to NestedQuadrature::NestedQuadrature()
+  , algorithm_(GaussKronrod(ResourceMap::GetAsUnsignedInteger("NestedQuadrature-MaximumSubIntervals"), ResourceMap::GetAsScalar("NestedQuadrature-MaximumError"), GaussKronrod::GetRuleFromName(ResourceMap::GetAsString("NestedQuadrature-Rule"))))
 {
   // Nothing to do
 }
 
 /* Parameters constructor */
-IteratedQuadrature::IteratedQuadrature(const IntegrationAlgorithm & algorithm)
+NestedQuadrature::NestedQuadrature(const IntegrationAlgorithm & algorithm)
   : IntegrationAlgorithmImplementation()
   , algorithm_(algorithm)
 {
@@ -55,9 +56,9 @@ IteratedQuadrature::IteratedQuadrature(const IntegrationAlgorithm & algorithm)
 }
 
 /* Virtual constructor */
-IteratedQuadrature * IteratedQuadrature::clone() const
+NestedQuadrature * NestedQuadrature::clone() const
 {
-  return new IteratedQuadrature(*this);
+  return new NestedQuadrature(*this);
 }
 
 
@@ -144,17 +145,17 @@ private:
 // the fixed coordinates of the already integrated dimensions in a prefix point
 // and evaluates the integrand on the complete points instead of wrapping it in
 // a parametric function at each level, in order to limit the number of
-// allocations in the recursion of IteratedQuadrature::integrate
+// allocations in the recursion of NestedQuadrature::integrate
 class IteratedQuadraturePartialFunctionWrapper : public FunctionImplementation
 {
   friend struct IteratedQuadratureIntegrateBody;
 public:
   /* Default constructor */
-  IteratedQuadraturePartialFunctionWrapper(const IteratedQuadrature & quadrature,
+  IteratedQuadraturePartialFunctionWrapper(const NestedQuadrature & quadrature,
       const Function & function,
       const Point & prefix,
-      const IteratedQuadrature::FunctionCollection & lowerBounds,
-      const IteratedQuadrature::FunctionCollection & upperBounds,
+      const NestedQuadrature::FunctionCollection & lowerBounds,
+      const NestedQuadrature::FunctionCollection & upperBounds,
       const UnsignedInteger depth)
     : FunctionImplementation()
     , quadrature_(quadrature)
@@ -228,11 +229,11 @@ public:
   }
 
 private:
-  const IteratedQuadrature & quadrature_;
+  const NestedQuadrature & quadrature_;
   const Function & function_;
   Point prefix_;
-  const IteratedQuadrature::FunctionCollection & lowerBounds_;
-  const IteratedQuadrature::FunctionCollection & upperBounds_;
+  const NestedQuadrature::FunctionCollection & lowerBounds_;
+  const NestedQuadrature::FunctionCollection & upperBounds_;
   const UnsignedInteger depth_;
 }; // class IteratedQuadraturePartialFunctionWrapper
 
@@ -243,10 +244,10 @@ private:
 // any data race
 struct IteratedQuadratureIntegrateBody
 {
-  const IteratedQuadrature & quadrature_;
+  const NestedQuadrature & quadrature_;
   const Function & function_;
-  const IteratedQuadrature::FunctionCollection & lowerBounds_;
-  const IteratedQuadrature::FunctionCollection & upperBounds_;
+  const NestedQuadrature::FunctionCollection & lowerBounds_;
+  const NestedQuadrature::FunctionCollection & upperBounds_;
   const UnsignedInteger depth_;
   const Bool last_;
   const IntegrationAlgorithm algorithm_;
@@ -390,7 +391,7 @@ Sample IteratedQuadraturePartialFunctionWrapper::operator()(const Sample & sampl
 
 /* Compute an approximation of \int_a^b\int_{L_1(x_1)}^{U_1(x_1)}\int_{L_1(x_1,x_2)}^{U_2(x_1,x_2)}\dots\int_{L_1(x_1,\dots,x_{n-1})}^{U_2(x_1,\dots,x_{n-1})} f(x_1,\dots,x_n)dx_1\dotsdx_n, where [a,b] is an 1D interval, L_k and U_k are functions from R^k into R.
  */
-Point IteratedQuadrature::integrate(const Function & function,
+Point NestedQuadrature::integrate(const Function & function,
                                     const Scalar a,
                                     const Scalar b,
                                     const FunctionCollection & lowerBounds,
@@ -421,7 +422,7 @@ Point IteratedQuadrature::integrate(const Function & function,
   return algorithm_.integrate(partialFunction, Interval(a, b));
 }
 
-Point IteratedQuadrature::integrate(const Function & function,
+Point NestedQuadrature::integrate(const Function & function,
                                     const Interval & interval) const
 {
   const UnsignedInteger inputDimension = function.getInputDimension();
@@ -443,44 +444,44 @@ Point IteratedQuadrature::integrate(const Function & function,
 }
 
 /** Accessors to the underlying integration algorithm */
-IntegrationAlgorithm IteratedQuadrature::getAlgorithm() const
+IntegrationAlgorithm NestedQuadrature::getAlgorithm() const
 {
   return algorithm_;
 }
 
-void IteratedQuadrature::setAlgorithm(const IntegrationAlgorithm & algorithm)
+void NestedQuadrature::setAlgorithm(const IntegrationAlgorithm & algorithm)
 {
   algorithm_ = algorithm;
 }
 
 /* String converter */
-String IteratedQuadrature::__repr__() const
+String NestedQuadrature::__repr__() const
 {
   OSS oss(true);
-  oss << "class=" << IteratedQuadrature::GetClassName()
+  oss << "class=" << NestedQuadrature::GetClassName()
       << ", algorithm=" << algorithm_;
   return oss;
 }
 
 /* String converter */
-String IteratedQuadrature::__str__(const String & ) const
+String NestedQuadrature::__str__(const String & ) const
 {
   OSS oss(false);
-  oss << IteratedQuadrature::GetClassName()
+  oss << NestedQuadrature::GetClassName()
       << "(algorithm=" << algorithm_
       << ")";
   return oss;
 }
 
 /* Method save() stores the object through the StorageManager */
-void IteratedQuadrature::save(Advocate & adv) const
+void NestedQuadrature::save(Advocate & adv) const
 {
   IntegrationAlgorithmImplementation::save(adv);
   adv.saveAttribute("algorithm_", algorithm_);
 }
 
 /* Method load() reloads the object from the StorageManager */
-void IteratedQuadrature::load(Advocate & adv)
+void NestedQuadrature::load(Advocate & adv)
 {
   IntegrationAlgorithmImplementation::load(adv);
   adv.loadAttribute("algorithm_", algorithm_);

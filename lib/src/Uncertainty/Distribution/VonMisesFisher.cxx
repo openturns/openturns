@@ -349,7 +349,7 @@ void VonMisesFisher::update()
   }
   // Constants for the sampling algorithm
   // See Carlos Pinzón, Kangsoo Jung. Fast Python sampler for the von Mises Fisher distribution. 2023. ⟨hal-04004568v2⟩
-  b_ = (p - 1.0) / (2.0 * kappa_ + std::sqrt(4.0 * kappa_ * kappa_ + (p - 1.0) * (p - 1.0)));
+  b_ = (p - 1.0) / (2.0 * kappa_ + std::hypot(2.0 * kappa_, p - 1.0));
   x0_ = (1.0 - b_) / (1.0 + b_);
   c_ = kappa_ * x0_ + (p - 1.0) * std::log1p(-x0_ * x0_);
 }

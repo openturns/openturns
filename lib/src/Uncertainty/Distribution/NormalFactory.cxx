@@ -65,6 +65,14 @@ Distribution NormalFactory::build(const Point & parameters) const
 Normal NormalFactory::buildAsNormal(const Sample & sample) const
 {
   if (sample.getSize() < 2) throw InvalidArgumentException(HERE) << "Error: cannot build a Normal distribution from a sample of size < 2";
+  const UnsignedInteger size = sample.getSize();
+  for (UnsignedInteger i = 0; i < size; ++i)
+  {
+    for (UnsignedInteger j = 0; j < sample.getDimension(); ++j)
+    {
+      if (!std::isfinite(sample(i, j))) throw InvalidArgumentException(HERE) << "Error: cannot build a Normal distribution if data contains NaN or Inf";
+    }
+  }
   // Robust estimator
   if (robust_)
   {

@@ -178,10 +178,10 @@ void MultiStart::run()
       // concatenate result
       const Sample inputHistory(localResult.getInputSample());
       const Sample outputHistory(localResult.getOutputSample());
-      const Sample absoluteErrorHistory(localResult.getAbsoluteErrorHistory());
-      const Sample relativeErrorHistory(localResult.getRelativeErrorHistory());
-      const Sample residualErrorHistory(localResult.getResidualErrorHistory());
-      const Sample constraintErrorHistory(localResult.getConstraintErrorHistory());
+      const Sample absoluteErrorHistory(localResult.absoluteErrorHistory_);
+      const Sample relativeErrorHistory(localResult.relativeErrorHistory_);
+      const Sample residualErrorHistory(localResult.residualErrorHistory_);
+      const Sample constraintErrorHistory(localResult.constraintErrorHistory_);
       const UnsignedInteger localSize = inputHistory.getSize();
       for (UnsignedInteger k = 0; k < localSize; ++ k)
       {

@@ -303,6 +303,24 @@ def test_set_method_invalid(X, Y):
         fitter.setMethod(999)
 
 
+def test_hmat_missing():
+    # Without HMat support, HMAT backend must raise, not crash
+    if ot.PlatformInfo.HasFeature("hmat"):
+        return
+    oldMethod = ot.ResourceMap.GetAsString("GaussianProcessFitter-LinearAlgebra")
+    ot.ResourceMap.SetAsString("GaussianProcessFitter-LinearAlgebra", "HMAT")
+    try:
+        x = ot.Sample([[i / 9.0] for i in range(10)])
+        y = ot.SymbolicFunction(["x"], ["sin(6*x)+x"])(x)
+        with ott.assert_raises(Exception):
+            algo = ot.GaussianProcessFitter(
+                x, y, ot.MaternModel([1.0], 2.5), ot.ConstantBasisFactory(1).build()
+            )
+            algo.run()
+    finally:
+        ot.ResourceMap.SetAsString("GaussianProcessFitter-LinearAlgebra", oldMethod)
+
+
 if __name__ == "__main__":
 
     ot.RandomGenerator.SetSeed(0)
@@ -335,3 +353,4 @@ if __name__ == "__main__":
     test_set_method_invalid(X, Y)
     # fix https://github.com/openturns/openturns/issues/2953
     bugfix_optim_no_feasible()
+    test_hmat_missing()

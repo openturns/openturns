@@ -22,6 +22,7 @@
 #include "openturns/Domain.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Exception.hxx"
+#include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -68,6 +69,8 @@ String DomainComplement::__str__(const String & ) const
 /* Check if the given point is inside of the domain */
 Bool DomainComplement::contains(const Point & point) const
 {
+  // NaN belongs to no domain, including complements
+  for (UnsignedInteger i = 0; i < point.getDimension(); ++i) if (std::isnan(point[i])) return false;
   return !domain_.contains(point);
 }
 
@@ -77,6 +80,9 @@ DomainComplement::BoolCollection DomainComplement::contains(const Sample & sampl
   BoolCollection result(domain_.contains(sample));
   for(UnsignedInteger i = 0; i < sample.getSize(); ++i)
     result[i] = (result[i] == 0 ? 1 : 0);
+  // NaN belongs to no domain, including complements
+  for(UnsignedInteger i = 0; i < sample.getSize(); ++i)
+    for(UnsignedInteger j = 0; j < sample.getDimension(); ++j) if (std::isnan(sample(i, j))) {result[i] = 0; break;}
   return result;
 }
 
