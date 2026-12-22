@@ -62,7 +62,7 @@ Notes
 When the distribution to be truncated is a multivariate normal distribution
 with correlated components, the mean and the covariance of the truncated
 distribution have no closed form: they are estimated by the weighted Genz
-quasi-Monte Carlo algorithm, in a single pass shared by both. The estimate is
+quasi-Monte Carlo algorithm [genz1992]_ [genz2009]_, in a single pass shared by both. The estimate is
 exact in dimension 1, where the truncation simplifies to a
 :class:`~openturns.TruncatedNormal`, and when the components are independent,
 where it is the product of univariate truncated normal distributions.

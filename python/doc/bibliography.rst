@@ -224,9 +224,15 @@ Bibliography
     The American Statistician 57(4): 275-284, 2003.
 .. [genest2009] Genest, C., Remillard, B. & Beaudoin, D. *Goodness-of-fit tests for copulas: a review and a power study.*
     Insurance: Mathematics and Economics 44: 199-213, 2009.
+.. [genz1992] Genz A., *Numerical computation of multivariate normal probabilities*,
+    Journal of Computational and Graphical Statistics 1(2):141-149, 1992.
+    `doi <https://doi.org/10.1080/10618600.1992.10474580>`__
 .. [genz2003] Genz A., Cools R., *An adaptive numerical cubature algorithm for simplices*,
     ACM Transactions on Mathematical Software 29(3):297-308, September 2003.
     `pdf <https://www.researchgate.net/publication/220492882_An_adaptive_numerical_cubature_algorithm_for_simplices>`__
+.. [genz2009] Genz A., Bretz F., *Computation of Multivariate Normal and t Probabilities*,
+    Lecture Notes in Statistics 195, Springer, 2009.
+    `doi <https://doi.org/10.1007/978-3-642-01689-9>`__
 .. [ghanem1991] Ghanem R. and P. Spanos, 1991,
     *Stochastic finite elements - A spectral approach*,
     Springer Verlag. (Reedited by Dover Publications, 2003).
