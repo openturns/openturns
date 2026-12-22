@@ -223,8 +223,9 @@ ott.assert_almost_equal(logy, 992.39959816700513, 1e-10, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogHyperGeom_1_1(0.5, 1.5, 0.0), 0.0, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogHyperGeom_1_1(2.0, 2.0, 3.0), 3.0, 1e-15, 0.0)
 
-# Nonpositive 1F1 has no real logarithm and must throw
-with ott.assert_raises(TypeError):
+# Nonpositive 1F1 has no real logarithm and must throw (here the
+# fallback series itself does not converge within the iteration cap)
+with ott.assert_raises(Exception):
     ot.SpecFunc.LogHyperGeom_1_1(-0.5, 1.0, 1000.0)
 
 # Lauricella F_A
@@ -414,6 +415,19 @@ ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.5), 1.14
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, minDenormal), 1.0, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_1(1.0, 1.0, 2.0, 0.5), 1.3862943611198906, 1e-12, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, 100.0), 2.6881171418161352e41, 1e-12, 0.0)
+# A series that reaches the iteration cap throws instead of returning
+# a silently truncated sum
+maximumIteration = ot.ResourceMap.GetAsUnsignedInteger("SpecFunc-MaximumIteration")
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("SpecFunc-MaximumIteration", 2)
+    with ott.assert_raises(Exception):
+        ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.5)
+    with ott.assert_raises(Exception):
+        ot.SpecFunc.HyperGeom_2_1(1.0, 1.0, 2.0, 0.5)
+    with ott.assert_raises(Exception):
+        ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, 100.0)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("SpecFunc-MaximumIteration", maximumIteration)
 # LogBeta/Beta for huge parameters: a + b and first**2 overflow
 ott.assert_almost_equal(ot.SpecFunc.LogBeta(1e308, 1e308), -1.3862943611198906e308, 1e-12, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogBeta(maxScalar, maxScalar), -ot.SpecFunc.Infinity, 1e-15, 0.0)
