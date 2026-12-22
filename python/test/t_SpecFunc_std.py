@@ -430,6 +430,41 @@ with ott.assert_raises(TypeError):
     ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, -1.0, 0.5)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_1(1.0, 1.0, 2.0, 0.5), 1.3862943611198906, 1e-12, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, 100.0), 2.6881171418161352e41, 1e-12, 0.0)
+# HyperGeom_2_2 / 2_1 / 1_1 against independent references (mpmath),
+# covering negative and larger arguments and unequal parameters; these
+# must hold in both MPFR/MPC and scalar fallback builds
+for args, ref in [
+    ((1.0, 1.0, 2.0, 2.0, -0.5), 0.88768415823549673),
+    ((2.0, 3.0, 4.0, 5.0, -1.5), 0.65833833523626387),
+    ((0.5, 1.5, 2.5, 3.5, 2.0), 1.22451125635666),
+    ((0.7, 1.3, 2.1, 3.4, 0.8), 1.1150405923478691),
+    ((0.3, 2.7, 1.9, 4.1, 3.0), 1.5760484099962956),
+    ((-0.5, 2.5, 3.5, 1.5, -0.3), 1.0698183520372039),
+]:
+    ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(*args), ref, 1e-12, 0.0)
+for args, ref in [
+    ((1.5, 2.0, 3.0, 0.5), 1.9411254969542812),
+    ((0.5, 0.5, 1.0, 0.5), 1.1803405990160962),
+    ((2.5, 1.5, 4.5, -0.5), 0.7015906407732086),
+    ((0.7, 1.3, 2.9, 0.3), 1.1115360872756873),
+]:
+    ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_1(*args), ref, 1e-12, 0.0)
+for args, ref in [
+    ((0.7, 2.3, -3.0), 0.50750140778912976),
+    ((2.5, 3.7, 1.3), 2.4982200761867162),
+    ((-2.0, 5.0, 4.0), -0.066666666666666667),
+    ((0.5, 1.5, -10.0), 0.28024739050664274),
+    ((3.5, 1.2, 0.7), 5.2861981176680793),
+]:
+    ott.assert_almost_equal(ot.SpecFunc.HyperGeom_1_1(*args), ref, 1e-12, 0.0)
+for args, ref in [
+    ((0.5, 1.5, 1.0 + 2.0j), (0.78203367006893339, 0.88787008674154671)),
+    ((1.0, 2.0, -3.0 + 0.5j), (0.31144408724454597, 0.043950950518161845)),
+    ((2.5, 3.5, 0.3 - 1.2j), (0.77123013928103784, -0.92380918955335175)),
+]:
+    value = ot.SpecFunc.HyperGeom_1_1(*args)
+    ott.assert_almost_equal(value.real, ref[0], 1e-12, 0.0)
+    ott.assert_almost_equal(value.imag, ref[1], 1e-12, 0.0)
 # A series that reaches the iteration cap throws instead of returning
 # a silently truncated sum
 maximumIteration = ot.ResourceMap.GetAsUnsignedInteger("SpecFunc-MaximumIteration")
