@@ -382,27 +382,11 @@ Complex computeProductLogKernel(const Pointer<DistributionImplementation> & p_le
   Scalar u = 0.0;
   Scalar jacobian = 0.0;
   if (!mapping.evaluate(parameter, u, jacobian)) return Complex(-SpecFunc::Infinity, 0.0);
-  Scalar logPdf = 0.0;
-  try
-  {
-    logPdf = p_left->computeLogPDF(u);
-  }
-  catch (...)
-  {
-    return Complex(-SpecFunc::Infinity, 0.0);
-  }
+  const Scalar logPdf = p_left->computeLogPDF(u);
   if (!std::isfinite(logPdf)) return Complex(-SpecFunc::Infinity, 0.0);
   const Scalar characteristicArgument = x * u;
   if (!std::isfinite(characteristicArgument)) return Complex(-SpecFunc::Infinity, 0.0);
-  Complex logPhi;
-  try
-  {
-    logPhi = p_right->computeLogCharacteristicFunction(characteristicArgument);
-  }
-  catch (...)
-  {
-    return Complex(-SpecFunc::Infinity, 0.0);
-  }
+  const Complex logPhi = p_right->computeLogCharacteristicFunction(characteristicArgument);
   if (!std::isfinite(logPhi.real())) return Complex(-SpecFunc::Infinity, 0.0);
   const Scalar logMagnitude = logPdf + logPhi.real() + std::log(jacobian);
   if (!std::isfinite(logMagnitude)) return Complex(-SpecFunc::Infinity, 0.0);
