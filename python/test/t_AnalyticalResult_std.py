@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import openturns as ot
+import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
@@ -27,22 +28,13 @@ myEvent = ot.ThresholdEvent(output, ot.Less(), -3.0)
 # We create an AnalyticalResult based on fictive results
 result = ot.AnalyticalResult(sigma, myEvent, False)
 
-print("result=", result)
-print("standard space design point=", result.getStandardSpaceDesignPoint())
-print("physical space design point=", result.getPhysicalSpaceDesignPoint())
-print(
-    "is standard point origin in failure space? ",
-    result.getIsStandardPointOriginInFailureSpace(),
-)
-print("importance factors=", result.getImportanceFactors())
-print(
-    "importance factors(classical)=",
-    result.getImportanceFactors(ot.AnalyticalResult.CLASSICAL),
-)
-print(
-    "importance factors(physical) =",
-    result.getImportanceFactors(ot.AnalyticalResult.PHYSICAL),
-)
-print("Hasofer reliability index=%.5f" % result.getHasoferReliabilityIndex())
-print("graph importance factors=", result.drawImportanceFactors())
-print("graph sensitivity=", result.drawHasoferReliabilityIndexSensitivity())
+assert result.getStandardSpaceDesignPoint() == ot.Point([1.0, 1.0, 1.0, 1.0])
+assert result.getPhysicalSpaceDesignPoint() == ot.Point([51.0, 2.0, 11.0, 6.0])
+assert not result.getIsStandardPointOriginInFailureSpace()
+ott.assert_almost_equal(result.getImportanceFactors(), [0.25, 0.25, 0.25, 0.25])
+ott.assert_almost_equal(result.getImportanceFactors(ot.AnalyticalResult.CLASSICAL), [0.25, 0.25, 0.25, 0.25])
+ott.assert_almost_equal(result.getImportanceFactors(ot.AnalyticalResult.PHYSICAL), [0.00109055676978887, 0.709134539555215, 0.21098217705775, 0.0787927266172461])
+ott.assert_almost_equal(result.getHasoferReliabilityIndex(), 2.0)
+result.drawImportanceFactors()
+result.drawImportanceFactors(ot.AnalyticalResult.CLASSICAL)
+assert len(result.drawHasoferReliabilityIndexSensitivity()) == 2

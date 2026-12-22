@@ -79,6 +79,13 @@ Parameters
 ----------
 x, y : :class:`~openturns.Sample`
     New incremental sample.
+
+Notes
+-----
+An input-only overload `update(x)` is also available for input-only
+sequential designs (e.g. space-filling): it appends to the input sample
+without requiring an output sample and must only be used when the output
+sample is empty.
 "
 %enddef
 %feature("docstring") OT::SequentialSamplingAlgorithmImplementation::update

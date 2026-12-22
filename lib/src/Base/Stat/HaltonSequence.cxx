@@ -77,6 +77,10 @@ void HaltonSequence::initialize(const UnsignedInteger dimension)
   LowDiscrepancySequenceImplementation::initialize(dimension);
   base_ = GetFirstPrimeNumbers(dimension_);
   seed_ = ResourceMap::GetAsUnsignedInteger( "HaltonSequence-InitialSeed" );
+  // Preserve the scrambling state (LCG seed) so that repeated calls to
+  // initialize() rebuild identical RANDOM permutations and a state set via
+  // setScramblingState() survives e.g. the restart of a LowDiscrepancyExperiment
+  const Unsigned64BitsInteger initialState = LCGState_;
   permutations_ = Collection<Indices>(dimension_);
   for (UnsignedInteger i = 0; i < dimension_; ++i)
   {
@@ -103,6 +107,7 @@ void HaltonSequence::initialize(const UnsignedInteger dimension)
     LOGDEBUG(OSS() << "b=" << b << ", permutation=" << permutation);
     permutations_[i] = permutation;
   } // i
+  LCGState_ = initialState;
 }
 
 /* Generate a pseudo-random vector of independent numbers uniformly distributed over [0, 1[ */
@@ -181,6 +186,15 @@ void HaltonSequence::setScrambling(const String & scrambling)
 String HaltonSequence::getScrambling() const
 {
   return scrambling_;
+}
+
+/* Scrambling state accessor */
+void HaltonSequence::setScramblingState(const UnsignedInteger state)
+{
+  LCGState_ = state;
+  // Rebuild the permutations from the new state when they depend on it
+  if (scrambling_ == "RANDOM")
+    initialize(dimension_);
 }
 
 /* String converter */

@@ -288,7 +288,7 @@ void SmoothedUniform::computeMean() const
 /* Get the standard deviation of the distribution */
 Point SmoothedUniform::getStandardDeviation() const
 {
-  return Point(1, std::sqrt((b_ - a_) * (b_ - a_) / 12.0 + sigma_ * sigma_));
+  return Point(1, std::hypot((b_ - a_) / std::sqrt(12.0), sigma_));
 }
 
 /* Get the skewness of the distribution */

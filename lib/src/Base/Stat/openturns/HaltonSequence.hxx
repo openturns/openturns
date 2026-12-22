@@ -64,6 +64,9 @@ public:
   void setScrambling(const String & scrambling);
   String getScrambling() const;
 
+  /** Scrambling state accessor: rebuilds the RANDOM permutations from the given state */
+  void setScramblingState(const UnsignedInteger state) override;
+
   /** String converter */
   String __repr__() const override;
   String __str__(const String & offset = "") const override;

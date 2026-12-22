@@ -28,7 +28,7 @@
 #include "openturns/IntegrationAlgorithm.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/GaussLegendre.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -233,7 +233,7 @@ Scalar JointByConditioningDistribution::computeCDF(const Point & point) const
   for (UnsignedInteger i = 0; i < y.getSize(); ++i)
     if (y[i] < lowerY[i]) return 0.0;
   const Function kernel(JointByConditioningCDFKernel(conditionedDistribution_, conditioningDistribution_, linkFunction_, x));
-  const Scalar cdf = IteratedQuadrature().integrate(kernel, Interval(lowerY, y))[0];
+  const Scalar cdf = NestedQuadrature().integrate(kernel, Interval(lowerY, y))[0];
   return SpecFunc::Clip01(cdf);
 }
 
@@ -487,7 +487,7 @@ void JointByConditioningDistribution::computeCovariance() const
   const Function integrand(JointByConditioningDistributionFunctions::KernelCovariance(*this));
   const Bool useAdaptiveAlgorithm = ResourceMap::GetAsBool("Distribution-UseCovarianceAdaptiveAlgorithm");
   IntegrationAlgorithm integrator;
-  if (useAdaptiveAlgorithm) integrator = IteratedQuadrature(GaussKronrod());
+  if (useAdaptiveAlgorithm) integrator = NestedQuadrature(GaussKronrod());
   else integrator = GaussLegendre(Indices(2, static_cast<UnsignedInteger>(std::ceil(std::sqrt(1.0 * integrationNodesNumber_)))));
 
   // The conditioning covariance can be reused as is

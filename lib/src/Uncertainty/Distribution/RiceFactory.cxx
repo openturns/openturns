@@ -24,6 +24,7 @@
 #include "openturns/Brent.hxx"
 #include "openturns/Point.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -131,8 +132,24 @@ Rice RiceFactory::buildAsRice(const Sample & sample) const
   const Scalar xiU = constraint.computeXi(u);
   // Corresponding beta estimate
   const Scalar beta = sigma / std::sqrt(xiU);
-  // Corresponding nu estimate
-  const Scalar nu = std::sqrt(mu * mu + beta * beta * (xiU - 2.0));
+  // Corresponding nu estimate: nu^2 = mu^2 + beta^2 * (xiU - 2), with xiU - 2 possibly negative
+  const Scalar delta = xiU - 2.0;
+  Scalar nu = 0.0;
+  if (delta >= 0.0)
+    nu = std::hypot(mu, beta * std::sqrt(delta));
+  else
+  {
+    // nu^2 = mu^2 - (beta * sqrt(-delta))^2, evaluate without overflow
+    const Scalar betaTerm = beta * std::sqrt(-delta);
+    const Scalar absMu = std::abs(mu);
+    if (absMu > betaTerm)
+    {
+      const Scalar ratio = betaTerm / absMu;
+      nu = absMu * std::sqrt(1.0 - ratio * ratio);
+    }
+    else
+      nu = std::sqrt(mu * mu + beta * beta * delta);
+  }
   try
   {
     Rice result(beta, nu);

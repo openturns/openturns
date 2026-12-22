@@ -176,11 +176,6 @@ print("Residual error: ", result.getResidualError())
 print("Constraint error: ", result.getConstraintError())
 
 # %%
-# Draw errors history
-graph = result.drawErrorHistory()
-view = otv.View(graph)
-
-# %%
 # Draw optimal value history
 graph = result.drawOptimalValueHistory()
 view = otv.View(graph)
