@@ -7,7 +7,7 @@ a :class:`~openturns.Mixture` distribution :math:`\vect{Z}` of dimension :math:`
 Thus:
 
 - either all the atoms :math:`\vect{Z}_k` are continuous: if we denote by :math:`(p_k, w_k)` the probability density
-   function and the weight of the atom :math:`k`, then the probability density function of the mixture is defined by:
+  function and the weight of the atom :math:`k`, then the probability density function of the mixture is defined by:
 
 .. math::
 
