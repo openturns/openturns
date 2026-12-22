@@ -179,10 +179,16 @@ result = algo.getResult()
 assert abs(result.getQuantileEstimate() - 1.0) < 1.0e-3
 assert result.getCoverageType() == COVERAGE_NONE
 
-nan_sample = ot.Sample(10, 1)
-for i in range(10):
-    nan_sample[i, 0] = float("nan")
-engine = ot.ProbabilitySimulationAlgorithm(event, ot.FixedExperiment(nan_sample))
+nan_function = ot.PythonFunction(
+    1, 1, lambda x: [float("nan") if x[0] > 0.5 else x[0]]
+)
+nan_event = ot.ThresholdEvent(
+    ot.CompositeRandomVector(nan_function, output),
+    ot.Greater(),
+    0.0,
+)
+nan_design = ot.FixedExperiment(ot.Sample([[0.0], [0.5], [1.0]]))
+engine = ot.ProbabilitySimulationAlgorithm(nan_event, nan_design)
 algo = otexp.InverseProbabilityQuantile(engine, 0.95, 0.95)
 algo.setPilotSampleSize(100)
 with ott.assert_raises(RuntimeError):
