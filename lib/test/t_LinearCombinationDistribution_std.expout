@@ -137,8 +137,8 @@ alpha=5
 beta=8.5
 distribution=class=LinearCombinationDistribution name=LinearCombinationDistribution distribution collection=[class=SmoothedUniform name=SmoothedUniform dimension=1 a=1 b=5 sigma=2.23607,class=Exponential name=Exponential dimension=1 lambda=2 gamma=0,class=Gamma name=Gamma dimension=1 k=3 lambda=4 gamma=0] weights =class=Matrix implementation=class=MatrixImplementation name=Unnamed rows=1 columns=3 values=[1,1,1] constant=class=Point name=Unnamed dimension=1 values=[0]
 distribution=LinearCombinationDistribution(SmoothedUniform(a = 1, b = 5, sigma = 2.23607) + Exponential(lambda = 2, gamma = 0) + Gamma(k = 3, lambda = 4, gamma = 0))
-pdf(-12)=6.67892e-11
-pdf(-11)=9.97295e-10
+pdf(-12)=6.67946e-11
+pdf(-11)=9.97301e-10
 pdf(-10)=1.2309e-08
 pdf(-9)=1.25705e-07
 pdf(-8)=1.06351e-06
