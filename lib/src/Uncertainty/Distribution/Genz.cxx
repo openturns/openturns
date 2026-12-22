@@ -69,13 +69,17 @@ struct CompensatedSum
   }
 };
 
-/* Probability of the interval [alpha, beta] of a standard normal variable. The
-   survival function is used when the interval lies in the right tail, where
-   the CDF rounds to 1 and its difference is meaningless while the complement
-   stays representable */
+/* Probability of the interval [alpha, beta] of a standard normal variable.
+   When both bounds lie in the central region, the erf representation
+   Phi(beta) - Phi(alpha) = (erf(beta / sqrt(2)) - erf(alpha / sqrt(2))) / 2
+   avoids the cancellation of two CDF values close to 0.5. In the tails, the
+   survival function is used on the right, where the CDF rounds to 1, and the
+   CDF on the left */
 Scalar getStandardNormalIntervalProbability(const Scalar alpha,
                                            const Scalar beta)
 {
+  if ((std::abs(alpha) <= 1.0) && (std::abs(beta) <= 1.0))
+    return 0.5 * (SpecFunc::Erf(beta * M_SQRT1_2) - SpecFunc::Erf(alpha * M_SQRT1_2));
   if (alpha >= 0.0)
     return DistFunc::pNormal(alpha, true) - DistFunc::pNormal(beta, true);
   return DistFunc::pNormal(beta) - DistFunc::pNormal(alpha);
@@ -98,6 +102,24 @@ Scalar getGenzQuantile(const Scalar probability)
 Scalar getGenzSurvivalQuantile(const Scalar survivalProbability)
 {
   return DistFunc::qNormal(std::min(1.0, std::max(0.0, survivalProbability)), true);
+}
+
+/* Inverse of erf for a central normal interval, where the CDF offset around
+   0.5 would otherwise lose the precision of a narrow interval. The initial
+   value is the linear approximation erf(x) ~ 2 x / sqrt(pi), and a few Newton
+   iterations reach machine precision on the whole central range */
+Scalar getCentralGenzQuantile(const Scalar erfValue)
+{
+  const Scalar sqrtPiOver2 = 0.5 * std::sqrt(M_PI);
+  const Scalar twoOverSqrtPi = 2.0 / std::sqrt(M_PI);
+  Scalar erfArgument = sqrtPiOver2 * erfValue;
+  for (UnsignedInteger i = 0; i < 8; ++i)
+  {
+    const Scalar residual = SpecFunc::Erf(erfArgument) - erfValue;
+    const Scalar derivative = twoOverSqrtPi * std::exp(-erfArgument * erfArgument);
+    erfArgument -= residual / derivative;
+  }
+  return M_SQRT2 * erfArgument;
 }
 
 /* Check the arguments shared by the rectangular probability, moment and
@@ -213,7 +235,20 @@ Scalar mvn_genz(
     const Bool drawPoint = WithPoint || (i < d - 1);
     Scalar zi = 0.0;
     Scalar width;
-    if (ai >= 0.0)
+    if ((std::abs(ai) <= 1.0) && (std::abs(bi) <= 1.0))
+    {
+      /* Both bounds lie near the mean, where the CDF is close to 0.5 and its
+         difference loses the width of a narrow interval: work with erf values
+         instead, so that a tiny interval around the mean keeps its weight and
+         its drawn points spread over the conditional interval. */
+      const Scalar erfAi = SpecFunc::Erf(ai * M_SQRT1_2);
+      const Scalar erfBi = SpecFunc::Erf(bi * M_SQRT1_2);
+      const Scalar erfWidth = erfBi - erfAi;
+      width = 0.5 * erfWidth;
+      if (drawPoint)
+        zi = getCentralGenzQuantile(erfAi + sobol(k, i + offset) * erfWidth);
+    }
+    else if (ai >= 0.0)
     {
       /* The conditional interval lies entirely in the right tail, where the CDF
          rounds to 1.0 and its difference is meaningless, whereas the survival
@@ -410,6 +445,20 @@ GenzMoments mvn_rectangular_moments(
 
   const Point center(getMomentCenter(mu, lower, upper));
   const Point shift(mu - center);
+  // Marginal standard deviations of N(mu, L L^T): the i-th row of L is the
+  // projection of coordinate i onto the independent standard normal factors,
+  // so sigma_i is the Euclidean norm of that row. The sampled deviations are
+  // standardized by sigma_i before accumulating the moments, which keeps the
+  // squared deviations representable when the coordinates have widely
+  // different scales; the covariance is rescaled after normalization
+  Point marginalSigma(d);
+  for (UnsignedInteger i = 0; i < d; ++i)
+  {
+    Scalar rowNorm = 0.0;
+    for (UnsignedInteger j = 0; j <= i; ++j)
+      rowNorm = std::hypot(rowNorm, L(i, j));
+    marginalSigma[i] = rowNorm;
+  }
 
   struct MomentsReduce
   {
@@ -418,6 +467,7 @@ GenzMoments mvn_rectangular_moments(
     const Point & b0_;
     const Point & shift_;
     const TriangularMatrix & L_;
+    const Point & marginalSigma_;
     const UnsignedInteger d_;
     CompensatedSum probability_;
     /* The logarithm of the sum of the squared weights: the squared weights of
@@ -436,12 +486,14 @@ GenzMoments mvn_rectangular_moments(
                   const Point & b0,
                   const Point & shift,
                   const TriangularMatrix & L,
+                  const Point & marginalSigma,
                   const UnsignedInteger d)
       : sobolPoints_(sp)
       , a0_(a0)
       , b0_(b0)
       , shift_(shift)
       , L_(L)
+      , marginalSigma_(marginalSigma)
       , d_(d)
       , logSumSquaredProbability_(SpecFunc::LowestScalar)
       , firstMoment_(d)
@@ -459,6 +511,7 @@ GenzMoments mvn_rectangular_moments(
       , b0_(other.b0_)
       , shift_(other.shift_)
       , L_(other.L_)
+      , marginalSigma_(other.marginalSigma_)
       , d_(other.d_)
       , logSumSquaredProbability_(SpecFunc::LowestScalar)
       , firstMoment_(other.d_)
@@ -484,7 +537,7 @@ GenzMoments mvn_rectangular_moments(
         if (!(p > 0.0)) continue;
         probability_.add(p);
         for (UnsignedInteger i = 0; i < d_; ++i)
-          centerDeviation_[i] = shift_[i] + meanDeviation_[i];
+          centerDeviation_[i] = (shift_[i] + meanDeviation_[i]) / marginalSigma_[i];
         for (UnsignedInteger i = 0; i < d_; ++i)
         {
           firstMoment_[i].add(p * centerDeviation_[i]);
@@ -505,7 +558,7 @@ GenzMoments mvn_rectangular_moments(
     }
   };
 
-  MomentsReduce body(sobolPoints, a0, b0, shift, L, d);
+  MomentsReduce body(sobolPoints, a0, b0, shift, L, marginalSigma, d);
   TBBImplementation::ParallelReduce(0, n, body);
 
   const Scalar sumProbability = body.probability_.getValue();
@@ -521,7 +574,7 @@ GenzMoments mvn_rectangular_moments(
     centeredMean[i] = body.firstMoment_[i].getValue() / sumProbability;
   moments.mean = Point(d);
   for (UnsignedInteger i = 0; i < d; ++i)
-    moments.mean[i] = center[i] + centeredMean[i];
+    moments.mean[i] = center[i] + marginalSigma[i] * centeredMean[i];
   SymmetricMatrix covariance(d);
   for (UnsignedInteger i = 0; i < d; ++i)
   {
@@ -531,7 +584,7 @@ GenzMoments mvn_rectangular_moments(
                      - centeredMean[i] * centeredMean[j];
       // A round-off negative variance is meaningless
       if (i == j) value = std::max(0.0, value);
-      covariance(i, j) = value;
+      covariance(i, j) = value * marginalSigma[i] * marginalSigma[j];
     }
   }
   moments.covariance = CovarianceMatrix(covariance);

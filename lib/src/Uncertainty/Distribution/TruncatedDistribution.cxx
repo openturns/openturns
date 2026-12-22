@@ -489,9 +489,12 @@ Bool TruncatedDistribution::computeNormalMoments() const
       sigmaActive[k] = sigma[i];
     }
 
-    // Independent components: the truncated distribution is the product of the
-    // univariate truncated normal distributions, whose moments are analytic
-    if (p_normal->hasIndependentCopula())
+    // Independent components, or a single active coordinate: the truncated
+    // distribution is then a product of univariate truncated normal
+    // distributions, whose moments are analytic. Routing a single active
+    // coordinate here also avoids the cancellation of the Genz second-moment
+    // formula on a narrow interval
+    if (p_normal->hasIndependentCopula() || (activeDimension == 1))
     {
       for (UnsignedInteger k = 0; k < activeDimension; ++k)
       {

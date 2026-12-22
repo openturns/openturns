@@ -155,6 +155,14 @@ sigma[1, 1] = 1.0
 L = sigma.computeCholesky()
 p = ot.DistFunc.pNormalND([9.0, 4.0], [10.0, 5.0], [0.0, 0.0], L, 1048576)
 ott.assert_almost_equal(p, 4.9068041153547847e-20, 1e-5, 0.0)
+
+# A narrow interval around the mean: the CDF difference rounds to zero while
+# the erf representation keeps the width
+L = ot.TriangularMatrix(1)
+L[0, 0] = 1.0
+p = ot.DistFunc.pNormalND([0.0], [1.0e-17], L)
+expected = 0.5 * ot.SpecFunc.Erf(1.0e-17 / math.sqrt(2.0))
+ott.assert_almost_equal(p, expected, 1e-12, 0.0)
 # subnormal probabilities must stay finite
 previous = None
 for prob in [1e-300, 1e-310, 1e-315, 1e-320, 5e-324]:

@@ -787,6 +787,35 @@ ott.assert_almost_equal(covariance[0, 0], 0.0, 0.0, 0.0)
 ott.assert_almost_equal(covariance[0, 1], 0.0, 0.0, 0.0)
 ott.assert_almost_equal(covariance[0, 2], 0.0, 0.0, 0.0)
 
+# A single active coordinate is handled by the univariate moments even when
+# the underlying normal has a non-trivial correlation: the variance of a
+# narrow interval is preserved instead of cancelling in the Genz formula
+correlation = ot.CorrelationMatrix(2)
+correlation[1, 0] = 0.5
+normal = ot.Normal([0.0, 0.0], [1.0, 0.0], correlation)
+truncated = ot.TruncatedDistribution(
+    normal, ot.Interval([-1.0e-8, -1.0], [1.0e-8, 1.0])
+)
+ott.assert_almost_equal(truncated.getMean(), [0.0, 0.0], 0.0, 0.0)
+covariance = truncated.getCovariance()
+ott.assert_almost_equal(covariance[0, 0], (2.0e-8) ** 2 / 12.0, 1e-6, 0.0)
+ott.assert_almost_equal(covariance[0, 1], 0.0, 0.0, 0.0)
+ott.assert_almost_equal(covariance[1, 1], 0.0, 0.0, 0.0)
+
+# A narrow central truncation interval: the CDF difference rounds to zero
+# while the erf representation keeps the width, so the moments stay finite
+correlation = ot.CorrelationMatrix(2)
+correlation[1, 0] = 0.5
+normal = ot.Normal([0.0, 0.0], [1.0, 1.0], correlation)
+truncated = ot.TruncatedDistribution(
+    normal, ot.Interval([0.0, -1.0], [1.0e-17, 1.0])
+)
+mean = truncated.getMean()
+ott.assert_almost_equal(mean[0], 5.0e-18, 1e-4, 0.0)
+covariance = truncated.getCovariance()
+ott.assert_almost_equal(covariance[0, 0], (1.0e-17) ** 2 / 12.0, 1e-4, 0.0)
+assert covariance[0, 0] > 0.0
+
 # A semi-infinite truncation interval is equivalent to a truncation at ten
 # standard deviations: the reference values are those of the same box with a
 # lower bound equal to -10, computed with the Gauss-Legendre rule
@@ -834,6 +863,35 @@ for i in range(2):
             shifted_covariance[i, j], reference_covariance[i, j], 1e-8, 1e-8
         )
 
+# Standardizing the sampled deviations before accumulating the moments keeps
+# the covariance representable when the coordinates have widely different
+# scales: scaling the fourth standard deviation by 1e-150 scales its variance
+# and cross-covariances by 1e-300 instead of underflowing
+correlation = ot.CorrelationMatrix(4)
+correlation[3, 0] = 0.5
+bounds = ot.Interval(
+    [6.0, 6.0, 6.0, -10.0],
+    [7.0, 7.0, 7.0, 10.0],
+    [True, True, True, True],
+    [True, True, True, False],
+)
+control = ot.TruncatedDistribution(
+    ot.Normal([0.0] * 4, [1.0] * 4, correlation), bounds
+)
+scaled = ot.TruncatedDistribution(
+    ot.Normal([0.0] * 4, [1.0, 1.0, 1.0, 1.0e-150], correlation), bounds
+)
+control_covariance = control.getCovariance()
+scaled_covariance = scaled.getCovariance()
+ott.assert_almost_equal(scaled.getMean()[3], control.getMean()[3] * 1.0e-150, 1e-8, 0.0)
+ott.assert_almost_equal(
+    scaled_covariance[3, 3], control_covariance[3, 3] * 1.0e-300, 1e-8, 0.0
+)
+ott.assert_almost_equal(
+    scaled_covariance[0, 3], control_covariance[0, 3] * 1.0e-150, 1e-8, 0.0
+)
+assert scaled_covariance[3, 3] > 0.0
+
 # A tail box is estimated with the same weighted Genz pass, with a probability
 # of 4.1e-5: the reference values are computed with the Gauss-Legendre rule
 correlation = ot.CorrelationMatrix(2)
@@ -845,6 +903,6 @@ ott.assert_almost_equal(
 )
 covariance = truncated.getCovariance()
 ott.assert_almost_equal(covariance[0, 0], 0.06027468010048942, 5e-3, 5e-3)
-ott.assert_almost_equal(covariance[0, 1], 0.0017452711331529258, 5e-3, 5e-3)
+ott.assert_almost_equal(covariance[0, 1], 0.0017452711331529258, 3e-4, 3e-4)
 ott.assert_almost_equal(covariance[1, 1], 0.06027468010048764, 5e-3, 5e-3)
-assert abs(covariance[0, 1]) <= m.sqrt(covariance[0, 0] * covariance[1, 1])
+assert 0.0 < covariance[0, 1] <= m.sqrt(covariance[0, 0] * covariance[1, 1])
