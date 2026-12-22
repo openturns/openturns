@@ -11,7 +11,7 @@ problem : :class:`~openturns.OptimizationProblem`
 Notes
 -----
 The algorithm relies on the lmder function, based on first-order derivative.
-Box bound constraints are supported using a variable change.
+Bound constraints, including half-bounded variables, are supported using a variable change.
 
 More details are available `here <http://devernay.free.fr/hacks/cminpack/minpack-documentation.txt>`_.
 

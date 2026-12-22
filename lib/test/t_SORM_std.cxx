@@ -69,7 +69,6 @@ int main(int, char *[])
     myAbdoRackwitz.setMaximumRelativeError(1.0e-10);
     myAbdoRackwitz.setMaximumResidualError(1.0e-10);
     myAbdoRackwitz.setMaximumConstraintError(1.0e-10);
-    fullprint << "myAbdoRackwitz=" << myAbdoRackwitz << std::endl;
 
     /* We create a SORM algorithm */
     /* The first parameter is an OptimizationAlgorithm */
@@ -81,23 +80,42 @@ int main(int, char *[])
     myAlgo.run();
 
     /* Stream out the result */
-    SORMResult result(myAlgo.getResult());
-    const UnsignedInteger digits = 4;
-    fullprint << "Breitung event probability=" << result.getEventProbabilityBreitung() << std::endl;
-    fullprint << "Breitung generalized reliability index=" << std::setprecision(digits) << result.getGeneralisedReliabilityIndexBreitung() << std::endl;
-    fullprint << "Hohenbichler event probability=" << std::setprecision(digits) << result.getEventProbabilityHohenbichler() << std::endl;
-    fullprint << "Hohenbichler generalized reliability index=" << std::setprecision(digits) << result.getGeneralisedReliabilityIndexHohenbichler() << std::endl;
-    fullprint << "Tvedt event probability=" << std::setprecision(digits) << result.getEventProbabilityTvedt() << std::endl;
-    fullprint << "Tvedt generalized reliability index=" << std::setprecision(digits) << result.getGeneralisedReliabilityIndexTvedt() << std::endl;
-    Point curvatures = result.getSortedCurvatures();
+    const SORMResult result(myAlgo.getResult());
+    assert_almost_equal(result.getEventProbabilityBreitung(), 0.14895531142213544);
+    assert_almost_equal(result.getGeneralisedReliabilityIndexBreitung(), 1.0409244291970117);
+    assert_almost_equal(result.getEventProbabilityHohenbichler(), 0.14579898772875557);
+    assert_almost_equal(result.getGeneralisedReliabilityIndexHohenbichler(), 1.0546225736972652);
+    assert_almost_equal(result.getEventProbabilityTvedt(), 0.14510390387603847);
+    assert_almost_equal(result.getGeneralisedReliabilityIndexTvedt(), 1.057665854057788);
+    Point curvatures(result.getSortedCurvatures());
     curvatures[2] = 0.0;
-    fullprint << "sorted curvatures=" << curvatures << std::endl;
-    fullprint << "standard space design point=" << result.getStandardSpaceDesignPoint() << std::endl;
-    fullprint << "physical space design point=" << result.getPhysicalSpaceDesignPoint() << std::endl;
-    fullprint << "is standard point origin in failure space? " << (result.getIsStandardPointOriginInFailureSpace() ? "true" : "false") << std::endl;
-    fullprint << "importance factors=" << result.getImportanceFactors() << std::endl;
-    fullprint << "importance factors (classical)=" << result.getImportanceFactors(AnalyticalResult::CLASSICAL) << std::endl;
-    fullprint << "Hasofer reliability index=" << std::setprecision(digits) << result.getHasoferReliabilityIndex() << std::endl;
+    Point expectedCurvatures(4);
+    expectedCurvatures[0] = -0.041640984036849585;
+    expectedCurvatures[1] = -0.0004078162494416054;
+    expectedCurvatures[2] = 0.0;
+    expectedCurvatures[3] = 0.15029004686316386;
+    assert_almost_equal(curvatures, expectedCurvatures);
+    Point expectedStandardPoint(4);
+    expectedStandardPoint[0] = -0.03103544983879298;
+    expectedStandardPoint[1] = 0.8419411808498958;
+    expectedStandardPoint[2] = 0.4454045199187264;
+    expectedStandardPoint[3] = -0.3322381640592859;
+    assert_almost_equal(result.getStandardSpaceDesignPoint(), expectedStandardPoint);
+    Point expectedPhysicalPoint(4);
+    expectedPhysicalPoint[0] = 49.96896455016121;
+    expectedPhysicalPoint[1] = 1.8419411808498958;
+    expectedPhysicalPoint[2] = 10.445404519918727;
+    expectedPhysicalPoint[3] = 4.6677618359407145;
+    assert_almost_equal(result.getPhysicalSpaceDesignPoint(), expectedPhysicalPoint);
+    if (result.getIsStandardPointOriginInFailureSpace()) throw TestFailed("Origin must not be in the failure space");
+    Point expectedImportance(4);
+    expectedImportance[0] = 0.0009456149309810432;
+    expectedImportance[1] = 0.6959238751093254;
+    expectedImportance[2] = 0.19476345567246547;
+    expectedImportance[3] = 0.10836705428722809;
+    assert_almost_equal(Point(result.getImportanceFactors()), expectedImportance);
+    assert_almost_equal(Point(result.getImportanceFactors(AnalyticalResult::CLASSICAL)), expectedImportance);
+    assert_almost_equal(result.getHasoferReliabilityIndex(), 1.009254940626564);
 
   }
   catch (TestFailed & ex)

@@ -67,3 +67,13 @@ print("zero-IQR high-dim estimated=", estimated_high.getParameter())
 for s in estimated_high.getSigma():
     assert s >= ot.SpecFunc.ScalarEpsilon
     assert s > 0.0
+
+# --- StudentFactory: non-finite values are rejected ---
+nonFiniteSamples = [
+    ot.Sample([[0.0], [1.0], [float("nan")]]),
+    ot.Sample([[0.0], [1.0], [float("inf")]]),
+    ot.Sample([[0.0], [1.0], [-float("inf")]]),
+]
+for nonFiniteSample in nonFiniteSamples:
+    with ott.assert_raises(Exception):
+        factory.build(nonFiniteSample)

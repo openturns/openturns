@@ -183,7 +183,12 @@ R"RAW(Accessor to the linear congruential generator (LCG) used to scramble the s
 Returns
 -------
 state : int
-    The state of the LCG, defined by the recursion :math:`x_{n+1}=(2862933555777941757 * x_n + 3037000493)\mbox{ mod }2^{64}`.)RAW"
+    The state of the LCG, defined by the recursion :math:`x_{n+1}=(2862933555777941757 * x_n + 3037000493)\mbox{ mod }2^{64}`.
+
+Notes
+-----
+Only the ``'RANDOM'`` scrambling of :class:`~openturns.HaltonSequence` uses
+this state. On other sequences it is stored but has no effect on the points.)RAW"
 %enddef
 %feature("docstring") OT::LowDiscrepancySequenceImplementation::getScramblingState
 OT_LowDiscrepancySequence_getScramblingState_doc
@@ -198,6 +203,16 @@ Parameters
 state : int
     The state of the LCG, defined by the recursion :math:`x_{n+1}=2862933555777941757 * x_n + 3037000493\mbox{ mod }2^{64}`.
 
+Notes
+-----
+Only the ``'RANDOM'`` scrambling of :class:`~openturns.HaltonSequence` uses
+this state: setting it rebuilds its random permutations, so it can be used
+to seed a randomized Halton sequence per instance. On other sequences it is
+stored but has no effect on the points.
+
+The ``'LowDiscrepancySequence-ScramblingSeed'`` :class:`~openturns.ResourceMap`
+key provides the initial state at construction; ``initialize()``
+preserves the current state.
 )RAW"
 
 %enddef

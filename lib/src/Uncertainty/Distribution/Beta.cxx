@@ -146,8 +146,19 @@ Point Beta::computeDDF(const Point & point) const
 /* Get the PDF of the distribution */
 Scalar Beta::computePDF(const Scalar x) const
 {
-  if ((x == b_) && (beta_ == 1.0)) return alpha_ / (b_ - a_);
-  if ((x <= a_) || (x >= b_)) return 0.0;
+  if ((x < a_) || (x > b_)) return 0.0;
+  if (x == a_)
+  {
+    if (alpha_ < 1.0) return SpecFunc::Infinity;
+    if (alpha_ == 1.0) return beta_ / (b_ - a_);
+    return 0.0;
+  }
+  if (x == b_)
+  {
+    if (beta_ < 1.0) return SpecFunc::Infinity;
+    if (beta_ == 1.0) return alpha_ / (b_ - a_);
+    return 0.0;
+  }
   const Scalar scaledX = (x - a_) / (b_ - a_);
   if ((scaledX > 0.0) && (scaledX < 1.0))
     return DistFunc::dBeta(alpha_, beta_, scaledX) / (b_ - a_);
@@ -165,8 +176,21 @@ Scalar Beta::computePDF(const Point & point) const
 
 Scalar Beta::computeLogPDF(const Scalar x) const
 {
-  if ((x == b_) && (beta_ == 1.0)) return std::log(alpha_ / (b_ - a_));
-  if ((x <= a_) || (x >= b_)) return SpecFunc::LowestScalar;
+  if ((x < a_) || (x > b_)) return SpecFunc::LowestScalar;
+  if (x == a_)
+  {
+    if (alpha_ < 1.0) return SpecFunc::Infinity;
+    // keep the endpoint calculation in the log domain: the ratio may overflow
+    // (eg Beta(1, 2, 0, 1e-308)) or underflow although the log-density is finite
+    if (alpha_ == 1.0) return std::log(beta_) - std::log(b_ - a_);
+    return SpecFunc::LowestScalar;
+  }
+  if (x == b_)
+  {
+    if (beta_ < 1.0) return SpecFunc::Infinity;
+    if (beta_ == 1.0) return std::log(alpha_) - std::log(b_ - a_);
+    return SpecFunc::LowestScalar;
+  }
   const Scalar scaledX = (x - a_) / (b_ - a_);
   if ((scaledX > 0.0) && (scaledX < 1.0))
     return DistFunc::logdBeta(alpha_, beta_, scaledX) - std::log(b_ - a_);

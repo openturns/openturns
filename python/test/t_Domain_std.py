@@ -74,6 +74,11 @@ assert ot.DomainDisjunctiveUnion([d1, d2]) != ot.DomainDisjunctiveUnion(
 # Handle equality
 assert ot.Domain(d1) == ot.Domain(d1), "Domain handle =="
 assert ot.Domain(d1) != ot.Domain(d2), "Domain handle !="
+domainHandle1 = ot.Domain(d1)
+assert domainHandle1 == domainHandle1, "Domain handle self =="
+assert not domainHandle1 != domainHandle1, "Domain handle self !="
+assert not (domainHandle1 == ot.Domain(d2)), "Domain handle not =="
+assert not (domainHandle1 != ot.Domain(d1)), "Domain handle not !="
 
 # Self equality
 assert d1 == d1, "self =="
@@ -109,6 +114,8 @@ assert (
 # contains / bounds / parallel
 assert md1.contains([0.5]), "MeshDomain should contain 0.5"
 assert not md1.contains([5.0]), "MeshDomain should not contain 5.0"
+# NaN belongs to no domain (no print to keep expout stable)
+assert not md1.contains([float("nan")]), "MeshDomain must not contain NaN"
 domainHandle = ot.Domain(md1)
 assert ot.Point([0.5]) in domainHandle
 assert ot.Point([5.0]) not in domainHandle

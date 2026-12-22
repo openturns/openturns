@@ -337,7 +337,7 @@ Point Kent::getRealization() const
     const Scalar y1 = z1;
     const Scalar y2 = z2 / invScale2;
     const Scalar y3 = z3 / invScale3;
-    const Scalar norm = std::sqrt(y1 * y1 + y2 * y2 + y3 * y3);
+    const Scalar norm = std::hypot(y1, y2, y3);
     const Scalar u = y1 / norm;
     const Scalar v = y2 / norm;
     const Scalar w = y3 / norm;

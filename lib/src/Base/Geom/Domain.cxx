@@ -34,6 +34,12 @@ Bool Domain::operator ==(const Domain & other) const
   return *getImplementation() == *other.getImplementation();
 }
 
+/* Comparison operator */
+Bool Domain::operator !=(const Domain & other) const
+{
+  return !operator==(other);
+}
+
 /* Default constructor */
 Domain::Domain():
   TypedInterfaceObject<DomainImplementation>(new Interval())

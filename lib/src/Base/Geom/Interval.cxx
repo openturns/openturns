@@ -24,6 +24,7 @@
 #include "openturns/Exception.hxx"
 #include "openturns/SpecFunc.hxx"
 #include <cmath>
+#include <limits>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -169,6 +170,8 @@ Bool Interval::contains(const Point & point) const
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << dimension << ", got dimension=" << point.getDimension();
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
+    // NaN belongs to no interval
+    if (std::isnan(point[i])) return false;
     // Check against the lower bound
     if (finiteLowerBound_[i] && (point[i] < lowerBound_[i])) return false;
     // Check against the upper bound
@@ -185,6 +188,9 @@ Scalar Interval::computeDistance(const Point & point) const
 
   if (pointDimension != intervalDimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << pointDimension << ", got dimension=" << intervalDimension;
 
+  // NaN belongs to no domain, check before the empty-interval shortcut so all domain representations agree
+  for (UnsignedInteger i = 0; i < intervalDimension; ++i) if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
+
   if (isEmpty()) return SpecFunc::Infinity;
 
   Point lowerBound = getLowerBound();
@@ -192,15 +198,15 @@ Scalar Interval::computeDistance(const Point & point) const
   BoolCollection finiteLowerBound = getFiniteLowerBound();
   BoolCollection finiteUpperBound = getFiniteUpperBound();
 
-  Scalar squaredDistance = 0.0;
+  Scalar distance = 0.0;
 
   for (UnsignedInteger i = 0; i < intervalDimension; ++i)
   {
-    if (finiteLowerBound[i] && point[i] < lowerBound[i]) squaredDistance += (lowerBound[i] - point[i]) * (lowerBound[i] - point[i]);
-    else if (finiteUpperBound[i] && point[i] > upperBound[i]) squaredDistance += (point[i] - upperBound[i]) * (point[i] - upperBound[i]);
+    if (finiteLowerBound[i] && point[i] < lowerBound[i]) distance = std::hypot(distance, lowerBound[i] - point[i]);
+    else if (finiteUpperBound[i] && point[i] > upperBound[i]) distance = std::hypot(distance, point[i] - upperBound[i]);
   }
 
-  return sqrt(squaredDistance);
+  return distance;
 }
 
 /* Compute the numerical volume of the interval */
@@ -223,7 +229,7 @@ Bool Interval::numericallyContains(const Point & point) const
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << dimension << ", got dimension=" << point.getDimension();
   for (UnsignedInteger i = 0; i < dimension; ++i)
-    if ((point[i] < lowerBound_[i]) || (point[i] > upperBound_[i])) return false;
+    if (std::isnan(point[i]) || (point[i] < lowerBound_[i]) || (point[i] > upperBound_[i])) return false;
   return true;
 }
 

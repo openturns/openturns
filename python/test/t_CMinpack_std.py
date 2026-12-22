@@ -77,13 +77,57 @@ with ott.assert_raises(Exception):
         ot.LeastSquaresProblem(ot.SymbolicFunction(["x1", "x2", "x3"], ["x1+x2+x3"]))
     )
 
-# one-sided bounds are rejected
-oneSided = ot.Interval([0.0] * n, [1.0] * n)
-oneSided.setFiniteUpperBound([True] * (n - 1) + [False])
-oneSidedProblem = ot.LeastSquaresProblem(residualFunction)
-oneSidedProblem.setBounds(oneSided)
-with ott.assert_raises(Exception):
-    ot.CMinpack(oneSidedProblem)
+# one-sided and mixed bounds are supported via variable transformation
+# use a linear least-squares problem with unique minimum for robustness
+linearResidual = ot.SymbolicFunction(["x0", "x1", "x2"], ["x0-2.8", "x1-1.2", "x2-0.5"])
+
+
+def runWithBounds(bounds, startingPoint):
+    problem = ot.LeastSquaresProblem(linearResidual)
+    problem.setBounds(bounds)
+    algo = ot.CMinpack(problem)
+    algo.setStartingPoint(startingPoint)
+    algo.run()
+    return algo.getResult().getOptimalPoint()
+
+
+# lower-only bounds, optimum strictly inside
+lowerOnly = ot.Interval([0.0] * n, [1.0] * n)
+lowerOnly.setFiniteUpperBound([False] * n)
+x_star = runWithBounds(lowerOnly, [1.0] * n)
+assert x_star in lowerOnly, "optimal point not in lower-only bounds"
+ott.assert_almost_equal(x_star, p_ref)
+
+# upper-only bounds, optimum strictly inside
+upperOnly = ot.Interval([0.0] * n, [10.0, 10.0, 20.0])
+upperOnly.setFiniteLowerBound([False] * n)
+x_star = runWithBounds(upperOnly, [1.0] * n)
+assert x_star in upperOnly, "optimal point not in upper-only bounds"
+ott.assert_almost_equal(x_star, p_ref)
+
+# mixed bounds: box + lower-only + upper-only, optimum strictly inside
+mixed = ot.Interval([0.0, 0.0, -1.0], [5.0, 1.0, 19.0])
+mixed.setFiniteLowerBound([True, True, False])
+mixed.setFiniteUpperBound([True, False, True])
+x_star = runWithBounds(mixed, [1.0] * n)
+assert x_star in mixed, "optimal point not in mixed bounds"
+ott.assert_almost_equal(x_star, p_ref)
+
+# active lower bound: optimum pushed to the bound, check feasibility
+activeLower = ot.Interval([3.0, 0.0, 0.0], [1.0] * n)
+activeLower.setFiniteUpperBound([False] * n)
+x_star = runWithBounds(activeLower, [4.0, 1.0, 1.0])
+assert x_star in activeLower, "optimal point not in active lower bounds"
+
+# starting point on the bound is moved inside and still converges to the optimum
+x_star = runWithBounds(lowerOnly, [0.0, 1.0, 1.0])
+assert x_star in lowerOnly, "optimal point not in lower-only bounds"
+ott.assert_almost_equal(x_star, p_ref)
+
+# starting point near the bound still converges
+x_star = runWithBounds(lowerOnly, [1e-3, 1.0, 1.0])
+assert x_star in lowerOnly, "optimal point not in lower-only bounds"
+ott.assert_almost_equal(x_star, p_ref)
 
 # constrained problems are rejected
 ineqProblem = ot.LeastSquaresProblem(residualFunction)

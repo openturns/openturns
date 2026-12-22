@@ -105,7 +105,7 @@ with ott.assert_raises(Exception):
 # Python evaluation requires the GIL and cannot run on TBB worker threads
 pythonFunc = ot.PythonFunction(2, 1, lambda x: [x[0] + x[1]])
 pythonProduct = ot.Function(ot.Normal(2).getPDF() * pythonFunc)
-pythonIntegral = ot.IteratedQuadrature().integrate(
+pythonIntegral = ot.NestedQuadrature().integrate(
     pythonProduct, ot.Interval([-1.0] * 2, [1.0] * 2)
 )
 ott.assert_almost_equal(pythonIntegral, [0.0], 1e-10, 1e-10)

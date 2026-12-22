@@ -66,6 +66,9 @@ public:
   /** Update the state */
   void update(const Sample & x, const Sample & y);
 
+  /** Update the state with input sample only (input-only designs) */
+  void update(const Sample & x);
+
 }; /* class SequentialSamplingAlgorithm */
 
 END_NAMESPACE_OPENTURNS

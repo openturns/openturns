@@ -72,7 +72,7 @@ where we introduced the scaled function :math:`\tilde{f}_i` on :math:`[-1,1]` de
 We get the nodes used to compute :eq:`initIntegral` by mapping
 the :math:`2m+1` nodes computed by :class:`~openturns.GaussKronrodRule` in :math:`[-1, 1]` according the the particular rule :math:`G_mK_{2m+1}` through each mapping function :math:`\varphi_i` defined in :eq:`mappingGKi`. The associated weights are multiplied by the length of the subinterval :math:`\dfrac{1}{2}(b_i-a_i)`.
 
-When the function :math:`f: \Rset^d \mapsto \Rset^p` with :math:`d>1`, use the iterated quadrature algorithm of the :class:`~openturns.IteratedQuadrature` class.
+When the function :math:`f: \Rset^d \mapsto \Rset^p` with :math:`d>1`, use the iterated quadrature algorithm of the :class:`~openturns.NestedQuadrature` class.
 
 
 The following :class:`~openturns.ResourceMap` keys are used:
