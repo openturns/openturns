@@ -37,16 +37,16 @@ BEGIN_NAMESPACE_OPENTURNS
 
 namespace
 {
-// Absolute tolerance of the root-finding solver. It is rescaled by the width
-// of the antecedent range for narrow supports, but capped at the solver
+// Build the root-finding solver. Its absolute tolerance is rescaled by the
+// width of the antecedent range for narrow supports, but capped at the solver
 // epsilon so that a very wide support, e.g. resulting from placeholder
 // infinite bounds, does not yield a tolerance larger than the scale of the
 // distribution itself.
-Scalar ComputeSolverAbsoluteError(const Distribution & antecedent)
+Brent BuildSolver(const Distribution & antecedent)
 {
   const Scalar epsilon = ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon");
   const Scalar rangeLength = antecedent.getRange().getUpperBound()[0] - antecedent.getRange().getLowerBound()[0];
-  return epsilon * std::min(1.0, rangeLength);
+  return Brent(epsilon * std::min(1.0, rangeLength), epsilon, epsilon);
 }
 }
 
@@ -82,7 +82,7 @@ CompositeDistribution::CompositeDistribution(const Function & function,
   , values_(0)
   , probabilities_(0)
   , increasing_(0)
-  , solver_(Brent(ComputeSolverAbsoluteError(antecedent), ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon"), ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon")))
+  , solver_(BuildSolver(antecedent))
 {
   setName("CompositeDistribution");
   // This method check everything and call the update() method.
@@ -101,7 +101,7 @@ CompositeDistribution::CompositeDistribution(const Function & function,
   , values_(values)
   , probabilities_(0)
   , increasing_(0)
-  , solver_(Brent(ComputeSolverAbsoluteError(antecedent), ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon"), ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon")))
+  , solver_(BuildSolver(antecedent))
 {
   // We don't know if the function is thread-safe and it could be called in parallel in computePDF()
   setParallel(false);
@@ -147,7 +147,7 @@ void CompositeDistribution::setFunctionAndAntecedent(const Function & function,
   // When the antecedent is a composite distribution, it has been flattened
   // above: the range of the actual antecedent may differ a lot from the range
   // used to initialize the solver, so restart the solver on this range, see #1479
-  solver_ = Brent(ComputeSolverAbsoluteError(antecedent), ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon"), ResourceMap::GetAsScalar("CompositeDistribution-SolverEpsilon"));
+  solver_ = BuildSolver(antecedent);
   isAlreadyComputedMean_ = false;
   isAlreadyComputedCovariance_ = false;
   setParallel(function.getImplementation()->isParallel() && antecedent.getImplementation()->isParallel());
