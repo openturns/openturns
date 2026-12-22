@@ -5,6 +5,7 @@
 ==== Major changes ====
 
 ==== New classes ====
+ * CuhreIntegration (openturns.experimental): native Cuhre adaptive cubature rule for multidimensional integration
 
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 

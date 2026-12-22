@@ -378,3 +378,33 @@ jbern_cov = ot.JointDistribution(
 pbern_cov = ot.PointConditionalDistribution(jbern_cov, [1], [0.0])
 assert pbern_cov.getDimension() == 1
 assert pbern_cov.computeProbability(ot.Interval([-10.0], [10.0])) >= 0.0
+
+# High-dimensional conditional CDF (22 dimensions, 21 unconditioned):
+# the degree-9 Cuhre rule (2110481 points) cannot run within the default
+# budget of 1000000 calls (the driver needs at least 3 times the rule
+# point number: initial subregion plus the forced first subdivision), so
+# the default integration algorithm falls back to SimplicialCubature
+# instead of throwing on the first computeCDF call.
+ot.ResourceMap.SetAsBool("PointConditionalDistribution-UseSimplifiedVersion", False)
+high = ot.PointConditionalDistribution(ot.IndependentCopula(22), [21], [0.3])
+assert "SimplicialCubature" in str(high.getIntegrationAlgorithm())
+ott.assert_almost_equal(high.computeCDF([1.0] * 21), 1.0, 0.0, 0.0)
+
+# The fallback depends on the budget, not on a hardcoded dimension:
+# at dimension 19 the default rule (534245 points) fits a single
+# subregion, but 3 * 534245 > 1000000, so it still falls back ...
+nineteen = ot.PointConditionalDistribution(ot.IndependentCopula(20), [19], [0.3])
+assert "SimplicialCubature" in str(nineteen.getIntegrationAlgorithm())
+
+# ... whereas raising the budget before construction (4000000 >=
+# 3 * 1060137) selects CuhreIntegration at dimension 20.
+defaultMaximumCallsNumber = ot.ResourceMap.GetAsUnsignedInteger(
+    "CuhreIntegration-DefaultMaximumCallsNumber"
+)
+ot.ResourceMap.SetAsUnsignedInteger("CuhreIntegration-DefaultMaximumCallsNumber", 4000000)
+twenty = ot.PointConditionalDistribution(ot.IndependentCopula(21), [20], [0.3])
+assert "CuhreIntegration" in str(twenty.getIntegrationAlgorithm())
+ot.ResourceMap.SetAsUnsignedInteger(
+    "CuhreIntegration-DefaultMaximumCallsNumber", defaultMaximumCallsNumber
+)
+ot.ResourceMap.SetAsBool("PointConditionalDistribution-UseSimplifiedVersion", True)
