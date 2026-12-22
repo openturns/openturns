@@ -4,6 +4,4 @@ generalized reliability index=1.0093
 standard space design point=class=Point name=Standard Space Design Point dimension=4 values=[-0.0310354,0.841942,0.445404,-0.332238]
 physical space design point=class=Point name=Physical Space Design Point dimension=4 values=[49.969,1.84194,10.4454,4.66776]
 is standard point origin in failure space? false
-importance factors=class=PointWithDescription name=Importance Factors dimension=4 description=[X0,X1,X2,X3] values=[0.000945612,0.695924,0.194763,0.108367]
-importance factors (classical)=class=PointWithDescription name=Classical Importance Factors dimension=4 description=[X0,X1,X2,X3] values=[0.000945612,0.695924,0.194763,0.108367]
 Hasofer reliability index=1.0093

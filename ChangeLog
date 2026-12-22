@@ -34,6 +34,7 @@
  * Dirichlet: CDF prefactor and log-domain accumulation evaluated in double-double, so the value no longer depends on the host log Gamma
  * Dirichlet: dedicated computeProbability integrating the box inside the simplex and summing the CDF corners across its boundary (Dirichlet-CDFMaximumTensorNodes)
  * Normal: non-finite Genz or Ridgway value replaced by the tensor quadrature only where it is affordable and reliable
+ * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
 
 
 == 1.28 release (2026-11-18) == #release-1.28

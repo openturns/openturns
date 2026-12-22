@@ -949,7 +949,7 @@
 
   <!-- OT::WrappedNormal parameters -->
   <WrappedNormal-MaxLatticeTerms value_int="100000" />
-  <WrappedNormal-GaussHermiteMaximumPoints value_int="4096" />
+  <WrappedNormal-QuadratureMaximumPoints value_int="1048576" />
 
   <!-- OT::WrappedNormalFactory parameters -->
 
