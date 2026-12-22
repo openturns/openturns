@@ -1596,7 +1596,7 @@ void ResourceMap::loadDefaultConfiguration()
 
   // WrappedNormal parameters //
   addAsUnsignedInteger("WrappedNormal-MaxLatticeTerms", 100000);
-  addAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints", 4096);
+  addAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints", 1048576);
 
   // WrappedNormalFactory parameters //
   addAsScalar("WrappedNormalFactory-DefaultPeriod", 6.283185307179586);
