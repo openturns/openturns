@@ -251,6 +251,12 @@ Scalar SpecFunc::HyperGeom_2_2(const Scalar p1,
 {
   const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
   if (x == 0.0) return 1.0;
+  // Poles of the series: a non-positive integer q makes a denominator
+  // factor vanish. Validate here so both branches below behave alike
+  // (the MPFR branch multiplies factors directly, the fallback sums
+  // their log-magnitudes with a separately tracked sign).
+  if (((q1 <= 0.0) && (q1 == std::round(q1))) || ((q2 <= 0.0) && (q2 == std::round(q2))))
+    throw InvalidArgumentException(HERE) << "Error: HyperGeom_2_2 q parameters must not be non-positive integers, got q1=" << q1 << ", q2=" << q2;
 #ifdef OPENTURNS_HAVE_MPFR
   boost::multiprecision::mpfr_float_500 pochhammerP1(p1);
   boost::multiprecision::mpfr_float_500 pochhammerP2(p2);
@@ -299,8 +305,8 @@ Scalar SpecFunc::HyperGeom_2_2(const Scalar p1,
   do
   {
     absEpsPrec = absEps;
-    term += std::log(pochhammerP1) + std::log(pochhammerP2) + logX - std::log(pochhammerQ1) - std::log(pochhammerQ2) - std::log(factorial);
-    signTerm *= signX; // sign of a_n, a_0 = 1 included in sum above
+    term += std::log(std::abs(pochhammerP1)) + std::log(std::abs(pochhammerP2)) + logX - std::log(std::abs(pochhammerQ1)) - std::log(std::abs(pochhammerQ2)) - std::log(factorial);
+    signTerm *= signX * (pochhammerP1 < 0.0 ? -1.0 : 1.0) * (pochhammerP2 < 0.0 ? -1.0 : 1.0) * (pochhammerQ1 < 0.0 ? -1.0 : 1.0) * (pochhammerQ2 < 0.0 ? -1.0 : 1.0); // sign of a_n ratio, a_0 = 1 included in sum above
     ++pochhammerP1;
     ++pochhammerP2;
     ++pochhammerQ1;
