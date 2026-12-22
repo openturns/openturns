@@ -413,6 +413,21 @@ ott.assert_almost_equal(ot.SpecFunc.DiGammaInv(-maxScalar), 1.0 / maxScalar, 1e-
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.0), 1.0, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.5), 1.1403028410431721, 1e-12, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, minDenormal), 1.0, 1e-15, 0.0)
+# Negative parameters: the log-domain fallback must track factor signs
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_2_2(-0.5, 1.0, 2.0, 2.0, 0.5), 0.9356782323818729, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, -0.5, 2.0, 0.5), 0.06824862749324608, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_2_2(-1.0, 1.0, 2.0, 2.0, 0.5), 0.875, 1e-15, 0.0
+)
+# Non-positive integer q is a pole of the series
+with ott.assert_raises(TypeError):
+    ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 0.0, 2.0, 0.5)
+with ott.assert_raises(TypeError):
+    ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, -1.0, 0.5)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_1(1.0, 1.0, 2.0, 0.5), 1.3862943611198906, 1e-12, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, 100.0), 2.6881171418161352e41, 1e-12, 0.0)
 # A series that reaches the iteration cap throws instead of returning
