@@ -34,6 +34,7 @@
 #include "openturns/UniVariateFunctionEvaluation.hxx"
 #include "openturns/UniVariateFunctionImplementation.hxx"
 #include "openturns/Uniform.hxx"
+#include "DistributionArithmeticTools.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -445,6 +446,197 @@ private:
   const UnsignedInteger order_;
 
 }; // class InverseMomentKernelRatioDistribution
+
+// Logarithm of the transformed CF integrand and its phase.
+Complex computeRatioLogKernel(const Pointer<DistributionImplementation> & p_left,
+                              const Pointer<DistributionImplementation> & p_right,
+                              const Scalar t,
+                              const DistributionArithmeticTools::UnboundedMapping & mapping,
+                              const Scalar parameter)
+{
+  Scalar u = 0.0;
+  Scalar jacobian = 0.0;
+  if (!mapping.evaluate(parameter, u, jacobian) || (u == 0.0))
+    return Complex(-SpecFunc::Infinity, 0.0);
+  Scalar logPdf = 0.0;
+  try
+  {
+    logPdf = p_right->computeLogPDF(u);
+  }
+  catch (...)
+  {
+    return Complex(-SpecFunc::Infinity, 0.0);
+  }
+  if (!std::isfinite(logPdf)) return Complex(-SpecFunc::Infinity, 0.0);
+  const Scalar characteristicArgument = t / u;
+  if (!std::isfinite(characteristicArgument)) return Complex(-SpecFunc::Infinity, 0.0);
+  Complex logPhi;
+  try
+  {
+    logPhi = p_left->computeLogCharacteristicFunction(characteristicArgument);
+  }
+  catch (...)
+  {
+    return Complex(-SpecFunc::Infinity, 0.0);
+  }
+  if (!std::isfinite(logPhi.real())) return Complex(-SpecFunc::Infinity, 0.0);
+  const Scalar logMagnitude = logPdf + logPhi.real() + std::log(jacobian);
+  if (!std::isfinite(logMagnitude)) return Complex(-SpecFunc::Infinity, 0.0);
+  return Complex(logMagnitude, logPhi.imag());
+}
+
+// Scalar component of the scaled transformed ratio CF integrand.
+class ScaledCFKernelRatioDistribution : public UniVariateFunctionImplementation
+{
+public:
+  ScaledCFKernelRatioDistribution(const Pointer<DistributionImplementation> & p_left,
+                                  const Pointer<DistributionImplementation> & p_right,
+                                  const Scalar t,
+                                  const DistributionArithmeticTools::UnboundedMapping & mapping,
+                                  const Scalar logScale,
+                                  const Bool imaginary)
+    : UniVariateFunctionImplementation()
+    , p_left_(p_left)
+    , p_right_(p_right)
+    , t_(t)
+    , mapping_(mapping)
+    , logScale_(logScale)
+    , imaginary_(imaginary)
+  {
+    // Nothing to do
+  }
+
+  ScaledCFKernelRatioDistribution * clone() const override
+  {
+    return new ScaledCFKernelRatioDistribution(*this);
+  }
+
+  Scalar operator() (const Scalar parameter) const override
+  {
+    const Complex logKernel(computeRatioLogKernel(p_left_, p_right_, t_, mapping_, parameter));
+    if (!std::isfinite(logKernel.real())) return 0.0;
+    const Scalar exponent = logKernel.real() - logScale_;
+    if (exponent < -745.0) return 0.0;
+    const Scalar amplitude = std::exp(exponent);
+    return amplitude * (imaginary_ ? std::sin(logKernel.imag()) : std::cos(logKernel.imag()));
+  }
+
+private:
+  const Pointer<DistributionImplementation> p_left_;
+  const Pointer<DistributionImplementation> p_right_;
+  const Scalar t_;
+  const DistributionArithmeticTools::UnboundedMapping mapping_;
+  const Scalar logScale_;
+  const Bool imaginary_;
+}; // class ScaledCFKernelRatioDistribution
+
+Scalar ratioLogMagnitude(const Pointer<DistributionImplementation> & p_left,
+                         const Pointer<DistributionImplementation> & p_right,
+                         const Scalar t,
+                         const DistributionArithmeticTools::UnboundedMapping & mapping,
+                         const Scalar parameter)
+{
+  const Scalar value = computeRatioLogKernel(p_left, p_right, t, mapping, parameter).real();
+  return std::isfinite(value) ? value : -SpecFunc::Infinity;
+}
+
+Scalar findRatioLogScale(const Pointer<DistributionImplementation> & p_left,
+                         const Pointer<DistributionImplementation> & p_right,
+                         const Scalar t,
+                         const DistributionArithmeticTools::UnboundedMapping & mapping,
+                         const Collection<Scalar> & breakpoints)
+{
+  const UnsignedInteger panelCount = breakpoints.getSize() - 1;
+  Collection<Scalar> sampledParameters;
+  Collection<Scalar> sampledMagnitudes;
+  Scalar maximumMagnitude = -SpecFunc::Infinity;
+  for (UnsignedInteger i = 0; i < panelCount; ++i)
+  {
+    const Scalar lower = breakpoints[i];
+    const Scalar upper = breakpoints[i + 1];
+    for (UnsignedInteger j = 0; j <= 4; ++j)
+    {
+      const Scalar parameter = lower + (upper - lower) * (1.0 * j) / 4.0;
+      const Scalar magnitude = ratioLogMagnitude(p_left, p_right, t, mapping, parameter);
+      sampledParameters.add(parameter);
+      sampledMagnitudes.add(magnitude);
+      if (magnitude > maximumMagnitude) maximumMagnitude = magnitude;
+    }
+  }
+  if (!std::isfinite(maximumMagnitude)) return -SpecFunc::Infinity;
+  UnsignedInteger bestIndex = 0;
+  for (UnsignedInteger i = 1; i < sampledMagnitudes.getSize(); ++i)
+    if (sampledMagnitudes[i] > sampledMagnitudes[bestIndex]) bestIndex = i;
+  const Scalar bracketLower = (bestIndex > 0) ? sampledParameters[bestIndex - 1] : sampledParameters[bestIndex];
+  const Scalar bracketUpper = (bestIndex + 1 < sampledParameters.getSize()) ? sampledParameters[bestIndex + 1] : sampledParameters[bestIndex];
+  if (bracketUpper > bracketLower)
+  {
+    const Scalar goldenRatio = 0.5 * (std::sqrt(5.0) - 1.0);
+    Scalar a = bracketLower;
+    Scalar b = bracketUpper;
+    Scalar c = b - goldenRatio * (b - a);
+    Scalar d = a + goldenRatio * (b - a);
+    Scalar fc = ratioLogMagnitude(p_left, p_right, t, mapping, c);
+    Scalar fd = ratioLogMagnitude(p_left, p_right, t, mapping, d);
+    if (fc > maximumMagnitude) maximumMagnitude = fc;
+    if (fd > maximumMagnitude) maximumMagnitude = fd;
+    for (UnsignedInteger iteration = 0; iteration < 20; ++iteration)
+    {
+      if (fc < fd)
+      {
+        a = c;
+        c = d;
+        fc = fd;
+        d = a + goldenRatio * (b - a);
+        fd = ratioLogMagnitude(p_left, p_right, t, mapping, d);
+        if (fd > maximumMagnitude) maximumMagnitude = fd;
+      }
+      else
+      {
+        b = d;
+        d = c;
+        fd = fc;
+        c = b - goldenRatio * (b - a);
+        fc = ratioLogMagnitude(p_left, p_right, t, mapping, c);
+        if (fc > maximumMagnitude) maximumMagnitude = fc;
+      }
+    }
+  }
+  return maximumMagnitude;
+}
+
+Complex computeUnboundedRatioLogCharacteristicFunction(const Pointer<DistributionImplementation> & p_left,
+                                                       const Pointer<DistributionImplementation> & p_right,
+                                                       const Scalar t,
+                                                       const GaussKronrod & algorithm)
+{
+  DistributionArithmeticTools::UnboundedMapping mapping;
+  Collection<Scalar> breakpoints;
+  if (!DistributionArithmeticTools::buildUnboundedMapping(*p_right, mapping, breakpoints))
+    return Complex(-SpecFunc::Infinity, 0.0);
+  const Scalar logScale = findRatioLogScale(p_left, p_right, t, mapping, breakpoints);
+  if (!std::isfinite(logScale)) return Complex(-SpecFunc::Infinity, 0.0);
+  const ScaledCFKernelRatioDistribution realKernel(p_left, p_right, t, mapping, logScale, false);
+  const ScaledCFKernelRatioDistribution imaginaryKernel(p_left, p_right, t, mapping, logScale, true);
+  const UnsignedInteger panelCount = breakpoints.getSize() - 1;
+  GaussKronrod panelAlgorithm(algorithm.getMaximumSubIntervals(),
+                             algorithm.getMaximumError() / (1.0 * panelCount),
+                             algorithm.getRule());
+  Scalar realPart = 0.0;
+  Scalar imaginaryPart = 0.0;
+  for (UnsignedInteger i = 0; i < panelCount; ++i)
+  {
+    const Scalar lower = breakpoints[i];
+    const Scalar upper = breakpoints[i + 1];
+    if (!(upper > lower)) continue;
+    realPart += panelAlgorithm.integrate(realKernel, lower, upper);
+    imaginaryPart += panelAlgorithm.integrate(imaginaryKernel, lower, upper);
+  }
+  const Complex scaledValue(realPart, imaginaryPart);
+  if (scaledValue == Complex(0.0)) return Complex(-SpecFunc::Infinity, 0.0);
+  return Complex(std::log(std::abs(scaledValue)) + logScale,
+                 std::atan2(scaledValue.imag(), scaledValue.real()));
+}
 } // anonymous namespace
 
 /* Get the PDF of the distribution: PDF(z) = \int_R |u| PDF_left(z * u) * PDF_right(u) du */
@@ -719,8 +911,15 @@ Scalar RatioDistribution::computeScalarQuantile(const Scalar prob,
 Complex RatioDistribution::computeCharacteristicFunction(const Scalar t) const
 {
   if (t == 0.0) return Complex(1.0);
-  const Scalar c = p_right_->getRange().getLowerBound()[0];
-  const Scalar d = p_right_->getRange().getUpperBound()[0];
+  if (t < 0.0) return std::conj(computeCharacteristicFunction(-t));
+  const Interval rightRange = p_right_->getRange();
+  if (!(rightRange.getFiniteLowerBound()[0] && rightRange.getFiniteUpperBound()[0]))
+  {
+    const Complex logValue = computeUnboundedRatioLogCharacteristicFunction(p_left_, p_right_, t, algo_);
+    return DistributionArithmeticTools::characteristicFunctionFromLog(logValue);
+  }
+  const Scalar c = rightRange.getLowerBound()[0];
+  const Scalar d = rightRange.getUpperBound()[0];
   const CFKernelRatioDistribution kernel(p_left_, p_right_, t);
   Scalar negativeError = 0.0;
   Scalar positiveError = 0.0;
@@ -738,6 +937,22 @@ Complex RatioDistribution::computeCharacteristicFunction(const Scalar t) const
     value[1] += positivePart[1];
   }
   return Complex(value[0], value[1]);
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex RatioDistribution::computeLogCharacteristicFunction(const Scalar t) const
+{
+  if (t == 0.0) return Complex(0.0);
+  if (t < 0.0) return std::conj(computeLogCharacteristicFunction(-t));
+  const Interval rightRange = p_right_->getRange();
+  if (!(rightRange.getFiniteLowerBound()[0] && rightRange.getFiniteUpperBound()[0]))
+    return computeUnboundedRatioLogCharacteristicFunction(p_left_, p_right_, t, algo_);
+  // The bounded denominator quadrature has an absolute error criterion; close
+  // to a zero of the characteristic function the real part of the logarithm
+  // is then only approximate, and it returns -inf when the integral underflows.
+  const Complex value = computeCharacteristicFunction(t);
+  if (value == Complex(0.0)) return Complex(-SpecFunc::Infinity, 0.0);
+  return std::log(value);
 }
 
 /* Compute the inverse moment of the denominator */

@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import cmath
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -159,3 +161,105 @@ dq4_cov = ot.ProductDistribution(ot.Uniform(1.0, 2.0), ot.Uniform(-4.0, -3.0))
 assert dq4_cov.computePDF([-5.0]) > 0.0
 dq4b_cov = ot.ProductDistribution(ot.Uniform(1.0, 2.0), ot.Uniform(-4.0, 0.0))
 assert dq4b_cov.computePDF([-1.0]) > 0.0
+
+# --- ProductDistribution: direct logarithmic characteristic function ---
+product_logcf = ot.ProductDistribution(ot.Uniform(1.0, 2.0), ot.Uniform(3.0, 4.0))
+assert product_logcf.computeLogCharacteristicFunction(0.0) == 0.0
+# At very small argument the cumulant expansion avoids cancellation: the
+# product mean is 5.25 and its variance is 175 / 144.
+small_x = 1.0e-9
+small_logcf = product_logcf.computeLogCharacteristicFunction(small_x)
+product_variance = 175.0 / 144.0
+ott.assert_almost_equal(
+    small_logcf.real, -0.5 * small_x * small_x * product_variance, 1e-12, 1e-30
+)
+ott.assert_almost_equal(small_logcf.imag, small_x * 5.25, 1e-12, 1e-25)
+ott.assert_almost_equal(
+    cmath.exp(small_logcf),
+    product_logcf.computeCharacteristicFunction(small_x),
+    1e-12,
+    1e-12,
+)
+for x in [0.5, 2.0, 5.0]:
+    log_cf = product_logcf.computeLogCharacteristicFunction(x)
+    cf = product_logcf.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 1e-12)
+    ott.assert_almost_equal(
+        product_logcf.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-12,
+        1e-14,
+    )
+
+# --- ProductDistribution: unbounded factors and heavy-tailed laws ---
+# Student(nu) has no finite variance for nu <= 2 and an unbounded support.
+# The numerical range must keep the infinite flags, and the CF must be
+# evaluated on a quartile-scaled transformed domain instead of the stored
+# moment-based range.  The independent references are high-precision
+# integrals of the Student density against the normal CF.
+student_normal_references = {
+    1.0: {
+        0.5: 0.69923766944079613966,
+        1.0: 0.52315658373024674336,
+        2.0: 0.33620400244634121285,
+        10.0: 0.079013388202772005889,
+    },
+    2.0: {
+        0.5: 0.79649701827590001291,
+        1.0: 0.60345016121893808767,
+        2.0: 0.38381726399583431051,
+        10.0: 0.087970135069311824442,
+    },
+    3.0: {
+        0.5: 0.83156819837420752050,
+        1.0: 0.63564524932931090218,
+        2.0: 0.40306346600265722408,
+        10.0: 0.091526575576413707428,
+    },
+}
+for nu, references in student_normal_references.items():
+    student_product = ot.ProductDistribution(ot.Student(nu), ot.Normal())
+    product_range = student_product.getRange()
+    assert not product_range.getFiniteLowerBound()[0]
+    assert not product_range.getFiniteUpperBound()[0]
+    for t, reference in references.items():
+        cf = student_product.computeCharacteristicFunction(t)
+        ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12)
+        ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14)
+        log_cf = student_product.computeLogCharacteristicFunction(t)
+        ott.assert_almost_equal(
+            cmath.exp(log_cf), cf, 1e-10, 1e-12
+        )
+        ott.assert_almost_equal(
+            student_product.computeCharacteristicFunction(-t),
+            cf.conjugate(),
+            1e-12,
+            1e-12,
+        )
+
+# Normal x Normal has the exact CF 1 / sqrt(1 + t^2); a large argument checks
+# that the unbounded transform does not truncate the Gaussian tail.
+normal_product = ot.ProductDistribution(ot.Normal(), ot.Normal())
+assert not normal_product.getRange().getFiniteLowerBound()[0]
+assert not normal_product.getRange().getFiniteUpperBound()[0]
+for t in [0.5, 1.0, 10.0, 50.0]:
+    cf = normal_product.computeCharacteristicFunction(t)
+    reference = (1.0 + t * t) ** -0.5
+    ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12)
+    ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14)
+
+# A one-sided unbounded factor exercises the double-exponential lower-bound
+# branch.  The independent reference for Exp(1) x N(0, 1) is
+# int_0^inf exp(-u - t^2 u^2 / 2) du.
+exponential_product = ot.ProductDistribution(ot.Exponential(), ot.Normal())
+assert not exponential_product.getRange().getFiniteLowerBound()[0]
+assert not exponential_product.getRange().getFiniteUpperBound()[0]
+for t, reference in {
+    0.5: 0.84273845857610894645,
+    1.0: 0.65567954241879847154,
+    2.0: 0.43818222822684617336,
+    10.0: 0.11592623996187363287,
+}.items():
+    cf = exponential_product.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12)
+    ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14)

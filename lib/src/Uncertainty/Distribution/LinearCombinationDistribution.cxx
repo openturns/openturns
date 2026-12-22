@@ -75,6 +75,19 @@ ComplexTensor fftTensor(const FFT& algo, const ComplexTensor& tensor)
   ComplexCollection resultFlat = algo.transform(flat, {rows, cols, sheets});
   return ComplexTensor(rows, cols, sheets, resultFlat.begin(), resultFlat.end());
 }
+
+// Compute exp(logCF) - exp(logNormalCF) without cancellation when the two
+// logarithms are close.  For a large difference the direct difference is
+// safe and avoids an overflow of expm1(deltaLog) when logNormalCF is far
+// below logCF.
+Complex computeDeltaCharacteristicValue(const Complex & logCF,
+                                        const Complex & logNormalCF)
+{
+  const Complex deltaLog(logCF - logNormalCF);
+  if (std::abs(deltaLog) < 0.5)
+    return std::exp(logNormalCF) * SpecFunc::Expm1(deltaLog);
+  return std::exp(logCF) - std::exp(logNormalCF);
+}
 }
 
 TEMPLATE_CLASSNAMEINIT(PersistentCollection<Distribution>)
@@ -1272,7 +1285,8 @@ private:
 
 /* Get the PDF of the LinearCombinationDistribution. It uses the Poisson inversion formula as described in the reference:
    "Abate, J. and Whitt, W. (1992). The Fourier-series method for inverting
-   transforms of probability distributions. Queueing Systems 10, 5--88., 1992",
+   transforms of probability distributions. Queueing Systems 10, 5--87,
+   https://doi.org/10.1007/BF01158520",
    formula 5.5.
    We use an incremental update of the trigonometric functions and reduce the complex arithmetic to a real
    arithmetic for performance purpose.
@@ -2490,7 +2504,8 @@ Sample LinearCombinationDistribution::computeCDF(const Scalar xMin,
 
 /* Get the probability content of an interval. It uses the Poisson inversion formula as described in the reference:
    "Abate, J. and Whitt, W. (1992). The Fourier-series method for inverting
-   transforms of probability distributions. Queueing Systems 10, 5--88., 1992",
+   transforms of probability distributions. Queueing Systems 10, 5--87,
+   https://doi.org/10.1007/BF01158520",
    formula 5.14.
    We use an incremental update of the trigonometric functions and reduce the complex arithmetic to a real
    arithmetic for performance purpose.
@@ -2708,19 +2723,11 @@ Complex LinearCombinationDistribution::computeLogCharacteristicFunction(const Sc
 {
   if (x == 0.0) return 0.0;
   Complex logCfValue(0.0, constant_[0] * x);
-  OSS oss(true);
-  oss.setPrecision(20);
   const UnsignedInteger size = distributionCollection_.getSize();
-  const Scalar smallScalar = 0.5 * std::log(SpecFunc::MinScalar);
-  for(UnsignedInteger i = 0; i < size; ++i)
+  for (UnsignedInteger i = 0; i < size; ++i)
   {
     const Scalar u = weights_(0, i) * x;
-    const Complex logCFI = distributionCollection_[i].computeLogCharacteristicFunction(u);
-    logCfValue += logCFI;
-    OSS oss2(true);
-    oss2.setPrecision(20);
-    // Early exit for null value
-    if (logCfValue.real() < smallScalar) break;
+    logCfValue += distributionCollection_[i].computeLogCharacteristicFunction(u);
   } /* end for */
   return logCfValue;
 }
@@ -2731,7 +2738,6 @@ Complex LinearCombinationDistribution::computeLogCharacteristicFunction(const Po
   // log(\phi(x)) = \sum_{j=1}^{d} ((i * y_j * constant_j) + \sum_{k=1}^{n} log(\phi_{X_k})((M^t x)_k))
   const UnsignedInteger dimension = getDimension();
   const UnsignedInteger size = distributionCollection_.getSize();
-  const Scalar smallScalar = 0.5 * std::log(SpecFunc::MinScalar);
   // 1) compute the deterministic term
   Complex logCfValue;
   for (UnsignedInteger i = 0; i < dimension; ++i) logCfValue += Complex(0.0, x[i] * constant_[i]);
@@ -2743,7 +2749,6 @@ Complex LinearCombinationDistribution::computeLogCharacteristicFunction(const Po
     Scalar wtx = 0.;
     for (UnsignedInteger j = 0; j < dimension; ++j) wtx += weights_(j, i) * x[j];
     logCfValue += distributionCollection_[i].computeLogCharacteristicFunction(wtx);
-    if (logCfValue.real() < smallScalar) break;
   }
   return logCfValue;
 }
@@ -2762,13 +2767,7 @@ Complex LinearCombinationDistribution::computeDeltaCharacteristicFunction(const 
     const Scalar x = index * referenceBandwidth_[0];
     const Complex logCF(computeLogCharacteristicFunction(x));
     const Complex logNormalCF(equivalentNormal_.computeLogCharacteristicFunction(x));
-    const Complex deltaLog(logCF - logNormalCF);
-    Complex value;
-    // Use a 3rd order Taylor expansion of exp(deltaLog) - 1 if |deltaLog| <= 1e-5
-    // to avoid catastrophic cancellation when logCF and logNormalCF are close
-    if (std::abs(deltaLog) < 1.0e-5) value = std::exp(logNormalCF) * (deltaLog * (1.0 + deltaLog * (0.5 + deltaLog / 6.0)));
-    else value = std::exp(logCF) - std::exp(logNormalCF);
-    return value;
+    return computeDeltaCharacteristicValue(logCF, logNormalCF);
   }
   // Here, the index has not been computed so far, fill-in the gap
   if (index > storedSize_)
@@ -2778,11 +2777,7 @@ Complex LinearCombinationDistribution::computeDeltaCharacteristicFunction(const 
       const Scalar x = i * referenceBandwidth_[0];
       const Complex logCF(computeLogCharacteristicFunction(x));
       const Complex logNormalCF(equivalentNormal_.computeLogCharacteristicFunction(x));
-      const Complex deltaLog(logCF - logNormalCF);
-      Complex value;
-      if (std::abs(deltaLog) < 1.0e-5) value = std::exp(logNormalCF) * (deltaLog * (1.0 + deltaLog * (0.5 + deltaLog / 6.0)));
-      else value = std::exp(logCF) - std::exp(logNormalCF);
-      characteristicValuesCache_.add(value);
+      characteristicValuesCache_.add(computeDeltaCharacteristicValue(logCF, logNormalCF));
     }
     storedSize_ = index;
     return characteristicValuesCache_[storedSize_ - 1];
@@ -2797,9 +2792,7 @@ Complex LinearCombinationDistribution::computeDeltaCharacteristicFunction(const 
   // Direct application on a point ==> useful for computation on grid
   const Complex logCF(computeLogCharacteristicFunction(x));
   const Complex logNormalCF(equivalentNormal_.computeLogCharacteristicFunction(x));
-  const Complex deltaLog(logCF - logNormalCF);
-  if (std::abs(deltaLog) < 1.0e-5) return std::exp(logNormalCF) * (deltaLog * (1.0 + deltaLog * (0.5 + deltaLog / 6.0)));
-  else return std::exp(logCF) - std::exp(logNormalCF);
+  return computeDeltaCharacteristicValue(logCF, logNormalCF);
 }
 
 /* Update cache */
@@ -2812,14 +2805,9 @@ void LinearCombinationDistribution::updateCacheDeltaCharacteristicFunction(const
     // Here we check if it is possible to reduce calculation
     // We reduce CF - NormalCF to NormalCF * (CF/NormalCF -1), which rewrites
     // as exp(logNormalCF) * (exp(deltaLog) - 1), with deltaLog=logCF - logNormalCF
-    // We use a 3rd order Taylor expansion of exp(deltaLog) - 1 if |deltaLog| <= 1e-5
     const Complex logCF(computeLogCharacteristicFunction(x));
     const Complex logNormalCF(equivalentNormal_.computeLogCharacteristicFunction(x));
-    const Complex deltaLog(logCF - logNormalCF);
-    Complex value;
-    if (std::abs(deltaLog) < 1.0e-5) value = std::exp(logNormalCF) * (deltaLog * (1.0 + deltaLog * (0.5 + deltaLog / 6.0)));
-    else value = std::exp(logCF) - std::exp(logNormalCF);
-    characteristicValuesCache_.add(value);
+    characteristicValuesCache_.add(computeDeltaCharacteristicValue(logCF, logNormalCF));
     ++storedSize_;
   }
 }
