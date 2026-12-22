@@ -151,6 +151,9 @@ Point ExpertMixture::evaluateSupervised(const Point & inP) const
     // Fill the point z for each other class and grade it according to the classifier
     const Point localValue(experts_[classIndex](inP));
     std::copy(localValue.begin(), localValue.end(), mixedPoint.begin() + inputDimension);// z=(x, f(x))
+    // A classifier returning size means that the point belongs to no class
+    const UnsignedInteger assignedClass = classifier_.classify(mixedPoint);
+    if (assignedClass >= size) continue;
     const Scalar grade = classifier_.grade(mixedPoint, classIndex);
     LOGDEBUG(OSS() << "Class index=" << classIndex << ", grade=" << grade << ", value=" << localValue);
     // The best class will give the output value
@@ -173,27 +176,11 @@ Point ExpertMixture::evaluateNonSupervised(const Point & inP) const
   const UnsignedInteger inputDimension = getInputDimension();
   if (inP.getDimension() != inputDimension) throw InvalidArgumentException(HERE) << "Error: expected a point of dimension=" << inputDimension << " and got a point of dimension=" << inP.getDimension();
   const UnsignedInteger size = experts_.getSize();
-  // size is a guard to check if the given point belongs to one of the classes
-  UnsignedInteger bestClass = size;
-  // SpecFunc::LowestScalar is -inf
-  Scalar bestGrade = SpecFunc::LowestScalar;
-  for (UnsignedInteger classIndex = 0; classIndex < size; ++ classIndex)
-  {
-    // Build the point z for each other class and grade it according to the classifier
-    const Scalar grade = classifier_.grade(inP, classIndex);
-    LOGDEBUG(OSS() << "Class index=" << classIndex << ", grade=" << grade);
-    // The best class will give the output value
-    if (grade > bestGrade)
-    {
-      bestGrade = grade;
-      bestClass = classIndex;
-    }
-  }
-  // No class has been found?
-  if (bestClass == size) throw InvalidArgumentException(HERE) << "The given point = " << inP << " does not belong to any class of the classifier";
-  // One class has been found
+  // A classifier returning size means that the point belongs to no class
+  const UnsignedInteger bestClass = classifier_.classify(inP);
+  if (bestClass >= size) throw InvalidArgumentException(HERE) << "The given point = " << inP << " does not belong to any class of the classifier";
   const Point bestValue(experts_[bestClass](inP));
-  LOGDEBUG(OSS() << "Best class index=" << bestClass << ", best grade=" << bestGrade << ", best value=" << bestValue);
+  LOGDEBUG(OSS() << "Best class index=" << bestClass << ", best value=" << bestValue);
   return bestValue;
 }
 
@@ -222,9 +209,11 @@ Sample ExpertMixture::evaluateSupervised(const Sample & inS) const
     // parallelism/vectorization
     const Sample localValues(experts_[classIndex](inS));
     mixedSample.stack(localValues);// z=(x, f(x))
+    // A classifier returning expertSize means that the point belongs to no class
+    const Indices assignedClasses = classifier_.classify(mixedSample);
     const Point grades = classifier_.grade(mixedSample, Indices(size, classIndex));
     for (UnsignedInteger i = 0; i < size; ++ i)
-      if (grades[i] > bestGrades[i])
+      if ((assignedClasses[i] < expertSize) && (grades[i] > bestGrades[i]))
       {
         bestGrades[i] = grades[i];
         bestValues[i] = localValues[i];
@@ -244,26 +233,14 @@ Sample ExpertMixture::evaluateNonSupervised(const Sample & inS) const
   const UnsignedInteger size = inS.getSize();
   const UnsignedInteger outputDimension = getOutputDimension();
   const UnsignedInteger expertSize = experts_.getSize();
-  Point bestGrades(size, SpecFunc::LowestScalar);
-  Indices bestClasses(size);
-  for (UnsignedInteger classIndex = 0; classIndex < expertSize; ++ classIndex)
-  {
-    // Here is the evaluation of the expert over a sample, benefiting from possible
-    // parallelism/vectorization
-    const Point grades = classifier_.grade(inS, Indices(size, classIndex));
-    for (UnsignedInteger i = 0; i < size; ++ i)
-      if (grades[i] > bestGrades[i])
-      {
-        bestGrades[i] = grades[i];
-        bestClasses[i] = classIndex;
-      }
-  } // classIndex
+  const Indices bestClasses = classifier_.classify(inS);
   Sample bestValues(size, outputDimension);
   for (UnsignedInteger i = 0; i < size; ++ i)
   {
-    if (!(bestGrades[i] > SpecFunc::LowestScalar))
-      throw InvalidArgumentException(HERE) << "The point at index " << i << " = " << inS[i] << " does not belong to any class of the classifier";
+    // A classifier returning expertSize means that the point belongs to no class
     const UnsignedInteger bestClass_i = bestClasses[i];
+    if (bestClass_i >= expertSize)
+      throw InvalidArgumentException(HERE) << "The point at index " << i << " = " << inS[i] << " does not belong to any class of the classifier";
     bestValues[i] = experts_[bestClass_i](inS[i]);
   }
   return bestValues;

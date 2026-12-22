@@ -26,18 +26,19 @@ and :math:`\vect{z}_k(\vect{x}) = (\vect{x}, f_k(\vect{x})) \in \Rset^{\inputDim
 Then the classifier must be able to classify points of dimension
 :math:`d_z = \inputDim + \outputDim`.
 
-In the **non-supervised mode**, the assigned class :math:`k(\vect{x})` is defined by:
+In the **non-supervised mode**, the assigned class :math:`k(\vect{x})` is
+given by the method :meth:`~openturns.Classifier.classify` of the classifier:
 
 .. math::
 
-   k(\vect{x}) = \argmax_k \text{grade}(\vect{x}, k)
+   k(\vect{x}) = \textrm{classify}(\vect{x}).
 
 Then the classifier must be able to classify points of dimension
 :math:`d_z = \inputDim`.
 
 Parameters
 ----------
-basis : sequence of :class:`~openturns.Function`
+experts : sequence of :class:`~openturns.Function`
     A collection of functions :math:`(f_i)_{0 \leq i < n_c}`.
 classifier : :class:`~openturns.Classifier`
     A classifier.
@@ -50,9 +51,14 @@ Notes
 -----
 The number of experts must match the number of classes of the classifier.
 
-When all the grades returned by the classifier are equal to :math:`-\infty`
-(for example when the point lies outside the support of the classifier
-distribution), evaluation raises an ``InvalidArgumentException``.
+When the classifier assigns the point to no class (i.e. returns the no-class
+index :math:`n_c`), or when all the grades returned by the classifier are equal
+to :math:`-\infty` (for example when the point lies outside the support of the
+classifier distribution), evaluation raises an ``InvalidArgumentException``.
+In particular, when the classifier is a
+:class:`~openturns.MinimumVolumeClassifier`, the expert mixture is defined on
+the positive-density region of its distribution: evaluating it at a zero-density
+point raises an ``InvalidArgumentException``.
 
 See also
 --------
@@ -81,27 +87,27 @@ Examples
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::ExpertMixture::getExperts
-R"RAW(Accessor the basis.
+R"RAW(Accessor to the experts.
 
 Returns
 -------
-basis : collection of :class:`~openturns.Function`
+experts : collection of :class:`~openturns.Function`
     The collection of functions :math:`(f_i)_{0 \leq i < n_c}`.)RAW"
 
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::ExpertMixture::setExperts
-R"RAW(Accessor the basis.
+R"RAW(Set the experts.
 
 Parameters
 ----------
-basis : :class:`~openturns.Basis`
+experts : sequence of :class:`~openturns.Function`
     The collection of functions :math:`(f_i)_{0 \leq i < n_c}`.)RAW"
 
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::ExpertMixture::getClassifier
-"Accessor the classifier.
+"Accessor to the classifier.
 
 Returns
 -------
@@ -111,7 +117,7 @@ classifier : :class:`~openturns.Classifier`
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::ExpertMixture::setClassifier
-"Accessor the classifier.
+"Accessor to the classifier.
 
 Parameters
 ----------

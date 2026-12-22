@@ -23,15 +23,15 @@ is continuous and its probability density function is defined by:
 
     p(\vect{x}) =  \sum_{i=1}^N w_i p_i(\vect{x}).
 
-If all the atoms :math:`\vect{X}_i` are  discrete, then the mixture distribution :math:`\vect{X}` is discrete and
-its probability distribution function is defined by:
+If all the atoms :math:`\vect{X}_i` are discrete, then the mixture distribution :math:`\vect{X}` is discrete and
+its probability mass function is defined by:
 
 .. math::
     :label: pdf_mixture_discrete
 
     \Prob{\vect{X} = \vect{x}} =  \sum_{i=1}^N w_i \Prob{\vect{X}_i =\vect{x}}.
 
-IF some atoms are continuous while others are discrete, only the  cumulative distribution function :eq:`cdf_mixture` is defined.
+If some atoms are continuous while others are discrete, only the cumulative distribution function :eq:`cdf_mixture` is defined.
 
 Parameters
 ----------

@@ -6,14 +6,14 @@ a :class:`~openturns.Mixture` distribution :math:`\vect{Z}` of dimension :math:`
 
 Thus:
 
--  either all the atoms :math:`\vect{Z}_k` are continuous: if we denote by  :math:`(p_k, w_k)` the probability density
+- either all the atoms :math:`\vect{Z}_k` are continuous: if we denote by :math:`(p_k, w_k)` the probability density
    function and the weight of the atom :math:`k`, then the probability density function of the mixture is defined by:
 
 .. math::
 
     p(\vect{z} ) = \sum_{k=0}^{n_c-1} w_k p_k (\vect{z})
 
-- or  all the atoms :math:`\vect{Z}_k` are discrete, then the probability distribution function of the mixture is defined
+- or all the atoms :math:`\vect{Z}_k` are discrete, then the probability mass function of the mixture is defined
   by:
 
 .. math::
@@ -40,6 +40,10 @@ Then the method :meth:`classify` assigns the point :math:`\vect{z}` to the class
     :label: choiceClassMixture
 
     k(\vect{z}) = \argmax_{k = 0, \ldots, n_c-1} \text{grade}(\vect{z},k).
+
+In case of a tie, the lowest class index is kept. If the point :math:`\vect{z}`
+belongs to no class (i.e. all its grades are equal to :math:`-\infty`),
+:meth:`classify` returns the no-class index :math:`n_c`.
 
 Parameters
 ----------
@@ -68,16 +72,19 @@ Parameters
 inputPoint : sequence of float
     A point to classify.
 inputSample : 2-d a sequence of float
-    A set of point to classify.
+    A set of points to classify.
 
 Returns
 -------
 cls : int or :class:`~openturns.Indices`
     The class index of the input point, or indices of the classes of each point.
+    The class index lies between :math:`0` and :math:`n_c - 1`, or is equal to
+    :math:`n_c` if the point belongs to no class.
 
 Notes
 -----
-The class is chosen according to :eq:`choiceClassMixture`.)RAW"
+The class is chosen according to :eq:`choiceClassMixture`.
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -95,11 +102,17 @@ Parameters
 inputPoint : sequence of float
     A point to grade.
 inputSample : 2-d a sequence of float
-    A set of point to grade.
+    A set of points to grade.
 k : int
     The class number.
 classList : sequence of integer
-    The list of class number.
+    The list of class numbers.
+
+Returns
+-------
+grade : float or :class:`~openturns.Point`
+    The grade of the input point, or the list of grades of each input point
+    with respect to its associated class.
 
 Notes
 -----

@@ -7,7 +7,7 @@ Mixture of experts
 # This example shows how to build a metamodel from a dataset using an expert
 # mixture model.
 # The objective is to construct a polynomial approximation of a function
-# :math:`\model` using  :math:`n_c` local experts :math:`f_k`, for :math:`k=1, \ldots, n_c`,
+# :math:`\model` using :math:`n_c` local experts :math:`f_k`, for :math:`k=0, \ldots, n_c-1`,
 # together with a classifier, here a :class:`~openturns.MixtureClassifier`, and
 # a dataset :math:`(x_i, \model(x_i))_{1 \leq i \leq \sampleSize}`.
 #
@@ -19,7 +19,7 @@ Mixture of experts
 #    \metaModel(\vect{x}) = f_{k(\vect{x})}(\vect{x}),
 #
 # where :math:`k(\vect{x})` is the class assigned to :math:`\vect{x}` by the
-# classifier.
+# classifier, according to its supervised or non-supervised rule.
 #
 # Two situations are considered:
 #
@@ -54,6 +54,8 @@ import openturns as ot
 import openturns.viewer as otv
 from math import sin, pi
 
+ot.RandomGenerator.SetSeed(0)
+
 # sphinx_gallery_thumbnail_number = 4
 
 
@@ -65,7 +67,7 @@ from math import sin, pi
 #
 # .. math::
 #
-#    \model(x) & = \sin(x) - 1 \quad \text{if } x \in [-\pi, 0[, \\
+#    \model(x) & = \sin(x) - 1 \quad \text{if } x \in [-\pi, 0), \\
 #              & = \sin(x) + 1 \quad \text{if } x \in [0, \pi].
 #
 # We show that, for a discontinuous function, the supervised mode can help
@@ -298,8 +300,8 @@ view = otv.View(graph)
 #
 #    \model(x) = \sin(x).
 #
-# We show that, even for a continuous function, the need of data separated into several clusters
-# are helpful to get an accurate metamodel. The supervised mode can help
+# We show that, even for a continuous function, splitting the data into several
+# clusters helps obtain an accurate metamodel. The supervised mode can help
 # separate the data into several clusters.
 
 # %%
@@ -417,7 +419,7 @@ expertMixtureMetaModel = ot.ExpertMixture([expertClasse0, expertClasse1], mixtCl
 # experts. Note the discontinuity of the approximation at :math:`x=0`, which arises from the
 # use of two local experts estimated independently.
 graph = g.draw(-pi, pi, 1001)
-graph.add(ot.Function(expertMixtureMetaModel).draw(-pi, pi, 10001))
+graph.add(ot.Function(expertMixtureMetaModel).draw(-pi, pi, 1001))
 cloudClasse0 = ot.Cloud(sampleXclasse0, ot.Sample(sampleXclasse0.getSize(), [0.0]))
 cloudClasse0.setColor('red')
 cloudClasse1 = ot.Cloud(sampleXclasse1, ot.Sample(sampleXclasse1.getSize(), [0.0]))

@@ -59,3 +59,15 @@ for supervised in [True, False]:
         moe(ot.Point([2.0]))
     with ott.assert_raises(TypeError):
         moe(ot.Sample([[2.0]]))
+
+# MinimumVolumeClassifier defines the positive-density domain of the expert mixture
+mvc = ot.MinimumVolumeClassifier(ot.Triangular(0.0, 0.5, 1.0), [0.5])
+experts = [ot.SymbolicFunction(["x"], ["0"]), ot.SymbolicFunction(["x"], ["1"])]
+moe = ot.ExpertMixture(experts, mvc, False)
+assert mvc.classify(ot.Point([0.1])) == 1
+assert mvc.classify(ot.Point([2.0])) == mvc.getNumberOfClasses()
+assert moe(ot.Point([0.1])) == ot.Point([1.0])
+with ott.assert_raises(TypeError):
+    moe(ot.Point([2.0]))
+with ott.assert_raises(TypeError):
+    moe(ot.Sample([[2.0]]))

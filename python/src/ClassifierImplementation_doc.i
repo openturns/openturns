@@ -11,7 +11,14 @@ class within :math:`n_c` classes as follows:
 .. math::
     :label: choiceClass
 
-    k(\vect{z}) = \argmax_{k} \text{grade}(\vect{z},k).
+    k(\vect{z}) = \argmax_{k} \text{grade}(\vect{z},k),
+
+where the maximum is assumed to be unique. If :math:`\vect{z}` belongs to no
+class, then :math:`k(\vect{z}) = n_c`. Derived classifiers document their
+tie-breaking rule and degenerate cases: for example,
+:class:`~openturns.MixtureClassifier` keeps the lowest class index in case of
+tie, whereas :class:`~openturns.MinimumVolumeClassifier` returns the no-class
+index :math:`n_c` when :math:`\vect{z}` has zero density.
 
 
 See also
@@ -52,16 +59,18 @@ OT_Classifier_getNumberOfClasses_doc
 Parameters
 ----------
 input : sequence of float or 2-d a sequence of float
-    A point  or set of points of dimension :math:`d_z` to classify.
+    A point or set of points of dimension :math:`d_z` to classify.
 
 Returns
 -------
 cls : int or :class:`~openturns.Indices`
-    The class index of the input points, or indices of the classes of each points.
+    The class index of the input point, or indices of the classes of each point.
+    The class index lies between :math:`0` and :math:`n_c - 1`, or is equal to
+    :math:`n_c` if the point belongs to no class.
 
 Notes
 -----
-The class is chosen according to a rule inherent ot the classifier being used."
+The class is chosen according to a rule inherent to the classifier being used."
 %enddef
 %feature("docstring") OT::ClassifierImplementation::classify
 OT_Classifier_classify_doc
@@ -76,12 +85,12 @@ Parameters
 inputPoint : sequence of float or 2-d a sequence of float
     A point or set of points to grade.
 k : int or sequence of int
-    The class index, or class indices.
+    The class index, or class indices, between :math:`0` and :math:`n_c - 1`.
 
 Returns
 -------
 grade : float or :class:`~openturns.Point`
-    Grade or list of grades of each input point with respect to each class index"
+    Grade or list of grades of each input point with respect to each class index."
 %enddef
 %feature("docstring") OT::ClassifierImplementation::grade
 OT_Classifier_grade_doc

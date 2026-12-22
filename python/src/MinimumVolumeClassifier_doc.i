@@ -5,35 +5,35 @@ A minimum volume classifier is a particular :class:`~openturns.Classifier` based
 the computation of the minimum volume level set of a distribution :math:`\vect{Z}` of dimension
 :math:`d_z` which is continuous.
 
-See :meth:`~openturns.Distribution.computeMinimumVolumeLevelSet` to define the minimum volume
+See :meth:`~openturns.Distribution.computeMinimumVolumeLevelSetWithThreshold` to define the minimum volume
 confidence domain :math:`A^*_{\alpha}` as the set of minimum volume and which measure is at least
-:math:`\alpha` with respect to the probability distribution function of :math:`\vect{Z}`, denoted by
+:math:`\alpha` with respect to the probability density function of :math:`\vect{Z}`, denoted by
 :math:`p`. Under some general conditions on :math:`p` (for example, no flat regions), it is defined by:
 
 .. math::
 
-    A^*_{\alpha} = \{ \vect{z} \in \Rset^{d_Z} \, | \, p(\vect{z}) \geq p_{\alpha} \}
+    A^*_{\alpha} = \{ \vect{z} \in \Rset^{d_z} \, | \, p(\vect{z}) \geq p_{\alpha} \}
 
 where :math:`p_{\alpha}` is a certain constant, computed from :math:`p` and :math:`\alpha`.
 
-The classifier considers :math:`n_c` confidence levels :math:`(\alpha_i)_{0 \leq i < n_c}` in :math:`[0,1]`, with:
+The classifier considers :math:`n_\ell` confidence levels :math:`(\alpha_i)_{0 \leq i < n_\ell}` in :math:`[0,1]`, with:
 
 .. math::
    :label: increasing_alphai
 
-   \alpha_0 < \alpha_1 < \ldots < \alpha_{n_c-1}
+   \alpha_0 < \alpha_1 < \ldots < \alpha_{n_\ell-1}
 
 Note that :eq:`increasing_alphai` implies that:
 
 .. math::
    :label: decreasing_palphai
 
-   p_{\alpha_0} \geq p_{\alpha_1} \geq \ldots \geq p_{\alpha_{n_c-1}}
+   p_{\alpha_0} \geq p_{\alpha_1} \geq \ldots \geq p_{\alpha_{n_\ell-1}}
 
 Under the same conditions on :math:`p`, :eq:`decreasing_palphai` is strict.
 
-Such a classifier classifies a point :math:`\vect{z} \in \Rset^{d_z}` within
-:math:`(n_c+1)` classes. Method :meth:`classify` assigns the point :math:`\vect{z}` to the class
+Such a classifier defines :math:`n_c = n_\ell + 1` classes, numbered from
+:math:`0` to :math:`n_\ell`. Method :meth:`classify` assigns the point :math:`\vect{z}` to the class
 :math:`k(\vect{z})` defined by:
 
 .. math::
@@ -41,11 +41,12 @@ Such a classifier classifies a point :math:`\vect{z} \in \Rset^{d_z}` within
 
    k(\vect{z}) =
    \begin{cases}
-       \argmin_{k =0, \ldots, n_c-1} \left \{ k, \log p(\vect{z}) > \log p_{\alpha_k} \right \} &  \textrm{if } \log p(\vect{z}) > \log p_{\alpha_{n_c-1}}, \\
-        n_c & \textrm{otherwise.}
+       \min \{ k \in \{0, \ldots, n_\ell-1\} \, | \, \log p(\vect{z}) > \log p_{\alpha_k} \} &  \textrm{if } \log p(\vect{z}) > \log p_{\alpha_{n_\ell-1}}, \\
+       n_\ell & \textrm{if } 0 < p(\vect{z}) \leq p_{\alpha_{n_\ell-1}}, \\
+       n_c & \textrm{if } p(\vect{z}) = 0.
    \end{cases}
 
-The grade of :math:`\vect{z}` in the class :math:`k` is computed
+The grade of :math:`\vect{z}` in the class :math:`k`, for :math:`0 \leq k < n_c`, is computed
 by the method :meth:`grade` as follows:
 
 .. math::
@@ -53,27 +54,35 @@ by the method :meth:`grade` as follows:
 
     \textrm{grade}(\vect{z}, k) =
     \begin{cases}
-      \log p(\vect{z}) & \textrm{if } k = k(\vect{z}),\\
-      -\infty & \textrm{otherwise}.
+      \log p(\vect{z}) & \textrm{if } p(\vect{z}) > 0 \textrm{ and } k = k(\vect{z}),\\
+      -\textrm{MaxScalar} & \textrm{if } p(\vect{z}) > 0 \textrm{ and } k \neq k(\vect{z}),\\
+      -\infty & \textrm{if } p(\vect{z}) = 0.
     \end{cases}
 
-The :math:`-\infty` of the second branch is implemented as the opposite of the maximum real number
-that can be represented by a computer. When :math:`p(\vect{z}) = 0`, :math:`\log p(\vect{z}) = -\infty`
-and all the grades are equal to :math:`-\infty`: the maximum-grade rule is then degenerate and
-:meth:`classify` returns the exterior class :math:`n_c`.
-For a point with positive density, :eq:`gradeFormulaMVC` leads to:
+Here :math:`\textrm{MaxScalar}` is the largest finite floating-point number that can be
+represented by a computer, so the second branch is implemented as ``-SpecFunc::MaxScalar``.
+The :math:`-\infty` of the third branch is the actual value ``SpecFunc::LowestScalar``.
+When :math:`p(\vect{z}) = 0`, :math:`\log p(\vect{z}) = -\infty` and all the grades are
+equal to :math:`-\infty`; the maximum-grade rule is then degenerate and :meth:`classify`
+returns the no-class index :math:`n_c`. Consequently, when this classifier is used by an
+:class:`~openturns.ExpertMixture`, the expert mixture is defined on the positive-density
+region of :math:`\vect{Z}`: evaluating it at a zero-density point raises an
+``InvalidArgumentException`` because no grade is strictly greater than :math:`-\infty`.
+For a point with positive density, the non-selected classes receive the opposite of the
+largest representable finite floating-point number in place of :math:`-\infty` in
+:eq:`gradeFormulaMVC`. Equation :eq:`gradeFormulaMVC` then leads to:
 
 .. math::
 
-    k(\vect{z}) = \argmax_{k = 0,\ldots, n_c} \textrm{grade}(\vect{z},k).
+    k(\vect{z}) = \argmax_{k = 0,\ldots, n_c-1} \textrm{grade}(\vect{z},k).
 
 
 Parameters
 ----------
-mixtDist : :class:`~openturns.Distribution`
+distribution : :class:`~openturns.Distribution`
     A distribution.
 alpha : sequence of float, unique and sorted
-    Confidence levels :math:`(\alpha_i)_{0 \leq i < n_c}`.
+    Confidence levels :math:`(\alpha_i)_{0 \leq i < n_\ell}`.
 
 See also
 --------
@@ -118,12 +127,12 @@ R"RAW(Accessor to the threshold.
 Returns
 -------
 threshold : :class:`~openturns.Point`
-    The values :math:`(p_{\alpha_i})_{0 \leq i < n_c}`.
+    The values :math:`(p_{\alpha_i})_{0 \leq i < n_\ell}`.
 
 Notes
 -----
-The thresholds :math:`(p_{\alpha_i})_{0 \leq i < n_c}` are computed as detailed in
-:meth:`~openturns.Distribution.computeMinimumVolumeLevelSet`.
+The thresholds :math:`(p_{\alpha_i})_{0 \leq i < n_\ell}` are computed as detailed in
+:meth:`~openturns.Distribution.computeMinimumVolumeLevelSetWithThreshold`.
 )RAW"
 
 // ---------------------------------------------------------------------
@@ -142,12 +151,14 @@ Parameters
 inputPoint : sequence of float
     A point to classify.
 inputSample : 2-d a sequence of float
-    A set of point to classify.
+    A set of points to classify.
 
 Returns
 -------
 cls : int or :class:`~openturns.Indices`
     The class index of the input point, or indices of the classes of each point.
+    The class index lies between :math:`0` and :math:`n_c - 1`, or is equal to
+    :math:`n_c` if the point has zero density and thus belongs to no class.
 
 Notes
 -----
@@ -169,12 +180,18 @@ Parameters
 ----------
 inputPoint : sequence of float
     A point to grade.
-inputSample : 2-d a sequence of float
-    A set of point to grade.
+inputSample : 2-d sequence of float
+    A set of points to grade.
 k : int
     The class number.
 classList : sequence of integer
-    The list of class number.
+    The list of class numbers.
+
+Returns
+-------
+grade : float or :class:`~openturns.Point`
+    The grade of the input point, or the list of grades of each input point
+    with respect to its associated class.
 
 Notes
 -----
@@ -201,8 +218,8 @@ alpha : sequence of float
 
 Returns
 -------
-graph : :class:`~openturns.Graph`
-    The value of the density function defining the frontier of the domain."
+graph : :class:`~openturns.GridLayout`
+    Grid layout with density contours."
 
 // ---------------------------------------------------------------------
 
@@ -218,8 +235,8 @@ classes : sequence of int
 
 Returns
 -------
-graph : :class:`~openturns.Graph`
-    The value of the density function defining the frontier of the domain."
+graph : :class:`~openturns.GridLayout`
+    Grid layout with classified sample."
 
 // ---------------------------------------------------------------------
 
@@ -229,7 +246,7 @@ R"RAW(Draw distribution contour and classified sample.
 Parameters
 ----------
 alpha : sequence of float
-    Confidence levels :math:`(\beta_j)_{0 \leq j \leq N}` with :math:`\beta_j \in [0,1]`.
+    Confidence levels :math:`(\beta_j)_{0 \leq j < N}` with :math:`\beta_j \in [0,1]`.
 sample : :class:`~openturns.Sample`
     A sample to classify.
 classes : sequence of int
@@ -237,13 +254,13 @@ classes : sequence of int
 
 Returns
 -------
-graph : :class:`~openturns.Graph`
-    Graph with density contours and classified sample.
+graph : :class:`~openturns.GridLayout`
+    Grid layout with density contours and classified sample.
 
 Notes
 -----
 The graph draws the density contours associated to the levels
-:math:`(\beta_j)_{0 \leq i < N}`. It also includes all the points
+:math:`(\beta_j)_{0 \leq j < N}`. It also includes all the points
 of the sample that are assigned to one of the classes which index
 has been selected in *classes*. The points that
 are classified in other classes are not plotted.
@@ -270,5 +287,5 @@ levelset : :class:`~openturns.LevelSet`
 Notes
 -----
 The level sets are computed as detailed in
-:meth:`~openturns.Distribution.computeMinimumVolumeLevelSet`.
+:meth:`~openturns.Distribution.computeMinimumVolumeLevelSetWithThreshold`.
 )RAW"

@@ -87,10 +87,13 @@ UnsignedInteger MinimumVolumeClassifier::classify(const Point& inP) const
   if (inP.getDimension() != distribution_.getDimension())
     throw InvalidArgumentException(HERE) << "Error: the point to classify has dimension=" << inP.getDimension() << " but the classifier expects dimension=" << distribution_.getDimension();
   (void) getLevelSet();
-  const Scalar pdf = distribution_.computeLogPDF(inP);
+  const Scalar logPDF = distribution_.computeLogPDF(inP);
+  // A zero-density point belongs to no class: return the number of classes
+  if (!(logPDF > SpecFunc::LowestScalar))
+    return getNumberOfClasses();
   UnsignedInteger k = 0;
   for (; k < threshold_.getSize(); ++ k)
-    if (pdf > std::log(threshold_[k]))
+    if (logPDF > std::log(threshold_[k]))
       break;
   return k;
 }
