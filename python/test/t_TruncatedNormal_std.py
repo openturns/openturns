@@ -276,3 +276,18 @@ ott.assert_almost_equal(
 grad = edge.computePDFGradient([-2.0])
 assert grad.norm() > 0.0
 ott.assert_almost_equal(grad[2], -edge.computePDFGradient([5.0])[3], 1e-12, 0.0)
+
+# Narrow interval: the endpoint densities round equal, so the closed forms
+# lose both the mean offset and the variance; the midpoint expansion keeps
+# the width, the mean and the variance representable
+narrow = ot.TruncatedNormal(0.0, 1.0, 0.0, 1.0e-17)
+ott.assert_almost_equal(narrow.getMean(), [5.0e-18], 1e-6, 0.0)
+ott.assert_almost_equal(
+    narrow.getCovariance()[0, 0], (1.0e-17) ** 2 / 12.0, 1e-6, 0.0
+)
+ott.assert_almost_equal(narrow.computePDF([0.5e-17]), 1.0e17, 1e-6, 0.0)
+ott.assert_almost_equal(narrow.computeCDF([0.25e-17]), 0.25, 1e-6, 0.0)
+ott.assert_almost_equal(
+    narrow.computeComplementaryCDF([0.25e-17]), 0.75, 1e-6, 0.0
+)
+ott.assert_almost_equal(narrow.computeLogPDF([0.5e-17]), math.log(1.0e17), 1e-6, 0.0)

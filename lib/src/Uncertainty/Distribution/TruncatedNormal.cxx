@@ -19,6 +19,7 @@
  *
  */
 #include <cmath>
+#include <algorithm>
 #include "openturns/TruncatedNormal.hxx"
 #include "openturns/RandomGenerator.hxx"
 #include "openturns/DistFunc.hxx"
@@ -37,6 +38,85 @@ static const Factory<TruncatedNormal> Factory_TruncatedNormal;
 // relative accuracy degrades as ~1ulp/Z. Below this mass the generic
 // implementations evaluated on log-accurate PDF/CDF are more accurate.
 static const Scalar minimalNaturalMass = 1e-6;
+
+namespace
+{
+
+/* Narrow interval [alpha, beta] of the standard normal distribution: the
+   closed forms for the probability and the moments subtract nearly equal
+   densities or CDF values, which loses the interval width. Expand instead the
+   density around the midpoint m = (alpha + beta) / 2,
+     phi(m + h t) = phi(m) exp(A t + B t^2),
+     A = -m h, B = -h^2 / 2, h = (beta - alpha) / 2,
+   and integrate the power series of exp(A t + B t^2) term by term. The
+   expansion converges rapidly when |m| h + h^2 <= 2, which covers the narrow
+   intervals where the closed forms cancel, including far tails. Returns false
+   outside this regime. */
+Bool computeNarrowStandardNormalInterval(const Scalar alpha,
+                                         const Scalar beta,
+                                         Scalar & logProbability,
+                                         Scalar & mean,
+                                         Scalar & variance)
+{
+  if (!std::isfinite(alpha) || !std::isfinite(beta)) return false;
+  const Scalar halfWidth = 0.5 * (beta - alpha);
+  if (!(halfWidth > 0.0)) return false;
+  const Scalar midpoint = alpha + halfWidth;
+  if (!(std::abs(midpoint) * halfWidth + halfWidth * halfWidth <= 2.0)) return false;
+  const Scalar linearCoefficient = -midpoint * halfWidth;
+  const Scalar quadraticCoefficient = -0.5 * halfWidth * halfWidth;
+  Scalar previousCoefficient = 0.0;
+  Scalar coefficient = 1.0;
+  Scalar evenIntegral = 0.0;
+  Scalar oddMoment = 0.0;
+  Scalar evenSecondMoment = 0.0;
+  const UnsignedInteger maximumTerms = 60;
+  for (UnsignedInteger k = 0; k < maximumTerms; ++k)
+  {
+    if (k % 2 == 0)
+    {
+      evenIntegral += coefficient / (1.0 * (k + 1));
+      evenSecondMoment += coefficient / (1.0 * (k + 3));
+    }
+    else
+    {
+      oddMoment += coefficient / (1.0 * (k + 2));
+    }
+    const Scalar nextCoefficient = (linearCoefficient * coefficient + 2.0 * quadraticCoefficient * previousCoefficient) / (1.0 * (k + 1));
+    previousCoefficient = coefficient;
+    coefficient = nextCoefficient;
+  }
+  if (!(evenIntegral > 0.0)) return false;
+  const Scalar centeredMean = oddMoment / evenIntegral;
+  logProbability = std::log(2.0 * halfWidth) - 0.5 * midpoint * midpoint - SpecFunc::LOGSQRT2PI + std::log(evenIntegral);
+  mean = midpoint + halfWidth * centeredMean;
+  variance = halfWidth * halfWidth * std::max(0.0, evenSecondMoment / evenIntegral - centeredMean * centeredMean);
+  return true;
+}
+
+/* Logarithm of the probability of the interval [alpha, beta] of a standard
+   normal variable, using the narrow-interval expansion when the tail or erf
+   differences would cancel, and the dominant tail otherwise */
+Scalar getStandardNormalIntervalLogProbability(const Scalar alpha,
+                                               const Scalar beta)
+{
+  Scalar logProbability = 0.0;
+  Scalar mean = 0.0;
+  Scalar variance = 0.0;
+  if (computeNarrowStandardNormalInterval(alpha, beta, logProbability, mean, variance))
+    return logProbability;
+  if ((beta < 0.0) || (std::abs(alpha) >= std::abs(beta)))
+  {
+    const Scalar logCDFA = DistFunc::logpNormal(alpha);
+    const Scalar logCDFB = DistFunc::logpNormal(beta);
+    return logCDFB + std::log1p(-std::exp(logCDFA - logCDFB));
+  }
+  const Scalar logTailA = DistFunc::logpNormal(alpha, true);
+  const Scalar logTailB = DistFunc::logpNormal(beta, true);
+  return logTailA + std::log1p(-std::exp(logTailB - logTailA));
+}
+
+} // anonymous namespace
 
 /* Default onstructor */
 TruncatedNormal::TruncatedNormal()
@@ -209,6 +289,14 @@ Scalar TruncatedNormal::computeCDF(const Point & point) const
   if (x <= a_) return 0.0;
   if (x >= b_) return 1.0;
   const Scalar xNorm = (x - mu_)  / sigma_;
+  Scalar narrowLogProbability = 0.0;
+  Scalar narrowMean = 0.0;
+  Scalar narrowVariance = 0.0;
+  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVariance))
+  {
+    const Scalar logSubProbability = getStandardNormalIntervalLogProbability(aNorm_, xNorm);
+    return SpecFunc::Clip01(std::exp(logSubProbability + normalizationFactor_));
+  }
   if (aNorm_ >= 0.0)
   {
     const Scalar logTailX = DistFunc::logpNormal(xNorm, true);
@@ -228,6 +316,14 @@ Scalar TruncatedNormal::computeComplementaryCDF(const Point & point) const
   if (x <= a_) return 1.0;
   if (x > b_) return 0.0;
   const Scalar xNorm = (x - mu_) / sigma_;
+  Scalar narrowLogProbability = 0.0;
+  Scalar narrowMean = 0.0;
+  Scalar narrowVariance = 0.0;
+  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVariance))
+  {
+    const Scalar logSubProbability = getStandardNormalIntervalLogProbability(xNorm, bNorm_);
+    return SpecFunc::Clip01(std::exp(logSubProbability + normalizationFactor_));
+  }
   if (aNorm_ >= 0.0)
   {
     const Scalar logTailX = DistFunc::logpNormal(xNorm, true);
@@ -480,6 +576,15 @@ Scalar TruncatedNormal::computeProbability(const Interval & interval) const
 /* Compute the mean of the distribution */
 void TruncatedNormal::computeMean() const
 {
+  Scalar narrowLogProbability = 0.0;
+  Scalar narrowMean = 0.0;
+  Scalar narrowVariance = 0.0;
+  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVariance))
+  {
+    mean_ = Point(1, mu_ + sigma_ * narrowMean);
+    isAlreadyComputedMean_ = true;
+    return;
+  }
   const Scalar logphiA = DistFunc::logdNormal(aNorm_);
   const Scalar logphiB = DistFunc::logdNormal(bNorm_);
   if (logphiA == logphiB) mean_ = Point(1, mu_);
@@ -551,7 +656,16 @@ void TruncatedNormal::computeCovariance() const
   // Closed form only when the truncation mass is large enough for the
   // natural-scale formulas to stay accurate (see minimalNaturalMass)
   const Scalar z = PhiBNorm_ - PhiANorm_;
-  if (!(z >= minimalNaturalMass))
+  Scalar narrowLogProbability = 0.0;
+  Scalar narrowMean = 0.0;
+  Scalar narrowVariance = 0.0;
+  if (computeNarrowStandardNormalInterval(aNorm_, bNorm_, narrowLogProbability, narrowMean, narrowVariance))
+  {
+    covariance_ = CovarianceMatrix(1);
+    const Scalar standardDeviation = sigma_ * std::sqrt(narrowVariance);
+    covariance_(0, 0) = standardDeviation * standardDeviation;
+  }
+  else if (!(z >= minimalNaturalMass))
     DistributionImplementation::computeCovariance();
   else
   {
@@ -665,18 +779,7 @@ void TruncatedNormal::update()
   // mass sits left of the mean of the underlying Normal distribution, the
   // upper tail otherwise. Accurate for arbitrarily far tails, including
   // infinite bounds as DistFunc::logpNormal(+-inf) is well-defined.
-  if ((bNorm_ < 0.0) || (std::abs(aNorm_) >= std::abs(bNorm_)))
-  {
-    const Scalar logCDFA = DistFunc::logpNormal(aNorm_);
-    const Scalar logCDFB = DistFunc::logpNormal(bNorm_);
-    normalizationFactor_ = -(logCDFB + log1p(-std::exp(logCDFA - logCDFB)));
-  }
-  else
-  {
-    const Scalar logTailA = DistFunc::logpNormal(aNorm_, true);
-    const Scalar logTailB = DistFunc::logpNormal(bNorm_, true);
-    normalizationFactor_ = -(logTailA + log1p(-std::exp(logTailB - logTailA)));
-  }
+  normalizationFactor_ = -getStandardNormalIntervalLogProbability(aNorm_, bNorm_);
   phiANorm_ = DistFunc::dNormal(aNorm_);
   phiBNorm_ = DistFunc::dNormal(bNorm_);
   computeBoundProducts();

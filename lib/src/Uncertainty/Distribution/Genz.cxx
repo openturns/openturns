@@ -22,6 +22,7 @@
  */
 #include <cmath>
 #include <algorithm>
+#include <limits>
 
 #include "openturns/Genz.hxx"
 #include "openturns/Exception.hxx"
@@ -68,6 +69,191 @@ struct CompensatedSum
     add(other.getValue());
   }
 };
+
+/* Compensated sum with a binary exponent: the accumulated quantity is
+   getValue() * 2^exponent_. Keeping the exponent separate makes a weighted
+   moment representable even when a single term, such as a tiny weight times a
+   tiny squared standardized deviation, would underflow a double. The exponent
+   is carried through the parallel reduction so that the reducers can be joined
+   without losing the scale of the terms */
+struct ScaledCompensatedSum
+{
+  CompensatedSum value_;
+  SignedInteger exponent_ = 0;
+  Bool isEmpty_ = true;
+
+  /* Add mantissa * 2^exponent */
+  void addScaled(const Scalar mantissa,
+                 const SignedInteger exponent)
+  {
+    if (!(mantissa != 0.0)) return;
+    // The int exponent is required by std::frexp
+    int mantissaExponent = 0;
+    const Scalar normalizedMantissa = std::frexp(mantissa, &mantissaExponent);
+    const SignedInteger termExponent = exponent + mantissaExponent;
+    if (isEmpty_)
+    {
+      value_.total = normalizedMantissa;
+      value_.correction = 0.0;
+      exponent_ = termExponent;
+      isEmpty_ = false;
+      return;
+    }
+    if (termExponent > exponent_)
+    {
+      const SignedInteger shift = termExponent - exponent_;
+      if (shift > maximumExponentShift_)
+      {
+        value_.total = 0.0;
+        value_.correction = 0.0;
+      }
+      else
+      {
+        value_.total = std::ldexp(value_.total, -static_cast<int>(shift));
+        value_.correction = std::ldexp(value_.correction, -static_cast<int>(shift));
+      }
+      exponent_ = termExponent;
+    }
+    const SignedInteger shift = exponent_ - termExponent;
+    if (shift > maximumExponentShift_) return;
+    value_.add(std::ldexp(normalizedMantissa, -static_cast<int>(shift)));
+  }
+
+  void add(const Scalar value)
+  {
+    addScaled(value, 0);
+  }
+
+  /* Add the product of two or three finite factors without forming the
+     product first, which could underflow or overflow */
+  void addProduct(const Scalar first,
+                  const Scalar second)
+  {
+    // The int exponents are required by std::frexp
+    int firstExponent = 0;
+    int secondExponent = 0;
+    const Scalar firstMantissa = std::frexp(first, &firstExponent);
+    const Scalar secondMantissa = std::frexp(second, &secondExponent);
+    addScaled(firstMantissa * secondMantissa,
+              static_cast<SignedInteger>(firstExponent) + secondExponent);
+  }
+
+  void addProduct(const Scalar first,
+                  const Scalar second,
+                  const Scalar third)
+  {
+    // The int exponents are required by std::frexp
+    int firstExponent = 0;
+    int secondExponent = 0;
+    int thirdExponent = 0;
+    const Scalar firstMantissa = std::frexp(first, &firstExponent);
+    const Scalar secondMantissa = std::frexp(second, &secondExponent);
+    const Scalar thirdMantissa = std::frexp(third, &thirdExponent);
+    addScaled(firstMantissa * secondMantissa * thirdMantissa,
+              static_cast<SignedInteger>(firstExponent) + secondExponent + thirdExponent);
+  }
+
+  Scalar getValue() const
+  {
+    if (isEmpty_) return 0.0;
+    return std::ldexp(value_.getValue(), static_cast<int>(exponent_));
+  }
+
+  /* Ratio numerator / denominator, computed from the mantissas and the
+     difference of exponents so that the ratio stays representable even when
+     both sums would underflow as doubles */
+  Scalar divideBy(const ScaledCompensatedSum & denominator) const
+  {
+    if (isEmpty_ || denominator.isEmpty_) return 0.0;
+    const SignedInteger exponentDifference = exponent_ - denominator.exponent_;
+    return std::ldexp(value_.getValue() / denominator.value_.getValue(),
+                      static_cast<int>(exponentDifference));
+  }
+
+  void join(const ScaledCompensatedSum & other)
+  {
+    if (other.isEmpty_) return;
+    if (isEmpty_)
+    {
+      *this = other;
+      return;
+    }
+    if (other.exponent_ > exponent_)
+    {
+      const SignedInteger shift = other.exponent_ - exponent_;
+      if (shift > maximumExponentShift_)
+      {
+        value_.total = 0.0;
+        value_.correction = 0.0;
+      }
+      else
+      {
+        value_.total = std::ldexp(value_.total, -static_cast<int>(shift));
+        value_.correction = std::ldexp(value_.correction, -static_cast<int>(shift));
+      }
+      exponent_ = other.exponent_;
+    }
+    const SignedInteger shift = exponent_ - other.exponent_;
+    if (shift > maximumExponentShift_) return;
+    value_.add(std::ldexp(other.value_.getValue(), -static_cast<int>(shift)));
+  }
+
+private:
+  // Largest exponent shift that can still produce a subnormal double
+  static constexpr SignedInteger maximumExponentShift_ = std::numeric_limits<Scalar>::digits - std::numeric_limits<Scalar>::min_exponent;
+};
+
+/* Narrow interval [alpha, beta] of the standard normal distribution: the
+   closed forms for the probability and the moments subtract nearly equal
+   densities or CDF values, which loses the interval width. Expand instead the
+   density around the midpoint m = (alpha + beta) / 2,
+     phi(m + h t) = phi(m) exp(A t + B t^2),
+     A = -m h, B = -h^2 / 2, h = (beta - alpha) / 2,
+   and integrate the power series of exp(A t + B t^2) term by term. The
+   expansion converges rapidly when |m| h + h^2 <= 2, which covers the narrow
+   intervals where the closed forms cancel, including far tails. Returns false
+   outside this regime. */
+Bool computeNarrowStandardNormalInterval(const Scalar alpha,
+                                         const Scalar beta,
+                                         Scalar & logProbability,
+                                         Scalar & mean,
+                                         Scalar & variance)
+{
+  if (!std::isfinite(alpha) || !std::isfinite(beta)) return false;
+  const Scalar halfWidth = 0.5 * (beta - alpha);
+  if (!(halfWidth > 0.0)) return false;
+  const Scalar midpoint = alpha + halfWidth;
+  if (!(std::abs(midpoint) * halfWidth + halfWidth * halfWidth <= 2.0)) return false;
+  const Scalar linearCoefficient = -midpoint * halfWidth;
+  const Scalar quadraticCoefficient = -0.5 * halfWidth * halfWidth;
+  Scalar previousCoefficient = 0.0;
+  Scalar coefficient = 1.0;
+  Scalar evenIntegral = 0.0;
+  Scalar oddMoment = 0.0;
+  Scalar evenSecondMoment = 0.0;
+  const UnsignedInteger maximumTerms = 60;
+  for (UnsignedInteger k = 0; k < maximumTerms; ++k)
+  {
+    if (k % 2 == 0)
+    {
+      evenIntegral += coefficient / (1.0 * (k + 1));
+      evenSecondMoment += coefficient / (1.0 * (k + 3));
+    }
+    else
+    {
+      oddMoment += coefficient / (1.0 * (k + 2));
+    }
+    const Scalar nextCoefficient = (linearCoefficient * coefficient + 2.0 * quadraticCoefficient * previousCoefficient) / (1.0 * (k + 1));
+    previousCoefficient = coefficient;
+    coefficient = nextCoefficient;
+  }
+  if (!(evenIntegral > 0.0)) return false;
+  const Scalar centeredMean = oddMoment / evenIntegral;
+  logProbability = std::log(2.0 * halfWidth) - 0.5 * midpoint * midpoint - SpecFunc::LOGSQRT2PI + std::log(evenIntegral);
+  mean = midpoint + halfWidth * centeredMean;
+  variance = halfWidth * halfWidth * std::max(0.0, evenSecondMoment / evenIntegral - centeredMean * centeredMean);
+  return true;
+}
 
 /* Probability of the interval [alpha, beta] of a standard normal variable.
    When both bounds lie in the central region, the erf representation
@@ -430,13 +616,21 @@ GenzMoments mvn_rectangular_moments(
     const Scalar probability = getStandardNormalIntervalProbability(alpha, beta);
     if (!(probability > 0.0))
       throw InvalidArgumentException(HERE) << "Error: the rectangular probability is zero, the moments are undefined";
-    const Scalar alphaPDF = std::isfinite(alpha) ? alpha * DistFunc::dNormal(alpha) : 0.0;
-    const Scalar betaPDF = std::isfinite(beta) ? beta * DistFunc::dNormal(beta) : 0.0;
-    const Scalar standardMean = (DistFunc::dNormal(alpha) - DistFunc::dNormal(beta)) / probability;
-    const Scalar standardSecondMoment = 1.0 + (alphaPDF - betaPDF) / probability;
+    Scalar standardMean = 0.0;
+    Scalar standardVariance = 0.0;
+    Scalar logNarrowProbability = 0.0;
+    if (!computeNarrowStandardNormalInterval(alpha, beta, logNarrowProbability, standardMean, standardVariance))
+    {
+      const Scalar alphaPDF = std::isfinite(alpha) ? alpha * DistFunc::dNormal(alpha) : 0.0;
+      const Scalar betaPDF = std::isfinite(beta) ? beta * DistFunc::dNormal(beta) : 0.0;
+      standardMean = (DistFunc::dNormal(alpha) - DistFunc::dNormal(beta)) / probability;
+      const Scalar standardSecondMoment = 1.0 + (alphaPDF - betaPDF) / probability;
+      standardVariance = std::max(0.0, standardSecondMoment - standardMean * standardMean);
+    }
+    const Scalar standardDeviation = std::sqrt(standardVariance);
     moments.probability = SpecFunc::Clip01(probability);
     moments.mean = Point(1, mu[0] + sigma * standardMean);
-    moments.covariance(0, 0) = sigma * sigma * std::max(0.0, standardSecondMoment - standardMean * standardMean);
+    moments.covariance(0, 0) = (sigma * standardDeviation) * (sigma * standardDeviation);
     return moments;
   }
 
@@ -469,15 +663,15 @@ GenzMoments mvn_rectangular_moments(
     const TriangularMatrix & L_;
     const Point & marginalSigma_;
     const UnsignedInteger d_;
-    CompensatedSum probability_;
+    ScaledCompensatedSum probability_;
     /* The logarithm of the sum of the squared weights: the squared weights of
        a deep tail box underflow when they are summed as numbers, and the
        effective sample size is a ratio of two such sums. SpecFunc::LogSumExp
        is associative and commutative, so the parallel reduction does not depend
        on the order in which the threads are combined */
     Scalar logSumSquaredProbability_;
-    Collection<CompensatedSum> firstMoment_;
-    Collection<CompensatedSum> secondMoment_;
+    Collection<ScaledCompensatedSum> firstMoment_;
+    Collection<ScaledCompensatedSum> secondMoment_;
     Point meanDeviation_;
     Point centerDeviation_;
 
@@ -530,19 +724,20 @@ GenzMoments mvn_rectangular_moments(
         // A point with a zero weight carries no information, and may come
         // with an undetermined coordinate
         if (!(std::isfinite(logWeight))) continue;
-        logSumSquaredProbability_ = SpecFunc::LogSumExp(logSumSquaredProbability_, 2.0 * logWeight);
         // A weight rounded to zero cannot contribute to the sums, and its
         // contribution to the moments is negligible
         const Scalar p = std::exp(logWeight);
         if (!(p > 0.0)) continue;
+        // Both effective-sample-size sums use the same retained samples
+        logSumSquaredProbability_ = SpecFunc::LogSumExp(logSumSquaredProbability_, 2.0 * logWeight);
         probability_.add(p);
         for (UnsignedInteger i = 0; i < d_; ++i)
           centerDeviation_[i] = (shift_[i] + meanDeviation_[i]) / marginalSigma_[i];
         for (UnsignedInteger i = 0; i < d_; ++i)
         {
-          firstMoment_[i].add(p * centerDeviation_[i]);
+          firstMoment_[i].addProduct(p, centerDeviation_[i]);
           for (UnsignedInteger j = 0; j <= i; ++j)
-            secondMoment_[i * (i + 1) / 2 + j].add(p * centerDeviation_[i] * centerDeviation_[j]);
+            secondMoment_[i * (i + 1) / 2 + j].addProduct(p, centerDeviation_[i], centerDeviation_[j]);
         }
       }
     }
@@ -571,7 +766,7 @@ GenzMoments mvn_rectangular_moments(
   moments.effectiveSampleSize = std::exp(2.0 * std::log(sumProbability) - body.logSumSquaredProbability_);
   Point centeredMean(d);
   for (UnsignedInteger i = 0; i < d; ++i)
-    centeredMean[i] = body.firstMoment_[i].getValue() / sumProbability;
+    centeredMean[i] = body.firstMoment_[i].divideBy(body.probability_);
   moments.mean = Point(d);
   for (UnsignedInteger i = 0; i < d; ++i)
     moments.mean[i] = center[i] + marginalSigma[i] * centeredMean[i];
@@ -580,7 +775,7 @@ GenzMoments mvn_rectangular_moments(
   {
     for (UnsignedInteger j = 0; j <= i; ++j)
     {
-      Scalar value = body.secondMoment_[i * (i + 1) / 2 + j].getValue() / sumProbability
+      Scalar value = body.secondMoment_[i * (i + 1) / 2 + j].divideBy(body.probability_)
                      - centeredMean[i] * centeredMean[j];
       // A round-off negative variance is meaningless
       if (i == j) value = std::max(0.0, value);

@@ -892,6 +892,38 @@ ott.assert_almost_equal(
 )
 assert scaled_covariance[3, 3] > 0.0
 
+# The same scaling keeps the weighted second moments representable when the
+# weights themselves are tiny: with sigma = 1e100 and a box of width one,
+# each Genz weight is about 1e-200 and the standardized deviations are 1e-100,
+# so the products underflow unless the weights are accumulated with a separate
+# exponent
+correlation = ot.CorrelationMatrix(2)
+correlation[1, 0] = 0.5
+normal = ot.Normal([0.0, 0.0], [1.0e100, 1.0e100], correlation)
+truncated = ot.TruncatedDistribution(
+    normal, ot.Interval([1.0, 1.0], [2.0, 2.0])
+)
+ott.assert_almost_equal(truncated.getMean(), [1.5, 1.5], 1e-5, 1e-5)
+covariance = truncated.getCovariance()
+ott.assert_almost_equal(covariance[0, 0], 1.0 / 12.0, 1e-4, 1e-4)
+ott.assert_almost_equal(covariance[1, 1], 1.0 / 12.0, 1e-4, 1e-4)
+ott.assert_almost_equal(covariance[0, 1], 0.0, 0.0, 5e-4)
+assert covariance[0, 0] > 0.0
+
+# A narrow single-active-coordinate truncation goes through the simplified
+# TruncatedNormal representation and keeps its mean offset
+correlation = ot.CorrelationMatrix(2)
+correlation[1, 0] = 0.5
+normal = ot.Normal([0.0, 0.0], [1.0, 0.0], correlation)
+truncated = ot.TruncatedDistribution(
+    normal, ot.Interval([0.0, -1.0], [1.0e-8, 1.0])
+)
+ott.assert_almost_equal(truncated.getMean(), [5.0e-9, 0.0], 1e-6, 0.0)
+covariance = truncated.getCovariance()
+ott.assert_almost_equal(covariance[0, 0], (1.0e-8) ** 2 / 12.0, 1e-6, 0.0)
+ott.assert_almost_equal(covariance[0, 1], 0.0, 0.0, 0.0)
+ott.assert_almost_equal(covariance[1, 1], 0.0, 0.0, 0.0)
+
 # A tail box is estimated with the same weighted Genz pass, with a probability
 # of 4.1e-5: the reference values are computed with the Gauss-Legendre rule
 correlation = ot.CorrelationMatrix(2)
