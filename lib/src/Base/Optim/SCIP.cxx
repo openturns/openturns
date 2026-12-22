@@ -1083,9 +1083,14 @@ void SCIPProblem::setParameters()
   if (maximumTimeDuration_ > 0.0)
     OT_SCIP_CALL(SCIPsetRealParam(scip_, "limits/time", maximumTimeDuration_));
   if (maximumIterationNumber_ > 0)
-    // limits/nodes is a longint parameter
-    OT_SCIP_CALL(SCIPsetLongintParam(scip_, "limits/nodes",
-                                     static_cast<SCIP_Longint>(std::min<UnsignedInteger>(maximumIterationNumber_, std::numeric_limits<SCIP_Longint>::max()))));
+  {
+    // limits/nodes is a longint parameter, while UnsignedInteger is only
+    // 32-bit on some platforms such as Windows: cap through a 64-bit type
+    const Unsigned64BitsInteger maximumSCIPNodes = static_cast<Unsigned64BitsInteger>(std::numeric_limits<SCIP_Longint>::max());
+    const Unsigned64BitsInteger requestedNodes = maximumIterationNumber_;
+    const Unsigned64BitsInteger nodesNumber = std::min(requestedNodes, maximumSCIPNodes);
+    OT_SCIP_CALL(SCIPsetLongintParam(scip_, "limits/nodes", static_cast<SCIP_Longint>(nodesNumber)));
+  }
   if (maximumConstraintError_ > 0.0)
     OT_SCIP_CALL(SCIPsetRealParam(scip_, "numerics/feastol", maximumConstraintError_));
 
