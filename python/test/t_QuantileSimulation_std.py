@@ -988,9 +988,12 @@ algo.run()
 assert math.isfinite(algo.getResult().getQuantileEstimate())
 
 # A NaN output cannot be ordered and is rejected by the weighted path.
+nan_fixed_output = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, lambda x: [float("nan") if x[0] > 0.5 else x[0]]),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
 nan_fixed = ot.FixedExperiment(
-    ot.Sample([[0.0], [float("nan")], [1.0]]), ot.Point(3, 1.0))
-algo = otexp.MonteCarloQuantileSimulation(output, nan_fixed, 0.5, 0.5)
+    ot.Sample([[0.0], [0.5], [1.0]]), ot.Point(3, 1.0))
+algo = otexp.MonteCarloQuantileSimulation(nan_fixed_output, nan_fixed, 0.5, 0.5)
 with ott.assert_raises(TypeError):
     algo.run()
 
