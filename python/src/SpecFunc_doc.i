@@ -854,7 +854,9 @@ x : float or complex
 
 Returns
 -------
-result : float or complex)RAW"
+result : float or complex
+    An exception is raised if the series did not converge within
+    SpecFunc-MaximumIteration iterations)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -874,7 +876,9 @@ p1, p2, q1, x : float
 
 Returns
 -------
-result : float)RAW"
+result : float
+    An exception is raised if the series did not converge within
+    SpecFunc-MaximumIteration iterations)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -894,7 +898,9 @@ p1, p2, q1, q2, x : float
 
 Returns
 -------
-result : float)RAW"
+result : float
+    An exception is raised if the series did not converge within
+    SpecFunc-MaximumIteration iterations)RAW"
 
 // ---------------------------------------------------------------------
 
