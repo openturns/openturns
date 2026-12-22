@@ -458,27 +458,11 @@ Complex computeRatioLogKernel(const Pointer<DistributionImplementation> & p_left
   Scalar jacobian = 0.0;
   if (!mapping.evaluate(parameter, u, jacobian) || (u == 0.0))
     return Complex(-SpecFunc::Infinity, 0.0);
-  Scalar logPdf = 0.0;
-  try
-  {
-    logPdf = p_right->computeLogPDF(u);
-  }
-  catch (...)
-  {
-    return Complex(-SpecFunc::Infinity, 0.0);
-  }
+  const Scalar logPdf = p_right->computeLogPDF(u);
   if (!std::isfinite(logPdf)) return Complex(-SpecFunc::Infinity, 0.0);
   const Scalar characteristicArgument = t / u;
   if (!std::isfinite(characteristicArgument)) return Complex(-SpecFunc::Infinity, 0.0);
-  Complex logPhi;
-  try
-  {
-    logPhi = p_left->computeLogCharacteristicFunction(characteristicArgument);
-  }
-  catch (...)
-  {
-    return Complex(-SpecFunc::Infinity, 0.0);
-  }
+  const Complex logPhi = p_left->computeLogCharacteristicFunction(characteristicArgument);
   if (!std::isfinite(logPhi.real())) return Complex(-SpecFunc::Infinity, 0.0);
   const Scalar logMagnitude = logPdf + logPhi.real() + std::log(jacobian);
   if (!std::isfinite(logMagnitude)) return Complex(-SpecFunc::Infinity, 0.0);
