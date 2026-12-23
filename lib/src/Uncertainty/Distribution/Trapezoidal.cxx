@@ -184,6 +184,37 @@ Scalar computeSincMinusCosOverX(const Scalar x)
   return (computeSinc(x) - std::cos(x)) / x;
 }
 
+// Combined boundary expression for large arguments: the derivative of the
+// trapezoidal density is piecewise constant, so integrating by parts combines
+// the O(1/u) ramp and plateau contributions before they are evaluated.
+Complex computeTrapezoidalBoundaryValue(const Scalar leftLength,
+                                        const Scalar plateauLength,
+                                        const Scalar rightLength,
+                                        const Scalar height,
+                                        const Scalar u)
+{
+  const Scalar width = leftLength + plateauLength + rightLength;
+  const Scalar scaledLeft = leftLength / width;
+  const Scalar scaledPlateau = plateauLength / width;
+  const Scalar scaledRight = rightLength / width;
+  const Scalar scaledHeight = height * width;
+  const Scalar scaledArgument = u * width;
+  const Scalar leftMidpoint = 0.5 * scaledLeft;
+  const Scalar rightMidpoint = scaledLeft + scaledPlateau + 0.5 * scaledRight;
+  const Scalar leftTheta = 0.5 * scaledArgument * scaledLeft;
+  const Scalar rightTheta = 0.5 * scaledArgument * scaledRight;
+  const Scalar leftAmplitude = 0.5 * scaledArgument * computeSinc(leftTheta);
+  const Scalar rightAmplitude = 0.5 * scaledArgument * computeSinc(rightTheta);
+  const Scalar relativePhase = (rightMidpoint - leftMidpoint) * scaledArgument;
+  const Complex relativeDirection(std::cos(relativePhase), std::sin(relativePhase));
+  const Complex difference = Complex(leftAmplitude, 0.0)
+                             - relativeDirection * rightAmplitude;
+  const Complex midpointDirection(std::cos(leftMidpoint * scaledArgument),
+                                  std::sin(leftMidpoint * scaledArgument));
+  return midpointDirection * (difference / scaledArgument)
+         * Complex(0.0, 2.0 * scaledHeight / scaledArgument);
+}
+
 // Characteristic function of X - a for a trapezoidal density with the given
 // local lengths and height, expressed in local coordinates relative to a.
 Complex computeTrapezoidalShiftedValue(const Scalar leftLength,
@@ -192,6 +223,9 @@ Complex computeTrapezoidalShiftedValue(const Scalar leftLength,
                                        const Scalar height,
                                        const Scalar u)
 {
+  const Scalar width = leftLength + plateauLength + rightLength;
+  if ((leftLength > 0.0) && (rightLength > 0.0) && (std::abs(u) * width >= 1.0))
+    return computeTrapezoidalBoundaryValue(leftLength, plateauLength, rightLength, height, u);
   Complex localValue(0.0);
   if (leftLength > 0.0)
   {
