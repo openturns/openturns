@@ -7,7 +7,9 @@ Parameters
 ----------
 covarianceModelCollection : list of :class:`~openturns.CovarianceModel`
     List of all covariance kernels. The :math:`d` first kernels are linked to the input 
-    and the last one is for the output.
+    and the last one is for the output. Note that the last kernel is discretized on the
+    *filtered* output :math:`w(Y)` rather than on :math:`Y`: it must therefore be
+    adapted to the filtered output (for instance built from :math:`w(Y)`).
 
 X : 2-d sequence of float
     The input sample used for the HSIC analysis of dimension :math:`d`.
@@ -53,17 +55,19 @@ Put them in a list.
 ...     Cov.setScale(Xi.computeStandardDeviation())
 ...     covarianceModelCollection.append(Cov)
 
-Append the list with the covariance kernel for the model output.
+Define a filter function to apply to the model output.
 
->>> covarianceModelCollection.append(ot.SquaredExponential(Y.computeStandardDeviation()))
+>>> filter = ot.IndicatorFunction(ot.Interval(5, float('inf')))
+
+Append the list with the covariance kernel for the model output. The output
+kernel is discretized on the *filtered* output, so it is built from it.
+
+>>> filteredY = filter(Y)
+>>> covarianceModelCollection.append(ot.SquaredExponential(filteredY.computeStandardDeviation()))
 
 Choose the statistic that will be used to estimate the HSIC indices.
 
 >>> estimatorType = ot.HSICUStat() # could be HSICVStat instead
-
-Define a filter function to apply to the model output.
-
->>> filter = ot.IndicatorFunction(ot.Interval(5, float('inf')))
 
 Build and use the HSIC estimator for target sensitivity analysis.
 
