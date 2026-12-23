@@ -221,7 +221,7 @@ Complex Logistic::computeLogCharacteristicFunction(const Scalar x) const
   {
     return Complex(0.0, x * mu_) + std::log(2.0 * absPiBetaU) - absPiBetaU;
   }
-  return Complex(0.0, x * mu_) + std::log(piBetaU) - std::log(std::sinh(piBetaU));
+  return Complex(0.0, x * mu_) + std::log(absPiBetaU) - std::log(std::sinh(absPiBetaU));
 }
 
 /* Get the PDFGradient of the distribution */
