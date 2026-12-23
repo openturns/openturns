@@ -381,6 +381,7 @@ void CompositeDistribution::buildPartition(const Function & derivative,
   UnsignedInteger rootIndex = 0;
   UnsignedInteger candidateIndex = 0;
   Bool lastIsRoot = false;
+  Bool lastIsOuterBound = false;
   while ((rootIndex < roots.getSize()) || (candidateIndex < candidates.getSize()))
   {
     Bool takeRoot = true;
@@ -388,10 +389,33 @@ void CompositeDistribution::buildPartition(const Function & derivative,
     else if (candidateIndex >= candidates.getSize()) takeRoot = true;
     else takeRoot = roots[rootIndex] <= candidates[candidateIndex];
     const Scalar candidate = takeRoot ? roots[rootIndex++] : candidates[candidateIndex++];
+    const Bool isOuterBound = !takeRoot && ((candidate == xMin) || (candidate == xMax));
     if ((partitionBounds.getSize() == 0) || (candidate - partitionBounds[partitionBounds.getSize() - 1] > resolution))
     {
       partitionBounds.add(candidate);
       lastIsRoot = takeRoot;
+      lastIsOuterBound = isOuterBound;
+    }
+    else if (isOuterBound)
+    {
+      // An outer bound is never dropped in favour of a nearby root or split
+      // point: both are kept so that no cell loses its antecedent probability
+      if (candidate != partitionBounds[partitionBounds.getSize() - 1])
+      {
+        partitionBounds.add(candidate);
+        lastIsRoot = false;
+        lastIsOuterBound = true;
+      }
+    }
+    else if (takeRoot && lastIsOuterBound)
+    {
+      // A root near an outer bound is kept next to it for the same reason
+      if (candidate != partitionBounds[partitionBounds.getSize() - 1])
+      {
+        partitionBounds.add(candidate);
+        lastIsRoot = true;
+        lastIsOuterBound = false;
+      }
     }
     else if (takeRoot && !lastIsRoot)
     {
@@ -815,15 +839,22 @@ void CompositeDistribution::updateParanoid()
     Scalar upperInnerValue = 0.0;
     Scalar upperOuterValue = 0.0;
     Bool isDiscontinuous = false;
+    Bool isProbeResolved = false;
     Scalar probeShift = shift;
-    for (UnsignedInteger probe = 0; probe < 4; ++probe)
+    Scalar evaluatedShift = shift;
+    // Refine the probes until the smooth or jump behaviour is established, or
+    // until the probed interval reaches the configured probability resolution.
+    // A hard cap keeps the loop finite when the antecedent CDF underflows.
+    const UnsignedInteger maximumProbe = 64;
+    for (UnsignedInteger probe = 0; probe < maximumProbe; ++probe)
     {
+      evaluatedShift = probeShift;
       try
       {
-        lowerOuterValue = function_(Point(1, extremum - probeShift))[0];
-        lowerInnerValue = function_(Point(1, extremum - 0.5 * probeShift))[0];
-        upperInnerValue = function_(Point(1, extremum + 0.5 * probeShift))[0];
-        upperOuterValue = function_(Point(1, extremum + probeShift))[0];
+        lowerOuterValue = function_(Point(1, extremum - evaluatedShift))[0];
+        lowerInnerValue = function_(Point(1, extremum - 0.5 * evaluatedShift))[0];
+        upperInnerValue = function_(Point(1, extremum + 0.5 * evaluatedShift))[0];
+        upperOuterValue = function_(Point(1, extremum + evaluatedShift))[0];
       }
       catch (...)
       {
@@ -835,13 +866,28 @@ void CompositeDistribution::updateParanoid()
       const Scalar innerDeviation = std::max(std::abs(lowerInnerValue - centerValue), std::abs(upperInnerValue - centerValue));
       const Scalar roundingTolerance = 4.0 * SpecFunc::Precision * (std::abs(centerValue) + std::max(std::abs(lowerOuterValue), std::abs(upperOuterValue)));
       isDiscontinuous = innerDeviation > 0.75 * outerDeviation + roundingTolerance;
-      if (!isDiscontinuous) break;
-      probeShift *= 0.5;
+      if (!isDiscontinuous)
+      {
+        isProbeResolved = true;
+        break;
+      }
+      const Scalar probeProbability = antecedent_.computeCDF(Point(1, extremum + evaluatedShift)) - antecedent_.computeCDF(Point(1, extremum - evaluatedShift));
+      if (probeProbability <= delta)
+      {
+        isProbeResolved = true;
+        break;
+      }
+      const Scalar nextShift = 0.5 * evaluatedShift;
+      if (!(extremum - nextShift < extremum) || !(extremum + nextShift > extremum)) break;
+      probeShift = nextShift;
     }
     if (isDiscontinuous)
     {
       OSS oss;
-      oss << violation << " The discontinuity is located at x=" << extremum << ", where f(" << extremum - probeShift << ")=" << lowerOuterValue << " and f(" << extremum + probeShift << ")=" << upperOuterValue << ": the values do not merge when the abscissa spread shrinks, so the function is discontinuous and the image distribution has a gap in its support, which a CompositeDistribution does not represent. Use the four-argument constructor to give the monotonicity intervals explicitly.";
+      if (isProbeResolved)
+        oss << violation << " The discontinuity is located at x=" << extremum << ", where f(" << extremum - evaluatedShift << ")=" << lowerOuterValue << " and f(" << extremum + evaluatedShift << ")=" << upperOuterValue << ": the values do not merge when the abscissa spread shrinks down to CompositeDistribution-ParanoidDelta=" << delta << ", so the function is discontinuous and the image distribution has a gap in its support, which a CompositeDistribution does not represent. Use the four-argument constructor to give the monotonicity intervals explicitly.";
+      else
+        oss << violation << " The monotonicity check cannot distinguish a smooth extremum from a discontinuity at x=" << extremum << ", where f(" << extremum - evaluatedShift << ")=" << lowerOuterValue << " and f(" << extremum + evaluatedShift << ")=" << upperOuterValue << ": the probes reach the floating-point resolution before the configured probability resolution CompositeDistribution-ParanoidDelta=" << delta << ". Use the four-argument constructor to give the monotonicity intervals explicitly.";
       throw InvalidArgumentException(HERE) << oss.str();
     }
     // The bracket around the extremum makes the finite difference derivative

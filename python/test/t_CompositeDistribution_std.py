@@ -751,6 +751,39 @@ for y in [-0.1, -0.01, -0.001]:
     expectedCDF = 1.0 - 2.0 * math.sqrt(-y / 100.0)
     ott.assert_almost_equal(d_near_split.computeCDF(y), expectedCDF, 1e-9, 1e-9)
 
+# A root of the derivative within the partition resolution of an outer bound
+# keeps that bound next to it: dropping either would lose the antecedent
+# probability of the removed cell
+solver_epsilon_default = ot.ResourceMap.GetAsScalar(
+    "CompositeDistribution-SolverEpsilon"
+)
+outer_root = ot.SymbolicFunction("x", "-100.0 * (x - 0.025)^2")
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", 0)
+    ot.ResourceMap.SetAsScalar("CompositeDistribution-SolverEpsilon", 1.0e-3)
+    d_outer_root = ot.CompositeDistribution(outer_root, ot.Uniform(0.0, 100.0))
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", step_number)
+    ot.ResourceMap.SetAsScalar(
+        "CompositeDistribution-SolverEpsilon", solver_epsilon_default
+    )
+ott.assert_almost_equal(d_outer_root.computeCDF(0.0), 1.0, 1e-9, 0.0)
+ott.assert_almost_equal(d_outer_root.computeCDF(1.0), 1.0, 1e-9, 0.0)
+ott.assert_almost_equal(d_outer_root.computeCDF(-0.01), 0.9998, 1e-5, 0.0)
+
+# A smooth peak narrower than the first probe scales is still repaired, not
+# taken for a discontinuity: the probes keep refining toward the configured
+# probability resolution until the deviations shrink
+narrow_peak = ot.SymbolicFunction(
+    "x", "1.0 / (1.0 + ((x - 0.4) / 0.0001)^2) + 0.000001 * x"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", 0)
+    d_narrow_peak = ot.CompositeDistribution(narrow_peak, ot.Uniform(0.0, 1.0))
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", step_number)
+ott.assert_almost_equal(d_narrow_peak.computeCDF(0.5), 0.9998, 1e-4, 0.0)
+
 # A smooth even extremum whose two sides have nearly equal values is repaired,
 # not taken for a discontinuity: comparing the two sides with each other would
 # cancel their common quadratic part and reject this smooth polynomial
