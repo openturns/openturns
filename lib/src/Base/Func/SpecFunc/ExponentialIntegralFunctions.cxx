@@ -29,7 +29,7 @@
 BEGIN_NAMESPACE_OPENTURNS
 
 /* Algorithms to compute the Exponential Integral function as described in:
-   Vincent Pegoraro and Philipp Slusallek, On the Evaluation of the Complex-Valued Exponential Integral, Journal of Graphics, GPU, and Game Tools, 15(3), 183-198, 2011.
+   Vincent Pegoraro and Philipp Slusallek, On the Evaluation of the Complex-Valued Exponential Integral, Journal of Graphics, GPU, and Game Tools, 15(3), 183-198, 2011, https://doi.org/10.1080/2151237X.2011.617177.
 */
 namespace ExponentialIntegralFunctions
 {
@@ -47,8 +47,10 @@ inline Scalar sign(const Scalar x)
 
 Complex Ei(const Complex & z)
 {
+  // exp(z) only overflows or underflows through its real part: a large
+  // pure imaginary argument must keep the full asymptotic expansion.
+  if (std::abs(std::real(z)) >= SpecFunc::LogMaxScalar) return std::exp(z) / z + Complex(0.0, sign(std::imag(z)) * M_PI);
   const Scalar absZ = std::abs(z);
-  if (absZ >= SpecFunc::LogMaxScalar) return std::exp(z) / z + Complex(0.0, sign(std::imag(z)) * M_PI);
   if (absZ > 2.0 - 1.035 * std::log(SpecFunc::Precision)) return EiAsymptoticSeries(z);
   if ((absZ > 1.0) && ((std::real(z) < 0.0) || (std::abs(std::imag(z)) > 1.0))) return EiContinuedFractionForward(z);
   if (absZ > 0.0) return EiPowerSeries(z);
@@ -81,7 +83,8 @@ Scalar EiPowerSeries(const Scalar z)
 
 Complex EiAsymptoticSeries(const Complex & z)
 {
-  Complex ei(0.0, sign(std::imag(z) * M_PI));
+  // The asymptotic expansion of Ei misses the branch jump i*pi*sign(Im z)
+  Complex ei(0.0, sign(std::imag(z)) * M_PI);
   Complex tmp(std::exp(z) / z);
   for (UnsignedInteger k = 1; k <= std::floor(std::abs(z)) + 1; ++k)
   {

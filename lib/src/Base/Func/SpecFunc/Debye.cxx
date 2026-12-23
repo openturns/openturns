@@ -10,10 +10,15 @@
     so the corresponding Debye-function is not defined at n=0.
 
     Literature:
+    Implementation follows the series/continued-fraction split of
+    Abramowitz & Stegun 27.1.1 (powers series for the tail) and
+    27.1.2 (sum over n! zeta(n+1) for the full integral). DLMF 8.22 only
+    mentions the Debye functions and does not tabulate these expansions.
+    Further reading on accurate evaluation:
     Ng et al, Math. Comp. 24 (110) (1970) 405
     Guseinov et al, Intl. J. Thermophys. 28 (4) (2007) 1420
     Engeln et al, Colloid & Polymer Sci. 261 (9) (1983) 736
-    Maximon , Proc. R. Soc. A 459 (2039) (2003) 2807
+    Maximon, Proc. R. Soc. A 459 (2039) (2003) 2807
 
     @param[in] x the argument and upper limit of the integral. x>=0.
     @param[in] n the power in the numerator of the integral, 1<=n<=20 .
@@ -125,7 +130,7 @@ double debyen(const double x, const int n)
 
     double sum = 0. ;
 
-    /* Abramowitz-Stegun 27.1.1 */
+    /* Abramowitz & Stegun 27.1.1 (no direct DLMF equivalent, see DLMF 8.22) */
     const double x2pi = x * M_1_2PI ;
     for(int k = 1; k < static_cast<int>(sizeof(koeff) / sizeof(double)) - 1 ; k++)
     {
