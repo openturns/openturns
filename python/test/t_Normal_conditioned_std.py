@@ -206,13 +206,13 @@ try:
     except TypeError as error:
         assert "sample size" in str(error)
     else:
-        assert math.isnan(value) or 0.0 <= value <= 1.0
+        assert 0.0 <= value <= 1.0
     try:
         value = marginalDistribution.computeCDF([1.0] * 4)
     except TypeError as error:
         assert "sample size" in str(error)
     else:
-        assert math.isnan(value) or 0.0 <= value <= 1.0
+        assert 0.0 <= value <= 1.0
 finally:
     ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
 # No exception crosses the dispatch, and neither entry point returns a value
@@ -260,7 +260,7 @@ try:
     except TypeError as error:
         assert "sample size" in str(error)
     else:
-        assert math.isnan(value) or 0.0 <= value <= 1.0
+        assert 0.0 <= value <= 1.0
 finally:
     ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", previous_size)
 try:
