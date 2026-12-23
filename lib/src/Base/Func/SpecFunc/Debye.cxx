@@ -59,12 +59,19 @@ double debyen(const double x, const int n)
      */
     static const int kLim[] = {0, 0, 0, 13, 10, 8, 7, 6, 5, 5, 4, 4, 4, 3} ;
 
-    const int kmax = (static_cast<int>(x) < static_cast<int>( sizeof(kLim) / sizeof(int))) ? kLim[static_cast<int>(x)] : 3 ;
+    /* Compare in double precision: casting a huge x to int is undefined
+     * behavior and indexes the table out of bounds (segfault).
+     */
+    const int kmax = (x < 14.0) ? kLim[static_cast<int>(x)] : 3 ;
     /* Abramowitz Stegun 27.1.2 */
     for(int k = 1; k <= kmax ; k++)
     {
       /* do not use x(k+1)=xk+x to avoid loss of precision */
       const double xk = x * k ;
+      const double exk = exp(-xk) ;
+      /* for huge x the correction underflows to 0 while pow(x, n + 1)
+       * overflows: 0 * inf = nan, skip it, the sum is n!*zeta(n+1) */
+      if (exk == 0.) continue ;
       double ksum = 1. / xk ;
       double tmp = n * ksum / xk ;  /* n/(xk)^2 */
 
@@ -73,7 +80,7 @@ double debyen(const double x, const int n)
         ksum += tmp ;
         tmp *= (n - s) / xk ;
       }
-      sum -= exp(-xk) * ksum * pow(x, n + 1.) ;
+      sum -= exk * ksum * pow(x, n + 1.) ;
     }
     return sum ;
   }

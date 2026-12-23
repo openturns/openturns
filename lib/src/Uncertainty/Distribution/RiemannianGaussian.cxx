@@ -602,6 +602,7 @@ Point RiemannianGaussian::getParameter() const
 
 void RiemannianGaussian::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: RiemannianGaussian parameter must not contain NaN";
   const UnsignedInteger n = n_;
   const UnsignedInteger d = dimension_;
   if (parameter.getSize() != n * (n + 1) / 2 + d * d)

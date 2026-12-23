@@ -119,3 +119,10 @@ for p1 in p1_values:
         variance = p1 * p2 / ((p1 + p2) ** 2 * (p1 + p2 + 1.0))
         standard_error = math.sqrt(variance / len(sample))
         assert abs(sum(sample) / len(sample) - expected_mean) < 6.0 * standard_error
+
+# qBeta rejects out-of-range and nan levels instead of clamping/leaking
+for bad_p in [-0.5, 1.5, float("nan")]:
+    with ott.assert_raises(Exception):
+        ot.DistFunc.qBeta(2.0, 3.0, bad_p)
+    with ott.assert_raises(Exception):
+        ot.DistFunc.qBeta(2.0, 3.0, bad_p, True)

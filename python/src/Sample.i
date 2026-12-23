@@ -360,7 +360,8 @@ PyObject * __getitem__(PyObject * args) const
       OT::ScopedPyObjectPointer intValue(PyObject_CallMethod(args, const_cast<char *>("__int__"), const_cast<char *>("()")));
       if (intValue.isNull())
         OT::handleException();
-      long index = PyLong_AsLong(intValue.get());
+      long long index = PyLong_AsLongLong(intValue.get());
+      if ((index == -1) && PyErr_Occurred()) return NULL;
       if (index < 0)
         index += self->getSize();
       if (index < 0)
@@ -376,10 +377,8 @@ PyObject * __getitem__(PyObject * args) const
 
   if (OT::isAPython< OT::_PyLong_ >(obj1))
   {
-    long index1 = 0;
-    int ecode1 = SWIG_AsVal_long(obj1, &index1);
-    if (!SWIG_IsOK(ecode1))
-      SWIG_exception_fail(SWIG_ArgError(ecode1), "in method '" "Sample___getitem__" "', argument " "2"" of type '" "OT::UnsignedInteger""'");
+    long long index1 = PyLong_AsLongLong(obj1);
+    if ((index1 == -1) && PyErr_Occurred()) return NULL;
     if (index1 < 0)
       index1 += self->getSize();
     if (index1 < 0)
@@ -388,11 +387,8 @@ PyObject * __getitem__(PyObject * args) const
     if (OT::isAPython< OT::_PyLong_ >(obj2))
     {
       // case 1.1: [int/int] => float
-      long index2 = 0;
-      int ecode2 = SWIG_AsVal_long(obj2, &index2);
-      if (!SWIG_IsOK(ecode2)) {
-        SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" "Sample___getitem__" "', argument " "3"" of type '" "OT::UnsignedInteger""'");
-      }
+      long long index2 = PyLong_AsLongLong(obj2);
+      if ((index2 == -1) && PyErr_Occurred()) return NULL;
       if (index2 < 0) {
         index2 += self->getDimension();
       }
@@ -429,7 +425,8 @@ PyObject * __getitem__(PyObject * args) const
         PyObject * elt = OT::Sequence_Fast_GET_ITEM(seq2.get(), j);
         if (PyLong_Check(elt))
         {
-          long index2 = PyLong_AsLong(elt);
+          long long index2 = PyLong_AsLongLong(elt);
+          if ((index2 == -1) && PyErr_Occurred()) return NULL;
           if (index2 < 0)
             index2 += self->getDimension();
           if (index2 < 0)
@@ -457,10 +454,8 @@ PyObject * __getitem__(PyObject * args) const
     if (OT::isAPython< OT::_PyLong_ >(obj2))
     {
       // case 2.1: [slice/int] => Sample
-      long index2 = 0;
-      int ecode2 = SWIG_AsVal_long(obj2, &index2);
-      if (!SWIG_IsOK(ecode2))
-        SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" "Sample___getitem__" "', argument " "3"" of type '" "OT::UnsignedInteger""'");
+      long long index2 = PyLong_AsLongLong(obj2);
+      if ((index2 == -1) && PyErr_Occurred()) return NULL;
       if (index2 < 0)
         index2 += self->getDimension();
       if (index2 < 0)
@@ -517,7 +512,8 @@ PyObject * __getitem__(PyObject * args) const
         PyObject * elt = OT::Sequence_Fast_GET_ITEM(seq2.get(), j);
         if (PyLong_Check(elt))
         {
-          long index2 = PyLong_AsLong(elt);
+          long long index2 = PyLong_AsLongLong(elt);
+          if ((index2 == -1) && PyErr_Occurred()) return NULL;
           if (index2 < 0)
             index2 += self->getDimension();
           if (index2 < 0)
@@ -549,7 +545,8 @@ PyObject * __getitem__(PyObject * args) const
       PyObject * elt = OT::Sequence_Fast_GET_ITEM(seq1.get(), i);
       if (PyLong_Check(elt))
       {
-        long index1 = PyLong_AsLong(elt);
+        long long index1 = PyLong_AsLongLong(elt);
+        if ((index1 == -1) && PyErr_Occurred()) return NULL;
         if (index1 < 0)
           index1 += self->getSize();
         if (index1 < 0)
@@ -564,10 +561,8 @@ PyObject * __getitem__(PyObject * args) const
     if (OT::isAPython< OT::_PyLong_ >(obj2))
     {
       // case 3.1: [sequence/int] => Sample
-      long index2 = 0;
-      int ecode2 = SWIG_AsVal_long(obj2, &index2);
-      if (!SWIG_IsOK(ecode2))
-        SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" "Sample___getitem__" "', argument " "3"" of type '" "OT::UnsignedInteger""'");
+      long long index2 = PyLong_AsLongLong(obj2);
+      if ((index2 == -1) && PyErr_Occurred()) return NULL;
       if (index2 < 0)
         index2 += self->getDimension();
       if (index2 < 0)
@@ -612,7 +607,8 @@ PyObject * __getitem__(PyObject * args) const
         PyObject * elt = OT::Sequence_Fast_GET_ITEM(seq2.get(), j);
         if (PyLong_Check(elt))
         {
-          long index2 = PyLong_AsLong(elt);
+          long long index2 = PyLong_AsLongLong(elt);
+          if ((index2 == -1) && PyErr_Occurred()) return NULL;
           if (index2 < 0)
             index2 += self->getDimension();
           if (index2 < 0)
@@ -702,7 +698,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
       OT::ScopedPyObjectPointer intValue(PyObject_CallMethod(args, const_cast<char *>("__int__"), const_cast<char *>("()")));
       if (intValue.isNull())
         OT::handleException();
-      long index = PyLong_AsLong(intValue.get());
+      long long index = PyLong_AsLongLong(intValue.get());
+      if ((index == -1) && PyErr_Occurred()) return;
       if (index < 0)
         index += self->getSize();
       if (index < 0)
@@ -725,10 +722,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
 
   if (OT::isAPython< OT::_PyLong_ >(obj1))
   {
-    long index1 = 0;
-    int ecode1 = SWIG_AsVal_long(obj1, &index1);
-    if (!SWIG_IsOK(ecode1))
-      SWIG_exception_fail(SWIG_ArgError(ecode1), "in method '" "Sample___getitem__" "', argument " "2"" of type '" "OT::UnsignedInteger""'");
+    long long index1 = PyLong_AsLongLong(obj1);
+    if ((index1 == -1) && PyErr_Occurred()) return;
     if (index1 < 0)
       index1 += self->getSize();
     if (index1 < 0)
@@ -737,11 +732,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
     if (OT::isAPython< OT::_PyLong_ >(obj2))
     {
       // case 1.1: [int/int] <= float
-      long index2 = 0;
-      int ecode2 = SWIG_AsVal_long(obj2, &index2);
-      if (!SWIG_IsOK(ecode2)) {
-        SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" "Sample___getitem__" "', argument " "3"" of type '" "OT::UnsignedInteger""'");
-      }
+      long long index2 = PyLong_AsLongLong(obj2);
+      if ((index2 == -1) && PyErr_Occurred()) return;
       if (index2 < 0) {
         index2 += self->getDimension();
       }
@@ -786,7 +778,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
         PyObject * elt = OT::Sequence_Fast_GET_ITEM(seq2.get(), j);
         if (PyLong_Check(elt))
         {
-          long index2 = PyLong_AsLong(elt);
+          long long index2 = PyLong_AsLongLong(elt);
+          if ((index2 == -1) && PyErr_Occurred()) return;
           if (index2 < 0)
             index2 += self->getDimension();
           if (index2 < 0)
@@ -830,10 +823,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
     if (OT::isAPython< OT::_PyLong_ >(obj2))
     {
       // case 2.1: [slice/int] <= Sample
-      long index2 = 0;
-      int ecode2 = SWIG_AsVal_long(obj2, &index2);
-      if (!SWIG_IsOK(ecode2))
-        SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" "Sample___getitem__" "', argument " "3"" of type '" "OT::UnsignedInteger""'");
+      long long index2 = PyLong_AsLongLong(obj2);
+      if ((index2 == -1) && PyErr_Occurred()) return;
       if (index2 < 0)
         index2 += self->getDimension();
       if (index2 < 0)
@@ -883,7 +874,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
         PyObject * elt = OT::Sequence_Fast_GET_ITEM(seq2.get(), j);
         if (PyLong_Check(elt))
         {
-          long index2 = PyLong_AsLong(elt);
+          long long index2 = PyLong_AsLongLong(elt);
+          if ((index2 == -1) && PyErr_Occurred()) return;
           if (index2 < 0)
             index2 += self->getDimension();
           if (index2 < 0)
@@ -909,7 +901,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
       PyObject * elt = OT::Sequence_Fast_GET_ITEM(seq1.get(), i);
       if (PyLong_Check(elt))
       {
-        long index1 = PyLong_AsLong(elt);
+        long long index1 = PyLong_AsLongLong(elt);
+        if ((index1 == -1) && PyErr_Occurred()) return;
         if (index1 < 0)
           index1 += self->getSize();
         if (index1 < 0)
@@ -931,10 +924,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
     if (OT::isAPython< OT::_PyLong_ >(obj2))
     {
       // case 3.1: [sequence/int] <= Sample
-      long index2 = 0;
-      int ecode2 = SWIG_AsVal_long(obj2, &index2);
-      if (!SWIG_IsOK(ecode2))
-        SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" "Sample___getitem__" "', argument " "3"" of type '" "OT::UnsignedInteger""'");
+      long long index2 = PyLong_AsLongLong(obj2);
+      if ((index2 == -1) && PyErr_Occurred()) return;
       if (index2 < 0)
         index2 += self->getDimension();
       if (index2 < 0)
@@ -969,7 +960,8 @@ void __setitem__(PyObject * args, PyObject * valObj)
         PyObject * elt = OT::Sequence_Fast_GET_ITEM(seq2.get(), j);
         if (PyLong_Check(elt))
         {
-          long index2 = PyLong_AsLong(elt);
+          long long index2 = PyLong_AsLongLong(elt);
+          if ((index2 == -1) && PyErr_Occurred()) return;
           if (index2 < 0)
             index2 += self->getDimension();
           if (index2 < 0)

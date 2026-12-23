@@ -72,6 +72,8 @@ EllipticalDistribution::EllipticalDistribution(const Point & mu,
         << "Arguments have incompatible dimensions: R dimension=" << dimension
         << " sigma dimension=" << sigma.getDimension()
         << " mu dimension=" << mu.getDimension();
+  // We check that the mean does not contain NaN
+  if (SpecFunc::HasNaN(mu)) throw InvalidArgumentException(HERE) << "The mean vector must not contain NaN";
   // We check that the marginal standard deviations are >= 0
   for(UnsignedInteger i = 0; i < dimension; ++i)
     if (!(sigma[i] >= 0.0)) throw InvalidArgumentException(HERE) << "The marginal standard deviations must be >= 0 sigma=" << sigma[i];
@@ -699,6 +701,7 @@ void EllipticalDistribution::setMu(const Point & mu)
         << "Mean point dimension (" << mu.getDimension()
         << ") differ from distribution dimension(" << getDimension()
         << "). Unable to construct EllipticalDistribution distribution object.";
+  if (SpecFunc::HasNaN(mu)) throw InvalidArgumentException(HERE) << "The mean vector must not contain NaN";
   mean_ = mu;
   isAlreadyComputedMean_ = true;
   computeRange();
@@ -1020,6 +1023,7 @@ void EllipticalDistribution::setParametersCollection(const PointCollection & par
     // R(i, j) assignment above already checks range, setR checks dimension,
     // so R is valid here and no extra dimension check is needed
   }
+  if (SpecFunc::HasNaN(mean)) throw InvalidArgumentException(HERE) << "The mean vector must not contain NaN";
   // All validations passed: stage the commit on a polymorphic clone so that
   // range computation retains the concrete distribution behavior (e.g. Normal::computeRange),
   // no partial update on error.
@@ -1088,6 +1092,7 @@ void EllipticalDistribution::setParameter(const Point & parameters)
       }
     }
   }
+  if (SpecFunc::HasNaN(mean)) throw InvalidArgumentException(HERE) << "The mean vector must not contain NaN";
   // commit all changes at once, staging on a polymorphic clone so that
   // a dimension change updates dimension_, description and range
   // with the concrete distribution behavior (see setParametersCollection),

@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math
 import openturns as ot
 import openturns.testing as ott
 
@@ -34,6 +35,18 @@ print("Point= ", repr(point))
 # derivative of PDF with regards its arguments
 DDF = distribution.computeDDF(point)
 print("ddf     =", repr(DDF))
+
+# Collapsed FD step at a shifted location: derivative via representable
+# neighbors, not a spurious 0 (true value at 1e12+1 for gamma=1e12)
+ott.assert_almost_equal(
+    float(ot.NonCentralStudent(4.0, 0.0, 1e12).computeDDF([1e12 + 1.0])[0]),
+    -0.214662526,
+    1e-3,
+    0.0,
+)
+# DDF rejects a point of the wrong dimension before any shortcut
+with ott.assert_raises(TypeError):
+    ot.NonCentralStudent().computeDDF([float("nan"), 0.0])
 
 # PDF value
 LPDF = distribution.computeLogPDF(point)
@@ -111,3 +124,10 @@ with ott.assert_raises(Exception):
 d.setNu(3.5)
 with ott.assert_raises(Exception):
     d.getKurtosis()
+
+# Huge finite x underflows to 0: PDF must stay 0, not nan
+hugeNCT = ot.NonCentralStudent(5.0, 1.0)
+for x in [1e308, -1e308]:
+    assert math.isfinite(float(hugeNCT.computePDF([x])))
+    ott.assert_almost_equal(float(hugeNCT.computePDF([x])), 0.0)
+    assert math.isinf(float(hugeNCT.computeLogPDF([x])))

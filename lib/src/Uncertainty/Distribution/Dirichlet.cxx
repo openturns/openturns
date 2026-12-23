@@ -452,17 +452,24 @@ void Dirichlet::setTheta(const Point & theta)
   const UnsignedInteger size = theta.getSize();
   if (size <= 1) throw InvalidArgumentException(HERE) << "Error: the parameter theta must be of size at least 2.";
   for (UnsignedInteger i = 0; i < size; ++i) if (!(theta[i] > 0.0)) throw InvalidArgumentException(HERE) << "Error: all the components of theta must be positive";
-  theta_ = theta;
-  sumTheta_ = 0.0;
-  normalizationFactor_ = 0.0;
+  // Compute the derived values in locals first: a rejected update must
+  // leave the previous (valid) distribution unchanged.
+  Scalar candidateSumTheta = 0.0;
+  Scalar candidateNormalizationFactor = 0.0;
   for (UnsignedInteger i = 0; i < size; ++i)
   {
     const Scalar thetaI = theta[i];
     if (!(thetaI > 0.0)) throw InvalidArgumentException(HERE) << "Error: the vector theta must have positive components, here theta(" << i << ")=" << thetaI;
-    normalizationFactor_ -= SpecFunc::LogGamma(thetaI);
-    sumTheta_ += thetaI;
+    candidateNormalizationFactor -= SpecFunc::LogGamma(thetaI);
+    candidateSumTheta += thetaI;
   }
-  normalizationFactor_ += SpecFunc::LogGamma(sumTheta_);
+  candidateNormalizationFactor += SpecFunc::LogGamma(candidateSumTheta);
+  // Huge theta overflows LogGamma/sum to inf/nan: the density and moments
+  // are no longer representable in double, reject instead of propagating nan.
+  if (!std::isfinite(candidateSumTheta) || !std::isfinite(candidateNormalizationFactor)) throw InvalidArgumentException(HERE) << "Error: Dirichlet theta is too large to be represented, got theta=" << theta;
+  theta_ = theta;
+  sumTheta_ = candidateSumTheta;
+  normalizationFactor_ = candidateNormalizationFactor;
   setDimension(size - 1);
   isAlreadyComputedMean_ = false;
   isAlreadyComputedCovariance_ = false;

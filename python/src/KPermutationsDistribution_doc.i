@@ -77,3 +77,15 @@ n : int, :math:`n > 0`"
 Parameters
 ----------
 k : int, :math:`k > 0`"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::KPermutationsDistribution::getRealizationAsIndices
+R"RAW(Get one realization of the distribution as indices.
+
+Returns
+-------
+realization : :class:`~openturns.Indices`
+    A k-permutation of :math:`\{0, \hdots, n-1\}`.
+    This method avoids the float to int conversion of :meth:`getRealization`.
+)RAW"

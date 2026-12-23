@@ -73,6 +73,7 @@ TruncatedNormal::TruncatedNormal(const Scalar mu,
   , b_(b)
 {
   setName("TruncatedNormal");
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   if (!(sigma > 0.0)) throw InvalidArgumentException(HERE) << "Error: cannot build a TruncatedNormal distribution with sigma <=0. Here, sigma=" << sigma;
   if (!(a < b)) throw InvalidArgumentException(HERE) << "Error: cannot build a TruncatedNormal distribution with a >= b. Here, a=" << a << " and b=" << b;
   sigma_ = sigma;
@@ -589,6 +590,7 @@ Bool TruncatedNormal::isElliptical() const
 /* Mu accessor */
 void TruncatedNormal::setMu(const Scalar mu)
 {
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   if (mu != mu_)
   {
     mu_ = mu;

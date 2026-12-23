@@ -260,7 +260,7 @@ Scalar PlackettCopula::computeConditionalQuantile(const Scalar p, const Point & 
   // Special case when no contitioning or independent copula
   if ((conditioningDimension == 0) || hasIndependentCopula()) return p;
   const Scalar u = xcond[0];
-  if (!((u >= 0.0) && (u < 1.0))) return 0.0;
+  if (!((u >= 0.0) && (u <= 1.0))) return 0.0;
   const Scalar a = thetaMinus1_;
   const Scalar t1 = a * a;
   const Scalar t2 = p * p;
@@ -284,7 +284,10 @@ Scalar PlackettCopula::computeConditionalQuantile(const Scalar p, const Point & 
   const Scalar t70 = -4.0 * t4 * t25 + 4.0 * t49 * u + 2.0 * a - 4.0 * p + t1 + 4.0 * t10 + 0.8e1 * t12 - 0.8e1 * t16 + 4.0 * t2 + 4.0 * t3 - 4.0 * t4 - 20.0 * t8 + 1.0;
   const Scalar A = 0.5 / (t3 - t4 - a - 1.0);
   const Scalar B = (4.0 * t12 * u - 4.0 * t16 * u - a - 2.0 * t10 - 2.0 * t12 + 2.0 * t16 + 2.0 * t8 - 1.0);
-  const Scalar C = std::sqrt(t56 + t70);
+  // At the endpoints the discriminant is mathematically >= 0 but can
+  // round to a tiny negative (e.g. theta=0, u=1): clamp it, Clip01 would
+  // otherwise propagate the resulting NaN.
+  const Scalar C = std::sqrt(std::max(t56 + t70, 0.0));
   if (p <= 0.5)
     return SpecFunc::Clip01(A * (B + C));
   return SpecFunc::Clip01(A * (B - C));
@@ -335,7 +338,7 @@ Bool PlackettCopula::hasIndependentCopula() const
 /* Theta accessor */
 void PlackettCopula::setTheta(const Scalar theta)
 {
-  if (theta < 0.0) throw InvalidArgumentException(HERE) << "Error: expected theta>=0, got theta=" << theta;
+  if (!(theta >= 0.0)) throw InvalidArgumentException(HERE) << "Error: expected theta>=0, got theta=" << theta;
   if (theta != theta_)
   {
     theta_ = theta;

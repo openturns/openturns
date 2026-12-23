@@ -19,12 +19,14 @@
  * Deprecated IteratedQuadrature for NestedQuadrature
  * DistFunc.pNormalNDQuadrature exposes the N-dimensional Normal tensor quadrature
  * DistFunc.pNormalNDConditioned exposes the conditioned quadrature of the N-dimensional Normal distribution in the near-singular regime
+ * Added SpecFunc.HasNaN(Point/Sample)
 
 === Documentation ===
 
 === Python module ===
 
 === Miscellaneous ===
+ * Added KPermutationsDistribution.getRealizationAsIndices
 
  * Normal: conditioned quadrature selected in place of the estimator when the tensor quadrature is rejected for conditioning (Normal-ConditionedQuadratureMaximumDimension, default dimension 4)
  * Student: perfectly correlated coordinates are merged exactly in computeCDF and computeProbability
