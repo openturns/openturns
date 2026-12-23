@@ -158,48 +158,110 @@ Scalar Trapezoidal::computeCDF(const Point & point) const
   return 1.0;
 }
 
+namespace
+{
+// sinc(x) = sin(x) / x with its Taylor expansion near zero
+Scalar computeSinc(const Scalar x)
+{
+  if (std::abs(x) < 1.0e-4)
+  {
+    const Scalar square = x * x;
+    return 1.0 - square / 6.0 + square * square / 120.0;
+  }
+  return std::sin(x) / x;
+}
+
+// (sinc(x) - cos(x)) / x with its Taylor expansion near zero
+Scalar computeSincMinusCosOverX(const Scalar x)
+{
+  const Scalar square = x * x;
+  if (std::abs(x) <= 0.5)
+  {
+    return x * (1.0 / 3.0 + square * (-1.0 / 30.0 + square * (1.0 / 840.0
+               + square * (-1.0 / 45360.0 + square * (1.0 / 3991680.0
+               + square * (-1.0 / 518918400.0 + square / 93405312000.0))))));
+  }
+  return (computeSinc(x) - std::cos(x)) / x;
+}
+
+// Characteristic function of X - a for a trapezoidal density with the given
+// local lengths and height, expressed in local coordinates relative to a.
+Complex computeTrapezoidalShiftedValue(const Scalar leftLength,
+                                       const Scalar plateauLength,
+                                       const Scalar rightLength,
+                                       const Scalar height,
+                                       const Scalar u)
+{
+  Complex localValue(0.0);
+  if (leftLength > 0.0)
+  {
+    const Scalar theta = 0.5 * leftLength * u;
+    const Scalar midpoint = 0.5 * leftLength;
+    const Complex ramp = std::exp(Complex(0.0, midpoint * u)) * Complex(computeSinc(theta), computeSincMinusCosOverX(theta));
+    localValue += ramp * (0.5 * leftLength);
+  }
+  {
+    const Scalar theta = 0.5 * plateauLength * u;
+    const Scalar midpoint = leftLength + 0.5 * plateauLength;
+    localValue += std::exp(Complex(0.0, midpoint * u)) * (plateauLength * computeSinc(theta));
+  }
+  if (rightLength > 0.0)
+  {
+    const Scalar theta = 0.5 * rightLength * u;
+    const Scalar midpoint = leftLength + plateauLength + 0.5 * rightLength;
+    const Complex ramp = std::exp(Complex(0.0, midpoint * u)) * Complex(computeSinc(theta), -computeSincMinusCosOverX(theta));
+    localValue += ramp * (0.5 * rightLength);
+  }
+  return height * localValue;
+}
+
+// Mean minus the left endpoint, expressed from the local lengths so that the
+// quadratic formula in the absolute endpoints cannot overflow.
+Scalar computeTrapezoidalMeanOffset(const Scalar leftLength,
+                                    const Scalar plateauLength,
+                                    const Scalar rightLength)
+{
+  const Scalar scale = leftLength + 2.0 * plateauLength + rightLength;
+  if (!(scale > 0.0)) return 0.0;
+  const Scalar l = leftLength / scale;
+  const Scalar p = plateauLength / scale;
+  const Scalar r = rightLength / scale;
+  return scale / 3.0 * (2.0 * l * l + 6.0 * l * p + 3.0 * l * r
+                        + 3.0 * p * p + 3.0 * p * r + r * r);
+}
+} // anonymous namespace
+
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Trapezoidal::computeCharacteristicFunction(const Scalar u) const
 {
-  const Scalar au = a_ * u;
-  const Scalar bu = b_ * u;
-  const Scalar cu = c_ * u;
-  const Scalar du = d_ * u;
-
-  Scalar real = 0.0;
-  Scalar imag = 0.0;
-  Complex phi;
-  const Scalar u2 = u * u;
-  const Scalar u3 = u2 * u;
-  const Scalar u4 = u2 * u2;
-  const Scalar a2 = a_ * a_;
-  const Scalar a3 = a2 * a_;
-  const Scalar a4 = a2 * a2;
-  const Scalar c2 = c_ * c_;
-  const Scalar c3 = c2 * c_;
-  const Scalar c4 = c2 * c2;
-  // Use an even power to check if the series can be used
-  const Scalar factor = h_ * ((d_ + c_) * (c2 + d_ * (c_ + d_)) * (c2 + d_ * (d_ - c_)) - (b_ + a_) * (a2 + b_ * (a_ + b_)) * (a2 + b_ * (b_ - a_))) * u4 / 720.0;
-  if (std::abs(factor) < SpecFunc::ScalarEpsilon) phi = Complex(1.0 + ((a_ + b_) * (a2 + b_ * b_) - (c_ + d_) * (c2 + d_ * d_)) * h_ * u2 / 24.0 + factor, (c2 + d_ * (c_ + d_) - (a2 + b_ * (a_ + b_))) * h_ * u / 6.0 + (a4 + b_ * (a3 + b_ * (a2 + b_ * (a_ + b_))) - (c4 + d_ * (c3 + d_ * (c2 + d_ * (c_ + d_))))) * h_ * u3 / 120.0);
-  else
-  {
-    if (a_ < b_)
-    {
-      real += ((b_ - a_) * u * std::sin(bu) + std::cos(bu) - std::cos(au)) * h_ / ((b_ - a_) * u * u);
-      imag += (std::sin(bu) + (a_ - b_) * u * std::cos(bu) - std::sin(au)) * h_ / ((b_ - a_) * u * u);
-    }
-    real +=  (std::sin(cu) - std::sin(bu)) * h_ / u;
-    imag += -(std::cos(cu) - std::cos(bu)) * h_ / u;
-    if(c_ < d_)
-    {
-      real += -(std::cos(du) + (d_ - c_) * u * std::sin(cu) - std::cos(cu)) * h_ / ((d_ - c_) * u * u);
-      imag += -(std::sin(du) - std::sin(cu) - (d_ - c_) * u * std::cos(cu)) * h_ / ((d_ - c_) * u * u);
-    }
-    phi = Complex (real, imag);
-  }
-  return phi;
+  if (u == 0.0) return Complex(1.0);
+  // Restore the location phase separately so that a large location keeps its
+  // phase instead of losing it in an unwrapped logarithm.
+  const Complex normalizedValue = computeTrapezoidalShiftedValue(b_ - a_, c_ - b_, d_ - c_, h_, u);
+  return normalizedValue * std::exp(Complex(0.0, a_ * u));
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Trapezoidal::computeLogCharacteristicFunction(const Scalar u) const
+{
+  if (u == 0.0) return Complex(0.0);
+  // Work with lengths and local midpoints relative to a, then restore the
+  // location phase exp(i a u) to avoid cancellation for shifted supports.
+  const Scalar leftLength = b_ - a_;
+  const Scalar plateauLength = c_ - b_;
+  const Scalar rightLength = d_ - c_;
+  const Complex normalizedValue = computeTrapezoidalShiftedValue(leftLength, plateauLength, rightLength, h_, u);
+  // Center the phase on the mean so that no multiple of 2*pi is picked up
+  // in shifted local coordinates.
+  const Scalar meanOffset = computeTrapezoidalMeanOffset(leftLength, plateauLength, rightLength);
+  const Scalar mean = a_ + meanOffset;
+  const Complex centeredValue = normalizedValue * std::exp(Complex(0.0, -meanOffset * u));
+  Complex logCentered;
+  if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
+    logCentered = Complex(std::log(-centeredValue.real()), (u < 0.0 ? -M_PI : M_PI));
+  else logCentered = std::log(centeredValue);
+  return Complex(logCentered.real(), mean * u + logCentered.imag());
+}
 /* Get the PDFGradient of the distribution */
 Point Trapezoidal::computePDFGradient(const Point & point) const
 {

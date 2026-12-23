@@ -193,12 +193,12 @@ Scalar Gumbel::computeEntropy() const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Gumbel::computeCharacteristicFunction(const Scalar x) const
 {
-  return SpecFunc::Gamma(Complex(1.0, -x / (1.0 / beta_))) * std::exp(Complex(0.0, gamma_ * x));
+  return std::exp(computeLogCharacteristicFunction(x));
 }
 
 Complex Gumbel::computeLogCharacteristicFunction(const Scalar x) const
 {
-  return std::log(SpecFunc::Gamma(Complex(1.0, -x / (1.0 / beta_)))) + Complex(0.0, gamma_ * x);
+  return SpecFunc::LogGamma(Complex(1.0, -x * beta_)) + Complex(0.0, gamma_ * x);
 }
 
 /* Get the PDFGradient of the distribution */

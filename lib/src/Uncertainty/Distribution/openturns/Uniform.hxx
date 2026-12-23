@@ -86,6 +86,10 @@ public:
   /** Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
   Complex computeCharacteristicFunction(const Scalar x) const override;
 
+  /** Get the logarithm of the characteristic function of the distribution */
+  using DistributionImplementation::computeLogCharacteristicFunction;
+  Complex computeLogCharacteristicFunction(const Scalar x) const override;
+
   /** Get the product minimum volume interval containing a given probability of the distribution */
   Interval computeMinimumVolumeIntervalWithMarginalProbability(const Scalar prob, Scalar & marginalProbOut) const override;
 

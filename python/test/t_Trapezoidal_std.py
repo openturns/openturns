@@ -1,5 +1,8 @@
 #! /usr/bin/env python
 
+import cmath
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -242,3 +245,67 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     ot.Trapezoidal(0.0, 1.0, 2.0, 2.0).computePDF(2.0), 2.0 / 3.0, 1e-12, 0.0
 )
+
+# --- Trapezoidal: centered formula and zero-length ramps ---
+for a, b, c, d, x, reference in [
+    (1e6 - 2.0, 1e6 - 1.0, 1e6 + 1.0, 1e6 + 2.0, 1e-9, complex(0.999999500000041666, 0.000999999833333342)),
+    (1e6 - 2.0, 1e6 - 1.0, 1e6 + 1.0, 1e6 + 2.0, 1e-8, complex(0.999950000416665236, 0.009999833334166664)),
+    (-2.0, -2.0, 1.0, 2.0, 1.0, complex(0.533070448354561086, -0.138278079589979307)),
+    (-2.0, -1.0, 2.0, 2.0, 1.0, complex(0.533070448354561086, 0.138278079589979307)),
+    (-2.0, -2.0, 2.0, 2.0, 1.0, complex(0.454648713412840848, 0.0)),
+]:
+    trapezoidal = ot.Trapezoidal(a, b, c, d)
+    cf = trapezoidal.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, reference, 1e-12, 0.0)
+    ott.assert_almost_equal(
+        cf, trapezoidal.computeCharacteristicFunction(-x).conjugate(), 1e-12, 0.0
+    )
+
+# --- Trapezoidal: direct logarithmic characteristic function ---
+trapezoidal = ot.Trapezoidal(-2.0, -1.0, 1.0, 2.0)
+for x, reference in [
+    (1e-9, complex(-4.1666666666666672e-19, 0.0)),
+    (0.37, complex(-0.0575858490877662883, 0.0)),
+    (1.0, complex(-0.449992770125129746, 0.0)),
+    (6.0, complex(-6.14042588105357588, 0.0)),
+]:
+    log_cf = trapezoidal.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    cf = trapezoidal.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    neg_log_cf = trapezoidal.computeLogCharacteristicFunction(-x)
+    ott.assert_almost_equal(neg_log_cf, log_cf.conjugate(), 1e-12, 1e-12)
+negativeTrapezoid = trapezoidal.computeLogCharacteristicFunction(3.0)
+ott.assert_almost_equal(
+    negativeTrapezoid.real, -1.9347768377627122, 1e-12, 1e-12
+)
+ott.assert_almost_equal(
+    abs(negativeTrapezoid.imag), math.pi, 1e-12, 1e-12
+)
+shiftedTrapezoidal = ot.Trapezoidal(
+    1e6 - 2.0, 1e6 - 1.0, 1e6 + 1.0, 1e6 + 2.0
+)
+for x in [1e-9, 0.37, 1.0, -1.0, 6.0]:
+    log_cf = shiftedTrapezoidal.computeLogCharacteristicFunction(x)
+    cf = shiftedTrapezoidal.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(
+        cmath.exp(log_cf), cf, 1e-12, max(1e-12, 1e-14 * abs(log_cf.imag))
+    )
+    # The 1e6 shift adds a phase of order 1e6*x whose subtraction costs a few
+    # ulps, hence the 1e-8 absolute floor; comparing the principal phase of cf
+    # would instead measure libm argument reduction at a large angle.
+    centered_log_cf = log_cf - 1j * 1e6 * x
+    ott.assert_almost_equal(
+        centered_log_cf,
+        trapezoidal.computeLogCharacteristicFunction(x),
+        1e-12,
+        1e-8,
+    )
+assert trapezoidal.computeLogCharacteristicFunction(0.0) == 0.0
+
+# Large closely spaced endpoints: the centering offset follows from the local
+# lengths, so the mean formula cannot overflow.
+largeTrapezoidal = ot.Trapezoidal(1e160, 1e160, 1e160 + 1e150, 1e160 + 1e150)
+largeTrapezoidalCF = largeTrapezoidal.computeCharacteristicFunction(1e-150)
+ott.assert_almost_equal(largeTrapezoidalCF.real, 0.9588101752379576, 1e-12, 0.0)
+ott.assert_almost_equal(largeTrapezoidalCF.imag, -0.008850790848612455, 1e-12, 0.0)

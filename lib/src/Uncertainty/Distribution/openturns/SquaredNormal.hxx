@@ -83,6 +83,10 @@ public:
   /** Get the characteristic function of the distribution */
   Complex computeCharacteristicFunction(const Scalar x) const override;
 
+  /** Get the logarithm of the characteristic function of the distribution */
+  using DistributionImplementation::computeLogCharacteristicFunction;
+  Complex computeLogCharacteristicFunction(const Scalar x) const override;
+
   /** Parameters value accessor */
   Point getParameter() const override;
   void setParameter(const Point & parameters) override;

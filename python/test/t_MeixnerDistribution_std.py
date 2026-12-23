@@ -159,6 +159,24 @@ ott.assert_almost_equal(
 skewed = ot.MeixnerDistribution(1.0, 0.5, 1.5, 0.0)
 ott.assert_almost_equal(skewed.computeCDF(skewed.computeQuantile(0.5)), 0.5, 1e-6, 0.0)
 
+# --- MeixnerDistribution: factored log(cosh) at large arguments ---
+largeMeixner = ot.MeixnerDistribution(2.0, -1.0, 3.5, 0.7)
+for x, reference in [
+    (25.0, complex(-171.062059419186442, 14.0)),
+    (-25.0, complex(-171.062059419186442, -14.0)),
+    (100.0, complex(-696.062059419186442, 66.5)),
+    (1000.0, complex(-6996.062059419186442, 696.5)),
+    (-1000.0, complex(-6996.062059419186442, -696.5)),
+]:
+    logcf = largeMeixner.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(logcf, reference, 1e-13, 0.0)
+    ott.assert_almost_equal(
+        largeMeixner.computeLogCharacteristicFunction(-x),
+        logcf.conjugate(),
+        1e-13,
+        0.0,
+    )
+
 # Huge |x|: generic FD step is absorbed, DDF must stay 0 not nan
 hugeMeix = ot.MeixnerDistribution(1.0, 0.5, 1.0, 0.0)
 for x in [1e308, -1e308]:

@@ -202,7 +202,8 @@ Complex LogNormal::characteristicIntegrand(const Scalar eta,
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X))
  * Algorithm adapted from:
  * John A. Gubner, "A New Formula for Lognormal Characteristic Functions",
- * IEEE transactions on vehicular technology, vol. 55, no. 5, September 2006.
+ * IEEE Transactions on Vehicular Technology, vol. 55, no. 5, pp. 1668--1671,
+ * September 2006, https://doi.org/10.1109/TVT.2006.878610.
  */
 Complex LogNormal::computeCharacteristicFunction(const Scalar x) const
 {
@@ -256,9 +257,10 @@ Complex LogNormal::computeLogCharacteristicFunction(const Scalar x) const
       logCFValue = std::log(value) + H_ - Complex(sStar * sStar / 2.0, M_PI * sStar / (2.0 * sigmaLog_));
     } // Large sigma
   } // Large argument
-  logCFValue += Complex(0.0, x * gamma_);
-  // Use symmetry for negative arguments
+  // The base value was computed with |x| on the centered variable: use
+  // conjugate symmetry before applying the location phase
   if (x < 0.0) logCFValue = conj(logCFValue);
+  logCFValue += Complex(0.0, x * gamma_);
   return logCFValue;
 }
 

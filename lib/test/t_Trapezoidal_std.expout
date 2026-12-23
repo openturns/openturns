@@ -30,7 +30,7 @@ survival=0.996622
 Inverse survival=class=Point name=Unnamed dimension=1 values=[1.47]
 Survival(inverse survival)=0.95
 characteristic function=(-0.115059,0.038602)
-log characteristic function=(-2.10898,2.8179)
+log characteristic function=(-2.10898,9.10108)
 pdf gradient     =class=Point name=Unnamed dimension=4 values=[-0.333272,-0.333272,-0.00456538,-0.00456538]
 pdf gradient (FD)=class=Point name=Unnamed dimension=4 values=[-0.333272,-0.333272,-0.00456538,-0.00456538]
 log-pdf gradient     =class=Point name=Unnamed dimension=4 values=[-4.93243,-4.93243,-0.0675676,-0.0675676]
@@ -85,7 +85,7 @@ survival=0.986667
 Inverse survival=class=Point name=Unnamed dimension=1 values=[1.375]
 Survival(inverse survival)=0.95
 characteristic function=(-0.108371,0.0503646)
-log characteristic function=(-2.12442,2.70655)
+log characteristic function=(-2.12442,8.98973)
 quantile=class=Point name=Unnamed dimension=1 values=[11.1277]
 cdf(quantile)=0.95
 Minimum volume interval=class=Interval name=Unnamed dimension=1 lower bound=class=Point name=Unnamed dimension=1 values=[1] upper bound=class=Point name=Unnamed dimension=1 values=[11.1277] finite lower bound=[1] finite upper bound=[1]
@@ -134,7 +134,7 @@ survival=0.996154
 Inverse survival=class=Point name=Unnamed dimension=1 values=[1.42701]
 Survival(inverse survival)=0.95
 characteristic function=(-0.118661,0.0558854)
-log characteristic function=(-2.03132,2.70144)
+log characteristic function=(-2.03132,8.98462)
 quantile=class=Point name=Unnamed dimension=1 values=[11.1156]
 cdf(quantile)=0.95
 Minimum volume interval=class=Interval name=Unnamed dimension=1 lower bound=class=Point name=Unnamed dimension=1 values=[1.04472] upper bound=class=Point name=Unnamed dimension=1 values=[11.1378] finite lower bound=[1] finite upper bound=[1]
@@ -183,7 +183,7 @@ survival=0.984675
 Inverse survival=class=Point name=Unnamed dimension=1 values=[1.32917]
 Survival(inverse survival)=0.95
 characteristic function=(-0.110888,0.0691918)
-log characteristic function=(-2.03482,2.58373)
+log characteristic function=(-2.03482,8.86691)
 quantile=class=Point name=Unnamed dimension=1 values=[11.0931]
 cdf(quantile)=0.95
 Minimum volume interval=class=Interval name=Unnamed dimension=1 lower bound=class=Point name=Unnamed dimension=1 values=[1] upper bound=class=Point name=Unnamed dimension=1 values=[11.0931] finite lower bound=[1] finite upper bound=[1]
@@ -232,7 +232,7 @@ survival=0.998062
 Inverse survival=class=Point name=Unnamed dimension=1 values=[1.745]
 Survival(inverse survival)=0.95
 characteristic function=(-0.0444406,0.0919846)
-log characteristic function=(-2.28124,2.02086)
+log characteristic function=(-2.28124,8.30404)
 quantile=class=Point name=Unnamed dimension=1 values=[13.355]
 cdf(quantile)=0.95
 Minimum volume interval=class=Interval name=Unnamed dimension=1 lower bound=class=Point name=Unnamed dimension=1 values=[1.745] upper bound=class=Point name=Unnamed dimension=1 values=[14] finite lower bound=[1] finite upper bound=[1]
@@ -281,7 +281,7 @@ survival=0.992308
 Inverse survival=class=Point name=Unnamed dimension=1 values=[1.65]
 Survival(inverse survival)=0.95
 characteristic function=(-0.0411251,0.0983601)
-log characteristic function=(-2.23857,1.96681)
+log characteristic function=(-2.23857,8.25)
 quantile=class=Point name=Unnamed dimension=1 values=[13.35]
 cdf(quantile)=0.95
 Minimum volume interval=class=Interval name=Unnamed dimension=1 lower bound=class=Point name=Unnamed dimension=1 values=[1.325] upper bound=class=Point name=Unnamed dimension=1 values=[13.675] finite lower bound=[1] finite upper bound=[1]
@@ -330,7 +330,7 @@ survival=0.999941
 Inverse survival=class=Point name=Unnamed dimension=1 values=[3.90689]
 Survival(inverse survival)=0.95
 characteristic function=(0.0286375,0.127528)
-log characteristic function=(-2.03482,1.3499)
+log characteristic function=(-2.03482,7.63309)
 quantile=class=Point name=Unnamed dimension=1 values=[13.6708]
 cdf(quantile)=0.95
 Minimum volume interval=class=Interval name=Unnamed dimension=1 lower bound=class=Point name=Unnamed dimension=1 values=[3.90689] upper bound=class=Point name=Unnamed dimension=1 values=[14] finite lower bound=[1] finite upper bound=[1]

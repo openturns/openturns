@@ -1,5 +1,8 @@
 #! /usr/bin/env python
 
+import cmath
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -104,3 +107,50 @@ ot.Log.Show(ot.Log.TRACE)
 ot.RandomGenerator.SetSeed(1)
 validation = ott.DistributionValidation(distribution)
 validation.run()
+
+# --- SmoothedUniform: direct logarithmic characteristic function ---
+smoothedUniform = ot.SmoothedUniform(1.0, 3.0, 0.5)
+for x, reference in [
+    (1e-9, complex(-2.9166666666666671e-19, 2.0e-09)),
+    (1e-5, complex(-2.9166666666722227e-11, 2.0000000000000002e-05)),
+    (0.5, complex(-0.073269505825368962, 1.0)),
+    (4.0, complex(-3.6649473251870144, 8.0 + math.pi)),
+    (10.0, complex(-15.411352319091274, 20.0 + math.pi)),
+    (100.0, complex(-1255.2856664457515, 200.0 + math.pi)),
+]:
+    log_cf = smoothedUniform.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    neg_log_cf = smoothedUniform.computeLogCharacteristicFunction(-x)
+    ott.assert_almost_equal(neg_log_cf, log_cf.conjugate(), 1e-12, 1e-12)
+    if x < 100.0:
+        ott.assert_almost_equal(
+            cmath.exp(log_cf),
+            smoothedUniform.computeCharacteristicFunction(x),
+            1e-12,
+            1e-12,
+        )
+assert smoothedUniform.computeLogCharacteristicFunction(0.0) == 0.0
+
+# Large location: the signed sinc factor and location phase stay separate.
+largePhaseSmoothed = ot.SmoothedUniform(1e16, 1e16 + 8.0, 0.1).computeCharacteristicFunction(1.0)
+ott.assert_almost_equal(largePhaseSmoothed.real, -0.18813662480931811, 1e-12, 0.0)
+ott.assert_almost_equal(largePhaseSmoothed.imag, 0.006730645871998289, 1e-12, 0.0)
+
+# A two-unit width at a large location with Gaussian smoothing keeps the
+# location and half-width phases separate.
+largeOffsetSmoothed = ot.SmoothedUniform(1e16, 1e16 + 2.0, 0.1)
+largeOffsetCF = largeOffsetSmoothed.computeCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    largeOffsetCF,
+    complex(-0.8325895452236021, -0.08844557212381938),
+    1e-12,
+    0.0,
+)
+largeOffsetLogCF = largeOffsetSmoothed.computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    largeOffsetLogCF,
+    complex(-0.17760374626909167, -3.03576005801722),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(cmath.exp(largeOffsetLogCF), largeOffsetCF, 1e-12, 1e-12)
