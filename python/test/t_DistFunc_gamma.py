@@ -94,3 +94,15 @@ for bad_p in [-0.5, 1.5, float("nan")]:
         ot.DistFunc.qGamma(2.0, bad_p)
     with ott.assert_raises(Exception):
         ot.DistFunc.qGamma(2.0, bad_p, True)
+
+# qGamma(1, p) at the smallest normal level: its root is p itself, but
+# Boost 1.93 halley_iterate throws there instead of returning it
+q = ot.DistFunc.qGamma(1.0, ot.SpecFunc.MinScalar)
+assert 0.0 <= q <= 2.0 * ot.SpecFunc.MinScalar
+ott.assert_almost_equal(
+    ot.DistFunc.qGamma(1.0, ot.SpecFunc.MinScalar * (1.0 + 1e-9)),
+    ot.SpecFunc.MinScalar * (1.0 + 1e-9),
+    1e-6,
+    0.0,
+)
+assert ot.Gamma(1.0, 1.0).computeQuantile(ot.SpecFunc.MinScalar)[0] >= 0.0
