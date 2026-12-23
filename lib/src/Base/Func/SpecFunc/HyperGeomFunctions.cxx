@@ -76,6 +76,31 @@ Bool isTerminatingPolynomial(const Scalar firstParameter)
   return (firstParameter <= 0.0) && (firstParameter == std::floor(firstParameter));
 }
 
+// Evaluate exp(i * pi * coefficient) after reducing the coefficient modulo 2.
+// Exact rotations by multiples of pi/2 are returned exactly, which avoids the
+// nonzero rounding of cos(pi/2) when opposite asymptotic phases cancel.
+Complex complexExpPiMultiple(const Scalar coefficient)
+{
+  const Scalar reduced = std::remainder(coefficient, 2.0);
+  const Scalar twiceReduced = 2.0 * reduced;
+  if (twiceReduced == std::floor(twiceReduced))
+  {
+    const SignedInteger quarterTurns = static_cast<SignedInteger>(twiceReduced);
+    switch (((quarterTurns % 4) + 4) % 4)
+    {
+      case 0:
+        return Complex(1.0, 0.0);
+      case 1:
+        return Complex(0.0, 1.0);
+      case 2:
+        return Complex(-1.0, 0.0);
+      default:
+        return Complex(0.0, -1.0);
+    }
+  }
+  return std::exp(Complex(0.0, M_PI * reduced));
+}
+
 struct ComplexSeriesResult
 {
   Complex sum;
@@ -167,8 +192,20 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
     if (!std::isfinite(logMagnitude))
       return false;
     const Scalar sign = logGammaB.sign * logGammaBA.sign;
+    Complex firstPhase;
+    if ((argument.real() == 0.0) && (argument.imag() != 0.0))
+    {
+      // arg(-z) = -sign(Im z) * pi/2 on the imaginary axis.
+      const Scalar imaginarySign = (argument.imag() > 0.0) ? 1.0 : -1.0;
+      firstPhase = complexExpPiMultiple(firstParameter * imaginarySign / 2.0);
+    }
+    else if ((argument.imag() == 0.0) && (argument.real() > 0.0))
+      firstPhase = complexExpPiMultiple(-firstParameter);
+    else if ((argument.imag() == 0.0) && (argument.real() < 0.0))
+      firstPhase = Complex(1.0, 0.0);
+    else firstPhase = std::exp(Complex(0.0, -firstParameter * minusArgumentValue));
     terms.first.logMagnitude = logMagnitude;
-    terms.first.unit = (sign * firstSeries.sum / firstModulus) * std::exp(Complex(0.0, -firstParameter * minusArgumentValue));
+    terms.first.unit = (sign * firstSeries.sum / firstModulus) * firstPhase;
     terms.first.active = true;
   }
   const Scalar secondModulus = std::abs(secondSeries.sum);
@@ -183,17 +220,24 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
     // phase: adding a phase of order one to Im(z) ~ 1e100 would be lost in
     // double precision before the trigonometric reduction.
     const Scalar parameterDifference = firstParameter - secondParameter;
-    Complex orderPhase = std::exp(Complex(0.0, parameterDifference * argumentValue));
-    // On the negative real axis, arg(z) is pi. For an integer parameter
-    // difference the phase exp(i * k * pi) is exactly +/-1; evaluating it
-    // through sin() leaves the rounding error of M_PI as a spurious imaginary
-    // part that can exceed the scalar real-result tolerance.
-    if ((argument.imag() == 0.0) && (argument.real() < 0.0)
-        && (parameterDifference == std::floor(parameterDifference)))
-      orderPhase = Complex(std::fmod(std::abs(parameterDifference), 2.0) == 1.0 ? -1.0 : 1.0);
+    Complex orderPhase;
+    if ((argument.real() == 0.0) && (argument.imag() != 0.0))
+    {
+      // arg(z) = sign(Im z) * pi/2 on the imaginary axis.
+      const Scalar imaginarySign = (argument.imag() > 0.0) ? 1.0 : -1.0;
+      orderPhase = complexExpPiMultiple(parameterDifference * imaginarySign / 2.0);
+    }
+    else if ((argument.imag() == 0.0) && (argument.real() > 0.0))
+      orderPhase = Complex(1.0, 0.0);
+    else if ((argument.imag() == 0.0) && (argument.real() < 0.0))
+      orderPhase = complexExpPiMultiple(parameterDifference);
+    else orderPhase = std::exp(Complex(0.0, parameterDifference * argumentValue));
+    const Complex imaginaryArgumentPhase = (argument.imag() == 0.0)
+                                           ? Complex(1.0, 0.0)
+                                           : std::exp(Complex(0.0, argument.imag()));
     terms.second.unit = (sign * secondSeries.sum / secondModulus)
                         * orderPhase
-                        * std::exp(Complex(0.0, argument.imag()));
+                        * imaginaryArgumentPhase;
     terms.second.active = true;
   }
   return terms.first.active || terms.second.active;
@@ -264,11 +308,58 @@ Bool computeHyperGeom1F1LogAsymptotic(const Scalar firstParameter,
 struct ComplexLogSeriesResult
 {
   Complex logValue;
+  Complex value;
+  Bool hasValue;
   Bool valid;
 };
 
+#ifndef OPENTURNS_HAVE_MPC
+ComplexLogSeriesResult computeExtendedComplexLogSeriesResult(const std::complex<long double> & sum,
+                                                             const long double logScale)
+{
+  if (sum == std::complex<long double>(0.0L))
+    return {Complex(-SpecFunc::Infinity, 0.0), Complex(0.0), false, true};
+  const std::complex<long double> logSum = std::log(sum);
+  const Scalar logReal = static_cast<Scalar>(logSum.real() + logScale);
+  const Scalar logImag = static_cast<Scalar>(logSum.imag());
+  ComplexLogSeriesResult result{Complex(logReal, logImag), Complex(0.0), false, true};
+  if (!std::isfinite(logReal) || !std::isfinite(logImag)
+      || (logReal > SpecFunc::LogMaxScalar))
+    return result;
+  // Multiply the scaled complex sum directly whenever the rescaling factor is
+  // representable: this keeps every component, including a real part that is
+  // negligible compared with the imaginary part.
+  const long double logScaleLimit = std::log(std::numeric_limits<long double>::max());
+  if (logScale <= logScaleLimit)
+  {
+    const std::complex<long double> directSum = sum * std::exp(logScale);
+    const Scalar valueReal = static_cast<Scalar>(directSum.real());
+    const Scalar valueImag = static_cast<Scalar>(directSum.imag());
+    if (std::isfinite(valueReal) && std::isfinite(valueImag))
+    {
+      result.value = Complex(valueReal, valueImag);
+      result.hasValue = true;
+    }
+    return result;
+  }
+  const long double sumModulus = std::abs(sum);
+  if (!(sumModulus > 0.0L))
+    return result;
+  const Scalar magnitude = std::exp(logReal);
+  const Scalar valueReal = magnitude * static_cast<Scalar>(sum.real() / sumModulus);
+  const Scalar valueImag = magnitude * static_cast<Scalar>(sum.imag() / sumModulus);
+  if (std::isfinite(valueReal) && std::isfinite(valueImag))
+  {
+    result.value = Complex(valueReal, valueImag);
+    result.hasValue = true;
+  }
+  return result;
+}
+#endif
+
 // Direct 1F1 series returning its complex logarithm so that large intermediate
-// terms neither overflow nor underflow.
+// terms neither overflow nor underflow, together with the directly scaled
+// complex sum when it is representable in the scalar range.
 ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParameter,
                                                          const Scalar secondParameter,
                                                          const Complex & argument,
@@ -276,7 +367,7 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
 {
   if (!std::isfinite(firstParameter) || !std::isfinite(secondParameter)
       || !std::isfinite(argument.real()) || !std::isfinite(argument.imag()))
-    return {Complex(0.0), false};
+    return {Complex(0.0), Complex(0.0), false, false};
 #ifdef OPENTURNS_HAVE_MPC
   boost::multiprecision::mpc_complex_500 pochhammerP1(firstParameter);
   boost::multiprecision::mpc_complex_500 pochhammerQ1(secondParameter);
@@ -309,10 +400,24 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
     ++iteration;
   }
   while ((absEps || absEpsPrec) && (iteration < maximumIteration));
-  if (absEps || absEpsPrec) return {Complex(0.0), false};
-  if (sum == 0) return {Complex(-SpecFunc::Infinity, 0.0), true};
+  if (absEps || absEpsPrec) return {Complex(0.0), Complex(0.0), false, false};
+  if (sum == 0) return {Complex(-SpecFunc::Infinity, 0.0), Complex(0.0), false, true};
   const boost::multiprecision::mpc_complex_500 logSum = boost::multiprecision::log(sum);
-  return {Complex(logSum.real().convert_to<Scalar>(), logSum.imag().convert_to<Scalar>()), true};
+  const Scalar logReal = logSum.real().convert_to<Scalar>();
+  const Scalar logImag = logSum.imag().convert_to<Scalar>();
+  Complex directValue(0.0);
+  Bool hasDirectValue = false;
+  if (std::isfinite(logReal) && std::isfinite(logImag) && (logReal <= SpecFunc::LogMaxScalar))
+  {
+    const Scalar realPart = sum.real().convert_to<Scalar>();
+    const Scalar imagPart = sum.imag().convert_to<Scalar>();
+    if (std::isfinite(realPart) && std::isfinite(imagPart))
+    {
+      directValue = Complex(realPart, imagPart);
+      hasDirectValue = true;
+    }
+  }
+  return {Complex(logReal, logImag), directValue, hasDirectValue, true};
 #else
   // Extended precision is needed when a terminating polynomial cancels many
   // orders of magnitude, as the double-precision phase may lose several digits.
@@ -338,22 +443,16 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
     const ExtendedFloat numeratorFactor = extendedFirstParameter + offset;
     const ExtendedFloat denominatorParameter = extendedSecondParameter + offset;
     if (denominatorParameter == 0.0L)
-      return {Complex(0.0), false};
+      return {Complex(0.0), Complex(0.0), false, false};
     if (numeratorFactor == 0.0L)
     {
       if (isTerminatingPolynomial(firstParameter))
-      {
-        if (sum == ExtendedComplex(0.0L))
-          return {Complex(-SpecFunc::Infinity, 0.0), true};
-        const ExtendedComplex logSum = std::log(sum);
-        return {Complex(static_cast<Scalar>(logSum.real() + logScale),
-                        static_cast<Scalar>(logSum.imag())), true};
-      }
-      return {Complex(0.0), false};
+        return computeExtendedComplexLogSeriesResult(sum, logScale);
+      return {Complex(0.0), Complex(0.0), false, false};
     }
     const ExtendedFloat argumentAbs = std::abs(extendedArgument);
     if (!(argumentAbs > 0.0L) || !std::isfinite(argumentAbs))
-      return {Complex(0.0), false};
+      return {Complex(0.0), Complex(0.0), false, false};
     const ExtendedFloat numeratorSign = (numeratorFactor > 0.0L) ? 1.0L : -1.0L;
     const ExtendedFloat denominatorSign = (denominatorParameter > 0.0L) ? 1.0L : -1.0L;
     const ExtendedComplex ratioUnit = (extendedArgument / argumentAbs) * (numeratorSign * denominatorSign);
@@ -394,16 +493,10 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
     // A non-positive integer first parameter terminates the series exactly;
     // the sum can vanish identically without being a non-convergent series.
     if (isTerminatingPolynomial(firstParameter) && (numeratorFactor == 0.0L))
-    {
-      if (sum == ExtendedComplex(0.0L))
-        return {Complex(-SpecFunc::Infinity, 0.0), true};
-      const ExtendedComplex logSum = std::log(sum);
-      return {Complex(static_cast<Scalar>(logSum.real() + logScale),
-                      static_cast<Scalar>(logSum.imag())), true};
-    }
+      return computeExtendedComplexLogSeriesResult(sum, logScale);
     const ExtendedFloat magnitude = std::max(std::abs(term), std::abs(sum));
     if (!std::isfinite(magnitude))
-      return {Complex(0.0), false};
+      return {Complex(0.0), Complex(0.0), false, false};
     const ExtendedFloat sumModulus = std::abs(sum);
     if (sumModulus > 0.0L)
     {
@@ -417,10 +510,8 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
     }
   }
   if (!converged || (sum == ExtendedComplex(0.0L)))
-    return {Complex(0.0), false};
-  const ExtendedComplex logSum = std::log(sum);
-  return {Complex(static_cast<Scalar>(logSum.real() + logScale),
-                  static_cast<Scalar>(logSum.imag())), true};
+    return {Complex(0.0), Complex(0.0), false, false};
+  return computeExtendedComplexLogSeriesResult(sum, logScale);
 #endif
 }
 
@@ -549,6 +640,7 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
     if (!series.valid)
       throw InvalidArgumentException(HERE) << "Error: HyperGeom_1_1(" << p1 << "; " << q1 << "; " << x << ") did not converge";
     if (series.logValue.real() == -SpecFunc::Infinity) return Complex(0.0);
+    if (series.hasValue) return series.value;
     return std::exp(series.logValue);
   }
   if (std::abs(x) >= 50.0)
@@ -580,6 +672,7 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
   const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, x, maximumIteration);
   if (!series.valid)
     throw InvalidArgumentException(HERE) << "Error: HyperGeom_1_1(" << p1 << "; " << q1 << "; " << x << ") did not converge";
+  if (series.hasValue) return series.value;
   return std::exp(series.logValue);
 }
 
@@ -859,6 +952,10 @@ Bool SpecFunc::LogLauricellaF_A(const Scalar a,
     Scalar maxAbs = 0.0;
     Scalar ratio = 1.0;
     Bool converged = false;
+    /* A single accidental zero or small term is not sufficient: symmetric
+       variables cancel all odd-degree terms while the even-degree tail is
+       still significant, so require two consecutive small terms. */
+    Bool previousTermSmall = false;
     for (UnsignedInteger q = 0; q <= degree; ++q)
     {
       if (q > 0) ratio *= (a + (1.0 * q) - 1.0) / (1.0 * q);
@@ -867,11 +964,14 @@ Bool SpecFunc::LogLauricellaF_A(const Scalar a,
       maxAbs = std::max(maxAbs, std::abs(term));
       /* Do not test convergence before 20 terms, where the alternating
          part of the series may still produce an accidentally small term. */
-      if ((q > 20) && (std::abs(term) <= tolerance * std::max(std::abs(total), SpecFunc::MinScalar)))
+      const Bool termSmall = (q > 20)
+        && (std::abs(term) <= tolerance * std::max(std::abs(total), SpecFunc::MinScalar));
+      if (termSmall && previousTermSmall)
       {
         converged = true;
         break;
       }
+      previousTermSmall = termSmall;
     }
     if (!std::isfinite(total) || (total == 0.0))
     {
