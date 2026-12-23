@@ -679,3 +679,19 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     tail2D.computeCharacteristicFunction(tailPoint), expectedTailCF, 1e-12, 0.0
 )
+print("negative frequency in a component log-characteristic function")
+normalAtom = ot.Normal(0.0, 100.0)
+logisticAtom = ot.Logistic()
+mixedSum = ot.LinearCombinationDistribution([normalAtom, logisticAtom], [1.0, -1.0])
+x = 0.27
+expectedMixedLogCF = normalAtom.computeLogCharacteristicFunction(
+    x
+) + logisticAtom.computeLogCharacteristicFunction(-x)
+mixedLogCF = mixedSum.computeLogCharacteristicFunction(x)
+assert mixedLogCF.real == mixedLogCF.real
+assert mixedLogCF.imag == mixedLogCF.imag
+ott.assert_almost_equal(mixedLogCF, expectedMixedLogCF, 1e-13, 0.0)
+mixedCF = mixedSum.computeCharacteristicFunction(x)
+assert mixedCF.real == mixedCF.real
+assert mixedCF.imag == mixedCF.imag
+ott.assert_almost_equal(mixedCF, cmath.exp(expectedMixedLogCF), 1e-12, 0.0)
