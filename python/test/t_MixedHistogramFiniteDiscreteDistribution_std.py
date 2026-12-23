@@ -457,6 +457,31 @@ else:
         with ott.assert_raises(Exception):
             overflowingContinuousBin.computeLogCharacteristicFunction(x)
 
+# A subnormal bin contribution keeps its unrotated log-magnitude.
+subnormalScaledBin = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[-1.0e308, 1.0e308]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+if phase_evaluation_available:
+    subnormalScaledCf = subnormalScaledBin.computeCharacteristicFunction(1.1e15)
+    subnormalScaledLogCf = subnormalScaledBin.computeLogCharacteristicFunction(
+        1.1e15
+    )
+    assert m.isfinite(subnormalScaledCf.real) and m.isfinite(
+        subnormalScaledCf.imag
+    )
+    ott.assert_almost_equal(subnormalScaledCf, complex(5e-324, 0.0), 0.0, 0.0)
+    ott.assert_almost_equal(
+        subnormalScaledLogCf,
+        complex(m.log(5e-324), 0.0),
+        0.0,
+        1e-12,
+    )
+    ott.assert_almost_equal(
+        cmath.exp(subnormalScaledLogCf), subnormalScaledCf, 1e-12, 0.0
+    )
+
 # Compose the half-width and half-width-error product residuals as phases.
 denseWideContinuousTicks = ot.MixedHistogramFiniteDiscreteDistribution(
     [[1.0, 1.0e16]],

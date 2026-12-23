@@ -514,7 +514,10 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFuncti
     if (std::abs(std::exp(Complex(0.0, phase)) - targetDirection) > 1.0e-8)
       phase = std::atan2(targetDirection.imag(), targetDirection.real());
   }
-  return Complex(logCentered.real(), phase);
+  // Use the unrotated modulus: rotating a subnormal scaled product by a unit
+  // phase rounds both components onto the subnormal grid and shifts the
+  // recovered log-magnitude.
+  return Complex(std::log(std::abs(localValue)), phase);
 }
 /* Get the quantile of the distribution */
 Point MixedHistogramFiniteDiscreteDistribution::computeQuantile(const Scalar prob,
