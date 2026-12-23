@@ -341,7 +341,20 @@ ott.assert_almost_equal(
 )
 # The value-path Kummer transform combines unit phases separately.
 hugePhaseHyper = ot.SpecFunc.HyperGeom_1_1(-1.0, 1.0, -1.0 + 1e20j)
-assert abs(hugePhaseHyper - complex(2.0, -1e20)) < 1e-12 * 1e20
+# The finite terminating series keeps its small real component instead of
+# exponentiating a phase rounded to -pi/2.
+ott.assert_almost_equal(hugePhaseHyper.real, 2.0, 0.0, 1e-12)
+ott.assert_almost_equal(hugePhaseHyper.imag, -1e20, 1e-12, 0.0)
+# Imaginary-axis asymptotic phases are exact rotations by multiples of pi/2.
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(1.0, 2.0, complex(0.0, 16.0 * math.pi)),
+    complex(-37.78343889855838, math.pi),
+    1e-12,
+    1e-12,
+)
+hyperAxis = ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, complex(0.0, 16.0 * math.pi))
+ott.assert_almost_equal(hyperAxis.real, -3.8981718325193755e-17, 1e-10, 0.0)
+assert abs(hyperAxis.imag) < 1e-20
 # The real negative-argument fallback keeps the exponential factor in the
 # log domain, including terminating and vanishing polynomials.
 ott.assert_almost_equal(
@@ -436,6 +449,7 @@ lauricella_params = [
     [0.5, [1.5, 2.5], [2.0, 3.0], [0.2, 0.1], 1.1440685953643620],
     [-2.5, [1.5, 2.5], [2.0, 3.0], [0.3, -0.2], 0.87335183445907323],
     [2.5, [0.5, 1.5], [3.0, 4.0], [0.1, 0.2], 1.2873765836948652],
+    [1.0, [1.0, 1.0], [2.0, 2.0], [0.49, -0.49], 1.0444427179173575],
 ]
 for a, b, c, x, ref in lauricella_params:
     value = ot.SpecFunc.LauricellaF_A(a, b, c, x)
@@ -896,6 +910,26 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+# Half-integer orders keep finite scalar logarithms for subnormal arguments.
+for nu, x, scalar_log_k in [
+    (0.5, 1e-310, 357.1264807667218),
+    (0.5, 5e-324, 372.44582731333536),
+    (1.5, 1e-310, 1070.9278595948759),
+    (1.5, 5e-324, 1116.8858992347166),
+    (2.5, 1e-310, 1785.8278507116982),
+    (2.5, 5e-324, 1862.424583444766),
+]:
+    scalar_value = ot.SpecFunc.LogBesselK(nu, x)
+    assert math.isfinite(scalar_value)
+    ott.assert_almost_equal(
+        scalar_value, scalar_log_k, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        scalar_value,
+        ot.SpecFunc.LogBesselK(nu, complex(x, 0.0)).real,
+        1e-12,
+        1e-12,
+    )
 # Tiny arguments keep finite logarithms for integer, half-integer and general
 # orders, including the base pair and recurrence quotients.
 for nu, tiny_log_k in [
@@ -964,6 +998,23 @@ ott.assert_almost_equal(
     complex(-2.753806883204594, 1.3388305828651566),
     1e-11,
     1e-11,
+)
+# Integer orders preserve the continuation phase instead of accumulating the
+# rounding error of M_PI in nu * pi.
+ott.assert_almost_equal(
+    ot.SpecFunc.LogBesselK(1e12, complex(-1.0, 1e29)).imag,
+    1.655134079856651,
+    1e-12,
+    1e-12,
+)
+# The uniform I expansion remains available near the positive real axis,
+# matching an independent high-precision quadrature reference.
+nearRealLogK = ot.SpecFunc.LogBesselK(1e6, complex(-662743.4, 1e-20))
+ott.assert_almost_equal(
+    nearRealLogK,
+    complex(-6.42519142001555, -0.750401437720323),
+    1e-12,
+    1e-12,
 )
 # Large orders reduce the phase of nu*log(z) and the continuation factor
 # without losing precision.
