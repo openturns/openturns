@@ -95,9 +95,10 @@ for lower, upper in [
 # Adjacent endpoints whose scaled values coincide: the centered erf difference
 # is zero even though the interval has one ulp of width. The density times the
 # width gives the reference, accurate to O(width^2), for both signs.
+adjacent_1e4 = float.fromhex("0x1.a36e2eb1c432ep-14")
 for lower, upper in [
-    (1e-4, math.nextafter(1e-4, 1.0)),
-    (-math.nextafter(1e-4, 1.0), -1e-4),
+    (1e-4, adjacent_1e4),
+    (-adjacent_1e4, -1e-4),
 ]:
     adjacent = ot.DistFunc.pNormal3D(
         lower, -math.inf, -math.inf, upper, 0.0, 0.0, 0.0, 0.0, 0.0
@@ -110,6 +111,20 @@ for lower, upper in [
         / math.sqrt(2.0 * math.pi)
     )
     ott.assert_almost_equal(adjacent, adjacent_reference, 1e-12, 0.0)
+
+# A subnormal interval width keeps its mass: the weighted density is normalized
+# before it is multiplied by the width.
+subnormal = ot.DistFunc.pNormal3D(
+    0.0, -math.inf, -math.inf, 1e-322, math.inf, math.inf, 0.0, 0.0, 0.0
+)
+assert 0.0 < subnormal < 1e-321, f"subnormal interval probability={subnormal}"
+
+# In the far tail the density varies too fast for the three-point rule over
+# this width; the survival difference matches a high-precision integral.
+tail_interval = ot.DistFunc.pNormal3D(
+    37.0, -math.inf, -math.inf, 37.037, math.inf, math.inf, 0.0, 0.0, 0.0
+)
+ott.assert_almost_equal(tail_interval, 4.271656431237127678e-300, 1e-11, 0.0)
 
 # pNormalND (Genz algorithm)
 print("MVN d=1 exact")

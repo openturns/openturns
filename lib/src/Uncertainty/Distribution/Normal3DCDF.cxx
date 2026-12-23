@@ -352,8 +352,8 @@ void krnrdt(const Scalar a,
    evaluated by a three-point Gauss-Legendre rule on the interval itself. A
    difference of CDF values cancels when both scaled endpoints round to the
    same value: on [1e-4, nextafter(1e-4, 1)] the erf difference is zero while
-   the width is 1.35e-20. The rule is exact through degree five, so on an
-   interval narrower than one thousandth of the coordinate scale its relative
+   the width is 1.35e-20. The rule is exact through degree five, so when the
+   density varies by less than one thousandth across the interval its relative
    error is far below the rounding of the density. */
 static Scalar Normal3DNarrowMarginal(const Scalar lower,
                                      const Scalar upper)
@@ -363,10 +363,12 @@ static Scalar Normal3DNarrowMarginal(const Scalar lower,
   const Scalar offset = halfWidth * std::sqrt(3.0 / 5.0);
   const Scalar minus = midpoint - offset;
   const Scalar plus = midpoint + offset;
-  return halfWidth * SpecFunc::ISQRT2PI / 9.0
-         * (5.0 * std::exp(-0.5 * minus * minus)
-            + 8.0 * std::exp(-0.5 * midpoint * midpoint)
-            + 5.0 * std::exp(-0.5 * plus * plus));
+  const Scalar weightedDensity = 5.0 * std::exp(-0.5 * minus * minus)
+                                 + 8.0 * std::exp(-0.5 * midpoint * midpoint)
+                                 + 5.0 * std::exp(-0.5 * plus * plus);
+  /* Normalize the density weights before multiplying by the width so that a
+     subnormal width does not underflow through an intermediate product. */
+  return halfWidth * (SpecFunc::ISQRT2PI * weightedDensity / 9.0);
 }
 
 /* Marginal interval probability of a standard normal coordinate, evaluated
@@ -377,7 +379,10 @@ static Scalar Normal3DRectangularMarginal(const Scalar lower,
 {
   const Scalar width = upper - lower;
   const Scalar scale = std::max(1.0, std::max(std::abs(lower), std::abs(upper)));
-  if (std::isfinite(lower) && std::isfinite(upper) && (width <= 1.0e-3 * scale))
+  /* The normal density varies like width * max(1, |x|) across the interval;
+     beyond one thousandth the three-point rule is replaced by the tail
+     difference. */
+  if (std::isfinite(lower) && std::isfinite(upper) && (width * scale <= 1.0e-3))
     return Normal3DNarrowMarginal(lower, upper);
   const Scalar root2 = std::sqrt(2.0);
   /* An interval lying within one standard deviation of zero is evaluated by
