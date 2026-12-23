@@ -138,7 +138,12 @@ def make_L_mesh(dimension):
     return mesh
 
 
-for dimension in [2, 3, 4]:
+# The exact arbitrary-dimension intersection of non-convex meshes relies on
+# Boost.Multiprecision; without it, dimensions 3 and 4 fall back to numerical
+# integration of the PDF and cannot meet the mesh-exact tolerance below. The
+# 2D legacy overlay remains exact without Boost.
+has_boost = ot.PlatformInfo.HasFeature("boost")
+for dimension in ([2, 3, 4] if has_boost else [2]):
     L_mesh = make_L_mesh(dimension)
     distribution_L = ot.UniformOverMesh(L_mesh)
     ott.assert_almost_equal(L_mesh.getVolume(), 3.0, 1e-12, 0.0)
