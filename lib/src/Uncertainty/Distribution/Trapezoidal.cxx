@@ -184,6 +184,36 @@ Scalar computeSincMinusCosOverX(const Scalar x)
   return (computeSinc(x) - std::cos(x)) / x;
 }
 
+// exp(i * first * second) with the exact product split into its rounded value
+// and fma residual, avoiding a large phase rounding before trigonometric
+// argument reduction.
+Complex computeExactProductPhase(const Scalar first,
+                                 const Scalar second)
+{
+  const Scalar product = first * second;
+  const Scalar productError = std::fma(first, second, -product);
+  const Complex productDirection(std::cos(product), std::sin(product));
+  if (productError == 0.0)
+    return productDirection;
+  return productDirection * Complex(std::cos(productError), std::sin(productError));
+}
+
+// sinc(first * second) with the exact product phase when the argument is not
+// near zero.
+Scalar computeExactProductSinc(const Scalar first,
+                               const Scalar second)
+{
+  const Scalar product = first * second;
+  if (std::abs(product) < 1.0e-4)
+    return computeSinc(product);
+  const Scalar productError = std::fma(first, second, -product);
+  const Scalar sine = (productError == 0.0)
+                      ? std::sin(product)
+                      : std::sin(product) * std::cos(productError)
+                        + std::cos(product) * std::sin(productError);
+  return sine / product;
+}
+
 // Combined boundary expression for large arguments: the derivative of the
 // trapezoidal density is piecewise constant, so integrating by parts combines
 // the O(1/u) ramp and plateau contributions before they are evaluated.
@@ -194,23 +224,21 @@ Complex computeTrapezoidalBoundaryValue(const Scalar leftLength,
                                         const Scalar u)
 {
   const Scalar width = leftLength + plateauLength + rightLength;
-  const Scalar scaledLeft = leftLength / width;
-  const Scalar scaledPlateau = plateauLength / width;
-  const Scalar scaledRight = rightLength / width;
   const Scalar scaledHeight = height * width;
   const Scalar scaledArgument = u * width;
-  const Scalar leftMidpoint = 0.5 * scaledLeft;
-  const Scalar rightMidpoint = scaledLeft + scaledPlateau + 0.5 * scaledRight;
-  const Scalar leftTheta = 0.5 * scaledArgument * scaledLeft;
-  const Scalar rightTheta = 0.5 * scaledArgument * scaledRight;
-  const Scalar leftAmplitude = 0.5 * scaledArgument * computeSinc(leftTheta);
-  const Scalar rightAmplitude = 0.5 * scaledArgument * computeSinc(rightTheta);
-  const Scalar relativePhase = (rightMidpoint - leftMidpoint) * scaledArgument;
-  const Complex relativeDirection(std::cos(relativePhase), std::sin(relativePhase));
+  const Scalar leftThetaFactor = 0.5 * leftLength;
+  const Scalar rightThetaFactor = 0.5 * rightLength;
+  const Scalar leftAmplitude = 0.5 * scaledArgument
+                               * computeExactProductSinc(leftThetaFactor, u);
+  const Scalar rightAmplitude = 0.5 * scaledArgument
+                                * computeExactProductSinc(rightThetaFactor, u);
+  // The right-to-left midpoint offset in local coordinates is
+  // (leftLength + rightLength) / 2 + plateauLength.
+  const Scalar midpointOffset = leftThetaFactor + plateauLength + rightThetaFactor;
+  const Complex relativeDirection = computeExactProductPhase(midpointOffset, u);
   const Complex difference = Complex(leftAmplitude, 0.0)
                              - relativeDirection * rightAmplitude;
-  const Complex midpointDirection(std::cos(leftMidpoint * scaledArgument),
-                                  std::sin(leftMidpoint * scaledArgument));
+  const Complex midpointDirection = computeExactProductPhase(leftThetaFactor, u);
   return midpointDirection * (difference / scaledArgument)
          * Complex(0.0, 2.0 * scaledHeight / scaledArgument);
 }
@@ -224,7 +252,9 @@ Complex computeTrapezoidalShiftedValue(const Scalar leftLength,
                                        const Scalar u)
 {
   const Scalar width = leftLength + plateauLength + rightLength;
-  if ((leftLength > 0.0) && (rightLength > 0.0) && (std::abs(u) * width >= 1.0))
+  const Scalar scaledArgument = std::abs(u) * width;
+  if ((leftLength > 0.0) && (rightLength > 0.0) && std::isfinite(scaledArgument)
+      && (scaledArgument >= 1.0))
     return computeTrapezoidalBoundaryValue(leftLength, plateauLength, rightLength, height, u);
   Complex localValue(0.0);
   if (leftLength > 0.0)

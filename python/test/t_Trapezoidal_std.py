@@ -342,3 +342,29 @@ for largeX, expectedCf in [
         largeLogCf.real, math.log(expectedCf), 1e-12, 0.0
     )
     ott.assert_almost_equal(cmath.exp(largeLogCf), largeCf, 1e-10, 0.0)
+
+# A scaled argument that overflows stays on the finite ramp path.
+largeCf = largeFrequencyTrapezoid.computeCharacteristicFunction(1e308)
+largeLogCf = largeFrequencyTrapezoid.computeLogCharacteristicFunction(1e308)
+assert math.isfinite(largeCf.real) and math.isfinite(largeCf.imag)
+assert abs(largeCf) < 1e-300
+assert largeLogCf.real == -math.inf
+assert math.isfinite(largeLogCf.imag)
+ott.assert_almost_equal(largeCf.imag, 0.0, 0.0, 1e-300)
+
+# Compensated boundary phases preserve the magnitude for large frequencies.
+compensatedTrapezoid = ot.Trapezoidal(-2.0, -1.0, 1.0, 2.0)
+compensatedX = 10000000000000002.0
+compensatedCf = compensatedTrapezoid.computeCharacteristicFunction(compensatedX)
+compensatedLogCf = compensatedTrapezoid.computeLogCharacteristicFunction(
+    compensatedX
+)
+ott.assert_almost_equal(compensatedCf.real, 9.966782995347199e-34, 1e-10, 0.0)
+assert abs(compensatedCf.imag) < 1e-40
+ott.assert_almost_equal(
+    compensatedLogCf.real, -75.98863529836317, 1e-10, 1e-12
+)
+ott.assert_almost_equal(compensatedLogCf.imag, 0.0, 0.0, 1e-12)
+ott.assert_almost_equal(
+    cmath.exp(compensatedLogCf), compensatedCf, 1e-10, 0.0
+)

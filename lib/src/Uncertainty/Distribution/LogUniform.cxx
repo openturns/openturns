@@ -210,13 +210,31 @@ Complex LogUniform::computeLogCharacteristicFunction(const Scalar x) const
           0.22238103445337447054435599442624,
           0.10122853629037625915253135430996};
         Complex average(0.0);
+        Complex centeredCorrection(0.0);
         for (UnsignedInteger i = 0; i < 8; ++i)
         {
           const Scalar detuning = centerPhase * std::expm1(halfLogWidth * nodes[i]);
+          const Scalar sineHalfDetuning = std::sin(0.5 * detuning);
           average += weights[i] * Complex(std::cos(detuning), std::sin(detuning));
+          // cos(detuning) - 1 = -2 sin^2(detuning / 2), which keeps the
+          // small real correction when the full CF rounds to one.
+          centeredCorrection += weights[i] * Complex(-2.0 * sineHalfDetuning * sineHalfDetuning,
+                                                    std::sin(detuning));
         }
         average *= 0.5;
+        centeredCorrection *= 0.5;
         value = Complex(std::cos(centerPhase), std::sin(centerPhase)) * average;
+        if (std::abs(value - 1.0) < 0.5)
+        {
+          const Complex logValue = SpecFunc::Log1p(value - 1.0);
+          const Scalar correctionReal = centeredCorrection.real();
+          const Scalar correctionImag = centeredCorrection.imag();
+          // |exp(i centerPhase) average| = |average| = |1 + centeredCorrection|.
+          const Scalar logModulus = 0.5 * std::log1p(2.0 * correctionReal
+                                                     + correctionReal * correctionReal
+                                                     + correctionImag * correctionImag);
+          return Complex(logModulus, logValue.imag());
+        }
       }
       else
       {
