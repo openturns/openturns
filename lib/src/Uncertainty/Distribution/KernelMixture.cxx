@@ -19,6 +19,7 @@
  *
  */
 #include <cmath>
+#include <limits>
 #include "openturns/KernelMixture.hxx"
 #include "openturns/RandomGenerator.hxx"
 #include "openturns/Exception.hxx"
@@ -526,6 +527,22 @@ Complex KernelMixture::computeCharacteristicFunction(const Scalar x) const
     cfValue += p_kernel_->computeCharacteristicFunction(x * bandwidth_[0]) * std::exp(Complex(0.0, sample_(i, 0) * x));
   } /* end for */
   return cfValue * (1.0 / size);
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex KernelMixture::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const UnsignedInteger size = sample_.getSize();
+  const Complex logKernel = p_kernel_->computeLogCharacteristicFunction(x * bandwidth_[0]);
+  if (std::isnan(logKernel.real()) || std::isnan(logKernel.imag()))
+    return Complex(std::numeric_limits<Scalar>::quiet_NaN(), std::numeric_limits<Scalar>::quiet_NaN());
+  if (!std::isfinite(logKernel.real())) return Complex(-SpecFunc::Infinity, 0.0);
+  Complex scaledSum(0.0);
+  for (UnsignedInteger i = 0; i < size; ++i)
+    scaledSum += std::exp(Complex(0.0, sample_(i, 0) * x));
+  if (scaledSum == Complex(0.0)) return Complex(-SpecFunc::Infinity, 0.0);
+  return logKernel - Complex(std::log(1.0 * size), 0.0) + std::log(scaledSum);
 }
 
 /* Get the PDF gradient of the distribution */

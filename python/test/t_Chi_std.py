@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math as m
 
 import openturns as ot
@@ -130,3 +131,57 @@ ott.assert_almost_equal(
 # The L2 norm of the PDF diverges for nu <= 0.5
 with ott.assert_raises(Exception):
     ot.Chi(0.5).getRoughness()
+
+# Large-argument characteristic function: the alternating hypergeometric
+# series overflows; the asymptotic branch keeps the result finite and accurate
+# (reference values from mpmath with 80 digits).
+chiCFCases = [
+    (1.0, 48.0, 0.0, 0.016629819099249979),
+    (1.0, 50.0, 0.0, 0.0159640819675979467),
+    (2.0, 50.0, -0.000400480962697719601, 0.0),
+    (5.0, 50.0, 0.0, 2.05490902787040596e-8),
+    (10.0, 50.0, -9.89305781395504571e-15, 0.0),
+]
+for nuValue, argument, expectedReal, expectedImag in chiCFCases:
+    chiCF = ot.Chi(nuValue).computeCharacteristicFunction(argument)
+    assert m.isfinite(chiCF.real) and m.isfinite(chiCF.imag)
+    ott.assert_almost_equal(chiCF.real, expectedReal, 1e-12, 1e-300)
+    ott.assert_almost_equal(chiCF.imag, expectedImag, 1e-12, 1e-300)
+    chiCFNegative = ot.Chi(nuValue).computeCharacteristicFunction(-argument)
+    ott.assert_almost_equal(chiCFNegative.real, chiCF.real, 1e-12, 1e-300)
+    ott.assert_almost_equal(chiCFNegative.imag, -chiCF.imag, 1e-12, 1e-300)
+
+# Direct log-CF in the large-argument regime (reference values from mpmath),
+# including cases where the CF itself underflows.
+chiLogCFCases = [
+    (1.0, 50.0, -4.137413957281272562, 0.5 * m.pi, False),
+    (2.0, 50.0, -7.822844326424031885, m.pi, False),
+    (5.0, 1000.0, -32.685111205778075639, 0.5 * m.pi, False),
+    (10.0, 1000.0, -62.226312861695115208, m.pi, False),
+    (100.0, 10000.0, -740.429737121773823414, 0.0, True),
+]
+for nuValue, argument, expectedReal, expectedImag, underflows in chiLogCFCases:
+    chiDistribution = ot.Chi(nuValue)
+    chiLogCF = chiDistribution.computeLogCharacteristicFunction(argument)
+    assert m.isfinite(chiLogCF.real) and m.isfinite(chiLogCF.imag)
+    ott.assert_almost_equal(chiLogCF.real, expectedReal, 1e-10, 1e-10)
+    ott.assert_almost_equal(chiLogCF.imag, expectedImag, 1e-10, 1e-10)
+    if not underflows:
+        ott.assert_almost_equal(
+            cmath.exp(chiLogCF),
+            chiDistribution.computeCharacteristicFunction(argument),
+            1e-10,
+            1e-14,
+        )
+    chiLogCFNegative = chiDistribution.computeLogCharacteristicFunction(-argument)
+    ott.assert_almost_equal(chiLogCFNegative.real, chiLogCF.real, 1e-12, 1e-12)
+    assert abs(m.remainder(chiLogCFNegative.imag + chiLogCF.imag, 2.0 * m.pi)) < 1e-10
+# Rejected asymptotic expansion at t=-50: Kummer transform keeps both CF APIs accurate
+chi20 = ot.Chi(20.0)
+chi20CF = chi20.computeCharacteristicFunction(10.0)
+chi20LogCF = chi20.computeLogCharacteristicFunction(10.0)
+ott.assert_almost_equal(chi20CF.real, 1.2235521373208328e-10, 1e-8, 1e-300)
+ott.assert_almost_equal(chi20CF.imag, -1.5217345081848803e-12, 1e-8, 1e-300)
+ott.assert_almost_equal(chi20LogCF.real, -22.824015379910406, 1e-8, 0.0)
+ott.assert_almost_equal(chi20LogCF.imag, -0.0124363809981116, 1e-8, 0.0)
+assert ot.Chi(1.0).computeLogCharacteristicFunction(0.0) == 0.0

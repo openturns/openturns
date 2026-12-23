@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math
 import openturns as ot
 import openturns.testing as ott
 
@@ -408,3 +409,50 @@ with ott.assert_raises(Exception):
     ot.Student(5.0, [0.0, 0.0], [1.0, 1.0]).setParametersCollection(
         ot.PointCollection([ot.Point(3), ot.Point(1), ot.Point(2)])
     )
+
+# --- Characteristic function: exact Bessel K formula and log-CF ---
+for nu, mu, sigma, t, reference_cf, reference_log in [
+    (1.0, 0.0, 1.0, 1.0, complex(0.36787944117144233, 0.0), -1.0),
+    (3.0, 0.0, 1.0, 100.0, complex(1.0448405205938777e-73, 0.0), -168.0448475266668),
+    (10.0, 0.0, 1.0, 100.0, complex(2.7843453473207845e-129, 0.0), -296.0094642142831),
+    (0.5, 0.0, 1.0, 1000.0, complex(9.108552896920377e-309, 0.0), -709.2895798842644),
+    (0.1, 0.0, 1.0, 1.0, complex(0.12431235880126147, 0.0), -2.0849578582056028),
+    (2.5, -1.3, 0.7, 3.0, complex(-0.08922545659126281, 0.08453439697634742), -2.0962903789087917),
+    (20.0, 0.0, 1.0, 0.01, complex(0.9999444461805143, 0.0), -5.5555362656362235e-05),
+    (20.0, 0.0, 1.0, 1.0, complex(0.5839011332172576, 0.0), -0.5380236029216948),
+]:
+    student_cf = ot.Student(nu, mu, sigma)
+    ott.assert_almost_equal(
+        student_cf.computeCharacteristicFunction(t), reference_cf, 1e-12, 0.0
+    )
+    log_cf = student_cf.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(log_cf.real, reference_log, 1e-12, 0.0)
+    # conjugate symmetry and conjugation of the CF
+    conjugate_log_cf = student_cf.computeLogCharacteristicFunction(-t)
+    ott.assert_almost_equal(conjugate_log_cf.real, log_cf.real, 1e-13, 0.0)
+    ott.assert_almost_equal(conjugate_log_cf.imag, -log_cf.imag, 1e-12, 0.0)
+    ott.assert_almost_equal(
+        student_cf.computeCharacteristicFunction(-t),
+        student_cf.computeCharacteristicFunction(t).conjugate(),
+        1e-12,
+        0.0,
+    )
+
+# Cauchy special case and degenerate scale
+cauchy = ot.Student(1.0, -1.0, 2.0)
+cauchy_reference = complex(
+    math.exp(-0.6) * math.cos(-0.3), math.exp(-0.6) * math.sin(-0.3)
+)
+assert abs(cauchy.computeCharacteristicFunction(0.3) - cauchy_reference) < 1e-12
+degenerate = ot.Student(5.0, 2.0, 0.0)
+ott.assert_almost_equal(
+    degenerate.computeLogCharacteristicFunction(0.7).real, 0.0, 0.0, 0.0
+)
+ott.assert_almost_equal(
+    degenerate.computeLogCharacteristicFunction(0.7).imag, 1.4, 1e-14, 0.0
+)
+# Scalar CF of a multivariate Student is not defined
+with ott.assert_raises(Exception):
+    ot.Student(5.0, [0.0, 0.0], [1.0, 1.0]).computeCharacteristicFunction(1.0)
+with ott.assert_raises(Exception):
+    ot.Student(5.0, [0.0, 0.0], [1.0, 1.0]).computeLogCharacteristicFunction(1.0)

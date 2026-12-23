@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math as m
 import openturns as ot
 import openturns.testing as ott
@@ -170,4 +171,77 @@ ott.assert_almost_equal(
     m.log(1e-300) - m.log(1e300),
     1e-12,
     0.0,
+)
+
+# Large-argument characteristic function: the hypergeometric series overflows
+# while the result is bounded by one, so the asymptotic branch is required.
+# Reference values from mpmath with 80 digits.
+betaCFCases = [
+    (2.0, 3.0, 1000.0, -1.2019813600266261e-5, 6.14375625040585676e-8),
+    (2.0, 3.0, 3000.0, -1.33352641270407372e-6, 9.10309875679970402e-10),
+    (0.5, 0.5, 3000.0, 0.00177374513806666742, 0.0159877599688504925),
+    (10.0, 10.0, 3000.0, -1.00666311461445635e-25, -9.07361937211209743e-25),
+    (0.1, 0.2, 10000.0, 0.206390170323216532, 0.0407636631814787417),
+]
+for alphaValue, betaValue, argument, expectedReal, expectedImag in betaCFCases:
+    betaCF = ot.Beta(alphaValue, betaValue, 0.0, 1.0).computeCharacteristicFunction(
+        argument
+    )
+    assert m.isfinite(betaCF.real) and m.isfinite(betaCF.imag)
+    ott.assert_almost_equal(betaCF.real, expectedReal, 1e-10, 1e-300)
+    ott.assert_almost_equal(betaCF.imag, expectedImag, 1e-10, 1e-300)
+    betaCFNegative = ot.Beta(
+        alphaValue, betaValue, 0.0, 1.0
+    ).computeCharacteristicFunction(-argument)
+    ott.assert_almost_equal(betaCFNegative.real, betaCF.real, 1e-10, 1e-300)
+    ott.assert_almost_equal(betaCFNegative.imag, -betaCF.imag, 1e-10, 1e-300)
+# Shifted Beta: location phase and width scaling (reference from mpmath)
+shiftedCF = ot.Beta(2.0, 3.0, -2.0, 5.0).computeCharacteristicFunction(3000.0)
+ott.assert_almost_equal(shiftedCF.real, -2.46007632861226428e-8, 1e-10, 1e-300)
+ott.assert_almost_equal(shiftedCF.imag, -1.16351054899805231e-8, 1e-10, 1e-300)
+
+# Direct log-CF in the large-argument regime (reference values from mpmath)
+betaLogCFCases = [
+    (2.0, 3.0, 3000.0, -13.527683453474094634, 3.140910020140909298),
+    (2.0, 3.0, 1.0e6, -25.146115166110927656, 3.141586780079326895),
+    (10.0, 10.0, 1.0e100, -2275.373071344206829, 2.946349731993730439),
+]
+for alphaValue, betaValue, argument, expectedReal, expectedImag in betaLogCFCases:
+    betaLogCF = ot.Beta(alphaValue, betaValue, 0.0, 1.0).computeLogCharacteristicFunction(
+        argument
+    )
+    assert m.isfinite(betaLogCF.real) and m.isfinite(betaLogCF.imag)
+    ott.assert_almost_equal(betaLogCF.real, expectedReal, 1e-10, 1e-12)
+    ott.assert_almost_equal(betaLogCF.imag, expectedImag, 1e-10, 1e-12)
+    betaLogCFNegative = ot.Beta(
+        alphaValue, betaValue, 0.0, 1.0
+    ).computeLogCharacteristicFunction(-argument)
+    ott.assert_almost_equal(betaLogCFNegative.real, betaLogCF.real, 1e-12, 1e-12)
+    ott.assert_almost_equal(betaLogCFNegative.imag, -betaLogCF.imag, 1e-10, 1e-12)
+# Rejected asymptotic expansion: non-MPC builds retain generic quadrature
+betaMid = ot.Beta(20.0, 20.0, 0.0, 1.0)
+betaMidCF = betaMid.computeCharacteristicFunction(50.0)
+betaMidLogCF = betaMid.computeLogCharacteristicFunction(50.0)
+ott.assert_almost_equal(betaMidCF.real, -3.3646768012166005e-06, 1e-8, 1e-300)
+ott.assert_almost_equal(betaMidCF.imag, 4.492732040551672e-07, 1e-8, 1e-300)
+ott.assert_almost_equal(betaMidLogCF.real, -12.593342534823483, 1e-8, 0.0)
+ott.assert_almost_equal(betaMidLogCF.imag, 3.0088514248714473, 1e-8, 0.0)
+betaCF = ot.Beta(2.0, 3.0, 0.0, 1.0).computeCharacteristicFunction(3000.0)
+betaLogCF = ot.Beta(2.0, 3.0, 0.0, 1.0).computeLogCharacteristicFunction(3000.0)
+ott.assert_almost_equal(cmath.exp(betaLogCF), betaCF, 1e-12, 1e-18)
+# Shifted Beta: the location phase is factored out exactly
+shiftedDistribution = ot.Beta(2.0, 3.0, -2.0, 5.0)
+shiftedLogCF = shiftedDistribution.computeLogCharacteristicFunction(3000.0)
+ott.assert_almost_equal(shiftedLogCF.real, -17.419553573501193716, 1e-10, 1e-12)
+ott.assert_almost_equal(
+    shiftedLogCF.imag, -5996.858595514436099906, 1e-10, 1e-9
+)
+ott.assert_almost_equal(
+    cmath.exp(shiftedLogCF),
+    shiftedDistribution.computeCharacteristicFunction(3000.0),
+    1e-10,
+    1e-12,
+)
+assert (
+    ot.Beta(2.0, 3.0, 0.0, 1.0).computeLogCharacteristicFunction(0.0) == 0.0
 )

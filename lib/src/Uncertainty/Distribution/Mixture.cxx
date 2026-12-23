@@ -19,6 +19,7 @@
  *
  */
 #include <cmath>
+#include <limits>
 #include <set>
 #include <utility>
 #include "openturns/Mixture.hxx"
@@ -406,6 +407,40 @@ Complex Mixture::computeCharacteristicFunction(const Scalar x) const
   UnsignedInteger size = distributionCollection_.getSize();
   for(UnsignedInteger i = 0; i < size; ++i) cfValue += p_[i] * distributionCollection_[i].computeCharacteristicFunction(x);
   return cfValue;
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Mixture::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const UnsignedInteger size = distributionCollection_.getSize();
+  Collection<Complex> logTerms(size);
+  Scalar maxLogMagnitude = -SpecFunc::Infinity;
+  for (UnsignedInteger i = 0; i < size; ++i)
+  {
+    const Scalar weight = p_[i];
+    if (!(weight > 0.0))
+    {
+      logTerms[i] = Complex(-SpecFunc::Infinity, 0.0);
+      continue;
+    }
+    const Complex logComponent = distributionCollection_[i].computeLogCharacteristicFunction(x);
+    const Complex logTerm = Complex(std::log(weight), 0.0) + logComponent;
+    if (std::isnan(logTerm.real()) || std::isnan(logTerm.imag()))
+      return Complex(std::numeric_limits<Scalar>::quiet_NaN(), std::numeric_limits<Scalar>::quiet_NaN());
+    logTerms[i] = logTerm;
+    if (std::isfinite(logTerm.real()))
+      maxLogMagnitude = std::max(maxLogMagnitude, logTerm.real());
+  }
+  if (!std::isfinite(maxLogMagnitude)) return Complex(-SpecFunc::Infinity, 0.0);
+  Complex scaledSum(0.0);
+  for (UnsignedInteger i = 0; i < size; ++i)
+  {
+    if (!std::isfinite(logTerms[i].real())) continue;
+    scaledSum += std::exp(Complex(logTerms[i].real() - maxLogMagnitude, logTerms[i].imag()));
+  }
+  if (scaledSum == Complex(0.0)) return Complex(-SpecFunc::Infinity, 0.0);
+  return Complex(maxLogMagnitude, 0.0) + std::log(scaledSum);
 }
 
 /* Get the PDF gradient of the distribution */

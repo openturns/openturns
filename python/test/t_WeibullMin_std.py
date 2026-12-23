@@ -138,6 +138,176 @@ ott.assert_almost_equal(
 with ott.assert_raises(Exception):
     ot.WeibullMin(1.0, 0.5).getRoughness()
 
+# --- WeibullMin: direct logarithmic characteristic function ---
+assert ot.WeibullMin(2.0, 0.5, -0.5).computeLogCharacteristicFunction(0.0) == 0.0
+weibull_half = ot.WeibullMin(1.0, 0.5, 0.0)
+for x, expected_cf in [
+    (1.0, complex(0.5348779745335176, 0.2705135801622141)),
+    (20.0, complex(0.13857064877519355, 0.11686638910229838)),
+]:
+    cf = weibull_half.computeCharacteristicFunction(x)
+    log_cf = weibull_half.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, expected_cf, 1e-10, 1e-12)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        weibull_half.computeCharacteristicFunction(-x),
+        cf.conjugate(),
+        1e-10,
+        1e-12,
+    )
+    ott.assert_almost_equal(
+        weibull_half.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-12,
+        1e-14,
+    )
+
+# Independent high-precision rotated-contour references span the moment
+# series, asymptotic and contour regimes.
+weibull_logcf_cases = [
+    (0.1, 1.0, complex(0.6109572672852682, 0.05749553644669619),
+     -0.48831966263562655, 0.09383095252919553),
+    (0.25, 0.001, complex(0.9939189267480514, 0.01789076650800263),
+     -0.005937660429573749, 0.017998283512441075),
+    (0.5, 1000.0, complex(0.019811765043022504, 0.019321590036163904),
+     -3.5872752536739296, 0.7728730585859768),
+    (0.75, 1.0, complex(0.5047210410606743, 0.39113366260494583),
+     -0.44857642828717635, 0.6592789434599261),
+    (1.5, 5.0, complex(-0.0774008068582195, 0.11171088860791027),
+     -1.995798124228852, 2.1767190959426064),
+    (1.5, 20.0, complex(-0.010500254415214647, 0.01089296402137945),
+     -4.191086436493816, 2.3378398183210968),
+    (2.0, 1.0, complex(0.5755636164979777, 0.6901942235215715),
+     -0.10681847701074744, 0.875714613217059),
+    (5.0, 5.0, complex(-0.038288646576131744, -0.5711426897508567),
+     -0.5578741487328271, -1.637734839189954),
+    (0.9999, 1000.0, complex(1.1583777264361024e-6, 0.0010006473820651778),
+     -6.907107436327142, 1.5696386990133726),
+    (2.0001, 100.0, complex(-0.0002000464094797709, -3.144209240259972e-8),
+     -8.516961158584385, -3.1414354796008905),
+    (5.0, 50.0, complex(5.227877246553157e-12, 3.8398823450853803e-7),
+     -14.77265392403608, 1.5707827121140903),
+    (10.0, 100.0, complex(-1.0128164028775287e-8, 1.2713122620831808e-8),
+     -17.934906597475379, 2.2435035106825016),
+    (20.0, 1000.0, complex(4.053259915332229e-43, 2.7749795508886203e-41),
+     -93.385238771825513, 1.5561909157431546),
+    (50.0, 1000.0, complex(2.103132272148299e-14, -3.018941438224735e-14),
+     -30.933471582267327, -0.9623251865507723),
+    (100.0, 10000.0, complex(-7.832250631704324e-71, -4.134262463099766e-71),
+     -161.3023983399089, -2.655913178932927),
+]
+mpfr_available = ot.PlatformInfo.HasFeature("mpfr")
+for alpha_value, x, cf_ref, log_real_ref, log_imag_ref in weibull_logcf_cases:
+    weibull = ot.WeibullMin(1.0, alpha_value, 0.0)
+    if not mpfr_available and (alpha_value, x) in [
+        (5.0, 50.0),
+        (10.0, 100.0),
+        (20.0, 1000.0),
+        (50.0, 1000.0),
+        (100.0, 10000.0),
+    ]:
+        # The rotated-contour integral cannot resolve the cancellation in
+        # double precision; without MPFR the implementation must refuse to
+        # return an inaccurate value.
+        with ott.assert_raises(Exception):
+            weibull.computeLogCharacteristicFunction(x)
+        with ott.assert_raises(Exception):
+            weibull.computeCharacteristicFunction(x)
+        continue
+    cf = weibull.computeCharacteristicFunction(x)
+    log_cf = weibull.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, cf_ref, 1e-10, 1e-12)
+    ott.assert_almost_equal(log_cf.real, log_real_ref, 1e-10, 1e-10)
+    ott.assert_almost_equal(log_cf.imag, log_imag_ref, 1e-10, 1e-10)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 1e-12)
+
+# At an argument near the negative real axis the branch of the logarithm is
+# immaterial, but the exponentiated value remains accurate.
+alpha_two = ot.WeibullMin(1.0, 2.0, 0.0)
+log_cf_two = alpha_two.computeLogCharacteristicFunction(20.0)
+ott.assert_almost_equal(
+    log_cf_two.real, -5.283045822067702, 1e-10, 1e-10
+)
+ott.assert_almost_equal(
+    cmath.exp(log_cf_two),
+    complex(-0.005076943751970562, -8.892639711457887e-19),
+    1e-10,
+    1e-12,
+)
+# At a huge argument the characteristic function underflows to zero while
+# its logarithm stays finite.
+huge_arg = 1.0e308
+log_cf_huge = alpha_two.computeLogCharacteristicFunction(huge_arg)
+assert math.isfinite(log_cf_huge.real) and math.isfinite(log_cf_huge.imag)
+ott.assert_almost_equal(
+    log_cf_huge.real,
+    math.log(2.0) - 2.0 * math.log(huge_arg),
+    1e-10,
+    1e-8,
+)
+assert abs(alpha_two.computeCharacteristicFunction(huge_arg)) == 0.0
+
+# At huge arguments the leading endpoint term dominates for every shape and
+# the logarithm stays finite even when the characteristic function underflows.
+for alpha_value, phase_reference in [
+    (0.5, 0.25 * math.pi),
+    (1.5, 0.75 * math.pi),
+    (5.0, 0.5 * math.pi),
+]:
+    weibull_huge = ot.WeibullMin(1.0, alpha_value, 0.0)
+    log_cf_huge = weibull_huge.computeLogCharacteristicFunction(huge_arg)
+    expected_real = (
+        math.log(alpha_value)
+        + math.lgamma(alpha_value)
+        - alpha_value * math.log(huge_arg)
+    )
+    assert math.isfinite(log_cf_huge.real) and math.isfinite(log_cf_huge.imag)
+    ott.assert_almost_equal(log_cf_huge.real, expected_real, 1e-12, 1e-9)
+    ott.assert_almost_equal(
+        math.remainder(log_cf_huge.imag - phase_reference, 2.0 * math.pi),
+        0.0,
+        1e-12,
+        1e-12,
+    )
+    if expected_real < -745.0:
+        assert abs(weibull_huge.computeCharacteristicFunction(huge_arg)) == 0.0
+    else:
+        cf_huge = weibull_huge.computeCharacteristicFunction(huge_arg)
+        assert abs(cf_huge) > 0.0
+        ott.assert_almost_equal(cf_huge, cmath.exp(log_cf_huge), 1e-12, 0.0)
+
+# Exponential special case (alpha = 1): exponential is exact.
+weibull_exponential = ot.WeibullMin(2.0, 1.0, -0.5)
+for x in [0.7, -3.0]:
+    expected = 1j * x * (-0.5) - cmath.log(1.0 - 1j * x * 2.0)
+    ott.assert_almost_equal(
+        weibull_exponential.computeLogCharacteristicFunction(x),
+        expected,
+        1e-12,
+        1e-12,
+    )
+# The location phase and scale are factored out exactly.
+weibull_standard = ot.WeibullMin(1.0, 1.5, 0.0)
+weibull_shifted = ot.WeibullMin(2.0, 1.5, -0.5)
+for x in [1.0e-8, 0.3, -2.0, 5.0]:
+    log_cf = weibull_shifted.computeLogCharacteristicFunction(x)
+    expected = 1j * x * (-0.5) + weibull_standard.computeLogCharacteristicFunction(
+        x * 2.0
+    )
+    ott.assert_almost_equal(log_cf, expected, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        cmath.exp(log_cf),
+        weibull_shifted.computeCharacteristicFunction(x),
+        1e-10,
+        1e-12,
+    )
+
+# Large location: the ordinary CF multiplies the standard value by the
+# location exponential directly.
+largePhaseWeibullMin = ot.WeibullMin(1.0, 1.0, 1e16).computeCharacteristicFunction(1.0)
+ott.assert_almost_equal(largePhaseWeibullMin.real, -0.7029281023700326, 1e-12, 0.0)
+ott.assert_almost_equal(largePhaseWeibullMin.imag, 0.0767599042369464, 1e-12, 0.0)
+
 # Tiny x: x*x underflows to 0 and 1-powX rounds to 1, DDF must stay finite not nan
 tinyMin = ot.WeibullMin(1.5, 1.0, 0.0)  # ctor order (beta, alpha): exponential, lambda=1/1.5
 for x in [1e-300, 1e-200, 1e-100]:

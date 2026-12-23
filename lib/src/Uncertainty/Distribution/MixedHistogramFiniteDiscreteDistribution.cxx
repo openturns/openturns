@@ -39,6 +39,20 @@ CLASSNAMEINIT(MixedHistogramFiniteDiscreteDistribution)
 
 static const Factory<MixedHistogramFiniteDiscreteDistribution> Factory_MixedHistogramFiniteDiscreteDistribution;
 
+namespace
+{
+// Evaluate exp(i * coordinate * frequency) with the exact product rounding
+// residual as a separate small phase, so nearby products keep their relative
+// phase even when the rounded product loses it.
+Complex computeProductPhase(const Scalar coordinate, const Scalar frequency)
+{
+  const Scalar product = coordinate * frequency;
+  const Scalar productError = std::fma(coordinate, frequency, -product);
+  if (productError == 0.0) return std::exp(Complex(0.0, product));
+  return std::exp(Complex(0.0, product)) * std::exp(Complex(0.0, productError));
+}
+}
+
 /* Default constructor */
 MixedHistogramFiniteDiscreteDistribution::MixedHistogramFiniteDiscreteDistribution()
   : DistributionImplementation()
@@ -346,9 +360,96 @@ Scalar MixedHistogramFiniteDiscreteDistribution::computeComplementaryCDF(const P
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex MixedHistogramFiniteDiscreteDistribution::computeCharacteristicFunction(const Scalar x) const
 {
-  return DistributionImplementation::computeCharacteristicFunction(x);
+  if (getDimension() != 1)
+    throw InvalidDimensionException(HERE) << "Error: cannot use the computeCharacteristicFunction method with distributions of dimension > 1";
+  if (x == 0.0) return Complex(1.0);
+  const UnsignedInteger size = normalizedProbabilityTable_.getSize();
+  const Point ticks(ticksCollection_[0]);
+  Complex localValue(0.0);
+  if (kind_[0] == DISCRETE)
+  {
+    // Account for the product rounding error so close large ticks keep their
+    // relative phase without subtracting a reference.
+    for (UnsignedInteger i = 0; i < size; ++i)
+      localValue += normalizedProbabilityTable_[i] * computeProductPhase(ticks[i], x);
+  }
+  else
+  {
+    for (UnsignedInteger i = 0; i < size; ++i)
+    {
+      const Scalar lower = ticks[i];
+      const Scalar halfWidth = 0.5 * ticks[i + 1] - 0.5 * ticks[i];
+      const Scalar reducedArgument = halfWidth * x;
+      Scalar sinc;
+      if (std::abs(reducedArgument) < 1.0e-4)
+      {
+        const Scalar square = reducedArgument * reducedArgument;
+        sinc = 1.0 - square / 6.0 + square * square / 120.0;
+      }
+      else sinc = std::sin(reducedArgument) / reducedArgument;
+      // Keep the interval start and local half-width phases separate instead
+      // of forming an overflowing midpoint first.
+      const Complex binPhase = computeProductPhase(lower, x)
+                               * computeProductPhase(halfWidth, x);
+      localValue += normalizedProbabilityTable_[i] * sinc * binPhase;
+    }
+  }
+  return localValue;
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (getDimension() != 1)
+    throw InvalidDimensionException(HERE) << "Error: cannot use the computeLogCharacteristicFunction method with distributions of dimension > 1";
+  if (x == 0.0) return Complex(0.0);
+  const UnsignedInteger size = normalizedProbabilityTable_.getSize();
+  const Point ticks(ticksCollection_[0]);
+  Complex localValue(0.0);
+  if (kind_[0] == DISCRETE)
+  {
+    for (UnsignedInteger i = 0; i < size; ++i)
+      localValue += normalizedProbabilityTable_[i] * computeProductPhase(ticks[i], x);
+  }
+  else
+  {
+    for (UnsignedInteger i = 0; i < size; ++i)
+    {
+      const Scalar lower = ticks[i];
+      const Scalar halfWidth = 0.5 * ticks[i + 1] - 0.5 * ticks[i];
+      const Scalar reducedArgument = halfWidth * x;
+      Scalar sinc;
+      if (std::abs(reducedArgument) < 1.0e-4)
+      {
+        const Scalar square = reducedArgument * reducedArgument;
+        sinc = 1.0 - square / 6.0 + square * square / 120.0;
+      }
+      else sinc = std::sin(reducedArgument) / reducedArgument;
+      const Complex binPhase = computeProductPhase(lower, x)
+                               * computeProductPhase(halfWidth, x);
+      localValue += normalizedProbabilityTable_[i] * sinc * binPhase;
+    }
+  }
+  // Center the phase on the mean so that no multiple of 2*pi is picked up
+  // by the local expansion around the first tick.
+  const Scalar mean = getMean()[0];
+  const Scalar meanPhase = mean * x;
+  const Scalar meanPhaseError = std::fma(mean, x, -meanPhase);
+  const Complex centeredValue = localValue * std::conj(computeProductPhase(mean, x));
+  Complex logCentered;
+  if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
+    logCentered = Complex(std::log(-centeredValue.real()), (x < 0.0 ? -M_PI : M_PI));
+  else logCentered = std::log(centeredValue);
+  Scalar phase = meanPhase + (meanPhaseError + logCentered.imag());
+  const Scalar modulus = std::abs(localValue);
+  if (modulus > 0.0)
+  {
+    const Complex targetDirection(localValue.real() / modulus, localValue.imag() / modulus);
+    if (std::abs(std::exp(Complex(0.0, phase)) - targetDirection) > 1.0e-8)
+      phase = std::atan2(targetDirection.imag(), targetDirection.real());
+  }
+  return Complex(logCentered.real(), phase);
+}
 /* Get the quantile of the distribution */
 Point MixedHistogramFiniteDiscreteDistribution::computeQuantile(const Scalar prob,
     const Bool tail) const
@@ -492,7 +593,8 @@ void MixedHistogramFiniteDiscreteDistribution::computeMean() const
       if (kind_[j] == DISCRETE)
         meani[j] = ticks[k];
       else
-        meani[j] = 0.5 * (ticks[k] + ticks[k + 1]);
+        // Halving each endpoint avoids overflowing their sum
+        meani[j] = 0.5 * ticks[k] + 0.5 * ticks[k + 1];
     }
     mean_ += meani * normalizedProbabilityTable_[i];
   }

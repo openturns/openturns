@@ -24,6 +24,7 @@
 #include "openturns/DistFunc.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Distribution.hxx"
+#include "InverseGammaFunctions.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -251,12 +252,12 @@ Scalar InverseGamma::getRoughness() const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex InverseGamma::computeCharacteristicFunction(const Scalar x) const
 {
-  return DistributionImplementation::computeCharacteristicFunction(x);
+  return std::exp(computeLogCharacteristicFunction(x));
 }
 
 Complex InverseGamma::computeLogCharacteristicFunction(const Scalar x) const
 {
-  return DistributionImplementation::computeLogCharacteristicFunction(x);
+  return InverseGammaFunctions::LogCharacteristicFunction(k_, lambda_, x);
 }
 
 /* Get the PDFGradient of the distribution */

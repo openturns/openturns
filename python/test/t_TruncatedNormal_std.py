@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math
 
 import openturns as ot
@@ -276,3 +277,62 @@ ott.assert_almost_equal(
 grad = edge.computePDFGradient([-2.0])
 assert grad.norm() > 0.0
 ott.assert_almost_equal(grad[2], -edge.computePDFGradient([5.0])[3], 1e-12, 0.0)
+
+# --- TruncatedNormal: large-argument characteristic functions ---
+# Previously overflowed in the complex complementary error function once
+# exp(-w^2) exceeded the double range.
+for params, t, expected_cf in [
+    (
+        (0.0, 1.0, -1.0, 1.0),
+        38.0,
+        complex(0.005059126264773283, 0.0),
+    ),
+    (
+        (0.0, 1.0, -1.0, 1.0),
+        100.0,
+        complex(-0.003650638736752396, 0.0),
+    ),
+    (
+        (1.5, 3.0, -2.0, 5.0),
+        30.0,
+        complex(-0.0030147779604377156, -0.004883262545315435),
+    ),
+    (
+        (1.5, 3.0, -2.0, 5.0),
+        100.0,
+        complex(-0.0011920074046083463, 0.0012186442827138801),
+    ),
+    (
+        (0.0, 1.0, 10.0, 39.0),
+        1000.0,
+        complex(0.002989676884332936, -0.009644860124549744),
+    ),
+]:
+    distribution = ot.TruncatedNormal(*params)
+    cf = distribution.computeCharacteristicFunction(t)
+    log_cf = distribution.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(cf, expected_cf, 1e-10, 1e-12)
+    # log_cf is defined modulo 2*pi*i: check its real part and exponential.
+    assert abs(log_cf.real - math.log(abs(expected_cf))) < 1e-10
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 1e-12)
+    ott.assert_almost_equal(
+        distribution.computeCharacteristicFunction(-t),
+        expected_cf.conjugate(),
+        1e-10,
+        1e-12,
+    )
+    ott.assert_almost_equal(
+        distribution.computeLogCharacteristicFunction(-t),
+        log_cf.conjugate(),
+        1e-12,
+        0.0,
+    )
+# Far-tail truncated normal, previously finite at t=100 but broken earlier
+# for the t=1000 check above through the same log-scale path.
+tn20 = ot.TruncatedNormal(0.0, 1.0, 20.0, 22.0)
+ott.assert_almost_equal(
+    tn20.computeCharacteristicFunction(100.0),
+    complex(-0.19348536450611556, -0.03497730015916672),
+    1e-10,
+    1e-12,
+)

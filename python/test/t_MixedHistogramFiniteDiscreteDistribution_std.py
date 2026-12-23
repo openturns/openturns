@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math as m
 import os
 import openturns as ot
@@ -128,3 +129,241 @@ study2.fillObject("mixed", mixedR)
 os.remove(studyFile)
 assert mixedR.getRealization().getSize() == 3
 assert m.isfinite(mixedR.computePDF([0.0, 0.0, 0.0]))
+
+
+# --- 1D characteristic functions ---
+discrete1D = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[0.0, 1.0, 3.0]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.DISCRETE],
+    [1.0, 2.0, 1.0],
+)
+for t in [0.0, 0.5, -2.0, 10.0]:
+    expected = (
+        0.25
+        + 0.5 * cmath.exp(1j * t)
+        + 0.25 * cmath.exp(3j * t)
+    )
+    cf = discrete1D.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cf, expected, 1e-14, 0.0)
+    ott.assert_almost_equal(
+        discrete1D.computeCharacteristicFunction(-t), expected.conjugate(), 1e-14, 0.0
+    )
+
+continuous1D = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[0.0, 1.0, 3.0, 6.0]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0, 2.0, 1.0],
+)
+histogramReference = ot.Histogram([0.0, 1.0, 3.0, 6.0], [0.25, 0.5, 0.25])
+for t in [0.0, 1e-8, 0.7, -2.3, 50.0]:
+    expected = histogramReference.computeCharacteristicFunction(t)
+    # Independent sum over the three uniform bins
+    manual = 0.0j
+    for a, b, weight in [(0.0, 1.0, 0.25), (1.0, 3.0, 0.5), (3.0, 6.0, 0.25)]:
+        center = 0.5 * (a + b)
+        halfWidth = 0.5 * (b - a)
+        reduced = t * halfWidth
+        sinc = 1.0 - reduced**2 / 6.0 + reduced**4 / 120.0 if abs(reduced) < 1e-4 else cmath.sin(reduced) / reduced
+        manual += weight * sinc * cmath.exp(1j * t * center)
+    ott.assert_almost_equal(expected, manual, 1e-13, 0.0)
+    cf = continuous1D.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cf, manual, 1e-13, 0.0)
+    ott.assert_almost_equal(
+        continuous1D.computeCharacteristicFunction(-t),
+        manual.conjugate(),
+        1e-13,
+        0.0,
+    )
+with ott.assert_raises(Exception):
+    mixed.computeCharacteristicFunction(1.0)
+with ott.assert_raises(Exception):
+    mixed.computeLogCharacteristicFunction(1.0)
+
+# --- 1D log characteristic functions, centered phase and shifted support ---
+discreteLogCFReferences = [
+    (0.5, complex(-0.1516934638870036, 0.605533216136057)),
+    (-2.0, complex(-0.7401406311688858, -0.9384087806229165)),
+    (10.0, complex(-0.6249489256977218, 10.748387633653916)),
+]
+for t, expected in discreteLogCFReferences:
+    log_cf = discrete1D.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(log_cf, expected, 1e-13, 1e-13)
+    cf = discrete1D.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(log_cf.real, m.log(abs(cf)), 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        discrete1D.computeLogCharacteristicFunction(-t),
+        log_cf.conjugate(),
+        1e-13,
+        1e-13,
+    )
+smallDiscreteLogCF = discrete1D.computeLogCharacteristicFunction(1e-8)
+ott.assert_almost_equal(smallDiscreteLogCF.imag, 1.25e-8, 1e-12, 1e-15)
+assert abs(smallDiscreteLogCF.real) < 1e-15
+assert discrete1D.computeLogCharacteristicFunction(0.0) == 0.0
+
+continuousLogCFReferences = [
+    (0.5, complex(-0.30979200823209757, 1.0640862097936197)),
+    (-2.0, complex(-3.0642813232623882, -2.9295602979243243)),
+    (10.0, complex(-3.3291345939418413, 20.979628178327008)),
+]
+for t, expected in continuousLogCFReferences:
+    log_cf = continuous1D.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(log_cf, expected, 1e-13, 1e-13)
+    cf = continuous1D.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(log_cf.real, m.log(abs(cf)), 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        continuous1D.computeLogCharacteristicFunction(-t),
+        log_cf.conjugate(),
+        1e-13,
+        1e-13,
+    )
+smallContinuousLogCF = continuous1D.computeLogCharacteristicFunction(1e-8)
+ott.assert_almost_equal(smallContinuousLogCF.imag, 2.25e-8, 1e-12, 1e-15)
+assert abs(smallContinuousLogCF.real) < 1e-15
+assert continuous1D.computeLogCharacteristicFunction(0.0) == 0.0
+
+shift = 1e6
+shiftedDiscrete1D = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[shift, shift + 1.0, shift + 3.0]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.DISCRETE],
+    [1.0, 2.0, 1.0],
+)
+shiftedContinuous1D = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[shift, shift + 1.0, shift + 3.0, shift + 6.0]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0, 2.0, 1.0],
+)
+for t in [1e-8, 0.5, -2.0, 10.0]:
+    # The 1e6 shift adds a phase of order 1e6*t whose subtraction costs a few
+    # ulps, hence the 1e-8 absolute floor on the recentered phase.
+    discreteLogCF = discrete1D.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(
+        shiftedDiscrete1D.computeLogCharacteristicFunction(t) - 1j * shift * t,
+        discreteLogCF,
+        1e-12,
+        1e-8,
+    )
+    # The unwrapped log phase is of order shift*t, so exp(logCF) carries a
+    # few ulps of that phase relative to the phase-preserving ordinary CF.
+    ott.assert_almost_equal(
+        cmath.exp(discreteLogCF + 1j * shift * t),
+        shiftedDiscrete1D.computeCharacteristicFunction(t),
+        1e-12,
+        max(1e-12, 1e-14 * abs(discreteLogCF.imag + shift * t)),
+    )
+    continuousLogCF = continuous1D.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(
+        shiftedContinuous1D.computeLogCharacteristicFunction(t) - 1j * shift * t,
+        continuousLogCF,
+        1e-12,
+        1e-8,
+    )
+    ott.assert_almost_equal(
+        cmath.exp(continuousLogCF + 1j * shift * t),
+        shiftedContinuous1D.computeCharacteristicFunction(t),
+        1e-12,
+        max(1e-12, 1e-14 * abs(continuousLogCF.imag + shift * t)),
+    )
+
+# Large discrete location: the ordinary CF keeps the weighted phase sum.
+largePhaseDiscrete = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[0.0, 1.0]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.DISCRETE],
+    [0.7, 0.3],
+).computeCharacteristicFunction(1e16)
+ott.assert_almost_equal(largePhaseDiscrete.real, 0.5121495405600741, 1e-12, 0.0)
+ott.assert_almost_equal(largePhaseDiscrete.imag, 0.23390640198209361, 1e-12, 0.0)
+
+# Large discrete ticks: direct atom phases avoid reference-subtraction loss.
+largeDiscreteTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[1.0, 1e16]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.DISCRETE],
+    [0.5, 0.5],
+)
+largeDiscreteCF = largeDiscreteTicks.computeCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    largeDiscreteCF,
+    complex(-0.042932946132473227, 0.81057949570743763),
+    1e-12,
+    0.0,
+)
+largeDiscreteLogCF = largeDiscreteTicks.computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    largeDiscreteLogCF,
+    complex(-0.20860513914195867, 1.6237126245811833),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(largeDiscreteLogCF), largeDiscreteCF, 1e-12, 1e-12
+)
+
+# Nearby large discrete ticks: the exact product residual preserves the small
+# relative phase that the rounded absolute products lose.
+nearbyDiscreteTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[1e16, 1e16 + 2.0]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.DISCRETE],
+    [0.5, 0.5],
+)
+nearbyDiscreteCF = nearbyDiscreteTicks.computeCharacteristicFunction(0.1)
+ott.assert_almost_equal(
+    abs(nearbyDiscreteCF), m.cos(0.1), 1e-12, 0.0
+)
+nearbyDiscreteLogCF = nearbyDiscreteTicks.computeLogCharacteristicFunction(0.1)
+ott.assert_almost_equal(
+    nearbyDiscreteLogCF.real, m.log(abs(nearbyDiscreteCF)), 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    cmath.exp(nearbyDiscreteLogCF), nearbyDiscreteCF, 1e-12, 1e-12
+)
+nearbyContinuousTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[1e16, 1e16 + 2.0]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+nearbyContinuousCF = nearbyContinuousTicks.computeCharacteristicFunction(0.1)
+ott.assert_almost_equal(
+    abs(nearbyContinuousCF), m.sin(0.1) / 0.1, 1e-12, 0.0
+)
+nearbyContinuousLogCF = nearbyContinuousTicks.computeLogCharacteristicFunction(0.1)
+ott.assert_almost_equal(
+    nearbyContinuousLogCF.real,
+    m.log(abs(nearbyContinuousCF)),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    cmath.exp(nearbyContinuousLogCF), nearbyContinuousCF, 1e-12, 1e-12
+)
+
+# Large continuous ticks: interval-local midpoint phases avoid overflow and
+# preserve the finite separation between ticks.
+largeContinuousTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[1e308, 1.00000000000001e308]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+ott.assert_almost_equal(
+    largeContinuousTicks.getMean(), [1.000000000000005e308], 1e-12, 0.0
+)
+largeContinuousCF = largeContinuousTicks.computeCharacteristicFunction(1e-308)
+ott.assert_almost_equal(
+    largeContinuousCF,
+    complex(0.5403023058681356, 0.8414709848078992),
+    1e-12,
+    0.0,
+)
+largeContinuousLogCF = largeContinuousTicks.computeLogCharacteristicFunction(
+    1e-308
+)
+ott.assert_almost_equal(
+    largeContinuousLogCF,
+    complex(-4.149352647045464e-30, 1.0000000000000049),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(largeContinuousLogCF), largeContinuousCF, 1e-12, 1e-12
+)

@@ -91,6 +91,14 @@ public:
   /** Get the probability content of an interval */
   Scalar computeProbability(const Interval & interval) const override;
 
+  /** Compute the characteristic function of the distribution */
+  using DistributionImplementation::computeCharacteristicFunction;
+  Complex computeCharacteristicFunction(const Scalar x) const override;
+
+  /** Compute the logarithm of the characteristic function of the distribution */
+  using DistributionImplementation::computeLogCharacteristicFunction;
+  Complex computeLogCharacteristicFunction(const Scalar x) const override;
+
   /** Compute the entropy of the distribution */
   Scalar computeEntropy() const override;
 
