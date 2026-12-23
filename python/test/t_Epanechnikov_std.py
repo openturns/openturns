@@ -149,3 +149,10 @@ ott.assert_almost_equal(
     negativeLogCf, complex(-8.25400327324215571, -math.pi), 1e-12, 1e-12
 )
 assert epanechnikov.computeLogCharacteristicFunction(0.0) == 0.0
+
+# Scaled arithmetic keeps huge arguments finite instead of overflowing x^3.
+largeCf = epanechnikov.computeCharacteristicFunction(1e110)
+largeLogCf = epanechnikov.computeLogCharacteristicFunction(1e110)
+ott.assert_almost_equal(largeCf, complex(6.160740970991034e-221, 0.0), 1e-12, 0.0)
+ott.assert_almost_equal(largeLogCf, complex(-507.0531084938741, 0.0), 1e-12, 1e-12)
+ott.assert_almost_equal(cmath.exp(largeLogCf), largeCf, 1e-12, 0.0)

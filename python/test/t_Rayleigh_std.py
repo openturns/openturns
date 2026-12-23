@@ -160,3 +160,21 @@ ott.assert_almost_equal(
 )
 ott.assert_almost_equal(largeLogCf.imag, math.pi, 1e-12, 1e-12)
 assert largeRayleigh.computeLogCharacteristicFunction(0.0) == 0.0
+
+# A large location phase must preserve the centered phase in the log-CF.
+largeShiftedRayleigh = ot.Rayleigh(1.0, 1e16)
+shiftedCf = largeShiftedRayleigh.computeCharacteristicFunction(32.0)
+shiftedLogCf = largeShiftedRayleigh.computeLogCharacteristicFunction(32.0)
+ott.assert_almost_equal(
+    shiftedCf,
+    complex(0.0009236880139770498, -0.0003257275607655467),
+    1e-12,
+    1e-18,
+)
+ott.assert_almost_equal(cmath.exp(shiftedLogCf), shiftedCf, 1e-12, 1e-18)
+ott.assert_almost_equal(
+    cmath.exp(largeShiftedRayleigh.computeLogCharacteristicFunction(-32.0)),
+    shiftedCf.conjugate(),
+    1e-12,
+    1e-18,
+)

@@ -260,7 +260,15 @@ Complex Trapezoidal::computeLogCharacteristicFunction(const Scalar u) const
   if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
     logCentered = Complex(std::log(-centeredValue.real()), (u < 0.0 ? -M_PI : M_PI));
   else logCentered = std::log(centeredValue);
-  return Complex(logCentered.real(), mean * u + logCentered.imag());
+  Scalar phase = mean * u + logCentered.imag();
+  // Detect a local mean offset rounded away from a and use the principal
+  // phase of the separately multiplied factors.
+  const Complex direction = std::exp(Complex(0.0, a_ * u))
+                            * std::exp(Complex(0.0, meanOffset * u))
+                            * std::exp(Complex(0.0, logCentered.imag()));
+  if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8)
+    phase = std::atan2(direction.imag(), direction.real());
+  return Complex(logCentered.real(), phase);
 }
 /* Get the PDFGradient of the distribution */
 Point Trapezoidal::computePDFGradient(const Point & point) const

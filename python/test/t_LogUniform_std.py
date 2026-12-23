@@ -178,3 +178,27 @@ for x, reference in [
         1e-15,
     )
 assert logUniform.computeLogCharacteristicFunction(0.0) == 0.0
+
+# An endpoint product may underflow while its logarithmic contribution is finite.
+wideLogUniform = ot.LogUniform(-400.0, 400.0)
+underflowX = 0.002 / math.exp(400.0)
+wideCf = wideLogUniform.computeCharacteristicFunction(underflowX)
+wideLogCf = wideLogUniform.computeLogCharacteristicFunction(underflowX)
+ott.assert_almost_equal(
+    wideCf,
+    complex(0.9999999987500002, 2.499999444444511e-06),
+    1e-12,
+    1e-15,
+)
+ott.assert_almost_equal(
+    wideLogCf,
+    complex(-1.2468747938290208e-09, 2.4999994475643014e-06),
+    1e-12,
+    1e-15,
+)
+ott.assert_almost_equal(
+    wideLogUniform.computeLogCharacteristicFunction(-underflowX),
+    wideLogCf.conjugate(),
+    1e-12,
+    1e-15,
+)

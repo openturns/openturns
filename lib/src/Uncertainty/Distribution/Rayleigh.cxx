@@ -215,7 +215,12 @@ Complex Rayleigh::computeLogCharacteristicFunction(const Scalar x) const
   if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
     logCentered = Complex(std::log(-centeredValue.real()), (t < 0.0 ? -M_PI : M_PI));
   else logCentered = std::log(centeredValue);
-  return Complex(logCentered.real(), logCentered.imag() + x * gamma_);
+  Scalar phase = logCentered.imag() + x * gamma_;
+  const Complex direction = std::exp(Complex(0.0, logCentered.imag()))
+                            * std::exp(Complex(0.0, x * gamma_));
+  if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8)
+    phase = std::atan2(direction.imag(), direction.real());
+  return Complex(logCentered.real(), phase);
 }
 /* Get the PDFGradient of the distribution */
 Point Rayleigh::computePDFGradient(const Point & point) const
