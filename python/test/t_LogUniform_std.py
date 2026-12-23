@@ -202,3 +202,27 @@ ott.assert_almost_equal(
     1e-12,
     1e-15,
 )
+
+# A nonzero subnormal endpoint product must keep its stored logarithm too.
+subnormalLogUniform = ot.LogUniform(-338.0, 400.0)
+subnormalX = 0.002 / math.exp(400.0)
+subnormalCf = subnormalLogUniform.computeCharacteristicFunction(subnormalX)
+subnormalLogCf = subnormalLogUniform.computeLogCharacteristicFunction(subnormalX)
+ott.assert_almost_equal(
+    subnormalCf,
+    complex(0.9999999986449867, 2.7100264980428305e-06),
+    1e-12,
+    1e-15,
+)
+ott.assert_almost_equal(
+    subnormalLogCf,
+    complex(-1.3513412033979751e-09, 2.710026501708318e-06),
+    1e-12,
+    1e-15,
+)
+ott.assert_almost_equal(
+    subnormalLogUniform.computeLogCharacteristicFunction(-subnormalX),
+    subnormalLogCf.conjugate(),
+    1e-12,
+    1e-15,
+)

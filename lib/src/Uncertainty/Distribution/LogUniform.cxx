@@ -20,6 +20,7 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include "openturns/SpecFunc.hxx"
 #include "openturns/LogUniform.hxx"
 #include "openturns/RandomGenerator.hxx"
@@ -193,7 +194,10 @@ Complex LogUniform::computeLogCharacteristicFunction(const Scalar x) const
   }
   const Complex upperEndpoint = SpecFunc::Ei(Complex(0.0, x * b_));
   const Scalar lowerArgument = x * a_;
-  const Complex lowerEndpoint = (lowerArgument == 0.0)
+  // A product rounded to zero or to a subnormal loses the exact logarithm
+  // log(|x|) + aLog_; use the stored logarithm instead of log(|lowerArgument|).
+  const Bool subnormalLowerArgument = std::abs(lowerArgument) < std::numeric_limits<Scalar>::min();
+  const Complex lowerEndpoint = subnormalLowerArgument
     ? Complex(SpecFunc::EulerConstant + std::log(std::abs(x)) + aLog_,
               (x < 0.0 ? -M_PI_2 : M_PI_2))
     : SpecFunc::Ei(Complex(0.0, lowerArgument));
