@@ -27,6 +27,7 @@
 #include "openturns/Exception.hxx"
 #include "openturns/Function.hxx"
 #ifdef OPENTURNS_HAVE_BOOST
+#include <boost/math/constants/constants.hpp>
 #include <boost/math/special_functions/bessel.hpp>
 #include <boost/math/special_functions/bessel_prime.hpp>
 #include <boost/multiprecision/cpp_dec_float.hpp>
@@ -1066,6 +1067,51 @@ Bool computeSmallArgumentLogBesselK(const Scalar nu, const Complex & z, Complex 
   return isFiniteComplex(logK);
 }
 
+#ifdef OPENTURNS_HAVE_BOOST
+// The uniform expansion multiplies eta by the order, so the rounded double
+// imaginary part of eta is amplified by nu before its phase is reduced.  This
+// replicates the small-argument protection of the order-dependent phase in
+// multiprecision and returns the principal phase of the leading logarithm.
+Scalar computeUniformLeadingPhase(const Scalar nu,
+                                  const Complex & z,
+                                  const Bool firstKind)
+{
+  using HighPrecisionFloat = boost::multiprecision::cpp_dec_float_100;
+  const HighPrecisionFloat order(nu);
+  const HighPrecisionFloat scaledReal(HighPrecisionFloat(z.real()) / order);
+  const HighPrecisionFloat scaledImaginary(HighPrecisionFloat(z.imag()) / order);
+  const HighPrecisionFloat turningReal(1.0 + scaledReal * scaledReal - scaledImaginary * scaledImaginary);
+  const HighPrecisionFloat turningImaginary(2.0 * scaledReal * scaledImaginary);
+  const HighPrecisionFloat turningModulus = boost::multiprecision::sqrt(
+      turningReal * turningReal + turningImaginary * turningImaginary);
+  HighPrecisionFloat rootReal;
+  HighPrecisionFloat rootImaginary;
+  if (turningReal >= 0.0)
+  {
+    rootReal = boost::multiprecision::sqrt(0.5 * (turningModulus + turningReal));
+    rootImaginary = (rootReal != 0.0) ? turningImaginary / (2.0 * rootReal) : HighPrecisionFloat(0.0);
+  }
+  else
+  {
+    rootImaginary = boost::multiprecision::sqrt(0.5 * (turningModulus - turningReal));
+    if (turningImaginary < 0.0) rootImaginary = -rootImaginary;
+    rootReal = (rootImaginary != 0.0) ? turningImaginary / (2.0 * rootImaginary) : HighPrecisionFloat(0.0);
+  }
+  const HighPrecisionFloat logPhase = boost::multiprecision::atan2(scaledImaginary, scaledReal)
+                                      - boost::multiprecision::atan2(rootImaginary, 1.0 + rootReal);
+  const HighPrecisionFloat etaImaginary = rootImaginary + logPhase;
+  const HighPrecisionFloat turningPhase = boost::multiprecision::atan2(turningImaginary, turningReal);
+  const HighPrecisionFloat rawPhase = (firstKind ? order : -order) * etaImaginary
+                                      - 0.25 * turningPhase;
+  const HighPrecisionFloat pi = boost::math::constants::pi<HighPrecisionFloat>();
+  const HighPrecisionFloat twoPi = 2.0 * pi;
+  const HighPrecisionFloat quotient = boost::multiprecision::floor((rawPhase + pi) / twoPi);
+  HighPrecisionFloat reducedPhase = rawPhase - quotient * twoPi;
+  if (reducedPhase <= -pi) reducedPhase += twoPi;
+  return reducedPhase.convert_to<Scalar>();
+}
+#endif
+
 // Uniform asymptotic expansion of Olver/Plesner for K_nu(z) (firstKind false)
 // or I_nu(z) (firstKind true).
 Bool computeUniformBesselTerms(const Scalar nu, const Complex & z, const Bool firstKind, const UnsignedInteger kMax, Complex & leadingLog, Complex & sumValue)
@@ -1103,6 +1149,9 @@ Bool computeUniformBesselTerms(const Scalar nu, const Complex & z, const Bool fi
     leadingLog = eta * nu + Complex(-0.5 * std::log(nu) - 0.5 * std::log(2.0 * M_PI)) - 0.25 * std::log(turningFactor);
   else
     leadingLog = -eta * nu + Complex(-0.5 * std::log(nu) + 0.5 * std::log(M_PI / 2.0)) - 0.25 * std::log(turningFactor);
+#ifdef OPENTURNS_HAVE_BOOST
+  leadingLog = Complex(leadingLog.real(), computeUniformLeadingPhase(nu, z, firstKind));
+#endif
   return isFiniteComplex(leadingLog);
 }
 

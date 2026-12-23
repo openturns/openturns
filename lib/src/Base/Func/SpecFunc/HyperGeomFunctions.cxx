@@ -317,6 +317,29 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
     if (denominator == 0.0)
       return {Complex(0.0), false};
     const Complex ratio = (firstParameter + offset) * argument / (denominator * kScalar);
+    const Scalar ratioMagnitude = std::abs(ratio);
+    if (!std::isfinite(ratioMagnitude))
+      return {Complex(0.0), false};
+    if ((ratioMagnitude > 0.0) && (term != Complex(0.0)))
+    {
+      const Scalar productLog = std::log(std::abs(term)) + std::log(ratioMagnitude);
+      const Scalar logLimit = 100.0 * M_LN10;
+      if (productLog > logLimit)
+      {
+        // Rescale repeatedly before the multiplication so a huge ratio cannot
+        // overflow the stored term, even if one 1e-100 step is not enough.
+        Scalar remainingLog = productLog - logLimit;
+        while (remainingLog > 0.0)
+        {
+          const Scalar decimalExponent = std::min(100.0, std::ceil(remainingLog / M_LN10));
+          const Scalar scale = std::pow(10.0, -decimalExponent);
+          term *= scale;
+          sum *= scale;
+          logScale += decimalExponent * M_LN10;
+          remainingLog -= decimalExponent * M_LN10;
+        }
+      }
+    }
     term *= ratio;
     sum += term;
     // A non-positive integer first parameter terminates the series exactly;
@@ -471,10 +494,19 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
   // underflow before compensating the transformed value.
   if (x.real() < 0.0)
   {
-    const Complex logValue = LogHyperGeom_1_1(q1 - p1, q1, -x) + x;
-    if (logValue.real() < SpecFunc::LogMinScalar) return Complex(0.0);
-    if (logValue.real() > SpecFunc::LogMaxScalar) return Complex(SpecFunc::Infinity, 0.0);
-    return std::exp(logValue);
+    const Complex transformed = LogHyperGeom_1_1(q1 - p1, q1, -x);
+    const Scalar logMagnitude = x.real() + transformed.real();
+    if (logMagnitude < SpecFunc::LogMinScalar) return Complex(0.0);
+    if (logMagnitude > SpecFunc::LogMaxScalar) return Complex(SpecFunc::Infinity, 0.0);
+    // Add the exponential phases separately: adding Im(x) ~ 1e20 to
+    // transformed.imag() would discard the bounded phase of the latter.
+    const Scalar cosX = std::cos(x.imag());
+    const Scalar sinX = std::sin(x.imag());
+    const Scalar cosTheta = std::cos(transformed.imag());
+    const Scalar sinTheta = std::sin(transformed.imag());
+    const Scalar imaginary = std::atan2(sinX * cosTheta + cosX * sinTheta,
+                                        cosX * cosTheta - sinX * sinTheta);
+    return std::exp(Complex(logMagnitude, imaginary));
   }
   const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
   const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, x, maximumIteration);
