@@ -310,8 +310,8 @@ assert trapezoidal.computeLogCharacteristicFunction(0.0) == 0.0
 # lengths, so the mean formula cannot overflow.
 largeTrapezoidal = ot.Trapezoidal(1e160, 1e160, 1e160 + 1e150, 1e160 + 1e150)
 largeTrapezoidalCF = largeTrapezoidal.computeCharacteristicFunction(1e-150)
-ott.assert_almost_equal(largeTrapezoidalCF.real, 0.9588101752379576, 1e-12, 0.0)
-ott.assert_almost_equal(largeTrapezoidalCF.imag, -0.008850790848612455, 1e-12, 0.0)
+ott.assert_almost_equal(largeTrapezoidalCF.real, 0.9588101763729545, 1e-12, 0.0)
+ott.assert_almost_equal(largeTrapezoidalCF.imag, -0.008850667893039512, 1e-12, 0.0)
 
 # A location rounded away from the local mean must not lose the local phase.
 roundedMeanTrapezoidal = ot.Trapezoidal(1e16, 1e16, 1e16 + 2.0, 1e16 + 2.0)
@@ -368,3 +368,33 @@ ott.assert_almost_equal(compensatedLogCf.imag, 0.0, 0.0, 1e-12)
 ott.assert_almost_equal(
     cmath.exp(compensatedLogCf), compensatedCf, 1e-10, 0.0
 )
+
+# Exact location and midpoint phases survive large frequencies without
+# overflowing the summed midpoint products.
+symmetricTrapezoid = ot.Trapezoidal(-0.75, -0.25, 0.25, 0.75)
+symmetricX = 10000000000000002.0
+symmetricCf = symmetricTrapezoid.computeCharacteristicFunction(symmetricX)
+symmetricLogCf = symmetricTrapezoid.computeLogCharacteristicFunction(symmetricX)
+ott.assert_almost_equal(
+    symmetricCf.real, -3.31719747116350498e-32, 1e-10, 0.0
+)
+ott.assert_almost_equal(symmetricCf.imag, 0.0, 0.0, 1e-40)
+ott.assert_almost_equal(
+    symmetricLogCf.real, -72.4836026845555182, 1e-10, 1e-12
+)
+ott.assert_almost_equal(abs(symmetricLogCf.imag), math.pi, 1e-12, 1e-12)
+# Midpoint phases that overflow their summed product stay finite when the
+# endpoint products are representable.
+extremeTrapezoid = ot.Trapezoidal(-1.0, -0.5, 0.5, 1.0)
+extremeCf = extremeTrapezoid.computeCharacteristicFunction(1.5e308)
+extremeLogCf = extremeTrapezoid.computeLogCharacteristicFunction(1.5e308)
+assert math.isfinite(extremeCf.real) and math.isfinite(extremeCf.imag)
+assert math.isfinite(extremeLogCf.real) and math.isfinite(extremeLogCf.imag)
+assert abs(extremeCf) < 1e-300
+# A location near 1e16 with a nonzero mean still round-trips through the
+# principal branch of the separately multiplied phases.
+shiftedNear1e16 = ot.Trapezoidal(1e16, 1e16 + 2.0, 1e16 + 4.0, 1e16 + 6.0)
+for x in [1.0, 10000000000000002.0]:
+    cf = shiftedNear1e16.computeCharacteristicFunction(x)
+    log_cf = shiftedNear1e16.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)

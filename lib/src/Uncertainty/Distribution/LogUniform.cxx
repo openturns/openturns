@@ -292,8 +292,11 @@ Complex LogUniform::computeLogCharacteristicFunction(const Scalar x) const
     const Scalar imagPart = difference1 / logWidth - difference3 / (18.0 * logWidth);
     return SpecFunc::Log1p(Complex(realOffset, imagPart));
   }
-  const Complex upperEndpoint = SpecFunc::Ei(Complex(0.0, x * b_));
+  const Scalar upperArgument = x * b_;
   const Scalar lowerArgument = x * a_;
+  if (!std::isfinite(upperArgument) || !std::isfinite(lowerArgument))
+    throw NotYetImplementedException(HERE) << "Error: cannot compute the LogUniform characteristic function because the endpoint phase product overflows, x=" << x << ", a=" << a_ << ", b=" << b_;
+  const Complex upperEndpoint = SpecFunc::Ei(Complex(0.0, upperArgument));
   // A product rounded to zero or to a subnormal loses the exact logarithm
   // log(|x|) + aLog_; use the stored logarithm instead of log(|lowerArgument|).
   const Bool subnormalLowerArgument = std::abs(lowerArgument) < std::numeric_limits<Scalar>::min();

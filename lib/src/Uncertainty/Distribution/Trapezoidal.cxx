@@ -259,21 +259,27 @@ Complex computeTrapezoidalShiftedValue(const Scalar leftLength,
   Complex localValue(0.0);
   if (leftLength > 0.0)
   {
-    const Scalar theta = 0.5 * leftLength * u;
-    const Scalar midpoint = 0.5 * leftLength;
-    const Complex ramp = std::exp(Complex(0.0, midpoint * u)) * Complex(computeSinc(theta), computeSincMinusCosOverX(theta));
+    const Scalar theta = (0.5 * leftLength) * u;
+    const Complex midpointPhase = computeExactProductPhase(0.5 * leftLength, u);
+    const Complex ramp = midpointPhase * Complex(computeSinc(theta), computeSincMinusCosOverX(theta));
     localValue += ramp * (0.5 * leftLength);
   }
+  // Factor the ramp and plateau midpoints into segment phases: the summed
+  // midpoint times u may overflow even when the endpoint products are finite.
+  if (plateauLength > 0.0)
   {
-    const Scalar theta = 0.5 * plateauLength * u;
-    const Scalar midpoint = leftLength + 0.5 * plateauLength;
-    localValue += std::exp(Complex(0.0, midpoint * u)) * (plateauLength * computeSinc(theta));
+    const Scalar theta = (0.5 * plateauLength) * u;
+    const Complex midpointPhase = computeExactProductPhase(leftLength, u)
+                                  * computeExactProductPhase(0.5 * plateauLength, u);
+    localValue += midpointPhase * (plateauLength * computeSinc(theta));
   }
   if (rightLength > 0.0)
   {
-    const Scalar theta = 0.5 * rightLength * u;
-    const Scalar midpoint = leftLength + plateauLength + 0.5 * rightLength;
-    const Complex ramp = std::exp(Complex(0.0, midpoint * u)) * Complex(computeSinc(theta), -computeSincMinusCosOverX(theta));
+    const Scalar theta = (0.5 * rightLength) * u;
+    const Complex midpointPhase = computeExactProductPhase(leftLength, u)
+                                  * computeExactProductPhase(plateauLength, u)
+                                  * computeExactProductPhase(0.5 * rightLength, u);
+    const Complex ramp = midpointPhase * Complex(computeSinc(theta), -computeSincMinusCosOverX(theta));
     localValue += ramp * (0.5 * rightLength);
   }
   return height * localValue;
@@ -387,7 +393,7 @@ Complex Trapezoidal::computeCharacteristicFunction(const Scalar u) const
   // Restore the location phase separately so that a large location keeps its
   // phase instead of losing it in an unwrapped logarithm.
   const Complex normalizedValue = computeTrapezoidalShiftedValue(b_ - a_, c_ - b_, d_ - c_, h_, u);
-  return normalizedValue * std::exp(Complex(0.0, a_ * u));
+  return normalizedValue * computeExactProductPhase(a_, u);
 }
 
 /* Get the logarithm of the characteristic function of the distribution */
@@ -410,7 +416,7 @@ Complex Trapezoidal::computeLogCharacteristicFunction(const Scalar u) const
   else
   {
     const Complex normalizedValue = computeTrapezoidalShiftedValue(leftLength, plateauLength, rightLength, h_, u);
-    const Complex centeredValue = normalizedValue * std::exp(Complex(0.0, -meanOffset * u));
+    const Complex centeredValue = normalizedValue * computeExactProductPhase(-meanOffset, u);
     if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
       logCentered = Complex(std::log(-centeredValue.real()), (u < 0.0 ? -M_PI : M_PI));
     else logCentered = std::log(centeredValue);
@@ -418,10 +424,11 @@ Complex Trapezoidal::computeLogCharacteristicFunction(const Scalar u) const
   Scalar phase = mean * u + logCentered.imag();
   // Detect a local mean offset rounded away from a and use the principal
   // phase of the separately multiplied factors.
-  const Complex direction = std::exp(Complex(0.0, a_ * u))
-                            * std::exp(Complex(0.0, meanOffset * u))
+  const Complex direction = computeExactProductPhase(a_, u)
+                            * computeExactProductPhase(meanOffset, u)
                             * std::exp(Complex(0.0, logCentered.imag()));
-  if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8)
+  if (!std::isfinite(phase)
+      || (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8))
     phase = std::atan2(direction.imag(), direction.real());
   return Complex(logCentered.real(), phase);
 }
