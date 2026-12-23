@@ -106,17 +106,36 @@ void computeHalfWidth(const Scalar lower,
   halfWidthError = (upperHalf - (halfWidth - roundedError)) - (lowerHalf + roundedError);
 }
 
-// Evaluate sin((halfWidth + halfWidthError) * x) with the product residual
-// kept as a separate phase, so that a rounded product does not shift the sine.
-Scalar computeCompensatedSine(const Scalar halfWidth,
-                              const Scalar halfWidthError,
-                              const Scalar frequency)
+// Contribution of one continuous bin [lower, upper] to the characteristic
+// function at frequency x.  The half-width phase preserves both multiplication
+// residuals through their sine/cosine factors, and its sine feeds the sinc
+// numerator without forming an overflowing product.
+Complex computeContinuousBinContribution(const Scalar lower,
+                                         const Scalar upper,
+                                         const Scalar frequency)
 {
-  const Scalar product = halfWidth * frequency;
-  const Scalar productError = std::fma(halfWidth, frequency, -product)
-                              + halfWidthError * frequency;
-  return std::sin(product) * std::cos(productError)
-         + std::cos(product) * std::sin(productError);
+  Scalar halfWidth = 0.0;
+  Scalar halfWidthError = 0.0;
+  computeHalfWidth(lower, upper, halfWidth, halfWidthError);
+  const Scalar reducedArgument = halfWidth * frequency;
+  const Complex halfWidthPhase = computeProductPhase(halfWidth, frequency)
+                                 * computeProductPhase(halfWidthError, frequency);
+  Scalar sinc = 0.0;
+  if (std::abs(reducedArgument) < 1.0e-4)
+  {
+    const Scalar square = reducedArgument * reducedArgument;
+    sinc = 1.0 - square / 6.0 + square * square / 120.0;
+  }
+  else if (std::isfinite(reducedArgument))
+    sinc = halfWidthPhase.imag() / reducedArgument;
+  else
+  {
+    // The product overflows double while the sine remains finite: divide by
+    // the frequency and the half-width separately to retain subnormal values.
+    sinc = (halfWidthPhase.imag() / frequency) / halfWidth;
+  }
+  const Complex binPhase = computeProductPhase(lower, frequency) * halfWidthPhase;
+  return sinc * binPhase;
 }
 } // anonymous namespace
 
@@ -443,26 +462,8 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeCharacteristicFunction(
   else
   {
     for (UnsignedInteger i = 0; i < size; ++i)
-    {
-      const Scalar lower = ticks[i];
-      Scalar halfWidth = 0.0;
-      Scalar halfWidthError = 0.0;
-      computeHalfWidth(ticks[i], ticks[i + 1], halfWidth, halfWidthError);
-      const Scalar reducedArgument = halfWidth * x;
-      Scalar sinc;
-      if (std::abs(reducedArgument) < 1.0e-4)
-      {
-        const Scalar square = reducedArgument * reducedArgument;
-        sinc = 1.0 - square / 6.0 + square * square / 120.0;
-      }
-      else sinc = computeCompensatedSine(halfWidth, halfWidthError, x) / reducedArgument;
-      // Keep the interval start and local half-width phases separate instead
-      // of forming an overflowing midpoint first.
-      const Complex binPhase = computeProductPhase(lower, x)
-                               * computeProductPhase(halfWidth, x)
-                               * computeProductPhase(halfWidthError, x);
-      localValue += normalizedProbabilityTable_[i] * sinc * binPhase;
-    }
+      localValue += normalizedProbabilityTable_[i]
+                    * computeContinuousBinContribution(ticks[i], ticks[i + 1], x);
   }
   return localValue;
 }
@@ -484,24 +485,8 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFuncti
   else
   {
     for (UnsignedInteger i = 0; i < size; ++i)
-    {
-      const Scalar lower = ticks[i];
-      Scalar halfWidth = 0.0;
-      Scalar halfWidthError = 0.0;
-      computeHalfWidth(ticks[i], ticks[i + 1], halfWidth, halfWidthError);
-      const Scalar reducedArgument = halfWidth * x;
-      Scalar sinc;
-      if (std::abs(reducedArgument) < 1.0e-4)
-      {
-        const Scalar square = reducedArgument * reducedArgument;
-        sinc = 1.0 - square / 6.0 + square * square / 120.0;
-      }
-      else sinc = computeCompensatedSine(halfWidth, halfWidthError, x) / reducedArgument;
-      const Complex binPhase = computeProductPhase(lower, x)
-                               * computeProductPhase(halfWidth, x)
-                               * computeProductPhase(halfWidthError, x);
-      localValue += normalizedProbabilityTable_[i] * sinc * binPhase;
-    }
+      localValue += normalizedProbabilityTable_[i]
+                    * computeContinuousBinContribution(ticks[i], ticks[i + 1], x);
   }
   // Center the phase on the mean so that no multiple of 2*pi is picked up
   // by the local expansion around the first tick.

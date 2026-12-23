@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import cmath
+import ctypes
 import math as m
 import os
 import openturns as ot
@@ -386,26 +387,124 @@ for x in [1.5, -1.5]:
         overflowingMeanTicks.computeCharacteristicFunction(-x), cf.conjugate(), 1e-12, 0.0
     )
 
-# A point mass with an overflowing product still has a unit-modulus phase.
+# Products beyond the double range require an extended-range phase evaluation:
+# Boost multiprecision or an extended-precision long double.
+phase_evaluation_available = (
+    ot.PlatformInfo.HasFeature("boost")
+    or ctypes.sizeof(ctypes.c_longdouble) > ctypes.sizeof(ctypes.c_double)
+)
+
+# A point mass with an overflowing product still has a unit-modulus phase
+# when an overflow-safe phase evaluation is available.
 overflowingDiscreteAtom = ot.MixedHistogramFiniteDiscreteDistribution(
     [[2.0]],
     [ot.MixedHistogramFiniteDiscreteDistribution.DISCRETE],
     [1.0],
 )
-for x in [1.0e308, -1.0e308]:
-    cf = overflowingDiscreteAtom.computeCharacteristicFunction(x)
-    log_cf = overflowingDiscreteAtom.computeLogCharacteristicFunction(x)
-    assert m.isfinite(cf.real) and m.isfinite(cf.imag)
-    ott.assert_almost_equal(abs(cf), 1.0, 1e-12, 0.0)
-    assert m.isfinite(log_cf.real) and m.isfinite(log_cf.imag)
-    ott.assert_almost_equal(log_cf.real, 0.0, 0.0, 1e-12)
-    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 0.0)
-    ott.assert_almost_equal(
-        overflowingDiscreteAtom.computeCharacteristicFunction(-x),
-        cf.conjugate(),
-        1e-12,
-        0.0,
-    )
+if phase_evaluation_available:
+    for x in [1.0e308, -1.0e308]:
+        cf = overflowingDiscreteAtom.computeCharacteristicFunction(x)
+        log_cf = overflowingDiscreteAtom.computeLogCharacteristicFunction(x)
+        assert m.isfinite(cf.real) and m.isfinite(cf.imag)
+        ott.assert_almost_equal(abs(cf), 1.0, 1e-12, 0.0)
+        assert m.isfinite(log_cf.real) and m.isfinite(log_cf.imag)
+        ott.assert_almost_equal(log_cf.real, 0.0, 0.0, 1e-12)
+        ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 0.0)
+        ott.assert_almost_equal(
+            overflowingDiscreteAtom.computeCharacteristicFunction(-x),
+            cf.conjugate(),
+            1e-12,
+            0.0,
+        )
+else:
+    for x in [1.0e308, -1.0e308]:
+        with ott.assert_raises(Exception):
+            overflowingDiscreteAtom.computeCharacteristicFunction(x)
+        with ott.assert_raises(Exception):
+            overflowingDiscreteAtom.computeLogCharacteristicFunction(x)
+
+# An overflowing continuous half-width keeps its subnormal sinc contribution.
+overflowingContinuousBin = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[1.0e300, 2.0e300]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+if phase_evaluation_available:
+    for x, expected_cf, expected_log_cf in [
+        (
+            1.0e10,
+            complex(1.7600803795241238e-310, -3.136851340470714e-311),
+            complex(-713.2203848071107, -0.17637025401204123),
+        ),
+        (
+            -1.0e10,
+            complex(1.7600803795241238e-310, 3.136851340470714e-311),
+            complex(-713.2203848071107, 0.17637025401204123),
+        ),
+    ]:
+        cf = overflowingContinuousBin.computeCharacteristicFunction(x)
+        log_cf = overflowingContinuousBin.computeLogCharacteristicFunction(x)
+        assert m.isfinite(cf.real) and m.isfinite(cf.imag)
+        assert abs(cf) > 0.0
+        assert m.isfinite(log_cf.real) and m.isfinite(log_cf.imag)
+        ott.assert_almost_equal(cf, expected_cf, 1e-10, 0.0)
+        ott.assert_almost_equal(log_cf, expected_log_cf, 1e-10, 1e-12)
+        ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 0.0)
+else:
+    for x in [1.0e10, -1.0e10]:
+        with ott.assert_raises(Exception):
+            overflowingContinuousBin.computeCharacteristicFunction(x)
+        with ott.assert_raises(Exception):
+            overflowingContinuousBin.computeLogCharacteristicFunction(x)
+
+# Compose the half-width and half-width-error product residuals as phases.
+denseWideContinuousTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[1.0, 1.0e16]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+denseWideCF = denseWideContinuousTicks.computeCharacteristicFunction(1.0e18 + 128.0)
+denseWideLogCF = denseWideContinuousTicks.computeLogCharacteristicFunction(
+    1.0e18 + 128.0
+)
+ott.assert_almost_equal(
+    denseWideCF,
+    complex(-2.0877801772302944e-35, 1.4593156290735641e-34),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    denseWideLogCF,
+    complex(-77.89979501051505, 1.7128977652755832),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(denseWideLogCF), denseWideCF, 1e-12, 0.0
+)
+
+halfWidthErrorTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[0.2, 1.0e16]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+halfWidthErrorCF = halfWidthErrorTicks.computeCharacteristicFunction(1.0e16)
+halfWidthErrorLogCF = halfWidthErrorTicks.computeLogCharacteristicFunction(1.0e16)
+ott.assert_almost_equal(
+    halfWidthErrorCF,
+    complex(1.3181289807115922e-32, 5.479817543153571e-33),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    halfWidthErrorLogCF,
+    complex(-73.32680033439677, 0.39399015602443535),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(halfWidthErrorLogCF), halfWidthErrorCF, 1e-12, 0.0
+)
 
 # Half-width subtraction and product residuals must reach the sinc numerator
 # and bin phase of both continuous methods.
