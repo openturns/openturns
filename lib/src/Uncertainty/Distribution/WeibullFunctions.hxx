@@ -14,7 +14,8 @@
  *
  *  The rotated-contour integrand is factored by its largest magnitude before
  *  quadrature.  When the remaining condition number is too large for double
- *  precision, the same scaled integral is evaluated with MPFR arithmetic and
+ *  precision, the same scaled integral is evaluated with multiprecision
+ *  arithmetic (MPFR when available, or Boost's header-only decimal type) and
  *  a precision escalated according to the measured cancellation.
  *
  *  Copyright 2026 Airbus-EDF-IMACS-ONERA-Phimeca
@@ -46,8 +47,10 @@
 #ifdef OPENTURNS_HAVE_BOOST
 #include <boost/math/quadrature/gauss.hpp>
 #endif
-#ifdef OPENTURNS_HAVE_MPFR
+#if defined(OPENTURNS_HAVE_MPFR) && defined(OPENTURNS_HAVE_BOOST)
 #include <boost/multiprecision/mpfr.hpp>
+#elif defined(OPENTURNS_HAVE_BOOST)
+#include <boost/multiprecision/cpp_dec_float.hpp>
 #endif
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -471,7 +474,7 @@ inline Bool ScaledContourLogarithm(const ContourParameters & parameters,
 // Multiprecision scaled rotated-contour integral.  The cancellation is
 // measured in natural-log units so that the caller can check that the
 // precision is sufficient.
-#if defined(OPENTURNS_HAVE_MPFR) && defined(OPENTURNS_HAVE_BOOST)
+#if defined(OPENTURNS_HAVE_BOOST)
 template <typename Real>
 inline void IntegratePrecisionPanel(const ContourParameters & parameters,
                                     const ContourIntegrand<Scalar> & scalarEvaluator,
@@ -787,6 +790,16 @@ inline Complex LogRotatedContourIntegral(const Scalar alpha,
   if (PrecisionContourLogarithm<boost::multiprecision::mpfr_float_500>(parameters500, preciseLogValue, cancellation500)
       && (cancellation500 <= (500.0 - 12.0) * std::log(10.0))
       && (tailDecay500 - cancellation500 >= 60.0))
+    return preciseLogValue;
+#elif defined(OPENTURNS_HAVE_BOOST)
+  // Without MPFR, use Boost's header-only 100-digit decimal backend before
+  // falling back to double-precision quadrature in the callers.
+  const Scalar tailDecay100 = 300.0;
+  const ContourParameters parameters100 = BuildContourParameters(alpha, argument, tailDecay100);
+  Complex preciseLogValue;
+  if (PrecisionContourLogarithm<boost::multiprecision::cpp_dec_float_100>(parameters100, preciseLogValue, cancellation100)
+      && (cancellation100 <= (100.0 - 12.0) * std::log(10.0))
+      && (tailDecay100 - cancellation100 >= 60.0))
     return preciseLogValue;
 #endif
   throw InternalException(HERE)

@@ -245,3 +245,25 @@ ott.assert_almost_equal(
 assert (
     ot.Beta(2.0, 3.0, 0.0, 1.0).computeLogCharacteristicFunction(0.0) == 0.0
 )
+
+# Large location: the bounded hypergeometric phase must survive the location
+# phase.  Beta(1, 1, 1, 2) is Uniform(1, 2), whose CF is known analytically.
+largeLocationBeta = ot.Beta(1.0, 1.0, 1.0, 2.0)
+for x in [1.0e16, -1.0e16]:
+    cf = largeLocationBeta.computeCharacteristicFunction(x)
+    log_cf = largeLocationBeta.computeLogCharacteristicFunction(x)
+    uniform_cf = ot.Uniform(1.0, 2.0).computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, uniform_cf, 1e-12, 1e-30)
+    ott.assert_almost_equal(
+        cmath.exp(log_cf),
+        cf,
+        1e-12,
+        1e-30,
+    )
+largeLocationBetaLogCF = largeLocationBeta.computeLogCharacteristicFunction(1.0e16)
+ott.assert_almost_equal(
+    largeLocationBetaLogCF.real, -36.251674673293734, 1e-12, 1e-12
+)
+ott.assert_almost_equal(
+    largeLocationBetaLogCF.imag, -2.9120474334360367, 1e-12, 1e-12
+)

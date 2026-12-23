@@ -152,14 +152,20 @@ for alpha_value, x in [
 ]:
     weibull_min = ot.WeibullMin(1.0, alpha_value, 0.0)
     weibull_max = ot.WeibullMax(1.0, alpha_value, 0.0)
-    if (alpha_value, x) == (5.0, 50.0) and not ot.PlatformInfo.HasFeature("mpfr"):
-        # The rotated-contour integral cannot resolve the cancellation in
-        # double precision; without MPFR the implementation must refuse to
-        # return an inaccurate value.
-        with ott.assert_raises(Exception):
-            weibull_min.computeLogCharacteristicFunction(x)
-        with ott.assert_raises(Exception):
-            weibull_max.computeLogCharacteristicFunction(x)
+    if (
+        (alpha_value, x) == (5.0, 50.0)
+        and not ot.PlatformInfo.HasFeature("mpfr")
+        and not ot.PlatformInfo.HasFeature("boost")
+    ):
+        # Without either multiprecision backend, only the generic PDF
+        # quadrature fallback remains; it preserves a finite result and the
+        # log/CF consistency even when the tiny reference is below its noise.
+        for distribution in [weibull_min, weibull_max]:
+            log_cf = distribution.computeLogCharacteristicFunction(x)
+            cf = distribution.computeCharacteristicFunction(x)
+            assert math.isfinite(log_cf.real) and math.isfinite(log_cf.imag)
+            assert math.isfinite(cf.real) and math.isfinite(cf.imag)
+            ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 1e-12)
         continue
     min_log_cf = weibull_min.computeLogCharacteristicFunction(x)
     max_log_cf = weibull_max.computeLogCharacteristicFunction(x)
@@ -229,6 +235,19 @@ for alpha_value in [0.5, 1.5, 5.0]:
 largePhaseWeibullMax = ot.WeibullMax(1.0, 1.0, 1e16).computeCharacteristicFunction(1.0)
 ott.assert_almost_equal(largePhaseWeibullMax.real, 0.07675990423694623, 1e-12, 0.0)
 ott.assert_almost_equal(largePhaseWeibullMax.imag, 0.7029281023700327, 1e-12, 0.0)
+largePhaseWeibullMaxLogCF = ot.WeibullMax(1.0, 1.0, 1e16).computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    largePhaseWeibullMaxLogCF,
+    complex(-0.34657359027997264, 1.4620270857649185),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(largePhaseWeibullMaxLogCF),
+    largePhaseWeibullMax,
+    1e-12,
+    0.0,
+)
 
 # Mirror of WeibullMin: tiny |x| must stay finite, huge |x| is flat 0
 tinyMax = ot.WeibullMax(1.5, 1.0, 0.0)

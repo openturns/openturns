@@ -367,3 +367,21 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     cmath.exp(largeContinuousLogCF), largeContinuousCF, 1e-12, 1e-12
 )
+
+# An overflowing mean phase must not turn the log-CF into NaN.
+overflowingMeanTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[1.0e308, 1.4e308]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+for x in [1.5, -1.5]:
+    cf = overflowingMeanTicks.computeCharacteristicFunction(x)
+    log_cf = overflowingMeanTicks.computeLogCharacteristicFunction(x)
+    assert m.isfinite(cf.real) and m.isfinite(cf.imag)
+    assert 0.0 < abs(cf) < 1.0e-300
+    assert m.isfinite(log_cf.real) and m.isfinite(log_cf.imag)
+    ott.assert_almost_equal(log_cf.real, m.log(abs(cf)), 1e-12, 1e-12)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 0.0)
+    ott.assert_almost_equal(
+        overflowingMeanTicks.computeCharacteristicFunction(-x), cf.conjugate(), 1e-12, 0.0
+    )

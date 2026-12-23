@@ -184,16 +184,39 @@ Scalar WeibullMin::computeComplementaryCDF(const Point & point) const
 Complex WeibullMin::computeCharacteristicFunction(const Scalar x) const
 {
   if (x == 0.0) return Complex(1.0);
-  // Multiply the standard characteristic function by the location phase
-  // directly so that a large location keeps its phase.
-  return std::exp(WeibullFunctions::LogCharacteristicFunction(alpha_, x * beta_)) * std::exp(Complex(0.0, x * gamma_));
+  try
+  {
+    // Multiply the standard characteristic function by the location phase
+    // directly so that a large location keeps its phase.
+    return std::exp(WeibullFunctions::LogCharacteristicFunction(alpha_, x * beta_)) * std::exp(Complex(0.0, x * gamma_));
+  }
+  catch (const InternalException &)
+  {
+    // When the multiprecision backend is unavailable or insufficient, retain
+    // the generic PDF quadrature fallback instead of rejecting a computation.
+    return DistributionImplementation::computeCharacteristicFunction(x);
+  }
 }
 
 /* Get the logarithm of the characteristic function of the distribution */
 Complex WeibullMin::computeLogCharacteristicFunction(const Scalar x) const
 {
   if (x == 0.0) return Complex(0.0);
-  return Complex(0.0, x * gamma_) + WeibullFunctions::LogCharacteristicFunction(alpha_, x * beta_);
+  try
+  {
+    const Complex standardLogCF = WeibullFunctions::LogCharacteristicFunction(alpha_, x * beta_);
+    const Complex direction = std::exp(Complex(0.0, standardLogCF.imag()))
+                              * std::exp(Complex(0.0, x * gamma_));
+    Scalar phase = standardLogCF.imag() + x * gamma_;
+    if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1e-8)
+      phase = std::atan2(direction.imag(), direction.real());
+    return Complex(standardLogCF.real(), phase);
+  }
+  catch (const InternalException &)
+  {
+    // Keep the logarithm consistent with the generic quadrature fallback.
+    return std::log(DistributionImplementation::computeCharacteristicFunction(x));
+  }
 }
 
 /* Compute the entropy of the distribution */

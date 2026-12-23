@@ -282,3 +282,23 @@ phase_diff = (large_logcf.imag - 2.0 * large_x + math.pi) % (
 ott.assert_almost_equal(phase_diff, 0.0, 0.0, 1e-10)
 assert abs(cmath.exp(large_logcf)) == 0.0
 assert abs(single_mixture.computeCharacteristicFunction(large_x)) == 0.0
+# A large kernel phase must not erase the sample phase in the log-CF.
+ot.ResourceMap.SetAsBool("KernelMixture-EnableInterpolation", False)
+large_location_kernel = ot.KernelMixture(
+    ot.Normal(1.0e16, 1.0), [1.0], ot.Sample([[1.0]])
+)
+ot.ResourceMap.SetAsBool("KernelMixture-EnableInterpolation", True)
+large_location_cf = large_location_kernel.computeCharacteristicFunction(1.0)
+large_location_logcf = large_location_kernel.computeLogCharacteristicFunction(1.0)
+expected_cf = math.exp(-0.5) * cmath.exp(1j * 1.0e16) * cmath.exp(1j * 1.0)
+ott.assert_almost_equal(large_location_cf, expected_cf, 1e-12, 1e-15)
+ott.assert_almost_equal(large_location_logcf.real, -0.5, 1e-12, 0.0)
+ott.assert_almost_equal(
+    large_location_logcf.imag,
+    cmath.phase(cmath.exp(1j * 1.0e16) * cmath.exp(1j * 1.0)),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    cmath.exp(large_location_logcf), large_location_cf, 1e-12, 1e-15
+)

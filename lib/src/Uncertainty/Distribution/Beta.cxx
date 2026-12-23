@@ -321,7 +321,16 @@ Complex Beta::computeLogCharacteristicFunction(const Scalar x) const
   useDirect = true;
 #endif
   if (useDirect)
-    return Complex(0.0, a_ * x) + SpecFunc::LogHyperGeom_1_1(alpha_, alpha_ + beta_, argument);
+  {
+    const Complex logHypergeometric = SpecFunc::LogHyperGeom_1_1(alpha_, alpha_ + beta_, argument);
+    const Scalar locationPhase = a_ * x;
+    const Complex direction = std::exp(Complex(0.0, locationPhase))
+                              * std::exp(Complex(0.0, logHypergeometric.imag()));
+    Scalar phase = locationPhase + logHypergeometric.imag();
+    if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1e-8)
+      phase = std::atan2(direction.imag(), direction.real());
+    return Complex(logHypergeometric.real(), phase);
+  }
   return DistributionImplementation::computeLogCharacteristicFunction(x);
 }
 

@@ -434,6 +434,14 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFuncti
   // by the local expansion around the first tick.
   const Scalar mean = getMean()[0];
   const Scalar meanPhase = mean * x;
+  if (!std::isfinite(meanPhase))
+  {
+    // The mean phase overflows while the local value remains finite: use its
+    // principal logarithm instead of forming NaN in the centered product.
+    if ((localValue.imag() == 0.0) && (localValue.real() < 0.0))
+      return Complex(std::log(-localValue.real()), (x < 0.0 ? -M_PI : M_PI));
+    return std::log(localValue);
+  }
   const Scalar meanPhaseError = std::fma(mean, x, -meanPhase);
   const Complex centeredValue = localValue * std::conj(computeProductPhase(mean, x));
   Complex logCentered;

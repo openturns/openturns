@@ -542,7 +542,11 @@ Complex KernelMixture::computeLogCharacteristicFunction(const Scalar x) const
   for (UnsignedInteger i = 0; i < size; ++i)
     scaledSum += std::exp(Complex(0.0, sample_(i, 0) * x));
   if (scaledSum == Complex(0.0)) return Complex(-SpecFunc::Infinity, 0.0);
-  return logKernel - Complex(std::log(1.0 * size), 0.0) + std::log(scaledSum);
+  // Combine the kernel and sample directions before extracting the phase so
+  // that a large kernel phase does not erase the sample contribution.
+  const Complex direction = std::exp(Complex(0.0, logKernel.imag())) * scaledSum;
+  const Scalar logMagnitude = logKernel.real() - std::log(1.0 * size) + std::log(std::abs(scaledSum));
+  return Complex(logMagnitude, std::atan2(direction.imag(), direction.real()));
 }
 
 /* Get the PDF gradient of the distribution */

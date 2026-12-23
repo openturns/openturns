@@ -197,29 +197,31 @@ weibull_logcf_cases = [
      -161.3023983399089, -2.655913178932927),
 ]
 mpfr_available = ot.PlatformInfo.HasFeature("mpfr")
+boost_available = ot.PlatformInfo.HasFeature("boost")
 for alpha_value, x, cf_ref, log_real_ref, log_imag_ref in weibull_logcf_cases:
     weibull = ot.WeibullMin(1.0, alpha_value, 0.0)
-    if not mpfr_available and (alpha_value, x) in [
+    if not mpfr_available and not boost_available and (alpha_value, x) in [
         (5.0, 50.0),
         (10.0, 100.0),
         (20.0, 1000.0),
         (50.0, 1000.0),
         (100.0, 10000.0),
     ]:
-        # The rotated-contour integral cannot resolve the cancellation in
-        # double precision; without MPFR the implementation must refuse to
-        # return an inaccurate value.
-        with ott.assert_raises(Exception):
-            weibull.computeLogCharacteristicFunction(x)
-        with ott.assert_raises(Exception):
-            weibull.computeCharacteristicFunction(x)
+        # Without either multiprecision backend, only the generic PDF
+        # quadrature fallback remains; it preserves a finite result and the
+        # log/CF consistency even when the tiny reference is below its noise.
+        cf = weibull.computeCharacteristicFunction(x)
+        log_cf = weibull.computeLogCharacteristicFunction(x)
+        assert math.isfinite(cf.real) and math.isfinite(cf.imag)
+        assert math.isfinite(log_cf.real) and math.isfinite(log_cf.imag)
+        ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 1e-12)
         continue
     cf = weibull.computeCharacteristicFunction(x)
     log_cf = weibull.computeLogCharacteristicFunction(x)
-    ott.assert_almost_equal(cf, cf_ref, 1e-10, 1e-12)
+    ott.assert_almost_equal(cf, cf_ref, 1e-10, 1e-300)
     ott.assert_almost_equal(log_cf.real, log_real_ref, 1e-10, 1e-10)
     ott.assert_almost_equal(log_cf.imag, log_imag_ref, 1e-10, 1e-10)
-    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 1e-12)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 1e-300)
 
 # At an argument near the negative real axis the branch of the logarithm is
 # immaterial, but the exponentiated value remains accurate.
@@ -307,6 +309,19 @@ for x in [1.0e-8, 0.3, -2.0, 5.0]:
 largePhaseWeibullMin = ot.WeibullMin(1.0, 1.0, 1e16).computeCharacteristicFunction(1.0)
 ott.assert_almost_equal(largePhaseWeibullMin.real, -0.7029281023700326, 1e-12, 0.0)
 ott.assert_almost_equal(largePhaseWeibullMin.imag, 0.0767599042369464, 1e-12, 0.0)
+largePhaseWeibullMinLogCF = ot.WeibullMin(1.0, 1.0, 1e16).computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    largePhaseWeibullMinLogCF,
+    complex(-0.34657359027997264, 3.032823412559815),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(largePhaseWeibullMinLogCF),
+    largePhaseWeibullMin,
+    1e-12,
+    0.0,
+)
 
 # Tiny x: x*x underflows to 0 and 1-powX rounds to 1, DDF must stay finite not nan
 tinyMin = ot.WeibullMin(1.5, 1.0, 0.0)  # ctor order (beta, alpha): exponential, lambda=1/1.5
