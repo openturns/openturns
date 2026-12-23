@@ -35,6 +35,18 @@ assert result.getStatus() == ot.OptimizationResult.SUCCESS
 # one evaluation per iteration, plus the two initial ones and the final
 # evaluation at the optimal point
 assert result.getCallsNumber() == result.getIterationNumber() + 3
+# the reported optimum is part of the evaluation history, last because the
+# midpoint refinement is evaluated after the search loop
+inputHistory = result.getInputSample()
+outputHistory = result.getOutputSample()
+assert inputHistory.getSize() == result.getCallsNumber()
+assert outputHistory.getSize() == result.getCallsNumber()
+ott.assert_almost_equal(
+    inputHistory[inputHistory.getSize() - 1], result.getOptimalPoint(), 0.0, 0.0
+)
+ott.assert_almost_equal(
+    outputHistory[outputHistory.getSize() - 1], result.getOptimalValue(), 0.0, 0.0
+)
 
 # a zero tolerance does not suppress the stopping criterion: the search stops
 # when the width of the interval can no longer be reduced, which happens at the

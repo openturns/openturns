@@ -317,6 +317,11 @@ void CompositeDistribution::buildPartition(const Function & derivative,
   // the derivative located inside the intervals between two consecutive split
   // points
   Point candidates(1, xMin);
+  // The roots are collected apart from the other candidates: when a root lies
+  // within the partition resolution of a split point, the root must replace
+  // the split point rather than be dropped, otherwise the cell around the
+  // extremum is taken for a monotone one
+  Point roots(0);
   for (UnsignedInteger i = 1; i < size; ++i)
   {
     const Scalar a = splitPoints[i - 1];
@@ -330,10 +335,7 @@ void CompositeDistribution::buildPartition(const Function & derivative,
     try
     {
       const Scalar root = solver_.solve(derivative, 0.0, a, b, fpA, fpB);
-      // The solver stops within its own tolerance of the bounds: a root this
-      // close to a split point is not a new one
-      if ((root <= a + resolution) || (root >= b - resolution)) continue;
-      candidates.add(root);
+      if (std::isfinite(root)) roots.add(root);
     }
     catch(...)
     {
@@ -372,12 +374,30 @@ void CompositeDistribution::buildPartition(const Function & derivative,
   }
   candidates.add(xMax);
   std::sort(candidates.begin(), candidates.end());
-  // The bounds of the partition are the distinct candidates, in increasing order
+  std::sort(roots.begin(), roots.end());
+  // The bounds of the partition are the distinct candidates, in increasing
+  // order. A root takes precedence over a split point it nearly coincides with
   Point partitionBounds(0);
-  for (UnsignedInteger i = 0; i < candidates.getSize(); ++i)
+  UnsignedInteger rootIndex = 0;
+  UnsignedInteger candidateIndex = 0;
+  Bool lastIsRoot = false;
+  while ((rootIndex < roots.getSize()) || (candidateIndex < candidates.getSize()))
   {
-    if ((partitionBounds.getSize() == 0) || (candidates[i] - partitionBounds[partitionBounds.getSize() - 1] > resolution))
-      partitionBounds.add(candidates[i]);
+    Bool takeRoot = true;
+    if (rootIndex >= roots.getSize()) takeRoot = false;
+    else if (candidateIndex >= candidates.getSize()) takeRoot = true;
+    else takeRoot = roots[rootIndex] <= candidates[candidateIndex];
+    const Scalar candidate = takeRoot ? roots[rootIndex++] : candidates[candidateIndex++];
+    if ((partitionBounds.getSize() == 0) || (candidate - partitionBounds[partitionBounds.getSize() - 1] > resolution))
+    {
+      partitionBounds.add(candidate);
+      lastIsRoot = takeRoot;
+    }
+    else if (takeRoot && !lastIsRoot)
+    {
+      partitionBounds[partitionBounds.getSize() - 1] = candidate;
+      lastIsRoot = true;
+    }
   }
   const UnsignedInteger boundNumber = partitionBounds.getSize();
   bounds_ = partitionBounds;
@@ -768,24 +788,21 @@ void CompositeDistribution::updateParanoid()
         oss << " The violation cannot be isolated on a smaller interval, so that it cannot be repaired by splitting the partition at the resolution CompositeDistribution-ParanoidDelta=" << delta << ". Use the four-argument constructor to give the monotonicity intervals explicitly.";
       throw InvalidArgumentException(HERE) << oss.str();
     }
-    // A smooth extremum and a jump are told apart by the way the values on both
-    // sides merge when the abscissa spread shrinks: the difference is divided
-    // by at least two around a smooth extremum and unchanged around a jump.
+    // A smooth extremum and a jump are told apart by the way each side
+    // approaches the value at the extremum when the abscissa spread shrinks:
+    // the deviation is divided by about four around a smooth extremum and
+    // stays unchanged around a jump. Comparing the two sides with each other
+    // would cancel their common even part and misclassify a smooth even
+    // extremum as a jump.
     // The spread is a fraction of the violating interval, large enough that the
     // located extremum is well inside the evaluated points
     Scalar shift = (intervalUpperBound - intervalLowerBound) / 16.0;
     shift = std::min(shift, 0.5 * (extremum - intervalLowerBound));
     shift = std::min(shift, 0.5 * (intervalUpperBound - extremum));
-    Scalar lowerOuterValue = 0.0;
-    Scalar lowerInnerValue = 0.0;
-    Scalar upperInnerValue = 0.0;
-    Scalar upperOuterValue = 0.0;
+    Scalar centerValue = 0.0;
     try
     {
-      lowerOuterValue = function_(Point(1, extremum - shift))[0];
-      lowerInnerValue = function_(Point(1, extremum - 0.5 * shift))[0];
-      upperInnerValue = function_(Point(1, extremum + 0.5 * shift))[0];
-      upperOuterValue = function_(Point(1, extremum + shift))[0];
+      centerValue = function_(Point(1, extremum))[0];
     }
     catch (...)
     {
@@ -793,13 +810,38 @@ void CompositeDistribution::updateParanoid()
       oss << violation << " The function cannot be evaluated around x=" << extremum << ", so its monotonicity cannot be established there.";
       throw InvalidArgumentException(HERE) << oss.str();
     }
-    const Scalar outerDifference = std::abs(lowerOuterValue - upperOuterValue);
-    const Scalar innerDifference = std::abs(lowerInnerValue - upperInnerValue);
-    const Scalar roundingTolerance = 4.0 * SpecFunc::Precision * (std::abs(lowerOuterValue) + std::abs(upperOuterValue));
-    if (innerDifference > 0.75 * outerDifference + roundingTolerance)
+    Scalar lowerOuterValue = 0.0;
+    Scalar lowerInnerValue = 0.0;
+    Scalar upperInnerValue = 0.0;
+    Scalar upperOuterValue = 0.0;
+    Bool isDiscontinuous = false;
+    Scalar probeShift = shift;
+    for (UnsignedInteger probe = 0; probe < 4; ++probe)
+    {
+      try
+      {
+        lowerOuterValue = function_(Point(1, extremum - probeShift))[0];
+        lowerInnerValue = function_(Point(1, extremum - 0.5 * probeShift))[0];
+        upperInnerValue = function_(Point(1, extremum + 0.5 * probeShift))[0];
+        upperOuterValue = function_(Point(1, extremum + probeShift))[0];
+      }
+      catch (...)
+      {
+        OSS oss;
+        oss << violation << " The function cannot be evaluated around x=" << extremum << ", so its monotonicity cannot be established there.";
+        throw InvalidArgumentException(HERE) << oss.str();
+      }
+      const Scalar outerDeviation = std::max(std::abs(lowerOuterValue - centerValue), std::abs(upperOuterValue - centerValue));
+      const Scalar innerDeviation = std::max(std::abs(lowerInnerValue - centerValue), std::abs(upperInnerValue - centerValue));
+      const Scalar roundingTolerance = 4.0 * SpecFunc::Precision * (std::abs(centerValue) + std::max(std::abs(lowerOuterValue), std::abs(upperOuterValue)));
+      isDiscontinuous = innerDeviation > 0.75 * outerDeviation + roundingTolerance;
+      if (!isDiscontinuous) break;
+      probeShift *= 0.5;
+    }
+    if (isDiscontinuous)
     {
       OSS oss;
-      oss << violation << " The discontinuity is located at x=" << extremum << ", where f(" << extremum - shift << ")=" << lowerOuterValue << " and f(" << extremum + shift << ")=" << upperOuterValue << ": the values do not merge when the abscissa spread shrinks, so the function is discontinuous and the image distribution has a gap in its support, which a CompositeDistribution does not represent. Use the four-argument constructor to give the monotonicity intervals explicitly.";
+      oss << violation << " The discontinuity is located at x=" << extremum << ", where f(" << extremum - probeShift << ")=" << lowerOuterValue << " and f(" << extremum + probeShift << ")=" << upperOuterValue << ": the values do not merge when the abscissa spread shrinks, so the function is discontinuous and the image distribution has a gap in its support, which a CompositeDistribution does not represent. Use the four-argument constructor to give the monotonicity intervals explicitly.";
       throw InvalidArgumentException(HERE) << oss.str();
     }
     // The bracket around the extremum makes the finite difference derivative

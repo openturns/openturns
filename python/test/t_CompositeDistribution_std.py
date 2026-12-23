@@ -600,6 +600,7 @@ ott.assert_almost_equal(d_naive.getRange().getLowerBound()[0], 0.35, 1e-2, 0.0)
 
 # The two modes give the same partition for a function known to be nice: the
 # values of the distribution are the same to the solver precision
+ot.ResourceMap.SetAsBool("CompositeDistribution-Paranoid", False)
 try:
     d_naive = ot.CompositeDistribution(f, ot.Normal())
 finally:
@@ -728,6 +729,53 @@ try:
             ott.assert_almost_equal(d_grid.computeCDF(y), math.sqrt(y), 1e-10, 1e-10)
 finally:
     ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", step_number)
+
+# A root of the derivative within the partition resolution of a grid split
+# replaces that split point: here the maximum of -100 (x - x0)^2 lies a
+# quarter of the resolution after a grid split. Dropping the root would treat
+# the whole range as monotone and return 1 instead of the exact probability
+xMin = 1.0e-12
+xMax = 1.0 - 1.0e-12
+resolution = (
+    ot.ResourceMap.GetAsScalar("CompositeDistribution-SolverEpsilon") * (xMax - xMin)
+)
+gridSplit = xMin + (xMax - xMin) / 11.0
+nearSplit = gridSplit + 0.25 * resolution
+quadratic = ot.SymbolicFunction("x", f"-100.0 * (x - {nearSplit!r})^2")
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", 10)
+    d_near_split = ot.CompositeDistribution(quadratic, ot.Uniform(0.0, 1.0))
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", step_number)
+for y in [-0.1, -0.01, -0.001]:
+    expectedCDF = 1.0 - 2.0 * math.sqrt(-y / 100.0)
+    ott.assert_almost_equal(d_near_split.computeCDF(y), expectedCDF, 1e-9, 1e-9)
+
+# A smooth even extremum whose two sides have nearly equal values is repaired,
+# not taken for a discontinuity: comparing the two sides with each other would
+# cancel their common quadratic part and reject this smooth polynomial
+smooth_polynomial = ot.SymbolicFunction(
+    "x",
+    "-(x - 0.3)^2 + 2 * (x - 0.3)^4 + 0.001 * (x - 0.3)^3 - 0.256 * (x - 0.3)^5",
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", 0)
+    d_smooth_polynomial = ot.CompositeDistribution(
+        smooth_polynomial, ot.Uniform(0.0, 1.0)
+    )
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("CompositeDistribution-StepNumber", step_number)
+# reference CDF values from a 60-digit quadrature of the polynomial
+for y, expectedCDF in [
+    (-0.07, 0.40158878788786239),
+    (-0.05, 0.52522346504461655),
+    (-0.02, 0.71106235995783129),
+    (-0.001, 0.93669097881872476),
+]:
+    ott.assert_almost_equal(
+        d_smooth_polynomial.computeCDF(y), expectedCDF, 1e-9, 1e-9
+    )
+assert d_smooth_polynomial.computePDF(-0.05) > 0.0
 
 # Every subinterval of equal probability of a partition interval is checked, the
 # last one included: the samples at 0.2, 0.4 and 0.6 fall outside the narrow

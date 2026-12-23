@@ -271,6 +271,8 @@ void GoldenSectionSearch::run()
       {
         optimalValue = midpointValue;
         isMidpointDefined = true;
+        inputHistory.add(Point(1, optimalAbscissa));
+        outputHistory.add(Point(1, midpointValue));
       }
       else ++failedEvaluationNumber;
     }
