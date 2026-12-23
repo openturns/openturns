@@ -764,7 +764,18 @@ Complex SpecFunc::Expm1(const Complex & z)
   // the hyperbolic product can overflow intermediate factors and its
   // components even when the result components are representable.
   if (std::abs(z) < 1.0e-8) return z + 0.5 * z * z;
-  if ((z.real() >= -0.5) && (z.real() <= 1.0)) return 2.0 * std::exp(0.5 * z) * std::sinh(0.5 * z);
+  if ((z.real() >= -0.5) && (z.real() <= 1.0))
+  {
+    // exp(x + i y) - 1 = (exp(x) cos(y) - 1) + i exp(x) sin(y).  The real part
+    // is written with expm1 and the half-angle identity to avoid cancellation;
+    // the imaginary part uses y directly so subnormal imaginary components
+    // are not lost when halving z.
+    const Scalar exponential = std::exp(z.real());
+    const Scalar halfSine = std::sin(0.5 * z.imag());
+    const Scalar realPart = std::expm1(z.real()) - 2.0 * exponential * halfSine * halfSine;
+    const Scalar imaginaryPart = exponential * std::sin(z.imag());
+    return Complex(realPart, imaginaryPart);
+  }
   return std::exp(z) - 1.0;
 }
 

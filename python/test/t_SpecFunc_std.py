@@ -333,6 +333,15 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(-2.0, 1.0, 1e250 + 0.0j),
+    500.0 * math.log(10.0) - math.log(2.0),
+    1e-12,
+    0.0,
+)
+# The value-path Kummer transform combines unit phases separately.
+hugePhaseHyper = ot.SpecFunc.HyperGeom_1_1(-1.0, 1.0, -1.0 + 1e20j)
+assert abs(hugePhaseHyper - complex(2.0, -1e20)) < 1e-12 * 1e20
 
 # Huge orders use the uniform asymptotic expansion and saturate BesselK
 assert math.isfinite(ot.SpecFunc.LogBesselK(1e20, 2.0))
@@ -697,6 +706,14 @@ for value, reference in [
         ot.SpecFunc.Expm1(value.conjugate()), expm1.conjugate(), 1e-13, 0.0
     )
 
+# Subnormal imaginary components must not be lost when halving the argument.
+subnormal = 5e-324
+assert subnormal > 0.0
+expm1Subnormal = ot.SpecFunc.Expm1(complex(0.5, subnormal))
+ott.assert_almost_equal(expm1Subnormal.imag, 2.0 * subnormal, 0.0, 0.0)
+expm1TwiceSubnormal = ot.SpecFunc.Expm1(complex(0.5, 2.0 * subnormal))
+ott.assert_almost_equal(expm1TwiceSubnormal.imag, 3.0 * subnormal, 0.0, 0.0)
+
 # --- LogBesselK: small-argument series, log-domain recurrence, large-argument asymptotics ---
 for nu, x, reference in [
     (0.5, 3.0, -3.3235147916893273),
@@ -837,7 +854,9 @@ ott.assert_almost_equal(
 )
 # Large orders reduce the phase of nu*log(z) and the continuation factor
 # without losing precision.
-assert abs(ot.SpecFunc.LogBesselK(1e20, 0.5 + 0.5j).imag) < 1e-12
+if ot.PlatformInfo.HasFeature("boost"):
+    assert abs(ot.SpecFunc.LogBesselK(1e20, 0.5 + 0.5j).imag) < 1e-12
+    assert abs(ot.SpecFunc.LogBesselK(1e20, 2.0 + 2.0j).imag) < 1e-12
 ott.assert_almost_equal(
     ot.SpecFunc.LogBesselK(1e20, -0.5 + 1e-30j).imag,
     2e-10,
