@@ -743,6 +743,10 @@ Bibliography
     *Efficient computation of the complex error function*,
     SIAM Journal on Numerical Analysis 7(1) (1970) 187--198.
     https://doi.org/10.1137/0707012
+.. [geweke1991] J. Geweke,
+    *Efficient simulation from the multivariate normal and Student-t distributions subject to
+    linear constraints and the evaluation of constraint probabilities*,
+    in Proceedings of the 23rd Symposium on the Interface, April 22--24, 1991, pp. 571--578.
 .. [gil2012] A. Gil, J. Segura and N. M. Temme,
     *Efficient and accurate algorithms for the computation and inversion of the incomplete gamma function ratios*,
     SIAM Journal on Scientific Computing 34(6) (2012) A2965--A2981.
