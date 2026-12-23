@@ -212,9 +212,16 @@ Complex Arcsine::computeLogCharacteristicFunction(const Scalar x) const
     return Complex(std::log1p(delta), mean * x);
   }
   const Scalar value = j0(reducedArgument);
+  const Bool negative = value < 0.0;
   Scalar phase = mean * x;
   // Keep the imaginary part conjugate-symmetric on the negative real axis.
-  if (value < 0.0) phase += (x < 0.0 ? -M_PI : M_PI);
+  if (negative) phase += (x < 0.0 ? -M_PI : M_PI);
+  // Detect a large location phase that rounded away the centered sign and
+  // use the principal phase of the separately multiplied factors.
+  Complex direction = std::exp(Complex(0.0, mean * x));
+  if (negative) direction = -direction;
+  if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8)
+    phase = std::atan2(direction.imag(), direction.real());
   return Complex(std::log(std::abs(value)), phase);
 }
 /* Get the PDFGradient of the distribution */

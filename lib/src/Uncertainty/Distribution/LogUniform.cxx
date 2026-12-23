@@ -191,7 +191,13 @@ Complex LogUniform::computeLogCharacteristicFunction(const Scalar x) const
     const Scalar imagPart = difference1 / logWidth - difference3 / (18.0 * logWidth);
     return SpecFunc::Log1p(Complex(realOffset, imagPart));
   }
-  const Complex value = (SpecFunc::Ei(Complex(0.0, x * b_)) - SpecFunc::Ei(Complex(0.0, x * a_))) / logWidth;
+  const Complex upperEndpoint = SpecFunc::Ei(Complex(0.0, x * b_));
+  const Scalar lowerArgument = x * a_;
+  const Complex lowerEndpoint = (lowerArgument == 0.0)
+    ? Complex(SpecFunc::EulerConstant + std::log(std::abs(x)) + aLog_,
+              (x < 0.0 ? -M_PI_2 : M_PI_2))
+    : SpecFunc::Ei(Complex(0.0, lowerArgument));
+  const Complex value = (upperEndpoint - lowerEndpoint) / logWidth;
   if (std::abs(value - 1.0) < 0.5) return SpecFunc::Log1p(value - 1.0);
   return std::log(value);
 }

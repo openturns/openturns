@@ -309,3 +309,18 @@ largeTrapezoidal = ot.Trapezoidal(1e160, 1e160, 1e160 + 1e150, 1e160 + 1e150)
 largeTrapezoidalCF = largeTrapezoidal.computeCharacteristicFunction(1e-150)
 ott.assert_almost_equal(largeTrapezoidalCF.real, 0.9588101752379576, 1e-12, 0.0)
 ott.assert_almost_equal(largeTrapezoidalCF.imag, -0.008850790848612455, 1e-12, 0.0)
+
+# A location rounded away from the local mean must not lose the local phase.
+roundedMeanTrapezoidal = ot.Trapezoidal(1e16, 1e16, 1e16 + 2.0, 1e16 + 2.0)
+roundedCf = roundedMeanTrapezoidal.computeCharacteristicFunction(1.0)
+roundedLogCf = roundedMeanTrapezoidal.computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    roundedCf, complex(-0.8367629176863547, -0.08888890739901162), 1e-12, 0.0
+)
+ott.assert_almost_equal(cmath.exp(roundedLogCf), roundedCf, 1e-12, 0.0)
+ott.assert_almost_equal(
+    cmath.exp(roundedMeanTrapezoidal.computeLogCharacteristicFunction(-1.0)),
+    roundedCf.conjugate(),
+    1e-12,
+    0.0,
+)

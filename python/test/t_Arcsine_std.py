@@ -142,3 +142,18 @@ assert arcsine.computeLogCharacteristicFunction(0.0) == 0.0
 largePhaseArcsine = ot.Arcsine(1e16, 1e16 + 4.0).computeCharacteristicFunction(2.0)
 ott.assert_almost_equal(largePhaseArcsine.real, 0.23745274505964337, 1e-12, 0.0)
 ott.assert_almost_equal(largePhaseArcsine.imag, -0.3183459837009573, 1e-12, 0.0)
+
+# A large location phase must not erase the centered sign in the log-CF.
+roundedLocationArcsine = ot.Arcsine(1e16, 1e16 + 8.0)
+cf = roundedLocationArcsine.computeCharacteristicFunction(1.0)
+log_cf = roundedLocationArcsine.computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    cf, complex(-0.396895902958889, 0.014199073538024753), 1e-12, 0.0
+)
+ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 0.0)
+ott.assert_almost_equal(
+    cmath.exp(roundedLocationArcsine.computeLogCharacteristicFunction(-1.0)),
+    cf.conjugate(),
+    1e-12,
+    0.0,
+)
