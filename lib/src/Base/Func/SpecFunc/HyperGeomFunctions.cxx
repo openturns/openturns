@@ -274,6 +274,9 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
                                                          const Complex & argument,
                                                          const UnsignedInteger maximumIteration)
 {
+  if (!std::isfinite(firstParameter) || !std::isfinite(secondParameter)
+      || !std::isfinite(argument.real()) || !std::isfinite(argument.imag()))
+    return {Complex(0.0), false};
 #ifdef OPENTURNS_HAVE_MPC
   boost::multiprecision::mpc_complex_500 pochhammerP1(firstParameter);
   boost::multiprecision::mpc_complex_500 pochhammerQ1(secondParameter);
@@ -473,15 +476,36 @@ Scalar SpecFunc::HyperGeom_1_1(const Scalar p1,
   return sum.convert_to<Scalar>();
 
 #else
+  if (x < 0.0)
+  {
+    // A terminating polynomial is evaluated directly so its exact degree is
+    // preserved instead of being transformed into an infinite series.
+    if (isTerminatingPolynomial(p1))
+    {
+      const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, Complex(x, 0.0), maximumIteration);
+      if (!series.valid)
+        throw InternalException(HERE) << "Error: HyperGeom_1_1(" << p1 << ", " << q1 << ", " << x << ") did not converge";
+      if (series.logValue.real() == -SpecFunc::Infinity) return 0.0;
+      const Scalar sign = (std::cos(series.logValue.imag()) < 0.0) ? -1.0 : 1.0;
+      if (series.logValue.real() > SpecFunc::LogMaxScalar) return sign * SpecFunc::Infinity;
+      return sign * std::exp(series.logValue.real());
+    }
+    // Apply the exact Kummer transform and keep exp(x) as a logarithm so that
+    // it cannot underflow before the positive-argument series compensates it.
+    // The transformed series is evaluated by the shared helper, which handles
+    // rescaling and the signed result in the log domain.
+    const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(q1 - p1, q1, Complex(-x, 0.0), maximumIteration);
+    if (!series.valid)
+      throw InternalException(HERE) << "Error: HyperGeom_1_1(" << p1 << ", " << q1 << ", " << x << ") did not converge";
+    if (series.logValue.real() == -SpecFunc::Infinity) return 0.0;
+    const Scalar logMagnitude = x + series.logValue.real();
+    const Scalar sign = (std::cos(series.logValue.imag()) < 0.0) ? -1.0 : 1.0;
+    if (logMagnitude > SpecFunc::LogMaxScalar) return sign * SpecFunc::Infinity;
+    return sign * std::exp(logMagnitude);
+  }
   Scalar term = 1.0;
   Scalar t = x;
   Scalar pochhammerP1 = p1;
-  if (x < 0)
-  {
-    pochhammerP1 = q1 - p1;
-    t = -x;
-    term = std::exp(x);
-  }
   Scalar pochhammerQ1 = q1;
   Scalar factorial = 1.0;
   Scalar sum = term;

@@ -776,7 +776,15 @@ Complex SpecFunc::Expm1(const Complex & z)
     const Scalar imaginaryPart = exponential * std::sin(z.imag());
     return Complex(realPart, imaginaryPart);
   }
-  if ((z.real() > 1.0) && (z.real() < 1000.0))
+  if ((z.real() > 1.0) && (z.real() <= SpecFunc::LogMaxScalar))
+  {
+    // When exp(Re(z)) is finite, multiply each trigonometric component
+    // directly so tiny components are rounded only once.
+    const Scalar exponential = std::exp(z.real());
+    return Complex(exponential * std::cos(z.imag()) - 1.0,
+                   exponential * std::sin(z.imag()));
+  }
+  if ((z.real() > SpecFunc::LogMaxScalar) && (z.real() < 1000.0))
   {
     // std::exp(z) can overflow an intermediate exp(Re(z)) even when both
     // components exp(Re(z)) cos(Im(z)) and exp(Re(z)) sin(Im(z)) are
