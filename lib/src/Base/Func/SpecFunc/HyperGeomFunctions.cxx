@@ -20,6 +20,7 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <limits>
 
 #include "openturns/SpecFunc.hxx"
@@ -310,38 +311,49 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
   const boost::multiprecision::mpc_complex_500 logSum = boost::multiprecision::log(sum);
   return {Complex(logSum.real().convert_to<Scalar>(), logSum.imag().convert_to<Scalar>()), true};
 #else
-  Complex sum(1.0);
-  Scalar logScale = 0.0;
-  Scalar termLogMagnitude = 0.0;
-  Complex termUnit(1.0);
-  Scalar previousRatio = SpecFunc::Infinity;
+  // Extended precision is needed when a terminating polynomial cancels many
+  // orders of magnitude, as the double-precision phase may lose several digits.
+  using ExtendedFloat = long double;
+  using ExtendedComplex = std::complex<ExtendedFloat>;
+  const ExtendedComplex extendedArgument(argument.real(), argument.imag());
+  const ExtendedFloat extendedFirstParameter = firstParameter;
+  const ExtendedFloat extendedSecondParameter = secondParameter;
+  const ExtendedFloat precision = SpecFunc::Precision;
+  const ExtendedFloat naturalLogOfTen = std::log(10.0L);
+  ExtendedComplex sum(1.0L);
+  ExtendedFloat logScale = 0.0L;
+  ExtendedFloat termLogMagnitude = 0.0L;
+  ExtendedComplex termUnit(1.0L);
+  ExtendedFloat previousRatio = std::numeric_limits<ExtendedFloat>::infinity();
   Bool converged = false;
-  const Scalar logLimit = 100.0 * M_LN10;
-  const Scalar logLowerLimit = -100.0 * M_LN10;
+  const ExtendedFloat logLimit = 100.0L * naturalLogOfTen;
+  const ExtendedFloat logLowerLimit = -100.0L * naturalLogOfTen;
   for (UnsignedInteger k = 1; k <= maximumIteration; ++k)
   {
-    const Scalar kScalar = 1.0 * k;
-    const Scalar offset = kScalar - 1.0;
-    const Scalar numeratorFactor = firstParameter + offset;
-    const Scalar denominatorParameter = secondParameter + offset;
-    if (denominatorParameter == 0.0)
+    const ExtendedFloat kScalar = 1.0L * k;
+    const ExtendedFloat offset = kScalar - 1.0L;
+    const ExtendedFloat numeratorFactor = extendedFirstParameter + offset;
+    const ExtendedFloat denominatorParameter = extendedSecondParameter + offset;
+    if (denominatorParameter == 0.0L)
       return {Complex(0.0), false};
-    if (numeratorFactor == 0.0)
+    if (numeratorFactor == 0.0L)
     {
       if (isTerminatingPolynomial(firstParameter))
       {
-        if (sum == Complex(0.0))
+        if (sum == ExtendedComplex(0.0L))
           return {Complex(-SpecFunc::Infinity, 0.0), true};
-        return {std::log(sum) + Complex(logScale, 0.0), true};
+        const ExtendedComplex logSum = std::log(sum);
+        return {Complex(static_cast<Scalar>(logSum.real() + logScale),
+                        static_cast<Scalar>(logSum.imag())), true};
       }
       return {Complex(0.0), false};
     }
-    const Scalar argumentAbs = std::abs(argument);
-    if (!(argumentAbs > 0.0) || !std::isfinite(argumentAbs))
+    const ExtendedFloat argumentAbs = std::abs(extendedArgument);
+    if (!(argumentAbs > 0.0L) || !std::isfinite(argumentAbs))
       return {Complex(0.0), false};
-    const Scalar numeratorSign = (numeratorFactor > 0.0) ? 1.0 : -1.0;
-    const Scalar denominatorSign = (denominatorParameter > 0.0) ? 1.0 : -1.0;
-    const Complex ratioUnit = (argument / argumentAbs) * (numeratorSign * denominatorSign);
+    const ExtendedFloat numeratorSign = (numeratorFactor > 0.0L) ? 1.0L : -1.0L;
+    const ExtendedFloat denominatorSign = (denominatorParameter > 0.0L) ? 1.0L : -1.0L;
+    const ExtendedComplex ratioUnit = (extendedArgument / argumentAbs) * (numeratorSign * denominatorSign);
     // Track magnitude and phase separately so that a huge ratio cannot
     // overflow before the rescaling step.
     termLogMagnitude += std::log(std::abs(numeratorFactor))
@@ -349,49 +361,51 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
                         - std::log(std::abs(denominatorParameter))
                         - std::log(kScalar);
     termUnit *= ratioUnit;
-    const Scalar termUnitModulus = std::abs(termUnit);
-    if (termUnitModulus > 0.0) termUnit /= termUnitModulus;
-    const Scalar sumModulusBefore = std::abs(sum);
-    Scalar logSumMagnitude = (sumModulusBefore > 0.0) ? std::log(sumModulusBefore) : -SpecFunc::Infinity;
-    Scalar largestLog = std::max(termLogMagnitude, logSumMagnitude);
+    const ExtendedFloat termUnitModulus = std::abs(termUnit);
+    if (termUnitModulus > 0.0L) termUnit /= termUnitModulus;
+    const ExtendedFloat sumModulusBefore = std::abs(sum);
+    ExtendedFloat logSumMagnitude = (sumModulusBefore > 0.0L) ? std::log(sumModulusBefore) : -SpecFunc::Infinity;
+    ExtendedFloat largestLog = std::max(termLogMagnitude, logSumMagnitude);
     while (largestLog > logLimit)
     {
-      const Scalar decimalExponent = std::min(100.0, std::ceil((largestLog - logLimit) / M_LN10));
-      const Scalar scale = std::pow(10.0, -decimalExponent);
+      const ExtendedFloat decimalExponent = std::min(100.0L, std::ceil((largestLog - logLimit) / naturalLogOfTen));
+      const ExtendedFloat scale = std::pow(10.0L, -decimalExponent);
       sum *= scale;
-      logScale += decimalExponent * M_LN10;
-      termLogMagnitude -= decimalExponent * M_LN10;
-      if (std::isfinite(logSumMagnitude)) logSumMagnitude -= decimalExponent * M_LN10;
-      largestLog -= decimalExponent * M_LN10;
+      logScale += decimalExponent * naturalLogOfTen;
+      termLogMagnitude -= decimalExponent * naturalLogOfTen;
+      if (std::isfinite(logSumMagnitude)) logSumMagnitude -= decimalExponent * naturalLogOfTen;
+      largestLog -= decimalExponent * naturalLogOfTen;
     }
     while (largestLog < logLowerLimit)
     {
-      const Scalar decimalExponent = std::min(100.0, std::ceil((logLowerLimit - largestLog) / M_LN10));
-      const Scalar scale = std::pow(10.0, decimalExponent);
+      const ExtendedFloat decimalExponent = std::min(100.0L, std::ceil((logLowerLimit - largestLog) / naturalLogOfTen));
+      const ExtendedFloat scale = std::pow(10.0L, decimalExponent);
       sum *= scale;
-      logScale -= decimalExponent * M_LN10;
-      termLogMagnitude += decimalExponent * M_LN10;
-      if (std::isfinite(logSumMagnitude)) logSumMagnitude += decimalExponent * M_LN10;
-      largestLog += decimalExponent * M_LN10;
+      logScale -= decimalExponent * naturalLogOfTen;
+      termLogMagnitude += decimalExponent * naturalLogOfTen;
+      if (std::isfinite(logSumMagnitude)) logSumMagnitude += decimalExponent * naturalLogOfTen;
+      largestLog += decimalExponent * naturalLogOfTen;
     }
-    const Complex term = std::exp(termLogMagnitude) * termUnit;
+    const ExtendedComplex term = std::exp(termLogMagnitude) * termUnit;
     sum += term;
     // A non-positive integer first parameter terminates the series exactly;
     // the sum can vanish identically without being a non-convergent series.
-    if (isTerminatingPolynomial(firstParameter) && (numeratorFactor == 0.0))
+    if (isTerminatingPolynomial(firstParameter) && (numeratorFactor == 0.0L))
     {
-      if (sum == Complex(0.0))
+      if (sum == ExtendedComplex(0.0L))
         return {Complex(-SpecFunc::Infinity, 0.0), true};
-      return {std::log(sum) + Complex(logScale, 0.0), true};
+      const ExtendedComplex logSum = std::log(sum);
+      return {Complex(static_cast<Scalar>(logSum.real() + logScale),
+                      static_cast<Scalar>(logSum.imag())), true};
     }
-    const Scalar magnitude = std::max(std::abs(term), std::abs(sum));
+    const ExtendedFloat magnitude = std::max(std::abs(term), std::abs(sum));
     if (!std::isfinite(magnitude))
       return {Complex(0.0), false};
-    const Scalar sumModulus = std::abs(sum);
-    if (sumModulus > 0.0)
+    const ExtendedFloat sumModulus = std::abs(sum);
+    if (sumModulus > 0.0L)
     {
-      const Scalar termRatio = std::abs(term) / sumModulus;
-      if ((termRatio <= SpecFunc::Precision) && (previousRatio <= SpecFunc::Precision))
+      const ExtendedFloat termRatio = std::abs(term) / sumModulus;
+      if ((termRatio <= precision) && (previousRatio <= precision))
       {
         converged = true;
         break;
@@ -399,9 +413,11 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
       previousRatio = termRatio;
     }
   }
-  if (!converged || (sum == Complex(0.0)))
+  if (!converged || (sum == ExtendedComplex(0.0L)))
     return {Complex(0.0), false};
-  return {std::log(sum) + Complex(logScale, 0.0), true};
+  const ExtendedComplex logSum = std::log(sum);
+  return {Complex(static_cast<Scalar>(logSum.real() + logScale),
+                  static_cast<Scalar>(logSum.imag())), true};
 #endif
 }
 
