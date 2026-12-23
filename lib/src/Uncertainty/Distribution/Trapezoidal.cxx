@@ -229,6 +229,91 @@ Scalar computeTrapezoidalMeanOffset(const Scalar leftLength,
   return scale / 3.0 * (2.0 * l * l + 6.0 * l * p + 3.0 * l * r
                         + 3.0 * p * p + 3.0 * p * r + r * r);
 }
+
+Scalar computeBinomialCoefficient(const UnsignedInteger n, const UnsignedInteger k)
+{
+  if (k > n) return 0.0;
+  const UnsignedInteger m = std::min(k, n - k);
+  Scalar coefficient = 1.0;
+  for (UnsignedInteger i = 1; i <= m; ++i)
+    coefficient *= (1.0 * (n - m + i)) / (1.0 * i);
+  return coefficient;
+}
+
+// Raw moment of the local trapezoidal density on [0, leftLength + plateauLength + rightLength].
+Scalar computeTrapezoidalRawMoment(const Scalar leftLength,
+                                   const Scalar plateauLength,
+                                   const Scalar rightLength,
+                                   const Scalar height,
+                                   const UnsignedInteger order)
+{
+  Scalar moment = 0.0;
+  if (leftLength > 0.0)
+    moment += height * std::pow(leftLength, 1.0 * (order + 1)) / (1.0 * (order + 2));
+  if (plateauLength > 0.0)
+  {
+    Scalar plateauMoment = 0.0;
+    for (UnsignedInteger j = 0; j <= order; ++j)
+      plateauMoment += computeBinomialCoefficient(order + 1, j)
+                       * std::pow(leftLength, 1.0 * j)
+                       * std::pow(plateauLength, 1.0 * (order + 1 - j));
+    moment += height * plateauMoment / (1.0 * (order + 1));
+  }
+  if (rightLength > 0.0)
+  {
+    const Scalar width = leftLength + plateauLength + rightLength;
+    Scalar rampMoment = 0.0;
+    for (UnsignedInteger j = 0; j <= order; ++j)
+    {
+      const Scalar term = computeBinomialCoefficient(order, j)
+                          * std::pow(width, 1.0 * (order - j))
+                          * std::pow(rightLength, 1.0 * (j + 1))
+                          / (1.0 * (j + 2));
+      rampMoment += ((j % 2) == 0) ? term : -term;
+    }
+    moment += height * rampMoment;
+  }
+  return moment;
+}
+
+// Log-characteristic-function Taylor expansion for |u| times the support width
+// small enough that the real part -variance*u^2/2 is lost when adding it to 1.
+Complex computeTrapezoidalSmallArgumentLogValue(const Scalar leftLength,
+                                                const Scalar plateauLength,
+                                                const Scalar rightLength,
+                                                const Scalar height,
+                                                const Scalar u)
+{
+  const Scalar width = leftLength + plateauLength + rightLength;
+  if (!(width > 0.0)) return Complex(0.0);
+  // Work in reduced coordinates y = x / width so that high moments of wide
+  // supports neither overflow nor underflow.  The density height becomes
+  // height * width, and the expansion argument becomes u * width.
+  const Scalar scaledLeft = leftLength / width;
+  const Scalar scaledPlateau = plateauLength / width;
+  const Scalar scaledRight = rightLength / width;
+  const Scalar scaledHeight = height * width;
+  const Scalar rawMoment1 = computeTrapezoidalRawMoment(scaledLeft, scaledPlateau, scaledRight, scaledHeight, 1);
+  const Scalar rawMoment2 = computeTrapezoidalRawMoment(scaledLeft, scaledPlateau, scaledRight, scaledHeight, 2);
+  const Scalar rawMoment3 = computeTrapezoidalRawMoment(scaledLeft, scaledPlateau, scaledRight, scaledHeight, 3);
+  const Scalar rawMoment4 = computeTrapezoidalRawMoment(scaledLeft, scaledPlateau, scaledRight, scaledHeight, 4);
+  const Scalar meanSquared = rawMoment1 * rawMoment1;
+  const Scalar meanCubed = meanSquared * rawMoment1;
+  const Scalar meanFourth = meanSquared * meanSquared;
+  const Scalar centralMoment2 = rawMoment2 - meanSquared;
+  const Scalar centralMoment3 = rawMoment3 - 3.0 * rawMoment1 * rawMoment2
+                                + 3.0 * meanSquared * rawMoment1 - meanCubed;
+  const Scalar centralMoment4 = rawMoment4 - 4.0 * rawMoment1 * rawMoment3
+                                + 6.0 * meanSquared * rawMoment2
+                                - 4.0 * meanCubed * rawMoment1 + meanFourth;
+  const Scalar scaledArgument = u * width;
+  const Scalar square = scaledArgument * scaledArgument;
+  const Scalar fourth = square * square;
+  const Scalar logReal = -0.5 * centralMoment2 * square
+                         + (centralMoment4 / 24.0 - centralMoment2 * centralMoment2 / 8.0) * fourth;
+  const Scalar logImaginary = -centralMoment3 * square * scaledArgument / 6.0;
+  return Complex(logReal, logImaginary);
+}
 } // anonymous namespace
 
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
@@ -250,16 +335,22 @@ Complex Trapezoidal::computeLogCharacteristicFunction(const Scalar u) const
   const Scalar leftLength = b_ - a_;
   const Scalar plateauLength = c_ - b_;
   const Scalar rightLength = d_ - c_;
-  const Complex normalizedValue = computeTrapezoidalShiftedValue(leftLength, plateauLength, rightLength, h_, u);
   // Center the phase on the mean so that no multiple of 2*pi is picked up
   // in shifted local coordinates.
   const Scalar meanOffset = computeTrapezoidalMeanOffset(leftLength, plateauLength, rightLength);
   const Scalar mean = a_ + meanOffset;
-  const Complex centeredValue = normalizedValue * std::exp(Complex(0.0, -meanOffset * u));
   Complex logCentered;
-  if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
-    logCentered = Complex(std::log(-centeredValue.real()), (u < 0.0 ? -M_PI : M_PI));
-  else logCentered = std::log(centeredValue);
+  const Scalar localWidth = leftLength + plateauLength + rightLength;
+  if (std::abs(u) * localWidth < 1.0e-4)
+    logCentered = computeTrapezoidalSmallArgumentLogValue(leftLength, plateauLength, rightLength, h_, u);
+  else
+  {
+    const Complex normalizedValue = computeTrapezoidalShiftedValue(leftLength, plateauLength, rightLength, h_, u);
+    const Complex centeredValue = normalizedValue * std::exp(Complex(0.0, -meanOffset * u));
+    if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
+      logCentered = Complex(std::log(-centeredValue.real()), (u < 0.0 ? -M_PI : M_PI));
+    else logCentered = std::log(centeredValue);
+  }
   Scalar phase = mean * u + logCentered.imag();
   // Detect a local mean offset rounded away from a and use the principal
   // phase of the separately multiplied factors.

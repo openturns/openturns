@@ -270,7 +270,10 @@ for x, reference in [
     (6.0, complex(-6.14042588105357588, 0.0)),
 ]:
     log_cf = trapezoidal.computeLogCharacteristicFunction(x)
-    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    # Compare the tiny real part with a relative tolerance and zero absolute
+    # tolerance so that losing it to zero cannot pass unnoticed.
+    ott.assert_almost_equal(log_cf.real, reference.real, 1e-12, 0.0)
+    ott.assert_almost_equal(log_cf.imag, reference.imag, 1e-12, 1e-12)
     cf = trapezoidal.computeCharacteristicFunction(x)
     ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
     neg_log_cf = trapezoidal.computeLogCharacteristicFunction(-x)
