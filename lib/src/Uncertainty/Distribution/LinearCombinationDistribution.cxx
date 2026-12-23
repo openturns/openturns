@@ -79,14 +79,15 @@ ComplexTensor fftTensor(const FFT& algo, const ComplexTensor& tensor)
 // Compute exp(logCF) - exp(logNormalCF) without cancellation when the two
 // logarithms are close.  For a large difference the direct difference is
 // safe and avoids an overflow of expm1(deltaLog) when logNormalCF is far
-// below logCF.  SpecFunc::Expm1 only uses its third-order series below
-// std::norm(z) < 1e-5; above that threshold the series error is larger
-// than the direct subtraction, so restrict it to that range.
+// below logCF.  SpecFunc::Expm1 uses a third-order series below
+// std::norm(z) < 1e-5; restrict the call to |deltaLog| < 1e-5 so the series
+// truncation error stays negligible and the remaining range uses the direct
+// subtraction.
 Complex computeDeltaCharacteristicValue(const Complex & logCF,
                                         const Complex & logNormalCF)
 {
   const Complex deltaLog(logCF - logNormalCF);
-  if (std::norm(deltaLog) < 1e-5)
+  if (std::abs(deltaLog) < 1e-5)
     return std::exp(logNormalCF) * SpecFunc::Expm1(deltaLog);
   return std::exp(logCF) - std::exp(logNormalCF);
 }
