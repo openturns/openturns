@@ -717,9 +717,10 @@ Scalar SpecFunc::LogBesselK(const Scalar nuIn,
   // Reflection formula
   const Scalar nu = std::abs(nuIn);
   // Special cases
-  if (nu == 0.5) return 0.5 * std::log(M_PI / (2.0 * x)) - x;
-  if (nu == 1.5) return 0.5 * std::log(M_PI / (2.0 * x)) - x + logOnePlusInverse(x);
-  if (nu == 2.5) return 0.5 * std::log(M_PI / (2.0 * x)) - x + logHalfIntegerNumerator25(x);
+  const Scalar halfIntegerLogPrefactor = 0.5 * (std::log(M_PI / 2.0) - std::log(x)) - x;
+  if (nu == 0.5) return halfIntegerLogPrefactor;
+  if (nu == 1.5) return halfIntegerLogPrefactor + logOnePlusInverse(x);
+  if (nu == 2.5) return halfIntegerLogPrefactor + logHalfIntegerNumerator25(x);
   const Scalar logX = std::log(x);
   const Scalar logNu = std::log(nu);
   // Large-argument asymptotic expansion of LogBesselK, DLMF 10.40.2:
@@ -1173,7 +1174,8 @@ Bool computeUniformBesselTerms(const Scalar nu, const Complex & z, const Bool fi
   // rounded sign is unreliable.  Reject a bounded neighbourhood of that
   // boundary while keeping the deep eta.real < 0 region where the omitted
   // term is exponentially small.
-  if (firstKind && (std::abs(nu * eta.real()) <= 20.0)) return false;
+  if (firstKind && (std::abs(nu * eta.real()) <= 20.0)
+      && (std::abs(std::arg(z)) > 0.25 * M_PI)) return false;
   const Complex seriesStep = firstKind ? rootOverOrder : -rootOverOrder;
   Complex power(1.0);
   Complex seriesSum(0.0);
@@ -1292,9 +1294,10 @@ Bool computeHankelLogBesselI(const Scalar nu, const Complex & w, Complex & logI)
   Complex seriesMinus;
   if (!computeHankelLogBesselISeries(nu, w, -1.0, seriesPlus)) return false;
   if (!computeHankelLogBesselISeries(nu, w, 1.0, seriesMinus)) return false;
+  const Scalar reducedOrder = std::remainder(nu, 2.0);
   const Complex phase = (w.imag() >= 0.0)
-                        ? Complex(0.0, 1.0) * std::exp(Complex(0.0, M_PI * nu))
-                        : Complex(0.0, -1.0) * std::exp(Complex(0.0, -M_PI * nu));
+                        ? Complex(0.0, 1.0) * std::exp(Complex(0.0, M_PI * reducedOrder))
+                        : Complex(0.0, -1.0) * std::exp(Complex(0.0, -M_PI * reducedOrder));
   const Complex secondTerm = std::exp(-2.0 * w) * phase * seriesMinus;
   const Complex value = seriesPlus + secondTerm;
   if (!(std::abs(value) > 0.0)) return false;
