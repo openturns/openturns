@@ -89,7 +89,36 @@ Complex computeProductPhase(const Scalar coordinate, const Scalar frequency)
   return Complex(wideReal, wideImaginary);
 #endif
 }
+
+// Half width (upper - lower) / 2 computed from separately halved endpoints so
+// that their difference cannot overflow, together with the exact subtraction
+// residual: exact halfWidth = halfWidth + halfWidthError.
+void computeHalfWidth(const Scalar lower,
+                      const Scalar upper,
+                      Scalar & halfWidth,
+                      Scalar & halfWidthError)
+{
+  const Scalar upperHalf = 0.5 * upper;
+  const Scalar lowerHalf = 0.5 * lower;
+  halfWidth = upperHalf - lowerHalf;
+  // Knuth's error-free subtraction residual (upperHalf - lowerHalf) - halfWidth.
+  const Scalar roundedError = halfWidth - upperHalf;
+  halfWidthError = (upperHalf - (halfWidth - roundedError)) - (lowerHalf + roundedError);
 }
+
+// Evaluate sin((halfWidth + halfWidthError) * x) with the product residual
+// kept as a separate phase, so that a rounded product does not shift the sine.
+Scalar computeCompensatedSine(const Scalar halfWidth,
+                              const Scalar halfWidthError,
+                              const Scalar frequency)
+{
+  const Scalar product = halfWidth * frequency;
+  const Scalar productError = std::fma(halfWidth, frequency, -product)
+                              + halfWidthError * frequency;
+  return std::sin(product) * std::cos(productError)
+         + std::cos(product) * std::sin(productError);
+}
+} // anonymous namespace
 
 /* Default constructor */
 MixedHistogramFiniteDiscreteDistribution::MixedHistogramFiniteDiscreteDistribution()
@@ -416,7 +445,9 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeCharacteristicFunction(
     for (UnsignedInteger i = 0; i < size; ++i)
     {
       const Scalar lower = ticks[i];
-      const Scalar halfWidth = 0.5 * ticks[i + 1] - 0.5 * ticks[i];
+      Scalar halfWidth = 0.0;
+      Scalar halfWidthError = 0.0;
+      computeHalfWidth(ticks[i], ticks[i + 1], halfWidth, halfWidthError);
       const Scalar reducedArgument = halfWidth * x;
       Scalar sinc;
       if (std::abs(reducedArgument) < 1.0e-4)
@@ -424,11 +455,12 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeCharacteristicFunction(
         const Scalar square = reducedArgument * reducedArgument;
         sinc = 1.0 - square / 6.0 + square * square / 120.0;
       }
-      else sinc = std::sin(reducedArgument) / reducedArgument;
+      else sinc = computeCompensatedSine(halfWidth, halfWidthError, x) / reducedArgument;
       // Keep the interval start and local half-width phases separate instead
       // of forming an overflowing midpoint first.
       const Complex binPhase = computeProductPhase(lower, x)
-                               * computeProductPhase(halfWidth, x);
+                               * computeProductPhase(halfWidth, x)
+                               * computeProductPhase(halfWidthError, x);
       localValue += normalizedProbabilityTable_[i] * sinc * binPhase;
     }
   }
@@ -454,7 +486,9 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFuncti
     for (UnsignedInteger i = 0; i < size; ++i)
     {
       const Scalar lower = ticks[i];
-      const Scalar halfWidth = 0.5 * ticks[i + 1] - 0.5 * ticks[i];
+      Scalar halfWidth = 0.0;
+      Scalar halfWidthError = 0.0;
+      computeHalfWidth(ticks[i], ticks[i + 1], halfWidth, halfWidthError);
       const Scalar reducedArgument = halfWidth * x;
       Scalar sinc;
       if (std::abs(reducedArgument) < 1.0e-4)
@@ -462,9 +496,10 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFuncti
         const Scalar square = reducedArgument * reducedArgument;
         sinc = 1.0 - square / 6.0 + square * square / 120.0;
       }
-      else sinc = std::sin(reducedArgument) / reducedArgument;
+      else sinc = computeCompensatedSine(halfWidth, halfWidthError, x) / reducedArgument;
       const Complex binPhase = computeProductPhase(lower, x)
-                               * computeProductPhase(halfWidth, x);
+                               * computeProductPhase(halfWidth, x)
+                               * computeProductPhase(halfWidthError, x);
       localValue += normalizedProbabilityTable_[i] * sinc * binPhase;
     }
   }
@@ -639,8 +674,14 @@ void MixedHistogramFiniteDiscreteDistribution::computeMean() const
       if (kind_[j] == DISCRETE)
         meani[j] = ticks[k];
       else
-        // Halving each endpoint avoids overflowing their sum
-        meani[j] = 0.5 * ticks[k] + 0.5 * ticks[k + 1];
+      {
+        // Halve the sum when finite to avoid premature underflow, and halve
+        // each endpoint separately only when their sum would overflow.
+        const Scalar endpointSum = ticks[k] + ticks[k + 1];
+        meani[j] = std::isfinite(endpointSum)
+                   ? 0.5 * endpointSum
+                   : 0.5 * ticks[k] + 0.5 * ticks[k + 1];
+      }
     }
     mean_ += meani * normalizedProbabilityTable_[i];
   }

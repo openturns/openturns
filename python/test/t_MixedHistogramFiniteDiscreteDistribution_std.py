@@ -406,3 +406,60 @@ for x in [1.0e308, -1.0e308]:
         1e-12,
         0.0,
     )
+
+# Half-width subtraction and product residuals must reach the sinc numerator
+# and bin phase of both continuous methods.
+wideContinuousTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[1.0, 1e16]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+wideContinuousCF = wideContinuousTicks.computeCharacteristicFunction(1.0)
+wideContinuousLogCF = wideContinuousTicks.computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    wideContinuousCF,
+    complex(-6.178297820091776e-18, 1.166470504001226e-16),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    wideContinuousLogCF,
+    complex(-36.685978240471865, 1.6237126245811833),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(wideContinuousLogCF), wideContinuousCF, 1e-12, 1e-12
+)
+
+productResidualTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[0.0, 0.2]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+productResidualCF = productResidualTicks.computeCharacteristicFunction(1e16)
+productResidualLogCF = productResidualTicks.computeLogCharacteristicFunction(1e16)
+ott.assert_almost_equal(
+    productResidualCF,
+    complex(-4.639659776391145e-16, 6.863748148044168e-16),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    productResidualLogCF,
+    complex(-34.72694210651071, 2.1652092683013704),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(productResidualLogCF), productResidualCF, 1e-12, 1e-12
+)
+
+# The midpoint of the smallest subnormal interval must not underflow.
+smallestSubnormal = 5e-324
+subnormalMidpointTicks = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[smallestSubnormal, 2.0 * smallestSubnormal]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.CONTINUOUS],
+    [1.0],
+)
+assert subnormalMidpointTicks.getMean()[0] == 2.0 * smallestSubnormal
