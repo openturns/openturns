@@ -776,6 +776,21 @@ Complex SpecFunc::Expm1(const Complex & z)
     const Scalar imaginaryPart = exponential * std::sin(z.imag());
     return Complex(realPart, imaginaryPart);
   }
+  if ((z.real() > 1.0) && (z.real() < 1000.0))
+  {
+    // std::exp(z) can overflow an intermediate exp(Re(z)) even when both
+    // components exp(Re(z)) cos(Im(z)) and exp(Re(z)) sin(Im(z)) are
+    // representable.  Split Re(z) = k log(2) + r and apply the power-of-two
+    // scaling after forming the bounded trigonometric product.
+    const SignedInteger exponent = static_cast<SignedInteger>(std::floor(z.real() / M_LN2));
+    const Scalar remainder = z.real() - exponent * M_LN2;
+    const Scalar exponential = std::exp(remainder);
+    const Scalar realPart = exponential * std::cos(z.imag());
+    const Scalar imaginaryPart = exponential * std::sin(z.imag());
+    // std::ldexp requires an int exponent.
+    return Complex(std::ldexp(realPart, static_cast<int>(exponent)) - 1.0,
+                   std::ldexp(imaginaryPart, static_cast<int>(exponent)));
+  }
   return std::exp(z) - 1.0;
 }
 
