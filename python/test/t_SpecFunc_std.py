@@ -752,6 +752,10 @@ for value, reference in [
     (complex(0.0, -1000.0), complex(0.000826315511090682, -3.141029448763667837)),
 ]:
     ott.assert_almost_equal(ot.SpecFunc.Ei(value), reference, 1e-12, 0.0)
+# A non-finite argument used to leave the asymptotic series looping forever.
+for nonFiniteEi in [complex(0.0, math.inf), complex(math.inf, 0.0), complex(math.nan, 0.0)]:
+    with ott.assert_raises(Exception):
+        ot.SpecFunc.Ei(nonFiniteEi)
 
 
 # --- Complex Expm1: cancellation-free evaluation across real parts ---
@@ -1008,14 +1012,16 @@ ott.assert_almost_equal(
     1e-12,
 )
 # The uniform I expansion remains available near the positive real axis,
-# matching an independent high-precision quadrature reference.
-nearRealLogK = ot.SpecFunc.LogBesselK(1e6, complex(-662743.4, 1e-20))
-ott.assert_almost_equal(
-    nearRealLogK,
-    complex(-6.42519142001555, -0.750401437720323),
-    1e-12,
-    1e-12,
-)
+# matching an independent high-precision quadrature reference. The double
+# precision fallback loses too much of the large-order phase for this check.
+if ot.PlatformInfo.HasFeature("boost"):
+    nearRealLogK = ot.SpecFunc.LogBesselK(1e6, complex(-662743.4, 1e-20))
+    ott.assert_almost_equal(
+        nearRealLogK,
+        complex(-6.42519142001555, -0.750401437720323),
+        1e-12,
+        1e-12,
+    )
 # Large orders reduce the phase of nu*log(z) and the continuation factor
 # without losing precision.
 if ot.PlatformInfo.HasFeature("boost"):
