@@ -185,16 +185,54 @@ Scalar SmoothedUniform::computeComplementaryCDF(const Point & point) const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex SmoothedUniform::computeCharacteristicFunction(const Scalar x) const
 {
-  Complex result;
-  const Scalar ax = a_ * x;
-  const Scalar bx = b_ * x;
-  if (std::abs(ax) + std::abs(bx) <= 1.0e-5) result = Complex(1.0 - (ax * ax + ax * bx + bx * bx) / 6.0, 0.5 * (ax + bx));
+  if (x == 0.0) return Complex(1.0);
+  const Scalar halfWidth = 0.5 * b_ - 0.5 * a_;
+  const Scalar reducedArgument = halfWidth * x;
+  Scalar sinc;
+  if (std::abs(reducedArgument) < 1.0e-4)
+  {
+    const Scalar square = reducedArgument * reducedArgument;
+    sinc = 1.0 - square / 6.0 + square * square / 120.0;
+  }
+  else sinc = std::sin(reducedArgument) / reducedArgument;
+  // Keep the lower-bound and local half-width phases separate instead of
+  // forming the rounded midpoint first, and keep the signed sinc factor out.
+  return sinc * std::exp(Complex(-0.5 * sigma_ * sigma_ * x * x, a_ * x))
+         * std::exp(Complex(0.0, halfWidth * x));
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex SmoothedUniform::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const Scalar mean = 0.5 * a_ + 0.5 * b_;
+  const Scalar halfWidth = 0.5 * b_ - 0.5 * a_;
+  const Scalar reducedArgument = halfWidth * x;
+  const Scalar absReducedArgument = std::abs(reducedArgument);
+  Scalar logSinc;
+  Bool negative = false;
+  if (absReducedArgument < 1.0e-4)
+  {
+    const Scalar square = reducedArgument * reducedArgument;
+    logSinc = std::log1p(-square / 6.0 + square * square / 120.0);
+  }
   else
   {
-    const Scalar idenom = 1.0 / (bx - ax);
-    result = Complex(idenom * (std::sin(bx) - std::sin(ax)), idenom * (std::cos(ax) - std::cos(bx)));
+    const Scalar sine = std::sin(reducedArgument);
+    logSinc = std::log(std::abs(sine)) - std::log(absReducedArgument);
+    // sinc is even: sin(r)/r is negative when sin(r) and r have opposite signs.
+    negative = (sine != 0.0) && ((sine < 0.0) != (reducedArgument < 0.0));
   }
-  return result * std::exp(-0.5 * sigma_ * sigma_ * x * x);
+  Scalar phase = mean * x;
+  if (negative) phase += (x < 0.0 ? -M_PI : M_PI);
+  // Detect a midpoint rounded away from a+halfWidth and use the principal
+  // phase of the separately multiplied endpoint factors in that case.
+  Complex direction = std::exp(Complex(0.0, a_ * x))
+                      * std::exp(Complex(0.0, halfWidth * x));
+  if (negative) direction = -direction;
+  if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8)
+    phase = std::atan2(direction.imag(), direction.real());
+  return Complex(logSinc - 0.5 * sigma_ * sigma_ * x * x, phase);
 }
 
 /* Get the PDFGradient of the distribution */

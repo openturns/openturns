@@ -1,6 +1,9 @@
 #! /usr/bin/env python
 
+import cmath
+import math
 import os
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -77,6 +80,38 @@ study2.fillObject("bernoulli", reloaded)
 os.remove(studyFile)
 ott.assert_almost_equal(reloaded.getRange().getLowerBound(), [0.0], 0.0, 0.0)
 ott.assert_almost_equal(reloaded.getRange().getUpperBound(), [0.0], 0.0, 0.0)
+
+# --- Bernoulli: direct logarithmic characteristic function ---
+bernoulli = ot.Bernoulli(0.3)
+for x, reference in [
+    (1e-9, complex(-1.0500000000000001e-19, 3.0000000000000002e-10)),
+    (1e-4, complex(-1.0500000002275001e-09, 2.9999999986000001e-05)),
+    (0.5, complex(-0.026392110004105103, 0.1482161857853208)),
+    (math.pi, complex(-0.9162907318741551, 9.1848509936051488e-17)),
+    (2.0 * math.pi + 1e-8, complex(-1.0499999358021464e-17, 2.9999999082887791e-09)),
+    (1e4, complex(-0.8571361018105627, -0.21776213858597014)),
+]:
+    log_cf = bernoulli.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    cf = bernoulli.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        cmath.exp(bernoulli.computeLogCharacteristicFunction(-x)),
+        cf.conjugate(),
+        1e-12,
+        1e-12,
+    )
+negativeLife = ot.Bernoulli(0.7).computeLogCharacteristicFunction(math.pi)
+ott.assert_almost_equal(
+    negativeLife, complex(-0.9162907318741551, math.pi), 1e-12, 1e-12
+)
+assert ot.Bernoulli(0.0).computeLogCharacteristicFunction(0.5) == 0.0
+ott.assert_almost_equal(
+    ot.Bernoulli(1.0).computeLogCharacteristicFunction(0.5),
+    complex(0.0, 0.5),
+    0.0,
+    0.0,
+)
 
 # Degenerate Bernoulli(1): quantile(0) is the single atom [1], not [0]
 ott.assert_almost_equal(ot.Bernoulli(1.0).computeQuantile(0.0), [1.0], 0.0, 0.0)

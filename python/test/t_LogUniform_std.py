@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math
 
 import openturns as ot
@@ -139,3 +140,41 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# --- LogUniform: small arguments must use the phase, not the linear width ---
+logUniform = ot.LogUniform(0.0, math.log(1e6))
+for x, reference in [
+    (1e-4, complex(0.624513719433860584, 0.113070411718413698)),
+    (-1e-4, complex(0.624513719433860584, -0.113070411718413698)),
+    (1e-5, complex(0.788262823975860873, 0.120034477716995162)),
+    (-1e-5, complex(0.788262823975860873, -0.120034477716995162)),
+    (1.0, complex(-0.024422135648175700, 0.045218185535373214)),
+]:
+    cf = logUniform.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, reference, 1e-13, 0.0)
+    ott.assert_almost_equal(
+        cf, logUniform.computeCharacteristicFunction(-x).conjugate(), 1e-13, 0.0
+    )
+
+# --- LogUniform: direct log-CF, small-argument series and Ei branches ---
+for x, reference in [
+    (1e-10, complex(-1.54760017450181498e-10, 7.23823412397498041e-6)),
+    (-1e-10, complex(-1.54760017450181498e-10, -7.23823412397498041e-6)),
+    (1e-9, complex(-1.5476001361754366e-8, 0.0000723823384302766901)),
+    (-1e-9, complex(-1.5476001361754366e-8, -0.0000723823384302766901)),
+    (1e-8, complex(-1.54759630353673585e-6, 0.000723820574832781023)),
+    (1e-6, complex(-0.0150881444365874855, 0.0695768922712848604)),
+    (1e-4, complex(-0.454654699385773695, 0.179113214676998516)),
+    (1.0, complex(-2.96827515570546402, 2.06600347734359838)),
+]:
+    log_cf = logUniform.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-13, 1e-15)
+    cf = logUniform.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-13, 1e-15)
+    ott.assert_almost_equal(
+        logUniform.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-13,
+        1e-15,
+    )
+assert logUniform.computeLogCharacteristicFunction(0.0) == 0.0

@@ -569,7 +569,19 @@ Complex MeixnerDistribution::computeCharacteristicFunction(const Scalar x) const
 
 Complex MeixnerDistribution::computeLogCharacteristicFunction(const Scalar x) const
 {
-  return Complex(2.0 * delta_ * std::log(std::cos(0.5 * alpha_)), gamma_ * x) - 2.0 * delta_ * std::log(std::cosh(Complex(0.5 * beta_ * x, -0.5 * alpha_)));
+  const Complex shifted(0.5 * beta_ * x, -0.5 * alpha_);
+  const Scalar absRealPart = std::abs(shifted.real());
+  Complex logCosh;
+  if (absRealPart > 20.0)
+  {
+    // Factor the dominant exponential to avoid overflow of cosh:
+    // log(cosh(z)) = |Re z| - log(2) + i sign(Re z) Im z + log(1 + exp(-2|Re z| - 2 i sign(Re z) Im z))
+    const Scalar signRealPart = shifted.real() > 0.0 ? 1.0 : -1.0;
+    const Complex residual = std::exp(Complex(-2.0 * absRealPart, -2.0 * signRealPart * shifted.imag()));
+    logCosh = Complex(absRealPart - std::log(2.0), signRealPart * shifted.imag()) + std::log(Complex(1.0) + residual);
+  }
+  else logCosh = std::log(std::cosh(shifted));
+  return Complex(2.0 * delta_ * std::log(std::cos(0.5 * alpha_)), gamma_ * x) - 2.0 * delta_ * logCosh;
 }
 
 /* Compute the mean of the distribution */

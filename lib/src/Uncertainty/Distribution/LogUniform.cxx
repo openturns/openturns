@@ -18,6 +18,7 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
 #include "openturns/SpecFunc.hxx"
 #include "openturns/LogUniform.hxx"
@@ -165,15 +166,35 @@ Scalar LogUniform::computeEntropy() const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex LogUniform::computeCharacteristicFunction(const Scalar x) const
 {
-  Complex result;
-  if (std::abs(x) <= 1.0e-8 * (b_ - a_)) result = Complex(1.0, (b_ - a_) * x / (bLog_ - aLog_));
-  else
-  {
-    result = (SpecFunc::Ei(Complex(0.0, x * b_)) - SpecFunc::Ei(Complex(0.0, x * a_))) / (bLog_ - aLog_);
-  }
-  return result;
+  return std::exp(computeLogCharacteristicFunction(x));
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex LogUniform::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const Scalar logWidth = bLog_ - aLog_;
+  const Scalar maximumPhase = std::abs(x) * std::max(std::abs(a_), std::abs(b_));
+  if (maximumPhase <= 1.0e-3)
+  {
+    // Expand (Ei(i x b) - Ei(i x a)) / log(b / a) around the origin.
+    // The factored differences avoid cancellation when b is close to a.
+    const Scalar yA = x * a_;
+    const Scalar yB = x * b_;
+    const Scalar deltaY = x * (b_ - a_);
+    const Scalar sumY = yA + yB;
+    const Scalar difference1 = deltaY;
+    const Scalar difference2 = deltaY * sumY;
+    const Scalar difference3 = deltaY * (yA * yA + yA * yB + yB * yB);
+    const Scalar difference4 = deltaY * sumY * (yA * yA + yB * yB);
+    const Scalar realOffset = -difference2 / (4.0 * logWidth) + difference4 / (96.0 * logWidth);
+    const Scalar imagPart = difference1 / logWidth - difference3 / (18.0 * logWidth);
+    return SpecFunc::Log1p(Complex(realOffset, imagPart));
+  }
+  const Complex value = (SpecFunc::Ei(Complex(0.0, x * b_)) - SpecFunc::Ei(Complex(0.0, x * a_))) / logWidth;
+  if (std::abs(value - 1.0) < 0.5) return SpecFunc::Log1p(value - 1.0);
+  return std::log(value);
+}
 /* Get the PDFGradient of the distribution */
 Point LogUniform::computePDFGradient(const Point & point) const
 {

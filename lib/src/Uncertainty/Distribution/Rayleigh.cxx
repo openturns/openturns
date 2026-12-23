@@ -164,6 +164,32 @@ Scalar Rayleigh::computeEntropy() const
   return 1.0 + 0.5 * (SpecFunc::EulerConstant - M_LN2) + std::log(beta_);
 }
 
+namespace
+{
+// Centered characteristic function E(exp(i x (X - gamma))) written in terms of t = beta x / sqrt(2)
+Complex computeCenteredCharacteristicFunction(const Scalar t)
+{
+  Scalar realPart;
+  if (std::abs(t) > 20.0)
+  {
+    // Asymptotic expansion of 1 - 2 t Dawson(t) = 1 - sum_{n>=0} (2n-1)!! / (2^n t^{2n})
+    // avoids catastrophic cancellation in the direct formula for large |t|.
+    const Scalar t2 = t * t;
+    realPart = -0.5 / t2;
+    Scalar term = realPart;
+    for (UnsignedInteger n = 2; n <= 100; ++n)
+    {
+      term *= (2.0 * n - 1.0) / (2.0 * t2);
+      if (std::abs(term) <= SpecFunc::ScalarEpsilon * std::abs(realPart)) break;
+      realPart += term;
+    }
+  }
+  else realPart = 1.0 - 2.0 * t * SpecFunc::Dawson(t);
+  const Scalar imagPart = t * std::exp(-t * t) * std::sqrt(M_PI);
+  return Complex(realPart, imagPart);
+}
+}
+
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X))
    phi(x) = (1 - beta * x * exp(-beta^2 * x^2 / 2) * sqrt(pi / 2) * (erfi(beta * x / sqrt(2)) - i)) * exp(i * gamma * x)
    erfi(t) = -i * erf(i * t) = 2 / sqrt(pi) * int(exp(u^2), u=0..t)
@@ -176,9 +202,21 @@ Scalar Rayleigh::computeEntropy() const
 Complex Rayleigh::computeCharacteristicFunction(const Scalar x) const
 {
   const Scalar t = beta_ * x / std::sqrt(2.0);
-  return Complex(1 - 2 * t * SpecFunc::Dawson(t), t * std::exp(-t * t) * std::sqrt(M_PI)) * std::exp(Complex(0.0, x * gamma_));
+  return computeCenteredCharacteristicFunction(t) * std::exp(Complex(0.0, x * gamma_));
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Rayleigh::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const Scalar t = beta_ * x / std::sqrt(2.0);
+  const Complex centeredValue = computeCenteredCharacteristicFunction(t);
+  Complex logCentered;
+  if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
+    logCentered = Complex(std::log(-centeredValue.real()), (t < 0.0 ? -M_PI : M_PI));
+  else logCentered = std::log(centeredValue);
+  return Complex(logCentered.real(), logCentered.imag() + x * gamma_);
+}
 /* Get the PDFGradient of the distribution */
 Point Rayleigh::computePDFGradient(const Point & point) const
 {

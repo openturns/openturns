@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math
 import openturns as ot
 import openturns.testing as ott
@@ -141,3 +142,25 @@ for x in [1.0, 10.0, 50.0]:
     cf = distribution0.computeCharacteristicFunction(x)
     logcf = distribution0.computeLogCharacteristicFunction(x)
     ott.assert_almost_equal(abs(cf), math.exp(logcf.real), 1e-12, 0.0)
+
+# --- Logistic: log-CF on the negative half-line and small arguments ---
+logistic = ot.Logistic(-0.5, 1.5)
+for x in [-1.0, 1.0, -0.2, 0.2, -1e-10, 1e-10]:
+    cf = logistic.computeCharacteristicFunction(x)
+    logcf = logistic.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(logcf), cf, 1e-13, 0.0)
+    ott.assert_almost_equal(
+        logcf, logistic.computeLogCharacteristicFunction(-x).conjugate(), 1e-13, 0.0
+    )
+ott.assert_almost_equal(
+    logistic.computeLogCharacteristicFunction(-1.0),
+    complex(-2.468966103093228426, 0.5),
+    1e-13,
+    0.0,
+)
+ott.assert_almost_equal(
+    logistic.computeLogCharacteristicFunction(1e-10),
+    complex(-3.70110165040851e-20, -5.000000000000000182e-11),
+    1e-12,
+    0.0,
+)

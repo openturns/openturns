@@ -189,8 +189,15 @@ Scalar Bernoulli::computeEntropy() const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Bernoulli::computeCharacteristicFunction(const Scalar x) const
 {
-  const Complex value(1.0 - p_ + p_ * std::exp(Complex(0.0, x)));
-  return value;
+  return std::exp(computeLogCharacteristicFunction(x));
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Bernoulli::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if ((x == 0.0) || (p_ == 0.0)) return Complex(0.0);
+  if (p_ == 1.0) return Complex(0.0, x);
+  return SpecFunc::Log1p(p_ * SpecFunc::Expm1(Complex(0.0, x)));
 }
 
 /* Get the generating function of the distribution, i.e. psi(z) = E(z^X) */

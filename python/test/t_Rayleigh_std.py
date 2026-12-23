@@ -1,5 +1,8 @@
 #! /usr/bin/env python
 
+import cmath
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -104,3 +107,56 @@ print("beta=", beta)
 ot.Log.Show(ot.Log.TRACE)
 validation = ott.DistributionValidation(distribution)
 validation.run()
+
+# --- Rayleigh: asymptotic real part for large arguments ---
+largeRayleigh = ot.Rayleigh(1.0, 0.0)
+for x, reference in [
+    (1e6, -1.000000000003e-12),
+    (1e7, -1.00000000000003e-14),
+    (1e8, -1.0000000000000003e-16),
+]:
+    cf = largeRayleigh.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cf.real, reference, 1e-12, 0.0)
+    ott.assert_almost_equal(cf.imag, 0.0, 0.0, 0.0)
+    ott.assert_almost_equal(
+        largeRayleigh.computeCharacteristicFunction(-x),
+        cf.conjugate(),
+        1e-12,
+        0.0,
+    )
+
+# --- Rayleigh: direct logarithmic characteristic function ---
+unshiftedRayleigh = ot.Rayleigh(1.7, 0.0)
+for x, reference in [
+    (0.5, complex(-0.154030908271131058, 1.0470146292285538)),
+    (3.0, complex(-3.1208191929210162, 3.1412668281878757)),
+    (10.0, complex(-5.6559173953653965, math.pi)),
+]:
+    log_cf = unshiftedRayleigh.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    cf = unshiftedRayleigh.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        unshiftedRayleigh.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-12,
+        1e-12,
+    )
+shiftedRayleigh = ot.Rayleigh(1.7, 0.4)
+for x in [0.5, 3.0, -3.0, 20.0, 100.0, 1e6]:
+    log_cf = shiftedRayleigh.computeLogCharacteristicFunction(x)
+    assert cmath.isfinite(log_cf)
+    cf = shiftedRayleigh.computeCharacteristicFunction(x)
+    if abs(cf) > 1e-250:
+        ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+        ott.assert_almost_equal(log_cf.real, math.log(abs(cf)), 1e-12, 1e-12)
+        phase_diff = (
+            log_cf.imag - cmath.phase(cf) + math.pi
+        ) % (2.0 * math.pi) - math.pi
+        ott.assert_almost_equal(phase_diff, 0.0, 0.0, 1e-12)
+largeLogCf = largeRayleigh.computeLogCharacteristicFunction(1e6)
+ott.assert_almost_equal(
+    largeLogCf.real, math.log(1e-12), 1e-12, 1e-12
+)
+ott.assert_almost_equal(largeLogCf.imag, math.pi, 1e-12, 1e-12)
+assert largeRayleigh.computeLogCharacteristicFunction(0.0) == 0.0

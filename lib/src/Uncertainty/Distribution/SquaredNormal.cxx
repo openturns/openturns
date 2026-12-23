@@ -139,9 +139,15 @@ Scalar SquaredNormal::computeProbability(const Interval & interval) const
 /* Get the characteristic function of the distribution */
 Complex SquaredNormal::computeCharacteristicFunction(const Scalar x) const
 {
-  if (x == 0.0) return 1.0;
-  const Complex den(1.0, -2.0 * x * std::pow(sigma_, 2.0));
-  return std::exp(Complex(0.0, x * std::pow(mu_, 2.0)) / den) / std::sqrt(den);
+  return std::exp(computeLogCharacteristicFunction(x));
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex SquaredNormal::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const Complex den(1.0, -2.0 * x * sigma_ * sigma_);
+  return Complex(0.0, x * mu_ * mu_) / den - 0.5 * std::log(den);
 }
 
 void SquaredNormal::computeMean() const

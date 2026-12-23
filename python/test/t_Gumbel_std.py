@@ -117,3 +117,20 @@ validation.run()
 single = ot.Gumbel(1.0)
 assert single == ot.Gumbel(1.0, 0.0)
 ott.assert_almost_equal(single.getParameter(), [1.0, 0.0], 0.0, 0.0)
+
+# --- Gumbel: continuous log-Gamma branch for large arguments ---
+gumbel = ot.Gumbel(1.0, 0.0)
+for x, reference in [
+    (480.0, complex(-749.976405276394736, -2484.202554425190794)),
+    (-480.0, complex(-749.976405276394736, 2484.202554425190794)),
+    (1000.0, complex(-1566.423510622200878, -5908.540593812198389)),
+    (-1000.0, complex(-1566.423510622200878, 5908.540593812198389)),
+]:
+    logcf = gumbel.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(logcf, reference, 1e-13, 0.0)
+    ott.assert_almost_equal(
+        gumbel.computeLogCharacteristicFunction(-x),
+        logcf.conjugate(),
+        1e-13,
+        0.0,
+    )
