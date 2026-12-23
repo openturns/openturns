@@ -175,6 +175,88 @@ Complex LogUniform::computeLogCharacteristicFunction(const Scalar x) const
 {
   if (x == 0.0) return Complex(0.0);
   const Scalar logWidth = bLog_ - aLog_;
+  if (logWidth <= 1.0e-2)
+  {
+    // Centered narrow-support expansion: set y = c exp(s), s in [-h, h], so
+    // the characteristic function is the average of exp(i p exp(s)) with
+    // p = x c.  Endpoint Ei differences lose O(1 / logWidth) precision here.
+    const Scalar halfLogWidth = 0.5 * logWidth;
+    const Scalar centerValue = std::sqrt(a_) * std::sqrt(b_);
+    const Scalar centerPhase = x * centerValue;
+    if (std::isfinite(centerPhase))
+    {
+      Complex value(0.0);
+      const Scalar maximumDetuning = std::abs(centerPhase) * std::expm1(halfLogWidth);
+      if (maximumDetuning <= 0.5)
+      {
+        // Below half a radian of detuning the integrand is non-oscillatory,
+        // and the eight-point Gauss-Legendre rule reaches double precision.
+        static const Scalar nodes[8] = {
+          -0.96028985649753623168356086856947,
+          -0.79666647741362673959155393647583,
+          -0.52553240991632898581773904918925,
+          -0.18343464249564980493947614236018,
+           0.18343464249564980493947614236018,
+           0.52553240991632898581773904918925,
+           0.79666647741362673959155393647583,
+           0.96028985649753623168356086856947};
+        static const Scalar weights[8] = {
+          0.10122853629037625915253135430996,
+          0.22238103445337447054435599442624,
+          0.31370664587788728733796220198660,
+          0.36268378337836198296515044927720,
+          0.36268378337836198296515044927720,
+          0.31370664587788728733796220198660,
+          0.22238103445337447054435599442624,
+          0.10122853629037625915253135430996};
+        Complex average(0.0);
+        for (UnsignedInteger i = 0; i < 8; ++i)
+        {
+          const Scalar detuning = centerPhase * std::expm1(halfLogWidth * nodes[i]);
+          average += weights[i] * Complex(std::cos(detuning), std::sin(detuning));
+        }
+        average *= 0.5;
+        value = Complex(std::cos(centerPhase), std::sin(centerPhase)) * average;
+      }
+      else
+      {
+        // Integration by parts gives an inverse-power expansion whose terms
+        // decrease before the endpoint phases can cancel; its common phase is
+        // kept separate from the boundary difference.
+        const Scalar centerRealPhase = centerPhase * std::cosh(halfLogWidth);
+        const Scalar endpointHalfPhase = centerPhase * std::sinh(halfLogWidth);
+        const Scalar cosHalfPhase = std::cos(endpointHalfPhase);
+        const Scalar sinHalfPhase = std::sin(endpointHalfPhase);
+        Complex seriesSum(0.0);
+        Scalar previousTermMagnitude = std::numeric_limits<Scalar>::infinity();
+        Scalar factorial = 1.0;
+        Scalar inversePower = 1.0 / centerPhase;
+        for (UnsignedInteger m = 1; m < 100; ++m)
+        {
+          const Scalar scaledHalfWidth = 1.0 * m * halfLogWidth;
+          const Complex boundary(-2.0 * std::sinh(scaledHalfWidth) * cosHalfPhase,
+                                  2.0 * std::cosh(scaledHalfWidth) * sinHalfPhase);
+          const UnsignedInteger cycle = m % 4;
+          Complex rotated;
+          if (cycle == 0) rotated = boundary;
+          else if (cycle == 1) rotated = Complex(boundary.imag(), -boundary.real());
+          else if (cycle == 2) rotated = -boundary;
+          else rotated = Complex(-boundary.imag(), boundary.real());
+          const Complex term = rotated * (factorial * inversePower);
+          const Scalar termMagnitude = std::abs(term);
+          if ((m > 1) && (termMagnitude >= previousTermMagnitude)) break;
+          seriesSum += term;
+          if ((m > 1) && (termMagnitude <= 1.0e-17 * std::abs(seriesSum))) break;
+          previousTermMagnitude = termMagnitude;
+          factorial *= 1.0 * m;
+          inversePower /= centerPhase;
+        }
+        value = Complex(std::cos(centerRealPhase), std::sin(centerRealPhase)) * seriesSum / logWidth;
+      }
+      if (std::abs(value - 1.0) < 0.5) return SpecFunc::Log1p(value - 1.0);
+      return std::log(value);
+    }
+  }
   const Scalar maximumPhase = std::abs(x) * std::max(std::abs(a_), std::abs(b_));
   if (maximumPhase <= 1.0e-3)
   {

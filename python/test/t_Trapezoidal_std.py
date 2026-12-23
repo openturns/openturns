@@ -327,3 +327,18 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# Large arguments cancel the ramp boundary terms analytically.
+largeFrequencyTrapezoid = ot.Trapezoidal(-1.0, 0.0, 0.0, 1.0)
+for largeX, expectedCf in [
+    (100000000.1, 2.909156752897096e-16),
+    (1.0000000000000002e16, 2.8967807666701245e-32),
+]:
+    largeCf = largeFrequencyTrapezoid.computeCharacteristicFunction(largeX)
+    largeLogCf = largeFrequencyTrapezoid.computeLogCharacteristicFunction(largeX)
+    ott.assert_almost_equal(largeCf.real, expectedCf, 1e-12, 0.0)
+    ott.assert_almost_equal(largeCf.imag, 0.0, 0.0, 1e-20)
+    ott.assert_almost_equal(
+        largeLogCf.real, math.log(expectedCf), 1e-12, 0.0
+    )
+    ott.assert_almost_equal(cmath.exp(largeLogCf), largeCf, 1e-10, 0.0)
