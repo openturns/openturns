@@ -342,6 +342,40 @@ ott.assert_almost_equal(
 # The value-path Kummer transform combines unit phases separately.
 hugePhaseHyper = ot.SpecFunc.HyperGeom_1_1(-1.0, 1.0, -1.0 + 1e20j)
 assert abs(hugePhaseHyper - complex(2.0, -1e20)) < 1e-12 * 1e20
+# Terminating polynomials keep the exact sum at huge arguments instead of
+# cancelling the logarithmic correction in the Kummer transform.
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(-1.0, 1.0, -1e20 + 0.0j),
+    1e20 + 0.0j,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(-1.0, 1.0, -1e20 + 0.0j),
+    math.log1p(1e20),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(-2.0, 1.0, 1e308 + 0.0j),
+    2.0 * math.log(1e308) - math.log(2.0),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(-2.0, 1.0, 1e308),
+    2.0 * math.log(1e308) - math.log(2.0),
+    1e-12,
+    0.0,
+)
+# Representable subnormal asymptotic terms are kept before summation.
+subnormalHyper = ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, complex(0.0, 6e307))
+ott.assert_almost_equal(
+    subnormalHyper.real, -9.192886453612775e-309, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    subnormalHyper.imag, 3.056877501140203e-308, 1e-12, 0.0
+)
 
 # Huge orders use the uniform asymptotic expansion and saturate BesselK
 assert math.isfinite(ot.SpecFunc.LogBesselK(1e20, 2.0))
@@ -701,10 +735,19 @@ for value, reference in [
     (complex(710.0, math.pi / 4.0), complex(1.5796728482882015e308, 1.579672848288201e308)),
 ]:
     expm1 = ot.SpecFunc.Expm1(value)
-    ott.assert_almost_equal(expm1, reference, 1e-13, 0.0)
-    ott.assert_almost_equal(
-        ot.SpecFunc.Expm1(value.conjugate()), expm1.conjugate(), 1e-13, 0.0
-    )
+    if abs(reference.real) > 700.0:
+        # The complex magnitude overflows here, so compare the finite
+        # components separately to keep the tolerance meaningful.
+        ott.assert_almost_equal(expm1.real, reference.real, 1e-13, 0.0)
+        ott.assert_almost_equal(expm1.imag, reference.imag, 1e-13, 0.0)
+        conjugate = ot.SpecFunc.Expm1(value.conjugate())
+        ott.assert_almost_equal(conjugate.real, expm1.real, 1e-13, 0.0)
+        ott.assert_almost_equal(conjugate.imag, -expm1.imag, 1e-13, 0.0)
+    else:
+        ott.assert_almost_equal(expm1, reference, 1e-13, 0.0)
+        ott.assert_almost_equal(
+            ot.SpecFunc.Expm1(value.conjugate()), expm1.conjugate(), 1e-13, 0.0
+        )
 
 # Subnormal imaginary components must not be lost when halving the argument.
 subnormal = 5e-324
@@ -852,6 +895,33 @@ ott.assert_almost_equal(
     1e-12,
     1e-12,
 )
+# Analytic continuation keeps the bounded correction phase of I_nu(-z).
+ott.assert_almost_equal(
+    ot.SpecFunc.LogBesselK(0.5, complex(-1.0, 1e20)),
+    complex(-21.80005957729573, -0.08404600568210285),
+    1e-12,
+    1e-12,
+)
+# Near the turning point the leading log stays finite when eta cancels.
+ott.assert_almost_equal(
+    ot.SpecFunc.LogBesselK(1e20, 6.627434193491815e19),
+    18081.483291600405,
+    1e-12,
+    0.0,
+)
+# Overflowing asymptotic coefficients do not produce NaN.
+assert math.isfinite(ot.SpecFunc.LogBesselK(1e155, 1e308))
+ott.assert_almost_equal(ot.SpecFunc.BesselK(1e155, 1e308), 0.0, 0.0, 0.0)
+# A subnormal complex argument keeps its logarithmic prefactor.
+subnormalComplexLogK = ot.SpecFunc.LogBesselK(1e20, complex(5e-324, 0.0))
+assert math.isfinite(subnormalComplexLogK.real)
+ott.assert_almost_equal(
+    subnormalComplexLogK.real,
+    ot.SpecFunc.LogBesselK(1e20, 5e-324),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(subnormalComplexLogK.imag, 0.0, 0.0, 0.0)
 # Large orders reduce the phase of nu*log(z) and the continuation factor
 # without losing precision.
 if ot.PlatformInfo.HasFeature("boost"):

@@ -70,6 +70,11 @@ SignedLogGamma computeSignedLogGamma(const Scalar x)
   return {logAbs, sinValue > 0.0 ? 1.0 : -1.0, false, true};
 }
 
+Bool isTerminatingPolynomial(const Scalar firstParameter)
+{
+  return (firstParameter <= 0.0) && (firstParameter == std::floor(firstParameter));
+}
+
 struct ComplexSeriesResult
 {
   Complex sum;
@@ -208,14 +213,15 @@ Bool computeHyperGeom1F1Asymptotic(const Scalar firstParameter,
   {
     if (terms.first.logMagnitude > SpecFunc::LogMaxScalar)
       return false;
-    const Scalar magnitude = terms.first.logMagnitude < SpecFunc::LogMinScalar ? 0.0 : std::exp(terms.first.logMagnitude);
+    // Let std::exp retain representable subnormal magnitudes.
+    const Scalar magnitude = std::exp(terms.first.logMagnitude);
     value += magnitude * terms.first.unit;
   }
   if (terms.second.active)
   {
     if (terms.second.logMagnitude > SpecFunc::LogMaxScalar)
       return false;
-    const Scalar magnitude = terms.second.logMagnitude < SpecFunc::LogMinScalar ? 0.0 : std::exp(terms.second.logMagnitude);
+    const Scalar magnitude = std::exp(terms.second.logMagnitude);
     value += magnitude * terms.second.unit;
   }
   result = value;
@@ -304,72 +310,83 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
   const boost::multiprecision::mpc_complex_500 logSum = boost::multiprecision::log(sum);
   return {Complex(logSum.real().convert_to<Scalar>(), logSum.imag().convert_to<Scalar>()), true};
 #else
-  Complex term(1.0);
   Complex sum(1.0);
   Scalar logScale = 0.0;
+  Scalar termLogMagnitude = 0.0;
+  Complex termUnit(1.0);
   Scalar previousRatio = SpecFunc::Infinity;
   Bool converged = false;
+  const Scalar logLimit = 100.0 * M_LN10;
+  const Scalar logLowerLimit = -100.0 * M_LN10;
   for (UnsignedInteger k = 1; k <= maximumIteration; ++k)
   {
     const Scalar kScalar = 1.0 * k;
     const Scalar offset = kScalar - 1.0;
-    const Scalar denominator = secondParameter + offset;
-    if (denominator == 0.0)
+    const Scalar numeratorFactor = firstParameter + offset;
+    const Scalar denominatorParameter = secondParameter + offset;
+    if (denominatorParameter == 0.0)
       return {Complex(0.0), false};
-    const Complex ratio = (firstParameter + offset) * argument / (denominator * kScalar);
-    const Scalar ratioMagnitude = std::abs(ratio);
-    if (!std::isfinite(ratioMagnitude))
-      return {Complex(0.0), false};
-    if ((ratioMagnitude > 0.0) && (term != Complex(0.0)))
+    if (numeratorFactor == 0.0)
     {
-      const Scalar productLog = std::log(std::abs(term)) + std::log(ratioMagnitude);
-      const Scalar logLimit = 100.0 * M_LN10;
-      if (productLog > logLimit)
+      if (isTerminatingPolynomial(firstParameter))
       {
-        // Rescale repeatedly before the multiplication so a huge ratio cannot
-        // overflow the stored term, even if one 1e-100 step is not enough.
-        Scalar remainingLog = productLog - logLimit;
-        while (remainingLog > 0.0)
-        {
-          const Scalar decimalExponent = std::min(100.0, std::ceil(remainingLog / M_LN10));
-          const Scalar scale = std::pow(10.0, -decimalExponent);
-          term *= scale;
-          sum *= scale;
-          logScale += decimalExponent * M_LN10;
-          remainingLog -= decimalExponent * M_LN10;
-        }
+        if (sum == Complex(0.0))
+          return {Complex(-SpecFunc::Infinity, 0.0), true};
+        return {std::log(sum) + Complex(logScale, 0.0), true};
       }
+      return {Complex(0.0), false};
     }
-    term *= ratio;
+    const Scalar argumentAbs = std::abs(argument);
+    if (!(argumentAbs > 0.0) || !std::isfinite(argumentAbs))
+      return {Complex(0.0), false};
+    const Scalar numeratorSign = (numeratorFactor > 0.0) ? 1.0 : -1.0;
+    const Scalar denominatorSign = (denominatorParameter > 0.0) ? 1.0 : -1.0;
+    const Complex ratioUnit = (argument / argumentAbs) * (numeratorSign * denominatorSign);
+    // Track magnitude and phase separately so that a huge ratio cannot
+    // overflow before the rescaling step.
+    termLogMagnitude += std::log(std::abs(numeratorFactor))
+                        + std::log(argumentAbs)
+                        - std::log(std::abs(denominatorParameter))
+                        - std::log(kScalar);
+    termUnit *= ratioUnit;
+    const Scalar termUnitModulus = std::abs(termUnit);
+    if (termUnitModulus > 0.0) termUnit /= termUnitModulus;
+    const Scalar sumModulusBefore = std::abs(sum);
+    Scalar logSumMagnitude = (sumModulusBefore > 0.0) ? std::log(sumModulusBefore) : -SpecFunc::Infinity;
+    Scalar largestLog = std::max(termLogMagnitude, logSumMagnitude);
+    while (largestLog > logLimit)
+    {
+      const Scalar decimalExponent = std::min(100.0, std::ceil((largestLog - logLimit) / M_LN10));
+      const Scalar scale = std::pow(10.0, -decimalExponent);
+      sum *= scale;
+      logScale += decimalExponent * M_LN10;
+      termLogMagnitude -= decimalExponent * M_LN10;
+      if (std::isfinite(logSumMagnitude)) logSumMagnitude -= decimalExponent * M_LN10;
+      largestLog -= decimalExponent * M_LN10;
+    }
+    while (largestLog < logLowerLimit)
+    {
+      const Scalar decimalExponent = std::min(100.0, std::ceil((logLowerLimit - largestLog) / M_LN10));
+      const Scalar scale = std::pow(10.0, decimalExponent);
+      sum *= scale;
+      logScale -= decimalExponent * M_LN10;
+      termLogMagnitude += decimalExponent * M_LN10;
+      if (std::isfinite(logSumMagnitude)) logSumMagnitude += decimalExponent * M_LN10;
+      largestLog += decimalExponent * M_LN10;
+    }
+    const Complex term = std::exp(termLogMagnitude) * termUnit;
     sum += term;
     // A non-positive integer first parameter terminates the series exactly;
     // the sum can vanish identically without being a non-convergent series.
-    if ((firstParameter <= 0.0) && (firstParameter == std::floor(firstParameter))
-        && (firstParameter + offset == 0.0))
+    if (isTerminatingPolynomial(firstParameter) && (numeratorFactor == 0.0))
     {
       if (sum == Complex(0.0))
         return {Complex(-SpecFunc::Infinity, 0.0), true};
       return {std::log(sum) + Complex(logScale, 0.0), true};
     }
-    Scalar magnitude = std::max(std::abs(term), std::abs(sum));
+    const Scalar magnitude = std::max(std::abs(term), std::abs(sum));
     if (!std::isfinite(magnitude))
       return {Complex(0.0), false};
-    if (magnitude > 1.0e100)
-    {
-      const Scalar scale = 1.0e-100;
-      term *= scale;
-      sum *= scale;
-      logScale += 100.0 * M_LN10;
-      magnitude *= scale;
-    }
-    else if ((magnitude > 0.0) && (magnitude < 1.0e-100))
-    {
-      const Scalar scale = 1.0e100;
-      term *= scale;
-      sum *= scale;
-      logScale -= 100.0 * M_LN10;
-      magnitude *= scale;
-    }
     const Scalar sumModulus = std::abs(sum);
     if (sumModulus > 0.0)
     {
@@ -482,6 +499,18 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
 {
   if (q1 == p1) return std::exp(x);
   if (x == Complex(0.0)) return Complex(1.0);
+  const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
+  // Terminating polynomials are finite sums; evaluating them directly avoids
+  // the Kummer transform cancelling the logarithmic correction and keeps the
+  // exact sum for huge arguments in the log domain.
+  if (isTerminatingPolynomial(p1))
+  {
+    const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, x, maximumIteration);
+    if (!series.valid)
+      throw InvalidArgumentException(HERE) << "Error: HyperGeom_1_1(" << p1 << "; " << q1 << "; " << x << ") did not converge";
+    if (series.logValue.real() == -SpecFunc::Infinity) return Complex(0.0);
+    return std::exp(series.logValue);
+  }
   if (std::abs(x) >= 50.0)
   {
     Complex asymptotic;
@@ -496,7 +525,7 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
   {
     const Complex transformed = LogHyperGeom_1_1(q1 - p1, q1, -x);
     const Scalar logMagnitude = x.real() + transformed.real();
-    if (logMagnitude < SpecFunc::LogMinScalar) return Complex(0.0);
+    if (logMagnitude < std::log(std::numeric_limits<Scalar>::denorm_min())) return Complex(0.0);
     if (logMagnitude > SpecFunc::LogMaxScalar) return Complex(SpecFunc::Infinity, 0.0);
     // Add the exponential phases separately: adding Im(x) ~ 1e20 to
     // transformed.imag() would discard the bounded phase of the latter.
@@ -508,7 +537,6 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
                                         cosX * cosTheta - sinX * sinTheta);
     return std::exp(Complex(logMagnitude, imaginary));
   }
-  const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
   const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, x, maximumIteration);
   if (!series.valid)
     throw InvalidArgumentException(HERE) << "Error: HyperGeom_1_1(" << p1 << "; " << q1 << "; " << x << ") did not converge";
@@ -837,7 +865,7 @@ Scalar SpecFunc::LauricellaF_A(const Scalar a,
   Scalar sign = 1.0;
   if (!LogLauricellaF_A(a, b, c, x, logValue, cancellation, sign)) return std::numeric_limits<Scalar>::quiet_NaN();
   if (logValue > SpecFunc::LogMaxScalar) return sign * SpecFunc::MaxScalar;
-  if (logValue < SpecFunc::LogMinScalar) return 0.0;
+  if (logValue < std::log(std::numeric_limits<Scalar>::denorm_min())) return 0.0;
   return sign * std::exp(logValue);
 }
 
@@ -909,6 +937,18 @@ Scalar SpecFunc::LogHyperGeom_1_1(const Scalar p1,
 {
   if (x == 0.0) return 0.0;
   if (q1 == p1) return x;
+  if (isTerminatingPolynomial(p1))
+  {
+    const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
+    const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, Complex(x, 0.0), maximumIteration);
+    if (!series.valid)
+      throw InvalidArgumentException(HERE) << "Error: LogHyperGeom_1_1(" << p1 << "; " << q1 << "; " << x << ") did not converge";
+    // The real logarithm requires a positive value: a negative polynomial has
+    // a principal complex logarithm with imaginary part pi.
+    if (series.logValue.real() == -SpecFunc::Infinity || (std::abs(series.logValue.imag()) > SpecFunc::Precision))
+      throw InvalidArgumentException(HERE) << "Error: LogHyperGeom_1_1 requires a positive 1F1 value, got 1F1(" << p1 << ";" << q1 << ";" << x << ")";
+    return series.logValue.real();
+  }
   if (x > 0.0)
   {
     const Scalar logPrefactor = LogGamma(q1) - LogGamma(p1);
@@ -952,6 +992,14 @@ Complex SpecFunc::LogHyperGeom_1_1(const Scalar p1,
     return Complex(x.real(), (imaginary == -M_PI) ? M_PI : imaginary);
   }
   if (x == Complex(0.0)) return Complex(0.0);
+  if (isTerminatingPolynomial(p1))
+  {
+    const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
+    const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, x, maximumIteration);
+    if (!series.valid)
+      throw InvalidArgumentException(HERE) << "Error: LogHyperGeom_1_1(" << p1 << "; " << q1 << "; " << x << ") did not converge";
+    return series.logValue;
+  }
   if (std::abs(x) >= 50.0)
   {
     Complex asymptoticLog;
