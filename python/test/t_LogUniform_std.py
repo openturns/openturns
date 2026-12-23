@@ -228,7 +228,7 @@ ott.assert_almost_equal(
 )
 
 # Narrow logarithmic support keeps the phase when the Ei endpoints subtract.
-narrowUpperLog = math.nextafter(100.0, math.inf)
+narrowUpperLog = 100.0 + 2.0**-46
 narrowLogUniform = ot.LogUniform(100.0, narrowUpperLog)
 narrowX = 0.002 / math.exp(narrowUpperLog)
 for sign in [1.0, -1.0]:
@@ -241,3 +241,19 @@ for sign in [1.0, -1.0]:
         0.0,
     )
     ott.assert_almost_equal(cmath.exp(narrowLogCf), narrowCf, 1e-12, 0.0)
+# A small detuning keeps the negative log-modulus even when the full CF rounds
+# to one in double precision.
+veryNarrowLogUniform = ot.LogUniform(0.0, 0.001)
+veryNarrowLogCf = veryNarrowLogUniform.computeLogCharacteristicFunction(1e-8)
+ott.assert_almost_equal(
+    veryNarrowLogCf.real, -4.1708356954169867e-24, 1e-6, 1e-30
+)
+ott.assert_almost_equal(
+    veryNarrowLogCf.imag, 1.0005001667083417e-8, 1e-12, 1e-20
+)
+ott.assert_almost_equal(
+    cmath.exp(veryNarrowLogCf),
+    veryNarrowLogUniform.computeCharacteristicFunction(1e-8),
+    1e-12,
+    0.0,
+)
