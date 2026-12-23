@@ -1115,18 +1115,26 @@ Bool computeSmallArgumentLogBesselK(const Scalar nu, const Complex & z, Complex 
     if (!converged) return false;
   }
   if (!(std::abs(seriesSum) > 0.0)) return false;
-  const Scalar logHalfAbsZ = std::log(std::abs(z)) - M_LN2;
+  // std::abs on a complex with subnormal components can lose the smaller
+  // component, so evaluate log|z| from the scaled components instead.
+  const Scalar absReal = std::abs(z.real());
+  const Scalar absImaginary = std::abs(z.imag());
+  const Scalar largestComponent = std::max(absReal, absImaginary);
+  const Scalar smallestComponent = std::min(absReal, absImaginary);
+  const Scalar componentRatio = (largestComponent > 0.0) ? smallestComponent / largestComponent : 0.0;
+  const Scalar logAbsZ = std::log(largestComponent) + 0.5 * std::log1p(componentRatio * componentRatio);
+  const Scalar logHalfAbsZ = logAbsZ - M_LN2;
   const Scalar logMagnitude = -M_LN2 + SpecFunc::LogGamma(nu) - nu * logHalfAbsZ;
   Scalar prefactorPhase = 0.0;
 #ifdef OPENTURNS_HAVE_BOOST
   // The rounded double value of arg(0.5 z) is multiplied by nu before being
   // reduced, so large orders amplify its rounding error.  Evaluate the
   // product and its trigonometric reduction in extended precision.
-  const boost::multiprecision::cpp_dec_float_100 halfReal(0.5 * z.real());
-  const boost::multiprecision::cpp_dec_float_100 halfImaginary(0.5 * z.imag());
+  const boost::multiprecision::cpp_dec_float_100 argumentReal(z.real());
+  const boost::multiprecision::cpp_dec_float_100 argumentImaginary(z.imag());
   const boost::multiprecision::cpp_dec_float_100 order(nu);
   const boost::multiprecision::cpp_dec_float_100 phase =
-    -order * boost::multiprecision::atan2(halfImaginary, halfReal);
+    -order * boost::multiprecision::atan2(argumentImaginary, argumentReal);
   const Scalar phaseCosine = boost::multiprecision::cos(phase).convert_to<Scalar>();
   const Scalar phaseSine = boost::multiprecision::sin(phase).convert_to<Scalar>();
   prefactorPhase = std::atan2(phaseSine, phaseCosine);
@@ -1160,7 +1168,12 @@ Bool computeUniformBesselTerms(const Scalar nu, const Complex & z, const Bool fi
   const Complex rootOverOrder = inverseRoot / nu;
   const Complex eta = root + std::log(scaledArgument / (Complex(1.0) + root));
   if (!isFiniteComplex(eta)) return false;
-  if (firstKind && (eta.real() > 0.0) && (nu * eta.real() <= 20.0)) return false;
+  // The single-exponential expansion of I_nu(z) omits a comparable
+  // exponential near the imaginary axis, where eta.real vanishes and its
+  // rounded sign is unreliable.  Reject a bounded neighbourhood of that
+  // boundary while keeping the deep eta.real < 0 region where the omitted
+  // term is exponentially small.
+  if (firstKind && (std::abs(nu * eta.real()) <= 20.0)) return false;
   const Complex seriesStep = firstKind ? rootOverOrder : -rootOverOrder;
   Complex power(1.0);
   Complex seriesSum(0.0);
