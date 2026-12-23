@@ -366,9 +366,9 @@ static Scalar Normal3DNarrowMarginal(const Scalar lower,
   const Scalar weightedDensity = 5.0 * std::exp(-0.5 * minus * minus)
                                  + 8.0 * std::exp(-0.5 * midpoint * midpoint)
                                  + 5.0 * std::exp(-0.5 * plus * plus);
-  /* Normalize the density weights before multiplying by the width so that a
-     subnormal width does not underflow through an intermediate product. */
-  return halfWidth * (SpecFunc::ISQRT2PI * weightedDensity / 9.0);
+  /* Normalize the density weights and multiply by the full interval width
+     so that neither the subnormal width nor its halving rounds the mass. */
+  return (upper - lower) * (SpecFunc::ISQRT2PI * weightedDensity / 18.0);
 }
 
 /* Marginal interval probability of a standard normal coordinate, evaluated

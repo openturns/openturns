@@ -118,6 +118,12 @@ subnormal = ot.DistFunc.pNormal3D(
     0.0, -math.inf, -math.inf, 1e-322, math.inf, math.inf, 0.0, 0.0, 0.0
 )
 assert 0.0 < subnormal < 1e-321, f"subnormal interval probability={subnormal}"
+# Three minimum-subnormal units halved would round the width before the
+# multiplication; the full width keeps the correctly rounded minimum.
+subnormal_minimum = ot.DistFunc.pNormal3D(
+    0.0, -math.inf, -math.inf, 1.5e-323, math.inf, math.inf, 0.0, 0.0, 0.0
+)
+ott.assert_almost_equal(subnormal_minimum, 5e-324, 0.0, 0.0)
 
 # In the far tail the density varies too fast for the three-point rule over
 # this width; the survival difference matches a high-precision integral.
