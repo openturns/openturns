@@ -47,6 +47,8 @@ inline Scalar sign(const Scalar x)
 
 Complex Ei(const Complex & z)
 {
+  if (!std::isfinite(std::real(z)) || !std::isfinite(std::imag(z)))
+    throw InvalidArgumentException(HERE) << "Error: the argument of the complex exponential integral must be finite, here z=" << z;
   // exp(z) only overflows or underflows through its real part: a large
   // pure imaginary argument must keep the full asymptotic expansion.
   if (std::abs(std::real(z)) >= SpecFunc::LogMaxScalar) return std::exp(z) / z + Complex(0.0, sign(std::imag(z)) * M_PI);
@@ -86,12 +88,23 @@ Complex EiAsymptoticSeries(const Complex & z)
   // The asymptotic expansion of Ei misses the branch jump i*pi*sign(Im z)
   Complex ei(0.0, sign(std::imag(z)) * M_PI);
   Complex tmp(std::exp(z) / z);
-  for (UnsignedInteger k = 1; k <= std::floor(std::abs(z)) + 1; ++k)
+  const Scalar absZ = std::abs(z);
+  // A non-finite argument or term must not turn the loop bound or the
+  // convergence test into an infinite loop.
+  const Scalar termBound = (std::isfinite(absZ) ? std::floor(absZ) + 1.0
+                                                : 1.0 * SpecFunc::MaximumIteration);
+  for (UnsignedInteger k = 1; (k <= SpecFunc::MaximumIteration) && (1.0 * k <= termBound); ++k)
   {
+    if (!std::isfinite(std::real(tmp)) || !std::isfinite(std::imag(tmp))) break;
     const Complex old(ei);
     ei += tmp;
+    if (!std::isfinite(std::real(ei)) || !std::isfinite(std::imag(ei)))
+    {
+      ei = old;
+      break;
+    }
     if (hasConverged(ei, old)) break;
-    tmp *= static_cast<Scalar>(k) / z;
+    tmp *= (1.0 * k) / z;
   }
   return ei;
 }
