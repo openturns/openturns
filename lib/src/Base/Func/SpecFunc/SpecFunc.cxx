@@ -18,6 +18,7 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <iostream>
@@ -30,14 +31,8 @@
 #include "Faddeeva.hh"
 #include "openturns/GammaFunctions.hxx"
 #include "openturns/Exception.hxx"
-#include "openturns/Function.hxx"
-#include "openturns/GaussKronrod.hxx"
-#include "openturns/PlatformInfo.hxx"
 
 #ifdef OPENTURNS_HAVE_BOOST
-
-#include <boost/math/special_functions/bessel.hpp>
-#include <boost/version.hpp>
 
 #ifdef OPENTURNS_HAVE_MPC
 #include <boost/multiprecision/mpc.hpp>
@@ -47,588 +42,9 @@
 #include <boost/multiprecision/mpfr.hpp>
 #endif
 
-#include <boost/math/special_functions/bessel_prime.hpp>
-
-#else
-
-#include "openturns/GaussKronrod.hxx"
-#include "openturns/Interval.hxx"
-
 #endif
 
 BEGIN_NAMESPACE_OPENTURNS
-
-
-// Modified first kind Bessel function of order 0: BesselI0(x) = \sum_{m=0}\infty\frac{1}{m!^2}\left(\frac{x}{2}\right)^{2m}
-static Scalar SmallCaseBesselI0(const Scalar x)
-{
-  const Scalar x2 = x * x;
-  Scalar value = 1.0;
-  Scalar r = 1.0;
-  UnsignedInteger k = 1;
-  while ((std::abs(r / value) > 0.0) && (k < SpecFunc::MaximumIteration))
-  {
-    r *= 0.25 * x2 / (k * k);
-    value += r;
-    ++k;
-  }
-  return value;
-}
-
-static Scalar LargeCaseLogBesselI0(const Scalar x)
-{
-  static Scalar A[12] = {0.125, 7.03125e-02,
-                         7.32421875e-02, 1.1215209960938e-01,
-                         2.2710800170898e-01, 5.7250142097473e-01,
-                         1.7277275025845, 6.0740420012735,
-                         2.4380529699556e+01, 1.1001714026925e+02,
-                         5.5133589612202e+02, 3.0380905109224e+03
-                        };
-  const Scalar ax = std::abs(x);
-  UnsignedInteger k0 = 12;
-  if (ax >= 35.0) k0 = 9;
-  if (ax >= 50.0) k0 = 7;
-  Scalar value = 1.0;
-  const Scalar xR = 1.0 / ax;
-  Scalar xRPow = xR;
-  for (UnsignedInteger k = 0; k < k0; ++k)
-  {
-    value += A[k] * xRPow;
-    xRPow *= xR;
-  }
-  value = std::log(value) + ax - 0.5 * (std::log(2.0 * M_PI) + std::log(ax));
-  return value;
-}
-
-Scalar SpecFunc::BesselI0(const Scalar x)
-{
-  if (x == 0.0) return 1.0;
-  // Small argument
-  if (std::abs(x) <= 23.5) return SmallCaseBesselI0(x);
-  // Large argument
-  else return std::exp(LargeCaseLogBesselI0(x));
-}
-
-Scalar SpecFunc::LogBesselI0(const Scalar x)
-{
-  if (x == 0.0) return 0.0;
-  // Small argument
-  if (std::abs(x) <= 23.5) return std::log(SmallCaseBesselI0(x));
-  // Large argument
-  else return LargeCaseLogBesselI0(x);
-}
-
-// Modified first kind Bessel function of order 1: BesselI1(x) = \sum_{m=0}\infty\frac{1}{m!(m+1)!}\left(\frac{x}{2}\right)^{2m+1}
-static Scalar SmallCaseBesselI1(const Scalar x)
-{
-  const Scalar x2 = x * x;
-  Scalar value = 1.0;
-  Scalar r = 1.0;
-  UnsignedInteger k = 1;
-  while ((std::abs(r / value) > 0.0) && (k < SpecFunc::MaximumIteration))
-  {
-    r *= 0.25 * x2 / (k * (k + 1));
-    value += r;
-    ++k;
-  }
-  value *= 0.5 * x;
-  return value;
-}
-
-static Scalar LargeCaseLogBesselI1(const Scalar x)
-{
-  static Scalar B[12] = { -0.375, -1.171875e-01,
-                          -1.025390625e-01, -1.4419555664063e-01,
-                          -2.7757644653320e-01, -6.7659258842468e-01,
-                          -1.9935317337513, -6.8839142681099,
-                          -2.7248827311269e+01, -1.2159789187654e+02,
-                          -6.0384407670507e+02, -3.3022722944809e+03
-                        };
-  const Scalar ax = std::abs(x);
-  UnsignedInteger k0 = 12;
-  if (ax >= 35.0) k0 = 9;
-  if (ax >= 50.0) k0 = 7;
-  Scalar value = 1.0;
-  const Scalar xR = 1.0 / ax;
-  Scalar xRPow = xR;
-  for (UnsignedInteger k = 0; k < k0; ++k)
-  {
-    value += B[k] * xRPow;
-    xRPow *= xR;
-  }
-  value = std::log(value) + ax - 0.5 * (std::log(2.0 * M_PI) + std::log(ax));
-  return value;
-}
-
-Scalar SpecFunc::BesselI1(const Scalar x)
-{
-  if (x == 0.0) return 0.0;
-  // Small argument
-  if (std::abs(x) <= 22.0) return SmallCaseBesselI1(x);
-  else
-  {
-    const Scalar signX = x <= 0.0 ? -1.0 : 1.0;
-    const Scalar value = signX * std::exp(LargeCaseLogBesselI1(x));
-    return value;
-  }
-}
-
-Scalar SpecFunc::LogBesselI1(const Scalar x)
-{
-  if (x <= 0.0) return LowestScalar;
-  // Small argument
-  if (std::abs(x) <= 22.0) return std::log(SmallCaseBesselI1(x));
-  else return LargeCaseLogBesselI1(x);
-}
-
-// Difference between the logarithms of BesselI1 and BesselI0:
-// DeltaLogBesselI10(x) = log(BesselI1(x)) - log(BesselI0(x))
-static Scalar LargeCaseDeltaLogBesselI10(const Scalar x)
-{
-  static Scalar A[12] = {0.125, 7.03125e-02,
-                         7.32421875e-02, 1.1215209960938e-01,
-                         2.2710800170898e-01, 5.7250142097473e-01,
-                         1.7277275025845, 6.0740420012735,
-                         2.4380529699556e+01, 1.1001714026925e+02,
-                         5.5133589612202e+02, 3.0380905109224e+03
-                        };
-  static Scalar B[12] = { -0.375, -1.171875e-01,
-                          -1.025390625e-01, -1.4419555664063e-01,
-                          -2.7757644653320e-01, -6.7659258842468e-01,
-                          -1.9935317337513, -6.8839142681099,
-                          -2.7248827311269e+01, -1.2159789187654e+02,
-                          -6.0384407670507e+02, -3.3022722944809e+03
-                        };
-  const Scalar ax = std::abs(x);
-  UnsignedInteger k0 = 12;
-  if (ax >= 35.0) k0 = 9;
-  if (ax >= 50.0) k0 = 7;
-  Scalar valueI0 = 1.0;
-  Scalar valueI1 = 1.0;
-  const Scalar xR = 1.0 / ax;
-  Scalar xRPow = xR;
-  for (UnsignedInteger k = 0; k < k0; ++k)
-  {
-    valueI0 += A[k] * xRPow;
-    valueI1 += B[k] * xRPow;
-    xRPow *= xR;
-  }
-  return std::log(valueI1) - std::log(valueI0);
-}
-
-Scalar SpecFunc::DeltaLogBesselI10(const Scalar x)
-{
-  if (!(x > 0.0)) return LowestScalar;
-  // Small argument. The threshold is such that the relative error is less than
-  // epsilon machine in double precision (Maple)
-  if (!(x > 0.848296173838189821792665527416e-2)) return std::log(0.5 * x) + x * x * (-0.125 + 5.0 * x * x / 384.0);
-  // Medium argument
-  if (!(x > 22.0)) return std::log(SmallCaseBesselI1(x) / SmallCaseBesselI0(x));
-  // Large argument
-  else return LargeCaseDeltaLogBesselI10(x);
-}
-
-Scalar SpecFunc::BesselInu(const Scalar x, const Scalar nu)
-{
-  if (!(nu >= 0.0)) throw InvalidArgumentException(HERE) << "Expected a positive value for nu, got nu=" << nu;
-  if (nu == 0.0) return BesselI0(x);
-  if (x == 0.0) return 0.0;
-  // Check if nu is an integer
-  const UnsignedInteger inu = nu;
-  if (nu == inu)
-  {
-    Scalar sign = 1.0;
-    // Check if nu is odd and x is negative
-    if ((inu % 2 == 1) && (x < 0.0))
-      sign = -1.0;
-    return sign * std::exp(LogBesselInu(std::abs(x), nu));
-  } // nu integer
-  if (!(x > 0.0)) throw InvalidArgumentException(HERE) << "Expected a nonnegative value for x=" << x << " when nu=" << nu << " is not an integer";
-  return std::exp(LogBesselInu(x, nu));
-}
-
-// First kind Bessel function of order nu: BesselJ(nu, x)=J_\nu(x)=\sum_{m=0}^\infty (-1)^m (x/2)^{2m+\nu}/(m!\Gamma(m+\nu+1))
-Scalar SpecFunc::BesselJ(const Scalar nu,
-                         const Scalar x)
-{
-  if (!std::isfinite(nu)) throw InvalidArgumentException(HERE) << "Expected a finite value for nu, got nu=" << nu;
-  if (!std::isfinite(x)) throw InvalidArgumentException(HERE) << "Expected a finite value for x, got x=" << x;
-  // Integer order: reflection formulas extend to negative x and negative nu,
-  // J_{-k}(x) = (-1)^k J_k(x) and J_k(-x) = (-1)^k J_k(x)
-  const Scalar nearestInteger = std::round(nu);
-  Scalar nn = nu;
-  Scalar xx = x;
-  Scalar sign = 1.0;
-  if (nu == nearestInteger)
-  {
-    const Scalar absNearest = std::abs(nearestInteger);
-    if (!(absNearest < std::ldexp(1.0, std::numeric_limits<UnsignedInteger>::digits))) throw InvalidArgumentException(HERE) << "Error: |nu|=" << absNearest << " is too large for an integer order";
-    const UnsignedInteger order = static_cast<UnsignedInteger>(absNearest);
-    if (xx < 0.0)
-    {
-      xx = -xx;
-      if (order % 2 == 1) sign = -sign;
-    }
-    if ((nearestInteger < 0.0) && (order % 2 == 1)) sign = -sign;
-    nn = (1.0 * order);
-  }
-  else
-  {
-    if (!(xx >= 0.0)) throw InvalidArgumentException(HERE) << "Error: x must be nonnegative for noninteger nu=" << nu << ", here x=" << x;
-  }
-#ifdef OPENTURNS_HAVE_BOOST
-  return sign * boost::math::cyl_bessel_j(nn, xx);
-#else
-  // Ascending power series, convergent for all xx >= 0 (slower for large xx)
-  if (xx == 0.0)
-  {
-    if (nn == 0.0) return sign;
-    return (nn > 0.0) ? 0.0 : sign * Infinity;
-  }
-  const Scalar logHalfX = std::log(0.5 * xx);
-  Scalar term = std::exp(nn * logHalfX - LogGamma(nn + 1.0));
-  Scalar sum = term;
-  Bool converged = false;
-  for (UnsignedInteger m = 1; m < 10000; ++m)
-  {
-    term *= -(0.25 * xx * xx) / (m * (m + nn));
-    sum += term;
-    if (std::abs(term) <= ScalarEpsilon * std::abs(sum))
-    {
-      converged = true;
-      break;
-    }
-  }
-  if (!converged) throw InternalException(HERE) << "Error: BesselJ series did not converge for nu=" << nu << ", x=" << x;
-  return sign * sum;
-#endif
-}
-
-// First kind Bessel derivative function of order nu: BesselJDerivative(nu, x)=dBesselJ(nu, x) / dx
-Scalar SpecFunc::BesselJDerivative(const Scalar nu,
-                                   const Scalar x)
-{
-  if (!std::isfinite(nu)) throw InvalidArgumentException(HERE) << "Expected a finite value for nu, got nu=" << nu;
-  if (!std::isfinite(x)) throw InvalidArgumentException(HERE) << "Expected a finite value for x, got x=" << x;
-  // J_{-k}(x) = (-1)^k J_k(x) gives J'_{-k}(x) = (-1)^k J'_k(x), and
-  // J_k(-x) = (-1)^k J_k(x) gives J'_k(-x) = (-1)^{k+1} J'_k(x)
-  const Scalar nearestInteger = std::round(nu);
-  Scalar nn = nu;
-  Scalar xx = x;
-  Scalar sign = 1.0;
-  if (nu == nearestInteger)
-  {
-    const Scalar absNearest = std::abs(nearestInteger);
-    if (!(absNearest < std::ldexp(1.0, std::numeric_limits<UnsignedInteger>::digits))) throw InvalidArgumentException(HERE) << "Error: |nu|=" << absNearest << " is too large for an integer order";
-    const UnsignedInteger order = static_cast<UnsignedInteger>(absNearest);
-    if (xx < 0.0)
-    {
-      xx = -xx;
-      if (order % 2 == 0) sign = -sign;
-    }
-    if ((nearestInteger < 0.0) && (order % 2 == 1)) sign = -sign;
-    nn = (1.0 * order);
-  }
-  else
-  {
-    if (!(xx >= 0.0)) throw InvalidArgumentException(HERE) << "Error: x must be nonnegative for noninteger nu=" << nu << ", here x=" << x;
-  }
-#ifdef OPENTURNS_HAVE_BOOST
-  return sign * boost::math::cyl_bessel_j_prime(nn, xx);
-#else
-  // Recurrence J'_nu = (J_{nu-1} - J_{nu+1}) / 2, exact for integer orders
-  // through the reflection formulas above
-  return sign * 0.5 * (BesselJ(nn - 1.0, xx) - BesselJ(nn + 1.0, xx));
-#endif
-}
-
-// Evaluate the logarithm of the first kind modified Bessel function
-// using the algorithm described in https://arxiv.org/html/2409.08729v1
-// Andreas Plesner, Hans Henrik Brandenborg Sørensen, Søren Hauberg,
-// "Accurate Computation of the Logarithm of Modified Bessel Functions on GPUs"
-Scalar SpecFunc::LogBesselInu(const Scalar x, const Scalar nu)
-{
-  if (!(nu >= 0.0)) throw InvalidArgumentException(HERE) << "Expected a positive value for nu, got nu=" << nu;
-  if (nu == 0.0) return LogBesselI0(x);
-  if (nu == 1.0) return LogBesselI1(x);
-  if (x <= 0.0) return LowestScalar;
-  const Scalar logX = std::log(x);
-  const Scalar logNu = std::log(nu);
-  auto asymptoticMu = [&](const UnsignedInteger kMax)
-  {
-    Scalar sum = 0.0;
-    Scalar term = 1.0;
-    const Scalar mu = 4.0 * nu * nu;
-
-    for (UnsignedInteger k = 1; k <= kMax; ++k)
-    {
-      term *= -(mu - (2 * k - 1) * (2 * k - 1)) / (k * 8.0 * x);
-      sum += term;
-    }
-
-    const Scalar value = x - 0.5 * logX - LOGSQRT2PI + std::log(std::abs(1.0 + sum));
-    return value;
-  };
-
-  // First case, use mu3
-  if (((x > 1400.0) && (nu < 3.05)) || (((0.6229 * logX - 3.2318) > logNu) && (nu > 3.1)))
-    return asymptoticMu(4);
-  // Second case, use mu23 (extended from mu20 for higher accuracy)
-  if (((x > 30.0) && (nu < 15.3919)) || (((0.5113 * logX + 0.7939) > logNu) && (x > 59.6925)))
-    return asymptoticMu(23);
-// These polynomials were generated by Maple in factorized form for improved numerical stability. They satisfy Uk(t) = u_k(t)/t^k where u_k are the polynomials in the reference
-  auto U1 = [](const Scalar t)
-  {
-    return (-0.20833333333333333 * (t + 0.77459666924148338)) * (t - 0.77459666924148338);
-  };
-  auto U2 = [](const Scalar t)
-  {
-    return (0.33420138888888889 * (t + 0.99337556982854302)) * (t + 0.46174124492817127) * (t - 0.46174124492817127) * (t - 0.99337556982854302);
-  };
-  auto U3 = [](const Scalar t)
-  {
-    return (-1.0258125964506173 * (t + 1.0046555674733784)) * (t + 0.82935054325189063) * (t + 0.32069435160684980) * (t - 0.32069435160684980) * (t - 0.82935054325189063) * (t - 1.0046555674733784);
-  };
-  auto U4 = [](const Scalar t)
-  {
-    return (4.6695844234262474 * (t + 1.0004184103551594)) * (t + 0.94111090144693673) * (t + 0.67361861617014370) * (t + 0.24435882498737511) * (t - 0.24435882498737511) * (t - 0.67361861617014370) * (t - 0.94111090144693673) * (t - 1.0004184103551594);
-  };
-  auto U5 = [](const Scalar t)
-  {
-    return (-28.212072558200245 * (t + 0.99840764594992256)) * (t + 0.97810754452152945) * (t + 0.83338996230331075) * (t + 0.55958538121280712) * (t + 0.19701059799869142) * (t - 0.19701059799869142) * (t - 0.55958538121280712) * (t - 0.83338996230331075) * (t - 0.97810754452152945) * (t - 0.99840764594992256);
-  };
-  auto U6 = [](const Scalar t)
-  {
-    return (212.57013003921712 * (t + 0.99986938592120727)) * (t + 0.98937374278987914) * (t + 0.91039636333942206) * (t + 0.73395687736495199) * (t + 0.47612583127285472) * (t + 0.16489622420562242) * (t - 0.16489622420562242) * (t - 0.47612583127285472) * (t - 0.73395687736495199) * (t - 0.91039636333942206) * (t - 0.98937374278987914) * (t - 0.99986938592120727);
-  };
-  auto U7 = [](const Scalar t)
-  {
-    return (-1919.4576623184070 * (t + 1.0008917586639547)) * (t + 0.99385498265447565) * (t + 0.94932845745015188) * (t + 0.83378634780848332) * (t + 0.65047628471030761) * (t + 0.41332648777572373) * (t + 0.14172362014644258) * (t - 0.14172362014644258) * (t - 0.41332648777572373) * (t - 0.65047628471030761) * (t - 0.83378634780848332) * (t - 0.94932845745015188) * (t - 0.99385498265447565) * (t - 1.0008917586639547);
-  };
-  auto U8 = [](const Scalar t)
-  {
-    return (20204.291330966149 * (t + 1.0000913044350426)) * (t + 0.99753819916735608) * (t + 0.96989672317247450) * (t + 0.89301343798030280) * (t + 0.76143598290678447) * (t + 0.58167758797239267) * (t + 0.36468523249315409) * (t + 0.12423115047391226) * (t - 0.12423115047391226) * (t - 0.36468523249315409) * (t - 0.58167758797239267) * (t - 0.76143598290678447) * (t - 0.89301343798030280) * (t - 0.96989672317247450) * (t - 0.99753819916735608) * (t - 1.0000913044350426);
-  };
-  auto U9 = [](const Scalar t)
-  {
-    return (-2.4291918790055133e5 * (t + 0.98158259001585429)) * (t + 0.92929732156366408) * (t + 0.83376180762227885) * (t + 0.69690128200442930) * (t + 0.52483414989485500) * (t + 0.32603530516727116) * (t + 0.11056590276465110) * (t - 0.11056590276465110) * (t - 0.32603530516727116) * (t - 0.52483414989485500) * (t - 0.69690128200442930) * (t - 0.83376180762227885) * (t - 0.92929732156366408) * (t - 0.98158259001585429) * (t * t + 1.9990498972659430 * t + 0.99905162866056494) * (t * t - 1.9990498972659430 * t + 0.99905162866056494);
-  };
-  auto U10 = [](const Scalar t)
-  {
-    return (3.2844698530720378e6 * (t + 0.98880973571074488)) * (t + 0.95223842332159875) * (t + 0.88201458919188102) * (t + 0.77703225463168755) * (t + 0.64043461318217393) * (t + 0.47744202703933162) * (t + 0.29464953984769807) * (t + 0.99599483240041273e-1) * (t - 0.99599483240041273e-1) * (t - 0.29464953984769807) * (t - 0.47744202703933162) * (t - 0.64043461318217393) * (t - 0.77703225463168755) * (t - 0.88201458919188102) * (t - 0.95223842332159875) * (t - 0.98880973571074488) * (t * t + 1.9994612478927074 * t + 0.99946132086785818) * (t * t - 1.9994612478927074 * t + 0.99946132086785818);
-  };
-  auto U11 = [](const Scalar t)
-  {
-    return (-4.9329253664509962e7 * (t + 1.0007736305119772)) * (t + 0.99872408576220335) * (t + 0.99329761928069737) * (t + 0.96722220418388031) * (t + 0.91491675894150211) * (t + 0.83370670022785865) * (t + 0.72477625553853312) * (t + 0.59126209578866511) * (t + 0.43750296560645399) * (t + 0.26868944736756248) * (t + 0.90606290667180476e-1) * (t - 0.90606290667180476e-1) * (t - 0.26868944736756248) * (t - 0.43750296560645399) * (t - 0.59126209578866511) * (t - 0.72477625553853312) * (t - 0.83370670022785865) * (t - 0.91491675894150211) * (t - 0.96722220418388031) * (t - 0.99329761928069737) * (t - 0.99872408576220335) * (t - 1.0007736305119772);
-  };
-  auto U12 = [](const Scalar t)
-  {
-    return (8.1478909611831211e8 * (t + 1.0001395237390696)) * (t + 0.99971444452813620) * (t + 0.99562455289892799) * (t + 0.97727655370443013) * (t + 0.93781839662533590) * (t + 0.87444836165701956) * (t + 0.78707500187002931) * (t + 0.67744229906038361) * (t + 0.54838267815735331) * (t + 0.40348204881709327) * (t + 0.24687869435391206) * (t + 0.83098887935637689e-1) * (t - 0.83098887935637689e-1) * (t - 0.24687869435391206) * (t - 0.40348204881709327) * (t - 0.54838267815735331) * (t - 0.67744229906038361) * (t - 0.78707500187002931) * (t - 0.87444836165701956) * (t - 0.93781839662533590) * (t - 0.97727655370443013) * (t - 0.99562455289892799) * (t - 0.99971444452813620) * (t - 1.0001395237390696);
-  };
-  auto U13 = [](const Scalar t)
-  {
-    return (-1.4679261247695617e10 * (t + 0.99685899317493083)) * (t + 0.98410163838326928) * (t + 0.95406147056411588) * (t + 0.90418742233360804) * (t + 0.83366587749170256) * (t + 0.74328958239963429) * (t + 0.63485626061198897) * (t + 0.51083917920458419) * (t + 0.37420880072317122) * (t + 0.22830704344590139) * (t + 0.76737872420980019e-1) * (t - 0.76737872420980019e-1) * (t - 0.22830704344590139) * (t - 0.37420880072317122) * (t - 0.51083917920458419) * (t - 0.63485626061198897) * (t - 0.74328958239963429) * (t - 0.83366587749170256) * (t - 0.90418742233360804) * (t - 0.95406147056411588) * (t - 0.98410163838326928) * (t - 0.99685899317493083) * (t * t + 2.0002534348020824 * t + 1.0002541228185118) * (t * t - 2.0002534348020824 * t + 1.0002541228185118);
-  };
-  auto uPreamble = [&]()
-  {
-    const Scalar xp = x / nu;
-    const Scalar invt = std::sqrt(1.0 + xp * xp);
-    const Scalar t = 1.0 / invt;
-    const Scalar tOverNu = t / nu;
-    const Scalar eta = invt + std::log(xp / (1.0 + invt));
-
-    const Scalar value = eta * nu - 0.5 * logNu - LOGSQRT2PI - 0.25 * log1p(xp * xp);
-
-    return std::tuple{t, tOverNu, value};
-  };
-
-  // Third case, use U4
-  if (((x > 274.2377) && (nu > 0.3)) || (nu > 163.6993))
-  {
-    auto [t, tOverNu, value] = uPreamble();
-    const Scalar sum = tOverNu * (U1(t) + tOverNu * (U2(t) + tOverNu * (U3(t) + tOverNu * U4(t))));
-    return value + log1p(sum);
-  }
-  // Fourth case, use U6
-  if (((x > 84.4153) && (nu > 0.46)) || (nu > 56.9971))
-  {
-    auto [t, tOverNu, value] = uPreamble();
-    const Scalar sum = tOverNu * (U1(t) + tOverNu * (U2(t) + tOverNu * (U3(t) + tOverNu * (U4(t) + tOverNu * (U5(t) + tOverNu * U6(t))))));
-    return value + log1p(sum);
-  }
-  // Fifth case, use U9
-  if (((x > 35.9074) && (nu > 0.6)) || (nu > 20.1534))
-  {
-    auto [t, tOverNu, value] = uPreamble();
-    const Scalar sum = tOverNu * (U1(t) + tOverNu * (U2(t) + tOverNu * (U3(t) + tOverNu * (U4(t) + tOverNu * (U5(t) + tOverNu * (U6(t) + tOverNu * (U7(t) + tOverNu * (U8(t) + tOverNu * U9(t)))))))));
-    return value + log1p(sum);
-  }
-  // Sixth case, use U13 (require x > 15 to avoid polynomial accuracy loss at small x)
-  if (((x > 19.6931) && (nu > 0.7)) || ((nu > 12.6964) && (x > 15.0)))
-  {
-    auto [t, tOverNu, value] = uPreamble();
-    const Scalar sum = tOverNu * (U1(t) + tOverNu * (U2(t) + tOverNu * (U3(t) + tOverNu * (U4(t) + tOverNu * (U5(t) + tOverNu * (U6(t) + tOverNu * (U7(t) + tOverNu * (U8(t) + tOverNu * (U9(t) + tOverNu * (U10(t) + tOverNu * (U11(t) + tOverNu * (U12(t) + tOverNu * U13(t)))))))))))));
-    return value + log1p(sum);
-  }
-
-// Non-asymptotic case
-// Index of the maximum term in the summation
-  const UnsignedInteger kMax = (std::sqrt(x * x + nu * nu) - nu) / 2;
-  // The terms are increasing for k=0..K then decreasing (fast)
-  // so we keep at most 2*K+1 terms
-  Point logA(kMax + 1);
-  logA[0] = -LogGamma(nu + 1.0);
-  for (UnsignedInteger k = 1; k <= kMax; ++k)
-  {
-    logA[k] = logA[k - 1] + 2.0 * (logX - M_LN2) - std::log(k) - std::log(k + nu);
-  }
-  const Scalar logAMax = logA[kMax];
-  Scalar sum = 0.0;
-  Scalar delta = 0.0;
-  UnsignedInteger k = 0;
-  // Sum only significant terms
-  // Sum backward from the max, if needed
-  if (kMax > 0)
-  {
-    k = kMax - 1;
-    delta = logA[k] - logAMax;
-    while ((k > 0) && (delta >= std::log(ScalarEpsilon)))
-    {
-      sum += std::exp(delta);
-      --k;
-      delta = logA[k] - logAMax;
-    }
-    // Add the last term if loop ended with k == 0
-    if (k == 0) sum += std::exp(delta);
-  }
-  // Sum forward from the max
-  k = kMax + 1;
-  Scalar logAk = logAMax + 2.0 * (logX - M_LN2) - std::log(k) - std::log(k + nu);
-  delta = logAk - logAMax;
-  while (delta >= std::log(ScalarEpsilon))
-  {
-    sum += std::exp(delta);
-    ++k;
-    logAk += 2.0 * (logX - M_LN2) - std::log(k) - std::log(k + nu);
-    delta = logAk - logAMax;
-  }
-  const Scalar value = nu * (logX - M_LN2) + logAMax + std::log1p(sum);
-  return value;
-}
-
-class LogBesselKIntegrandEvaluation : public EvaluationImplementation
-{
-public:
-  LogBesselKIntegrandEvaluation(const Scalar nu, const Scalar x) : EvaluationImplementation(), nu_(nu), x_(x) {}
-  LogBesselKIntegrandEvaluation * clone() const override
-  {
-    return new LogBesselKIntegrandEvaluation(*this);
-  }
-  UnsignedInteger getInputDimension() const override
-  {
-    return 1;
-  }
-  UnsignedInteger getOutputDimension() const override
-  {
-    return 1;
-  }
-
-  Point operator()(const Point & inP) const override
-  {
-    const Scalar t = inP[0];
-    Point outP(1);
-    if (nu_ == 0)
-      outP[0] = exp(-x_ * cosh(t));
-    else
-      outP[0] = exp(-x_ * cosh(t)) * std::pow(sinh(t), 2.0 * nu_);
-    return outP;
-  }
-
-private:
-  Scalar nu_ = 0.0;
-  Scalar x_ = 0.0;
-};
-
-// Logarithm of the modified second kind Bessel function of order nu: LogBesselK(nu, x)=log(\frac{\pi}{2}\frac{I_{-\nu}(x)-I_[\nu}(x)}{\sin{\nu\pi}})
-Scalar SpecFunc::LogBesselK(const Scalar nu,
-                            const Scalar x)
-{
-  if (!(x > 0.0)) throw InvalidArgumentException(HERE) << "Error: x must be positive, here x=" << x;
-  // Reflection formula
-  if (nu < 0.0) return LogBesselK(-nu, x);
-  // Special cases
-  if (nu == 0.5) return 0.5 * std::log(M_PI / (2.0 * x)) - x;
-  if (nu == 1.5)
-  {
-    const Scalar num = 1.0 + 1.0 / x;
-    return 0.5 * std::log(M_PI * num * num / (2.0 * x)) - x;
-  }
-  if (nu == 2.5)
-  {
-    const Scalar num = 1.0 + (3.0 / x) * (1.0 + 1.0 / x);
-    return 0.5 * std::log(M_PI * num * num / (2.0 * x)) - x;
-  }
-#ifdef OPENTURNS_HAVE_BOOST
-  return std::log(boost::math::cyl_bessel_k(nu, x));
-#else
-  Scalar logFactor = 0.0;
-  const Function integrand(LogBesselKIntegrandEvaluation(nu, x));
-  UnsignedInteger precision = PlatformInfo::GetNumericalPrecision();
-  PlatformInfo::SetNumericalPrecision(16);
-  Scalar upper = -1.0;
-  if (nu == 0.0)
-  {
-    upper = std::log(-2.0 * std::log(ScalarEpsilon) / x);
-  }
-  else
-  {
-    logFactor = nu * std::log(0.5 * x) - LogGamma(0.5 + nu) + 0.5 * std::log(M_PI);
-    upper = std::log(ScalarEpsilon) / (2.0 * nu) - LambertW(-0.25 * x * std::exp(0.5 * std::log(ScalarEpsilon) / nu) / nu, false);
-  }
-  Scalar epsilon = -1.0;
-  const Scalar integral = GaussKronrod().integrate(integrand, Interval(ScalarEpsilon, upper), epsilon)[0];
-  PlatformInfo::SetNumericalPrecision(precision);
-  if (!std::isfinite(integral) || (integral == 0.0)) return LowestScalar;
-  return logFactor + std::log(integral);
-#endif
-}
-
-// Modified second kind Bessel function of order nu: BesselK(nu, x)=\frac{\pi}{2}\frac{I_{-\nu}(x)-I_[\nu}(x)}{\sin{\nu\pi}}
-Scalar SpecFunc::BesselK(const Scalar nu,
-                         const Scalar x)
-{
-#ifdef OPENTURNS_HAVE_BOOST
-  return boost::math::cyl_bessel_k(nu, x);
-#else
-  if (!(x > 0.0)) throw InvalidArgumentException(HERE) << "Error: x must be positive, here x=" << x;
-  // Reflection formula
-  if (nu < 0.0) return BesselK(-nu, x);
-  // First the limit cases
-  if ((std::abs(x) < 0.0056) && (nu == 0.0))
-  {
-    const Scalar logX = std::log(x);
-    const Scalar x2 = 0.25 * x * x;
-    return M_LN2 - logX - EulerConstant + x2 * (M_LN2 - logX + 1.0 - EulerConstant + 0.25 * x2 * (M_LN2 - logX + 1.5 - EulerConstant));
-  }
-  if (std::abs(x) < 1e-8) return 0.5 * std::exp(LogGamma(nu) - nu * std::log(0.5 * x));
-  if ((std::abs(x) > 1e4) && (x > nu)) return std::sqrt(M_PI / (2.0 * x)) * std::exp(-x);
-  const Scalar logK = LogBesselK(nu, x);
-  if (logK >= LogMaxScalar) return Infinity;
-  return std::exp(logK);
-#endif
-}
-
-// Modified second kind Bessel derivative function of order nu: BesselKDerivative(nu, x)=dBesselK(nu, x) / dx
-Scalar SpecFunc::BesselKDerivative(const Scalar nu,
-                                   const Scalar x)
-{
-#if defined(OPENTURNS_HAVE_BOOST)
-  return boost::math::cyl_bessel_k_prime(nu, x);
-#else
-  if (x == 0.0) return LowestScalar;
-  return -0.5 * (BesselK(nu - 1, x) + BesselK(nu + 1.0, x));
-#endif
-}
 
 // LogBeta function: LogBeta(a, b) = \log(Beta(a, b))
 Scalar SpecFunc::LogBeta(const Scalar a,
@@ -826,7 +242,7 @@ Scalar SpecFunc::LogFactorial(const UnsignedInteger n)
 {
   static Scalar A[128] = {0.0, 0.0, 0.69314718055994531, 1.7917594692280550, 3.1780538303479456, 4.7874917427820460, 6.5792512120101010, 8.5251613610654143, 10.604602902745250, 12.801827480081470, 15.104412573075515, 17.502307845873886, 19.987214495661886, 22.552163853123423, 25.191221182738682, 27.899271383840892, 30.671860106080673, 33.505073450136889, 36.395445208033054, 39.339884187199494, 42.335616460753485, 45.380138898476908, 48.471181351835224, 51.606675567764374, 54.784729398112319, 58.003605222980520, 61.261701761002002, 64.557538627006331, 67.889743137181535, 71.257038967168009, 74.658236348830164, 78.092223553315311, 81.557959456115037, 85.054467017581517, 88.580827542197679, 92.136175603687092, 95.719694542143202, 99.330612454787427, 102.96819861451381, 106.63176026064346, 110.32063971475740, 114.03421178146170, 117.77188139974507, 121.53308151543863, 125.31727114935690, 129.12393363912721, 132.95257503561631, 136.80272263732637, 140.67392364823426, 144.56574394634489, 148.47776695177303, 152.40959258449736, 156.36083630307879, 160.33112821663091, 164.32011226319518, 168.32744544842765, 172.35279713916280, 176.39584840699735, 180.45629141754377, 184.53382886144949, 188.62817342367159, 192.73904728784490, 196.86618167288999, 201.00931639928153, 205.16819948264120, 209.34258675253684, 213.53224149456326, 217.73693411395423, 221.95644181913033, 226.19054832372759, 230.43904356577695, 234.70172344281827, 238.97838956183432, 243.26884900298271, 247.57291409618688, 251.89040220972319, 256.22113555000953, 260.56494097186321, 264.92164979855280, 269.29109765101982, 273.67312428569370, 278.06757344036614, 282.47429268763040, 286.89313329542699, 291.32395009427031, 295.76660135076062, 300.22094864701413, 304.68685676566872, 309.16419358014692, 313.65282994987906, 318.15263962020933, 322.66349912672618, 327.18528770377522, 331.71788719692847, 336.26118197919848, 340.81505887079902, 345.37940706226685, 349.95411804077024, 354.53908551944081, 359.13420536957540, 363.73937555556349, 368.35449607240475, 372.97946888568902, 377.61419787391866, 382.25858877306003, 386.91254912321755, 391.57598821732962, 396.24881705179153, 400.93094827891575, 405.62229616114489, 410.32277652693731, 415.03230672824964, 419.75080559954473, 424.47819341825707, 429.21439186665157, 433.95932399501482, 438.71291418612118, 443.47508812091894, 448.24577274538461, 453.02489623849614, 457.81238798127818, 462.60817852687492, 467.41219957160818, 472.22438392698060, 477.04466549258563, 481.87297922988793, 486.70926113683941, 491.55344822329800};
   if (n < 128) return A[n];
-  /* Stieltjes approximation, see http://www.luschny.de/math/factorial/approx/SimpleCases.html */
+  /* Stieltjes approximation, see https://www.luschny.de/math/factorial/approx/SimpleCases.html */
   static Scalar a0 = 1.0 / 12.0;
   static Scalar a1 = 1.0 / 30.0;
   static Scalar a2 = 53.0 / 210.0;
@@ -899,50 +315,69 @@ Scalar SpecFunc::GammaCorrection(const Scalar a)
 }
 
 // Complex gamma function: Gamma(a) = \int_0^{\infty} t^{a-1}\exp(-t) dt,
-// Computed using Lanczos approximation, using a C++ translation of
-// Paul Godfrey's matlab implementation
-// http://home.att.net/~numericana/answer/info/godfrey.htm#matlabgamma
+// evaluated as exp(LogGamma(a)) so that real and complex arguments share
+// the same analytic branch convention.
 Complex SpecFunc::Gamma(const Complex & a)
 {
   if (a.imag() == 0.0) return Gamma(a.real());
   return std::exp(LogGamma(a));
 }
 
+// Complex log-Gamma function using the recurrence Gamma(z + 1) = z Gamma(z)
+// to shift the argument into Re(z) >= 15, where the Stirling asymptotic
+// expansion with Bernoulli terms through B_16 reaches double precision.
+// For Re(z) < 0 the reflection formula is used together with a
+// branch-consistent logarithm of sin(pi z), which keeps the analytic
+// continuation of LogGamma free of the 2*pi*i jumps produced by taking the
+// principal logarithm of the Gamma value itself.  Reference: NIST Digital
+// Library of Mathematical Functions, https://dlmf.nist.gov/5.11 (log-Gamma
+// Stirling expansion and reflection formula).
+namespace
+{
+Complex computeLogGammaPositiveRealPart(const Complex & value)
+{
+  Complex shifted(value);
+  Complex correction(0.0);
+  const Scalar stirlingThreshold = 15.0;
+  while (shifted.real() < stirlingThreshold)
+  {
+    correction -= std::log(shifted);
+    shifted += 1.0;
+  }
+  // Coefficients B_{2n} / (2n (2n - 1)) for n = 1..8
+  const UnsignedInteger coefficientsCount = 8;
+  static const Scalar stirlingCoefficients[coefficientsCount] =
+  {
+    1.0 / 12.0, -1.0 / 360.0, 1.0 / 1260.0, -1.0 / 1680.0,
+    1.0 / 1188.0, -691.0 / 360360.0, 1.0 / 156.0, -3617.0 / 122400.0
+  };
+  const Complex inverse(1.0 / shifted);
+  const Complex inverseSquare(inverse * inverse);
+  Complex power(inverse);
+  Complex series(0.0);
+  for (UnsignedInteger k = 0; k < coefficientsCount; ++k)
+  {
+    series += stirlingCoefficients[k] * power;
+    power *= inverseSquare;
+  }
+  return (shifted - 0.5) * std::log(shifted) - shifted + Complex(SpecFunc::LOGSQRT2PI, 0.0) + series + correction;
+}
+} // anonymous namespace
+
 Complex SpecFunc::LogGamma(const Complex & a)
 {
   if (a.imag() == 0.0) return LogGamma(a.real());
-  const Scalar sqrt2Pi = sqrt(2.0 * M_PI);
-  Complex z(a);
-  Bool flip = false;
-  if (z.real() < 0.0)
-  {
-    z = -z;
-    flip = true;
-  }
-  const UnsignedInteger coefficientsSize = 11;
-  static const Scalar coefficients[coefficientsSize] =
-  {
-    1.000000000000000174663,      5716.400188274341379136,
-    -14815.30426768413909044,     14291.49277657478554025,
-    -6348.160217641458813289,     1301.608286058321874105,
-    -108.1767053514369634679,     2.605696505611755827729,
-    -0.7423452510201416151527e-2, 0.5384136432509564062961e-7,
-    -0.4023533141268236372067e-8
-  };
-  const Scalar g = coefficientsSize - 2.0;
-  Complex t(z + g);
-  Complex s(0.0);
-  Complex ss(t - 0.5);
-  for (UnsignedInteger k = coefficientsSize - 1; k > 0; --k)
-  {
-    s += coefficients[k] / t;
-    t -= 1.0;
-  }
-  s += coefficients[0];
-  s = std::log(s * sqrt2Pi) + (z - 0.5) * std::log(ss) - ss;
-  Complex f(s);
-  if (flip) f = f + Log1p(-M_PI * std::exp(-f) / (a * f * sin(M_PI * a)));
-  return f;
+  // Positive real part: recurrence followed by the Stirling expansion.
+  if (a.real() >= 0.0) return computeLogGammaPositiveRealPart(a);
+  // Negative real part: reflection formula Gamma(a) Gamma(1 - a) = pi / sin(pi a).
+  // Factor the dominant exponential of sin(pi a) according to the sign of
+  // Im(a) so that its analytic logarithm is continuous in each half-plane.
+  const Complex exponential(0.0, (a.imag() > 0.0 ? 2.0 : -2.0) * M_PI);
+  const Complex logSin = (a.imag() > 0.0)
+                         ? std::log(Complex(0.0, 0.5)) - Complex(0.0, M_PI) * a + std::log(-SpecFunc::Expm1(exponential * a))
+                         : std::log(Complex(0.0, -0.5)) + Complex(0.0, M_PI) * a + std::log(-SpecFunc::Expm1(exponential * a));
+  // logSin is the analytic logarithm of sin(pi a) in the half-plane of a.
+  return Complex(std::log(M_PI), 0.0) - logSin - computeLogGammaPositiveRealPart(Complex(1.0) - a);
 }
 
 // Natural logarithm of the Gamma function
@@ -1149,7 +584,7 @@ Scalar SpecFunc::Stirlerr(const UnsignedInteger n)
   return (S0 - (S1 - (S2 - (S3 - S4 / nn) / nn) / nn) / nn) / n;
 }
 
-// Hypergeometric functions have been moved to HyperGeom.cxx
+// Hypergeometric functions have been moved to HyperGeomFunctions.cxx
 
 // Erf function Erf(x) = 2 / sqrt(Pi) . \int_0^x \exp(-t^2) dt
 Scalar SpecFunc::Erf(const Scalar x)
@@ -1261,7 +696,7 @@ Scalar SpecFunc::ErfInverse(const Scalar x)
 
 /* Evaluation of the principal branch of Lambert W function.
    Based on formulas exposed in:
-   Robert M. Corless, G. H. Gonnet, D. E. G. Hare, D. J. Jeffrey, and D. E. Knuth, "On the Lambert W Function", Advances in Computational Mathematics, volume 5, 1996, pp. 329--359
+   Robert M. Corless, G. H. Gonnet, D. E. G. Hare, D. J. Jeffrey, and D. E. Knuth, "On the Lambert W Function", Advances in Computational Mathematics, volume 5, 1996, pp. 329--359, https://doi.org/10.1007/BF02124750
 */
 Scalar SpecFunc::LambertW(const Scalar x,
                           const Bool principal)
@@ -1274,7 +709,7 @@ Scalar SpecFunc::LambertW(const Scalar x,
   {
     if (x == 0) return 0.0;
     if(x < 6.46) w = x * (3.0 + 4.0 * x) / (3.0 + x * (7.0 + 2.5 * x));
-    // Large argument, use asymptotic expansion, formula 4.18
+    // Large argument, use the asymptotic expansion (Corless et al. 1996, eq. 4.19)
     else
     {
       const Scalar t1 = std::log(x);
@@ -1306,14 +741,27 @@ Scalar SpecFunc::LambertW(const Scalar x,
 // Accurate evaluation of log(1+z) for |z|<<1
 Complex SpecFunc::Log1p(const Complex & z)
 {
-  if (std::norm(z) < 1e-5) return z * (1.0 + z * (-0.5 + z / 3.0));
+  if (std::abs(z) < 0.5)
+  {
+    // |1+z|^2 = 1 + 2 Re(z) + |z|^2, and log1p keeps the small real part
+    // accurate even when it is far below the scale of 1.
+    const Scalar logModulus = 0.5 * std::log1p(2.0 * z.real() + std::norm(z));
+    return Complex(logModulus, std::atan2(z.imag(), 1.0 + z.real()));
+  }
   return std::log(1.0 + z);
 }
 
-// Accurate evaluation of exp(z)-1 for |z|<<1
+// Accurate evaluation of exp(z)-1 for all complex z
 Complex SpecFunc::Expm1(const Complex & z)
 {
-  if (std::norm(z) < 1e-5) return z * (1.0 + 0.5 * z * (1.0 + z / 3.0));
+  // exp(z) - 1 = 2 exp(z/2) sinh(z/2) has no cancellation near zero.
+  // For Re(z) < -1/2, exp(z) is bounded by exp(-1/2) and the direct
+  // difference is accurate; this also avoids underflow of exp(z/2) and
+  // sinh(z/2) when Re(z) is very negative.
+  // For tiny arguments the hyperbolic form loses subnormal components when
+  // z is halved; the quadratic expansion is exact to double precision there.
+  if (std::abs(z) < 1.0e-8) return z + 0.5 * z * z;
+  if (z.real() >= -0.5) return 2.0 * std::exp(0.5 * z) * std::sinh(0.5 * z);
   return std::exp(z) - 1.0;
 }
 
@@ -1343,7 +791,9 @@ UnsignedInteger SpecFunc::Log2(const Unsigned64BitsInteger n)
     44, 24, 15,  8, 23,  7,  6,  5
   };
 
-  // http://www.pearsonhighered.com/samplechapter/0201914654.pdf
+  // Bit-twiddling trick (isolating the highest set bit and using a De Bruijn
+  // lookup table), adapted from Henry S. Warren Jr., Hacker's Delight,
+  // 2nd ed., Addison-Wesley, 2012.
   Unsigned64BitsInteger value = n;
   value |= value >> 1;
   value |= value >> 2;

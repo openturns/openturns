@@ -36,9 +36,10 @@ void incgam(const Scalar a,
   //  Nico M. Temme (CWI, Amsterdam, The Netherlands)
   //                 e-mail: nico.temme@cwi.nl
   // -------------------------------------------------------------
-  //  References: "Efficient and accurate algorithms for
-  //  the computation and inversion of the incomplete gamma function ratios",
-  //  A. Gil, J. Segura and N.M. Temme, submitted to SIAM J Sci Comput
+  //  References: A. Gil, J. Segura and N. M. Temme, "Efficient and accurate
+  //  algorithms for the computation and inversion of the incomplete gamma
+  //  function ratios", SIAM J. Sci. Comput. 34(6) (2012) A2965-A2981,
+  //  https://doi.org/10.1137/120872553
   // -------------------------------------------------------------------
   Scalar lnx = -1.0;
   ierr = 0;
@@ -664,7 +665,7 @@ Scalar lambdaeta(const Scalar eta)
 
 Scalar invq(const Scalar x)
 {
-  //  Abramowitx & Stegun 26.2.23;
+  //  Abramowitz & Stegun 26.2.23 (no direct DLMF equivalent)
   Scalar t = sqrt(-2 * log(x));
   return t - (2.515517 + t * (0.802853 + t * 0.010328)) / (1.0 + t * (1.432788 + t * (0.189269 + t * 0.001308)));
 } // invq
