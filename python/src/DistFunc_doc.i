@@ -1072,6 +1072,8 @@ The probability density function is defined as:
 
 with :math:`\nu > 0`.
 
+The inverse CDF evaluation follows [shaw2006]_.
+
 Examples
 --------
 >>> import openturns as ot
