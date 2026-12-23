@@ -314,6 +314,26 @@ ott.assert_almost_equal(
     1e-8,
     1e-300,
 )
+# Kummer transform stays in the log domain when the transformed value overflows
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(-1.0, 1.0, -710.0 + 0.0j),
+    711.0 + 0.0j,
+    1e-10,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(-2.0, 1.0, 1e200 + 0.0j),
+    math.log(0.5) + 400.0 * math.log(10.0),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(-2.0, 1.0, 1e160 + 0.0j),
+    736.1340825775346,
+    1e-12,
+    0.0,
+)
+
 # Huge orders use the uniform asymptotic expansion and saturate BesselK
 assert math.isfinite(ot.SpecFunc.LogBesselK(1e20, 2.0))
 ott.assert_almost_equal(
@@ -669,6 +689,7 @@ for value, reference in [
     (complex(-1.2, 0.3), complex(-0.7122581790468431, 0.08900897574949328)),
     (complex(-50.0, 0.0), complex(-1.0, 0.0)),
     (complex(-0.49, 10.0), complex(-1.5140373653209116, -0.333281691524355)),
+    (complex(710.0, math.pi / 4.0), complex(1.5796728482882015e308, 1.579672848288201e308)),
 ]:
     expm1 = ot.SpecFunc.Expm1(value)
     ott.assert_almost_equal(expm1, reference, 1e-13, 0.0)
@@ -700,6 +721,19 @@ ott.assert_almost_equal(
 )
 # Reflected order and in-range BesselK agree with exp(LogBesselK)
 assert math.isinf(ot.SpecFunc.BesselK(50.0, 1e-7))
+# Half-integer BesselK uses log-domain prefactors for tiny arguments
+ott.assert_almost_equal(
+    ot.SpecFunc.BesselK(2.5, 1e-105),
+    1.1889981892817667e263,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.BesselK(1.5, 1e-180),
+    1.2533141373155174e270,
+    1e-12,
+    0.0,
+)
 ott.assert_almost_equal(
     ot.SpecFunc.BesselK(20.0, 500.0),
     math.exp(ot.SpecFunc.LogBesselK(20.0, 500.0)),
@@ -798,6 +832,15 @@ for nu, tiny_log_k in [
 ott.assert_almost_equal(
     ot.SpecFunc.LogBesselK(0.5, 1.0 + 1e20j),
     complex(-23.80005957729573, -0.08404600568210285),
+    1e-12,
+    1e-12,
+)
+# Large orders reduce the phase of nu*log(z) and the continuation factor
+# without losing precision.
+assert abs(ot.SpecFunc.LogBesselK(1e20, 0.5 + 0.5j).imag) < 1e-12
+ott.assert_almost_equal(
+    ot.SpecFunc.LogBesselK(1e20, -0.5 + 1e-30j).imag,
+    2e-10,
     1e-12,
     1e-12,
 )

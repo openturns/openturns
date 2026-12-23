@@ -743,18 +743,10 @@ Bibliography
     *Efficient computation of the complex error function*,
     SIAM Journal on Numerical Analysis 7(1) (1970) 187--198.
     https://doi.org/10.1137/0707012
-.. [geweke1991] J. Geweke,
-    *Efficient simulation from the multivariate normal and Student-t distributions subject to
-    linear constraints and the evaluation of constraint probabilities*,
-    in Proceedings of the 23rd Symposium on the Interface, April 22--24, 1991, pp. 571--578.
 .. [gil2012] A. Gil, J. Segura and N. M. Temme,
     *Efficient and accurate algorithms for the computation and inversion of the incomplete gamma function ratios*,
     SIAM Journal on Scientific Computing 34(6) (2012) A2965--A2981.
     https://doi.org/10.1137/120872553
-.. [gubner2006] J. A. Gubner,
-    *A new formula for lognormal characteristic functions*,
-    IEEE Transactions on Vehicular Technology 55(5) (2006) 1668--1671.
-    https://doi.org/10.1109/TVT.2006.878610
 .. [guseinov2007] I. I. Guseinov and B. A. Mamedov,
     *Calculation of integer and noninteger n-dimensional Debye functions using binomial coefficients and incomplete gamma functions*,
     International Journal of Thermophysics 28(4) (2007) 1420--1426.

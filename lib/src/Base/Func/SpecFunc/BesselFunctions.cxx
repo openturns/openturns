@@ -29,6 +29,7 @@
 #ifdef OPENTURNS_HAVE_BOOST
 #include <boost/math/special_functions/bessel.hpp>
 #include <boost/math/special_functions/bessel_prime.hpp>
+#include <boost/multiprecision/cpp_dec_float.hpp>
 #else
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/Interval.hxx"
@@ -616,6 +617,17 @@ static Bool computeLogBesselKSmallArgument(const Scalar nu, const Scalar x, Scal
   return true;
 }
 
+static Scalar logOnePlusInverse(const Scalar x)
+{
+  return (x > 1.0) ? std::log1p(1.0 / x) : std::log1p(x) - std::log(x);
+}
+
+static Scalar logHalfIntegerNumerator25(const Scalar x)
+{
+  if (x > 1.0) return std::log1p((3.0 / x) * (1.0 + 1.0 / x));
+  return std::log(3.0 * (1.0 + x * (1.0 + x / 3.0))) - 2.0 * std::log(x);
+}
+
 // Logarithm of the modified second kind Bessel function of order nu: LogBesselK(nu, x)=log(\frac{\pi}{2}\frac{I_{-\nu}(x)-I_[\nu}(x)}{\sin{\nu\pi}})
 Scalar SpecFunc::LogBesselK(const Scalar nuIn,
                             const Scalar x)
@@ -626,16 +638,8 @@ Scalar SpecFunc::LogBesselK(const Scalar nuIn,
   const Scalar nu = std::abs(nuIn);
   // Special cases
   if (nu == 0.5) return 0.5 * std::log(M_PI / (2.0 * x)) - x;
-  if (nu == 1.5)
-  {
-    const Scalar num = 1.0 + 1.0 / x;
-    return 0.5 * std::log(M_PI * num * num / (2.0 * x)) - x;
-  }
-  if (nu == 2.5)
-  {
-    const Scalar num = 1.0 + (3.0 / x) * (1.0 + 1.0 / x);
-    return 0.5 * std::log(M_PI * num * num / (2.0 * x)) - x;
-  }
+  if (nu == 1.5) return 0.5 * std::log(M_PI / (2.0 * x)) - x + logOnePlusInverse(x);
+  if (nu == 2.5) return 0.5 * std::log(M_PI / (2.0 * x)) - x + logHalfIntegerNumerator25(x);
   const Scalar logX = std::log(x);
   const Scalar logNu = std::log(nu);
   // Large-argument asymptotic expansion of LogBesselK, DLMF 10.40.2:
@@ -1032,8 +1036,33 @@ Bool computeSmallArgumentLogBesselK(const Scalar nu, const Complex & z, Complex 
     if (!converged) return false;
   }
   if (!(std::abs(seriesSum) > 0.0)) return false;
-  const Complex prefactor = Complex(-M_LN2 + SpecFunc::LogGamma(nu)) - nu * std::log(0.5 * z);
-  logK = prefactor + std::log(seriesSum);
+  const Scalar logMagnitude = -M_LN2 + SpecFunc::LogGamma(nu) - nu * std::log(0.5 * std::abs(z));
+  Scalar prefactorPhase = 0.0;
+#ifdef OPENTURNS_HAVE_BOOST
+  // The rounded double value of arg(0.5 z) is multiplied by nu before being
+  // reduced, so large orders amplify its rounding error.  Evaluate the
+  // product and its trigonometric reduction in extended precision.
+  const boost::multiprecision::cpp_dec_float_100 halfReal(0.5 * z.real());
+  const boost::multiprecision::cpp_dec_float_100 halfImaginary(0.5 * z.imag());
+  const boost::multiprecision::cpp_dec_float_100 order(nu);
+  const boost::multiprecision::cpp_dec_float_100 phase =
+    -order * boost::multiprecision::atan2(halfImaginary, halfReal);
+  const Scalar phaseCosine = boost::multiprecision::cos(phase).convert_to<Scalar>();
+  const Scalar phaseSine = boost::multiprecision::sin(phase).convert_to<Scalar>();
+  prefactorPhase = std::atan2(phaseSine, phaseCosine);
+#else
+  // Without Boost.Multiprecision only double precision is available; the
+  // phase is accurate for moderate orders but loses precision for huge nu.
+  const Scalar phase = -nu * std::atan2(z.imag(), z.real());
+  prefactorPhase = std::atan2(std::sin(phase), std::cos(phase));
+#endif
+  const Complex logSeries = std::log(seriesSum);
+  const Scalar seriesCosine = std::cos(logSeries.imag());
+  const Scalar seriesSine = std::sin(logSeries.imag());
+  const Scalar totalCosine = std::cos(prefactorPhase) * seriesCosine - std::sin(prefactorPhase) * seriesSine;
+  const Scalar totalSine = std::sin(prefactorPhase) * seriesCosine + std::cos(prefactorPhase) * seriesSine;
+  const Scalar totalPhase = reducePrincipalPhase(std::atan2(totalSine, totalCosine));
+  logK = Complex(logMagnitude + logSeries.real(), totalPhase);
   return isFiniteComplex(logK);
 }
 
@@ -1317,7 +1346,7 @@ Complex SpecFunc::LogBesselK(const Scalar nuIn,
     Complex logIw;
     if (!computeLogBesselKRightHalfPlane(nu, w, logKw) || !computeLogBesselIRightHalfPlane(nu, w, logIw))
       throw InternalException(HERE) << "Error: complex LogBesselK failed to converge for nu=" << nuIn << ", z=" << z;
-    const Complex termA = Complex(0.0, -sign * M_PI * nu) + logKw;
+    const Complex termA = Complex(0.0, -sign * M_PI * std::remainder(nu, 2.0)) + logKw;
     const Complex termB = Complex(std::log(M_PI), -sign * M_PI / 2.0) + logIw;
     logK = logAddExpComplex(termA, termB);
   }

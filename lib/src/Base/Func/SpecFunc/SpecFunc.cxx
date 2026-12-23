@@ -760,8 +760,11 @@ Complex SpecFunc::Expm1(const Complex & z)
   // sinh(z/2) when Re(z) is very negative.
   // For tiny arguments the hyperbolic form loses subnormal components when
   // z is halved; the quadratic expansion is exact to double precision there.
+  // For Re(z) > 1, exp(z) - 1 loses at most one bit to cancellation, while
+  // the hyperbolic product can overflow intermediate factors and its
+  // components even when the result components are representable.
   if (std::abs(z) < 1.0e-8) return z + 0.5 * z * z;
-  if (z.real() >= -0.5) return 2.0 * std::exp(0.5 * z) * std::sinh(0.5 * z);
+  if ((z.real() >= -0.5) && (z.real() <= 1.0)) return 2.0 * std::exp(0.5 * z) * std::sinh(0.5 * z);
   return std::exp(z) - 1.0;
 }
 
