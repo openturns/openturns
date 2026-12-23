@@ -254,22 +254,56 @@ Bool computeHyperGeom1F1LogAsymptotic(const Scalar firstParameter,
   return std::isfinite(result.real()) && std::isfinite(result.imag());
 }
 
-#ifndef OPENTURNS_HAVE_MPC
 struct ComplexLogSeriesResult
 {
   Complex logValue;
   Bool valid;
 };
 
-// Direct 1F1 series evaluated with dynamic rescaling, returning its complex
-// logarithm so that large intermediate terms neither overflow nor underflow.
-// Cancellation remains limited to double precision, so callers keep the
-// asymptotic and Kummer paths as first choices.
+// Direct 1F1 series returning its complex logarithm so that large intermediate
+// terms neither overflow nor underflow.
 ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParameter,
                                                          const Scalar secondParameter,
                                                          const Complex & argument,
                                                          const UnsignedInteger maximumIteration)
 {
+#ifdef OPENTURNS_HAVE_MPC
+  boost::multiprecision::mpc_complex_500 pochhammerP1(firstParameter);
+  boost::multiprecision::mpc_complex_500 pochhammerQ1(secondParameter);
+  boost::multiprecision::mpc_complex_500 factorial{1.0, 0.0};
+  boost::multiprecision::mpc_complex_500 term{1.0, 0.0};
+  boost::multiprecision::mpc_complex_500 sum(term);
+  boost::multiprecision::mpc_complex_500 eps{1.0, 0.0};
+  boost::multiprecision::mpc_complex_500 z(argument);
+  Bool absEps = abs(eps) > SpecFunc::Precision;
+  Bool absEpsPrec = absEps;
+  UnsignedInteger iteration = 0;
+  do
+  {
+    absEpsPrec = absEps;
+    term *= pochhammerP1 * z / (pochhammerQ1 * factorial);
+    pochhammerP1 += 1.0;
+    pochhammerQ1 += 1.0;
+    factorial += 1.0;
+    sum += term;
+    // A non-positive integer first parameter terminates the series exactly;
+    // stop before the vanishing next numerator leaves a 0/0 ratio.
+    if (pochhammerP1 == 0)
+    {
+      absEps = false;
+      absEpsPrec = false;
+      break;
+    }
+    eps = term / sum;
+    absEps = abs(eps) > SpecFunc::Precision;
+    ++iteration;
+  }
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) return {Complex(0.0), false};
+  if (sum == 0) return {Complex(-SpecFunc::Infinity, 0.0), true};
+  const boost::multiprecision::mpc_complex_500 logSum = boost::multiprecision::log(sum);
+  return {Complex(logSum.real().convert_to<Scalar>(), logSum.imag().convert_to<Scalar>()), true};
+#else
   Complex term(1.0);
   Complex sum(1.0);
   Scalar logScale = 0.0;
@@ -328,8 +362,9 @@ ComplexLogSeriesResult computeComplexHyperGeom1F1Series(const Scalar firstParame
   if (!converged || (sum == Complex(0.0)))
     return {Complex(0.0), false};
   return {std::log(sum) + Complex(logScale, 0.0), true};
-}
 #endif
+}
+
 } // anonymous namespace
 
 // Hypergeometric functions (moved from SpecFunc.cxx)
@@ -436,57 +471,16 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
   // underflow before compensating the transformed value.
   if (x.real() < 0.0)
   {
-    const Complex transformedValue = HyperGeom_1_1(q1 - p1, q1, -x);
-    const Scalar transformedModulus = std::abs(transformedValue);
-    if (transformedModulus == 0.0) return Complex(0.0);
-    const Scalar logMagnitude = std::log(transformedModulus) + x.real();
-    if (logMagnitude < SpecFunc::LogMinScalar) return Complex(0.0);
-    if (logMagnitude > SpecFunc::LogMaxScalar) return Complex(SpecFunc::Infinity, 0.0);
-    const Complex unitPhase = transformedValue / transformedModulus;
-    return std::exp(logMagnitude) * unitPhase * std::exp(Complex(0.0, x.imag()));
+    const Complex logValue = LogHyperGeom_1_1(q1 - p1, q1, -x) + x;
+    if (logValue.real() < SpecFunc::LogMinScalar) return Complex(0.0);
+    if (logValue.real() > SpecFunc::LogMaxScalar) return Complex(SpecFunc::Infinity, 0.0);
+    return std::exp(logValue);
   }
   const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
-#ifdef OPENTURNS_HAVE_MPC
-  LOGDEBUG("Use MPC implementation");
-  boost::multiprecision::mpc_complex_500 pochhammerP1(p1);
-  boost::multiprecision::mpc_complex_500 pochhammerQ1(q1);
-  boost::multiprecision::mpc_complex_500 factorial{1.0, 0.0};
-  boost::multiprecision::mpc_complex_500 term{1.0, 0.0};
-  boost::multiprecision::mpc_complex_500 sum(term);
-  boost::multiprecision::mpc_complex_500 eps{1.0, 0.0};
-  boost::multiprecision::mpc_complex_500 z(x);
-  Bool absEps = abs(eps) > Precision;
-  Bool absEpsPrec = absEps;
-  UnsignedInteger iteration = 0;
-  do
-  {
-    absEpsPrec = absEps;
-    term *= pochhammerP1 * z / (pochhammerQ1 * factorial);
-    pochhammerP1 += 1.0;
-    pochhammerQ1 += 1.0;
-    factorial += 1.0;
-    sum += term;
-    // A non-positive integer first parameter terminates the series exactly;
-    // stop before the vanishing next numerator leaves a 0/0 ratio.
-    if (pochhammerP1 == 0)
-    {
-      absEps = false;
-      absEpsPrec = false;
-      break;
-    }
-    eps = term / sum;
-    absEps = abs(eps) > Precision;
-    ++iteration;
-  }
-  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
-  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_1_1(" << p1 << ", " << q1 << ", " << x << ") did not converge after " << iteration << " iterations";
-  return sum.convert_to<Complex>();
-#else
   const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, x, maximumIteration);
   if (!series.valid)
     throw InvalidArgumentException(HERE) << "Error: HyperGeom_1_1(" << p1 << "; " << q1 << "; " << x << ") did not converge";
   return std::exp(series.logValue);
-#endif
 }
 
 // Hypergeometric function of type (2,1): HyperGeom_2_1(p1, p2, q1, x) = sum_{n=0}^{\infty} [prod_{k=0}^{n-1} (p1 + k) . (p2 + k) / (q1 + k)] * x^n / n!
@@ -947,7 +941,11 @@ Complex SpecFunc::LogHyperGeom_1_1(const Scalar p1,
                                         cosX * cosTheta - sinX * sinTheta);
     return Complex(x.real() + transformed.real(), (imaginary == -M_PI) ? M_PI : imaginary);
   }
-  return std::log(HyperGeom_1_1(p1, q1, x));
+  const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
+  const ComplexLogSeriesResult series = computeComplexHyperGeom1F1Series(p1, q1, x, maximumIteration);
+  if (!series.valid)
+    throw InvalidArgumentException(HERE) << "Error: LogHyperGeom_1_1(" << p1 << "; " << q1 << "; " << x << ") did not converge";
+  return series.logValue;
 }
 
 namespace HyperGeomFunctions
