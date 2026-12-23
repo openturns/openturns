@@ -257,3 +257,14 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# Endpoint phase products that overflow double precision are reported
+# explicitly instead of looping in the exponential integral.
+for overflowDistribution, overflowX in [
+    (ot.LogUniform(700.0, 701.0), 1e10),
+    (ot.LogUniform(-1.0, 1.0), 1e308),
+]:
+    with ott.assert_raises(Exception):
+        overflowDistribution.computeCharacteristicFunction(overflowX)
+    with ott.assert_raises(Exception):
+        overflowDistribution.computeLogCharacteristicFunction(overflowX)
