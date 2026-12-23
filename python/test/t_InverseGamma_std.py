@@ -176,3 +176,19 @@ for k, lambda_, x, cf_ref, log_cf_ref in inverse_gamma_log_cf_cases:
         1e-12,
     )
 assert ot.InverseGamma(5.5, 2.5).computeLogCharacteristicFunction(0.0) == 0.0
+
+# Tiny lambda: x / lambda stays finite even when 1 / lambda overflows.
+tiny_lambda_distribution = ot.InverseGamma(1000.0, 1e-309)
+reference_lambda_distribution = ot.InverseGamma(1000.0, 1.0)
+tiny_x = 1e-306
+tiny_cf = tiny_lambda_distribution.computeCharacteristicFunction(tiny_x)
+tiny_log_cf = tiny_lambda_distribution.computeLogCharacteristicFunction(tiny_x)
+reference_cf = reference_lambda_distribution.computeCharacteristicFunction(1000.0)
+reference_log_cf = reference_lambda_distribution.computeLogCharacteristicFunction(
+    1000.0
+)
+assert m.isfinite(tiny_cf.real) and m.isfinite(tiny_cf.imag)
+assert m.isfinite(tiny_log_cf.real) and m.isfinite(tiny_log_cf.imag)
+ott.assert_almost_equal(tiny_cf, reference_cf, 1e-12, 1e-70)
+ott.assert_almost_equal(tiny_log_cf, reference_log_cf, 1e-11, 1e-12)
+ott.assert_almost_equal(cmath.exp(tiny_log_cf), tiny_cf, 1e-12, 1e-70)

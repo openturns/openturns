@@ -20,6 +20,8 @@
  */
 
 #include <cmath>
+#include "openturns/OTconfig.hxx"
+#include "openturns/Exception.hxx"
 #include "openturns/MixedHistogramFiniteDiscreteDistribution.hxx"
 #include "openturns/JointDistribution.hxx"
 #include "openturns/Dirac.hxx"
@@ -31,6 +33,10 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/RandomGenerator.hxx"
+#ifdef OPENTURNS_HAVE_BOOST
+#include <boost/math/constants/constants.hpp>
+#include <boost/multiprecision/cpp_dec_float.hpp>
+#endif
 
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -47,9 +53,41 @@ namespace
 Complex computeProductPhase(const Scalar coordinate, const Scalar frequency)
 {
   const Scalar product = coordinate * frequency;
-  const Scalar productError = std::fma(coordinate, frequency, -product);
-  if (productError == 0.0) return std::exp(Complex(0.0, product));
-  return std::exp(Complex(0.0, product)) * std::exp(Complex(0.0, productError));
+  if (std::isfinite(product))
+  {
+    const Scalar productError = std::fma(coordinate, frequency, -product);
+    if (productError == 0.0) return std::exp(Complex(0.0, product));
+    return std::exp(Complex(0.0, product)) * std::exp(Complex(0.0, productError));
+  }
+  // The product of two finite doubles can overflow double while its phase
+  // still has to be reduced modulo 2*pi.  A 700-digit decimal type covers the
+  // full double product range and keeps enough digits for the remainder.
+#ifdef OPENTURNS_HAVE_BOOST
+  using ProductPhaseFloat = boost::multiprecision::number<boost::multiprecision::cpp_dec_float<700>>;
+  const ProductPhaseFloat exactProduct = ProductPhaseFloat(coordinate) * ProductPhaseFloat(frequency);
+  const ProductPhaseFloat twoPi = 2.0 * boost::math::constants::pi<ProductPhaseFloat>();
+  const ProductPhaseFloat remainder = exactProduct
+                                      - boost::multiprecision::floor(exactProduct / twoPi) * twoPi;
+  const Scalar phase = remainder.convert_to<Scalar>();
+  return Complex(std::cos(phase), std::sin(phase));
+#else
+  // Without Boost, reconstruct the product as the sum of its rounded
+  // wide-precision product and the fma residual.  The split recovers about
+  // twice the long double precision, and the two phases are added through
+  // their trigonometric components without forming the sum.
+  const long double wideCoordinate = coordinate;
+  const long double wideFrequency = frequency;
+  const long double wideProduct = wideCoordinate * wideFrequency;
+  if (!std::isfinite(wideProduct))
+    throw NotYetImplementedException(HERE)
+        << "Error: cannot evaluate a product phase beyond the wide floating-point range without Boost multiprecision";
+  const long double productResidual = std::fma(wideCoordinate, wideFrequency, -wideProduct);
+  const long double wideReal = std::cos(wideProduct) * std::cos(productResidual)
+                               - std::sin(wideProduct) * std::sin(productResidual);
+  const long double wideImaginary = std::sin(wideProduct) * std::cos(productResidual)
+                                    + std::cos(wideProduct) * std::sin(productResidual);
+  return Complex(wideReal, wideImaginary);
+#endif
 }
 }
 

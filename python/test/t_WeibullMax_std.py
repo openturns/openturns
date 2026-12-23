@@ -201,6 +201,20 @@ for x in [1.0e-8, 0.3, -2.0, 5.0]:
         1e-12,
     )
 
+# The saddle contribution dominates the retained endpoint beyond the double
+# underflow threshold of the CF, so it must not be discarded as negligible.
+largeSaddleMax = ot.WeibullMax(1.0, 200.0, 0.0)
+largeSaddleMaxLogCF = largeSaddleMax.computeLogCharacteristicFunction(100000.0)
+assert math.isfinite(largeSaddleMaxLogCF.real)
+assert math.isfinite(largeSaddleMaxLogCF.imag)
+ott.assert_almost_equal(
+    largeSaddleMaxLogCF,
+    complex(-806.2597348893302, 0.758049151080059),
+    1e-9,
+    1e-9,
+)
+assert abs(largeSaddleMax.computeCharacteristicFunction(100000.0)) == 0.0
+
 # At a huge argument the characteristic function underflows to zero while
 # its logarithm stays finite.
 alpha_two = ot.WeibullMax(1.0, 2.0, 0.0)

@@ -385,3 +385,24 @@ for x in [1.5, -1.5]:
     ott.assert_almost_equal(
         overflowingMeanTicks.computeCharacteristicFunction(-x), cf.conjugate(), 1e-12, 0.0
     )
+
+# A point mass with an overflowing product still has a unit-modulus phase.
+overflowingDiscreteAtom = ot.MixedHistogramFiniteDiscreteDistribution(
+    [[2.0]],
+    [ot.MixedHistogramFiniteDiscreteDistribution.DISCRETE],
+    [1.0],
+)
+for x in [1.0e308, -1.0e308]:
+    cf = overflowingDiscreteAtom.computeCharacteristicFunction(x)
+    log_cf = overflowingDiscreteAtom.computeLogCharacteristicFunction(x)
+    assert m.isfinite(cf.real) and m.isfinite(cf.imag)
+    ott.assert_almost_equal(abs(cf), 1.0, 1e-12, 0.0)
+    assert m.isfinite(log_cf.real) and m.isfinite(log_cf.imag)
+    ott.assert_almost_equal(log_cf.real, 0.0, 0.0, 1e-12)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 0.0)
+    ott.assert_almost_equal(
+        overflowingDiscreteAtom.computeCharacteristicFunction(-x),
+        cf.conjugate(),
+        1e-12,
+        0.0,
+    )

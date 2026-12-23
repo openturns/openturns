@@ -223,6 +223,20 @@ for alpha_value, x, cf_ref, log_real_ref, log_imag_ref in weibull_logcf_cases:
     ott.assert_almost_equal(log_cf.imag, log_imag_ref, 1e-10, 1e-10)
     ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-10, 1e-300)
 
+# The saddle contribution dominates the retained endpoint beyond the double
+# underflow threshold of the CF, so it must not be discarded as negligible.
+largeSaddleMin = ot.WeibullMin(1.0, 200.0, 0.0)
+largeSaddleMinLogCF = largeSaddleMin.computeLogCharacteristicFunction(100000.0)
+assert math.isfinite(largeSaddleMinLogCF.real)
+assert math.isfinite(largeSaddleMinLogCF.imag)
+ott.assert_almost_equal(
+    largeSaddleMinLogCF,
+    complex(-806.2597348893302, -0.758049151080059),
+    1e-9,
+    1e-9,
+)
+assert abs(largeSaddleMin.computeCharacteristicFunction(100000.0)) == 0.0
+
 # At an argument near the negative real axis the branch of the logarithm is
 # immaterial, but the exponentiated value remains accurate.
 alpha_two = ot.WeibullMin(1.0, 2.0, 0.0)

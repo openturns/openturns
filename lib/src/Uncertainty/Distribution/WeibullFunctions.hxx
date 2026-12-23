@@ -8,11 +8,14 @@
  *  an optimally truncated moment series for small arguments, an optimally
  *  truncated asymptotic expansion for large arguments, and a scaled
  *  rotated-contour integral for the intermediate regime where neither
- *  expansion meets the required accuracy.  The result is returned directly
- *  in the log domain so that no exponentiating and taking a principal
- *  logarithm is needed.
+ *  expansion meets the required accuracy.  For alpha >= 2 the contour is
+ *  deformed to a horizontal line through the saddle of the exponent,
+ *  completed by a vertical segment from the origin, which avoids the large
+ *  cancellation of a ray inside the decay wedge.  The result is returned
+ *  directly in the log domain so that no exponentiating and taking a
+ *  principal logarithm is needed.
  *
- *  The rotated-contour integrand is factored by its largest magnitude before
+ *  The contour integrand is factored by its largest magnitude before
  *  quadrature.  When the remaining condition number is too large for double
  *  precision, the same scaled integral is evaluated with multiprecision
  *  arithmetic (MPFR when available, or Boost's header-only decimal type) and
@@ -471,6 +474,508 @@ inline Bool ScaledContourLogarithm(const ContourParameters & parameters,
   return true;
 }
 
+// Evaluator of the logarithm of the integrand modulus and of its phase along
+// the horizontal contour x = r + i Y (r >= 0) completed by the vertical
+// segment x = i y (0 <= y <= Y).  For alpha >= 2 this contour passes through
+// the saddle of the exponent i u x - x^alpha and avoids the large cancellation
+// of a ray that stays inside the decay wedge.
+struct HorizontalContourEvaluator
+{
+  HorizontalContourEvaluator(const Scalar alpha,
+                             const Scalar argument,
+                             const Scalar height)
+    : alpha_(alpha)
+    , argument_(argument)
+    , height_(height)
+    , logAlpha_(std::log(alpha))
+    , cosAlphaPiOver2_(std::cos(0.5 * M_PI * alpha))
+    , sinAlphaPiOver2_(std::sin(0.5 * M_PI * alpha))
+    , valid_(true)
+  {
+    // Nothing to do
+  }
+
+  Scalar horizontalLogMagnitude(const Scalar r)
+  {
+    const Scalar modulus = std::hypot(r, height_);
+    if (!(modulus > 0.0))
+    {
+      valid_ = false;
+      return -SpecFunc::Infinity;
+    }
+    const Scalar logModulus = std::log(modulus);
+    const Scalar angle = std::atan2(height_, r);
+    const Scalar alphaLogModulus = alpha_ * logModulus;
+    if (alphaLogModulus > 700.0)
+    {
+      const Scalar cosAlphaAngle = std::cos(alpha_ * angle);
+      if (cosAlphaAngle > 0.0) return -SpecFunc::Infinity;
+      if (cosAlphaAngle < 0.0)
+      {
+        valid_ = false;
+        return SpecFunc::Infinity;
+      }
+      return logAlpha_ + (alpha_ - 1.0) * logModulus
+             - argument_ * height_;
+    }
+    const Scalar power = std::exp(alphaLogModulus);
+    const Scalar realPower = power * std::cos(alpha_ * angle);
+    return logAlpha_ + (alpha_ - 1.0) * logModulus
+           - realPower - argument_ * height_;
+  }
+
+  Scalar horizontalPhase(const Scalar r)
+  {
+    const Scalar modulus = std::hypot(r, height_);
+    if (!(modulus > 0.0))
+    {
+      valid_ = false;
+      return 0.0;
+    }
+    const Scalar logModulus = std::log(modulus);
+    const Scalar angle = std::atan2(height_, r);
+    const Scalar alphaLogModulus = alpha_ * logModulus;
+    if (alphaLogModulus > 700.0)
+    {
+      valid_ = false;
+      return 0.0;
+    }
+    const Scalar power = std::exp(alphaLogModulus);
+    const Scalar imaginaryPower = power * std::sin(alpha_ * angle);
+    return (alpha_ - 1.0) * angle - imaginaryPower + argument_ * r;
+  }
+
+  Scalar verticalLogMagnitude(const Scalar y)
+  {
+    if (!(y > 0.0)) return -SpecFunc::Infinity;
+    const Scalar logY = std::log(y);
+    const Scalar alphaLogY = alpha_ * logY;
+    if (alphaLogY > 700.0)
+    {
+      if (cosAlphaPiOver2_ > 0.0) return -SpecFunc::Infinity;
+      if (cosAlphaPiOver2_ < 0.0)
+      {
+        valid_ = false;
+        return SpecFunc::Infinity;
+      }
+      return logAlpha_ + (alpha_ - 1.0) * logY - argument_ * y;
+    }
+    const Scalar power = std::exp(alphaLogY);
+    const Scalar realPower = power * cosAlphaPiOver2_;
+    return logAlpha_ + (alpha_ - 1.0) * logY
+           - realPower - argument_ * y;
+  }
+
+  Scalar verticalPhase(const Scalar y)
+  {
+    if (!(y > 0.0)) return 0.0;
+    const Scalar logY = std::log(y);
+    const Scalar alphaLogY = alpha_ * logY;
+    if (alphaLogY > 700.0)
+    {
+      valid_ = false;
+      return 0.0;
+    }
+    const Scalar power = std::exp(alphaLogY);
+    const Scalar imaginaryPower = power * sinAlphaPiOver2_;
+    // The phase includes the factor i from dx = i dy.
+    return 0.5 * M_PI * alpha_ - imaginaryPower;
+  }
+
+  Scalar alpha_;
+  Scalar argument_;
+  Scalar height_;
+  Scalar logAlpha_;
+  Scalar cosAlphaPiOver2_;
+  Scalar sinAlphaPiOver2_;
+  Bool valid_;
+}; // struct HorizontalContourEvaluator
+
+// Derivative of the vertical log-magnitude with respect to y.
+inline Scalar VerticalLogMagnitudeDerivative(const HorizontalContourEvaluator & evaluator,
+                                             const Scalar y)
+{
+  if (!(y > 0.0)) return SpecFunc::Infinity;
+  const Scalar alpha = evaluator.alpha_;
+  const Scalar firstTerm = (alpha - 1.0) / y;
+  const Scalar logTerm = evaluator.logAlpha_ + (alpha - 1.0) * std::log(y);
+  Scalar secondTerm = 0.0;
+  if (logTerm > 700.0)
+  {
+    if (evaluator.cosAlphaPiOver2_ > 0.0) secondTerm = SpecFunc::Infinity;
+    else if (evaluator.cosAlphaPiOver2_ < 0.0) secondTerm = -SpecFunc::Infinity;
+  }
+  else
+  {
+    secondTerm = evaluator.cosAlphaPiOver2_ * std::exp(logTerm);
+  }
+  return firstTerm - secondTerm - evaluator.argument_;
+}
+
+// Locate the maximum of the horizontal log-magnitude by a coarse scan
+// followed by a golden-section refinement.
+inline Bool FindHorizontalMaximum(HorizontalContourEvaluator & evaluator,
+                                  const Scalar radius,
+                                  Scalar & peak,
+                                  Scalar & maximum)
+{
+  const Scalar upper = std::max(4.0 * radius, 2.0);
+  const UnsignedInteger sampleCount = 400;
+  Scalar bestLogMagnitude = -SpecFunc::Infinity;
+  Scalar bestR = 0.0;
+  for (UnsignedInteger i = 0; i <= sampleCount; ++i)
+  {
+    const Scalar r = upper * (1.0 * i) / (1.0 * sampleCount);
+    const Scalar logMagnitude = evaluator.horizontalLogMagnitude(r);
+    if (!evaluator.valid_) return false;
+    if (logMagnitude > bestLogMagnitude)
+    {
+      bestLogMagnitude = logMagnitude;
+      bestR = r;
+    }
+  }
+  if (!std::isfinite(bestLogMagnitude)) return false;
+  const Scalar spacing = upper / (1.0 * sampleCount);
+  Scalar lower = std::max(0.0, bestR - spacing);
+  Scalar bracketUpper = std::min(upper, bestR + spacing);
+  const Scalar golden = 0.5 * (std::sqrt(5.0) - 1.0);
+  Scalar left = bracketUpper - golden * (bracketUpper - lower);
+  Scalar right = lower + golden * (bracketUpper - lower);
+  Scalar leftValue = evaluator.horizontalLogMagnitude(left);
+  Scalar rightValue = evaluator.horizontalLogMagnitude(right);
+  if (!evaluator.valid_) return false;
+  for (UnsignedInteger iteration = 0; iteration < 80; ++iteration)
+  {
+    if (leftValue > rightValue)
+    {
+      bracketUpper = right;
+      right = left;
+      rightValue = leftValue;
+      left = bracketUpper - golden * (bracketUpper - lower);
+      leftValue = evaluator.horizontalLogMagnitude(left);
+    }
+    else
+    {
+      lower = left;
+      left = right;
+      leftValue = rightValue;
+      right = lower + golden * (bracketUpper - lower);
+      rightValue = evaluator.horizontalLogMagnitude(right);
+    }
+    if (!evaluator.valid_) return false;
+  }
+  peak = 0.5 * (lower + bracketUpper);
+  maximum = evaluator.horizontalLogMagnitude(peak);
+  return evaluator.valid_ && std::isfinite(maximum);
+}
+
+// Locate the maximum of the vertical log-magnitude on [0, height].  The
+// derivative has at most two roots, so the global maximum is either the
+// interior local maximum or the endpoint height.
+inline Bool FindVerticalMaximum(HorizontalContourEvaluator & evaluator,
+                                const Scalar height,
+                                Scalar & peak,
+                                Scalar & maximum,
+                                Scalar & secondaryPeak)
+{
+  const Scalar alpha = evaluator.alpha_;
+  const Scalar cosAlphaPiOver2 = evaluator.cosAlphaPiOver2_;
+  Scalar interiorPeak = height;
+  Bool hasInteriorPeak = false;
+  if (cosAlphaPiOver2 >= 0.0)
+  {
+    if (VerticalLogMagnitudeDerivative(evaluator, height) < 0.0)
+    {
+      Scalar lower = 0.0;
+      Scalar upper = height;
+      for (UnsignedInteger i = 0; i < 80; ++i)
+      {
+        const Scalar middle = 0.5 * (lower + upper);
+        if (VerticalLogMagnitudeDerivative(evaluator, middle) > 0.0) lower = middle;
+        else upper = middle;
+      }
+      interiorPeak = 0.5 * (lower + upper);
+      hasInteriorPeak = true;
+    }
+  }
+  else
+  {
+    const Scalar d = -cosAlphaPiOver2;
+    const Scalar logYMin = -std::log(d * alpha) / alpha;
+    const Scalar yMin = std::exp(logYMin);
+    if ((yMin > height)
+        || (VerticalLogMagnitudeDerivative(evaluator, yMin) >= 0.0))
+    {
+      if (VerticalLogMagnitudeDerivative(evaluator, height) < 0.0)
+      {
+        Scalar lower = 0.0;
+        Scalar upper = height;
+        for (UnsignedInteger i = 0; i < 80; ++i)
+        {
+          const Scalar middle = 0.5 * (lower + upper);
+          if (VerticalLogMagnitudeDerivative(evaluator, middle) > 0.0) lower = middle;
+          else upper = middle;
+        }
+        interiorPeak = 0.5 * (lower + upper);
+        hasInteriorPeak = true;
+      }
+    }
+    else
+    {
+      Scalar lower = 0.0;
+      Scalar upper = yMin;
+      for (UnsignedInteger i = 0; i < 80; ++i)
+      {
+        const Scalar middle = 0.5 * (lower + upper);
+        if (VerticalLogMagnitudeDerivative(evaluator, middle) > 0.0) lower = middle;
+        else upper = middle;
+      }
+      interiorPeak = 0.5 * (lower + upper);
+      hasInteriorPeak = true;
+    }
+  }
+  const Scalar interiorValue = evaluator.verticalLogMagnitude(interiorPeak);
+  const Scalar endpointValue = evaluator.verticalLogMagnitude(height);
+  if (!evaluator.valid_) return false;
+  if (endpointValue > interiorValue)
+  {
+    peak = height;
+    maximum = endpointValue;
+    secondaryPeak = (hasInteriorPeak && (interiorValue >= endpointValue - 60.0))
+                    ? interiorPeak : -1.0;
+  }
+  else
+  {
+    peak = interiorPeak;
+    maximum = interiorValue;
+    secondaryPeak = (endpointValue >= interiorValue - 60.0) ? height : -1.0;
+  }
+  return std::isfinite(maximum);
+}
+
+// Find the interval around the horizontal peak where the scaled integrand
+// modulus exceeds exp(-tailDecay).
+inline Bool FindHorizontalSupport(HorizontalContourEvaluator & evaluator,
+                                  const Scalar peak,
+                                  const Scalar logScale,
+                                  const Scalar tailDecay,
+                                  Scalar & lower,
+                                  Scalar & upper)
+{
+  const Scalar target = logScale - tailDecay;
+  Scalar right = std::max(peak, 1.0e-12);
+  Scalar step = std::max(0.1 * peak, 1.0e-6);
+  Scalar rightLogMagnitude = evaluator.horizontalLogMagnitude(right);
+  if (!evaluator.valid_) return false;
+  UnsignedInteger iteration = 0;
+  while ((rightLogMagnitude > target) && (iteration < 200))
+  {
+    right += step;
+    step *= 1.5;
+    rightLogMagnitude = evaluator.horizontalLogMagnitude(right);
+    if (!evaluator.valid_) return false;
+    ++iteration;
+  }
+  if (rightLogMagnitude > target) return false;
+  upper = right;
+  const Scalar zeroLogMagnitude = evaluator.horizontalLogMagnitude(0.0);
+  if (!evaluator.valid_) return false;
+  if (zeroLogMagnitude < target)
+  {
+    Scalar leftLower = 0.0;
+    Scalar leftUpper = peak;
+    for (UnsignedInteger i = 0; i < 80; ++i)
+    {
+      const Scalar middle = 0.5 * (leftLower + leftUpper);
+      const Scalar logMagnitude = evaluator.horizontalLogMagnitude(middle);
+      if (!evaluator.valid_) return false;
+      if (logMagnitude < target) leftLower = middle;
+      else leftUpper = middle;
+    }
+    lower = leftUpper;
+  }
+  else
+  {
+    lower = 0.0;
+  }
+  return true;
+}
+
+// Adaptive Gauss-Legendre integration of one segment of the horizontal
+// contour.  The vertical segment carries the extra phase pi/2 from dx = i dy.
+inline void IntegrateHorizontalPanel(HorizontalContourEvaluator & evaluator,
+                                     const Bool vertical,
+                                     const Scalar lower,
+                                     const Scalar upper,
+                                     const UnsignedInteger depth,
+                                     const Scalar peak1,
+                                     const Scalar peak2,
+                                     const Scalar logScale,
+                                     Scalar & realSum,
+                                     Scalar & imaginarySum,
+                                     Scalar & absoluteSum)
+{
+  if (!evaluator.valid_) return;
+  static const Scalar sampleFractions[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
+  Scalar minimumPhase = SpecFunc::Infinity;
+  Scalar maximumPhase = -SpecFunc::Infinity;
+  Scalar minimumLogMagnitude = SpecFunc::Infinity;
+  Scalar maximumLogMagnitude = -SpecFunc::Infinity;
+  UnsignedInteger logarithmCount = 0;
+  for (UnsignedInteger i = 0; i < 5; ++i)
+  {
+    const Scalar p = lower + (upper - lower) * sampleFractions[i];
+    if (vertical && !(p > 0.0)) continue;
+    Scalar logMagnitude;
+    Scalar phase;
+    if (vertical)
+    {
+      logMagnitude = evaluator.verticalLogMagnitude(p);
+      phase = evaluator.verticalPhase(p);
+    }
+    else
+    {
+      logMagnitude = evaluator.horizontalLogMagnitude(p);
+      phase = evaluator.horizontalPhase(p);
+    }
+    if (!evaluator.valid_) return;
+    if (std::isfinite(phase))
+    {
+      minimumPhase = std::min(minimumPhase, phase);
+      maximumPhase = std::max(maximumPhase, phase);
+    }
+    if (std::isfinite(logMagnitude))
+    {
+      minimumLogMagnitude = std::min(minimumLogMagnitude, logMagnitude);
+      maximumLogMagnitude = std::max(maximumLogMagnitude, logMagnitude);
+      ++logarithmCount;
+    }
+  }
+  if (logarithmCount == 0) return;
+  const Bool protectedPanel = ((lower <= peak1) && (peak1 <= upper))
+                              || ((peak2 >= 0.0) && (lower <= peak2) && (peak2 <= upper));
+  if ((maximumLogMagnitude < logScale - 60.0) && !protectedPanel) return;
+  const Scalar phaseRange = maximumPhase - minimumPhase;
+  const Scalar logarithmRange = (logarithmCount > 1)
+                                ? (maximumLogMagnitude - minimumLogMagnitude)
+                                : 0.0;
+  if ((depth < 40) && ((phaseRange > 8.0) || (logarithmRange > 30.0)))
+  {
+    const Scalar middle = 0.5 * (lower + upper);
+    IntegrateHorizontalPanel(evaluator, vertical, lower, middle, depth + 1,
+                             peak1, peak2, logScale,
+                             realSum, imaginarySum, absoluteSum);
+    IntegrateHorizontalPanel(evaluator, vertical, middle, upper, depth + 1,
+                             peak1, peak2, logScale,
+                             realSum, imaginarySum, absoluteSum);
+    return;
+  }
+  const Scalar * abscissas = GaussLegendreAbscissas();
+  const Scalar * weights = GaussLegendreWeights();
+  const Scalar middle = 0.5 * (lower + upper);
+  const Scalar half = 0.5 * (upper - lower);
+  Scalar panelReal = 0.0;
+  Scalar panelImaginary = 0.0;
+  Scalar panelAbsolute = 0.0;
+  for (UnsignedInteger node = 0; node < 16; ++node)
+  {
+    for (UnsignedInteger branch = 0; branch < 2; ++branch)
+    {
+      const Scalar signedAbscissa = (branch == 0)
+                                    ? -abscissas[node] : abscissas[node];
+      const Scalar p = middle + half * signedAbscissa;
+      if (vertical && !(p > 0.0)) continue;
+      Scalar logMagnitude;
+      Scalar phase;
+      if (vertical)
+      {
+        logMagnitude = evaluator.verticalLogMagnitude(p);
+        phase = evaluator.verticalPhase(p);
+      }
+      else
+      {
+        logMagnitude = evaluator.horizontalLogMagnitude(p);
+        phase = evaluator.horizontalPhase(p);
+      }
+      if (!evaluator.valid_) return;
+      const Scalar scaledLogMagnitude = logMagnitude - logScale;
+      if (scaledLogMagnitude <= -745.0) continue;
+      const Scalar scaledMagnitude = std::exp(scaledLogMagnitude);
+      if (!(scaledMagnitude > 0.0)) continue;
+      const Scalar reducedPhase = std::remainder(phase, 2.0 * M_PI);
+      const Scalar contribution = scaledMagnitude * half * weights[node];
+      panelReal += contribution * std::cos(reducedPhase);
+      panelImaginary += contribution * std::sin(reducedPhase);
+      panelAbsolute += contribution;
+    }
+  }
+  realSum += panelReal;
+  imaginarySum += panelImaginary;
+  absoluteSum += panelAbsolute;
+}
+
+// Horizontal contour integral for alpha >= 2.  The contour is the vertical
+// segment from 0 to i Y followed by the horizontal line x = r + i Y, where
+// Y is the imaginary part of the saddle x_s = (i u / alpha)^(1 / (alpha - 1)).
+inline Bool HorizontalContourLogarithm(const Scalar alpha,
+                                       const Scalar argument,
+                                       Complex & logValue)
+{
+  if (!(alpha >= 2.0)) return false;
+  if (!(argument > 0.0)) return false;
+  const Scalar logRadius = std::log(argument / alpha) / (alpha - 1.0);
+  if (!(logRadius > -700.0) || !(logRadius < 700.0)) return false;
+  const Scalar radius = std::exp(logRadius);
+  const Scalar saddleAngle = 0.5 * M_PI / (alpha - 1.0);
+  const Scalar height = radius * std::sin(saddleAngle);
+  if (!(height > 0.0) || !std::isfinite(height)) return false;
+  HorizontalContourEvaluator evaluator(alpha, argument, height);
+  Scalar horizontalPeak = 0.0;
+  Scalar horizontalMaximum = -SpecFunc::Infinity;
+  if (!FindHorizontalMaximum(evaluator, radius, horizontalPeak, horizontalMaximum))
+    return false;
+  Scalar verticalPeak = 0.0;
+  Scalar verticalMaximum = -SpecFunc::Infinity;
+  Scalar verticalSecondaryPeak = -1.0;
+  if (!FindVerticalMaximum(evaluator, height, verticalPeak, verticalMaximum,
+                           verticalSecondaryPeak))
+    return false;
+  const Scalar logScale = std::max(horizontalMaximum, verticalMaximum);
+  if (!std::isfinite(logScale)) return false;
+  Scalar realSum = 0.0;
+  Scalar imaginarySum = 0.0;
+  Scalar absoluteSum = 0.0;
+  if (horizontalMaximum >= logScale - 60.0)
+  {
+    Scalar lower = 0.0;
+    Scalar upper = 0.0;
+    if (!FindHorizontalSupport(evaluator, horizontalPeak, logScale, 80.0,
+                               lower, upper))
+      return false;
+    IntegrateHorizontalPanel(evaluator, false, lower, upper, 0,
+                             horizontalPeak, -1.0, logScale,
+                             realSum, imaginarySum, absoluteSum);
+    if (!evaluator.valid_) return false;
+  }
+  if (verticalMaximum >= logScale - 60.0)
+  {
+    IntegrateHorizontalPanel(evaluator, true, 0.0, height, 0,
+                             verticalPeak, verticalSecondaryPeak, logScale,
+                             realSum, imaginarySum, absoluteSum);
+    if (!evaluator.valid_) return false;
+  }
+  const Scalar magnitude = std::hypot(realSum, imaginarySum);
+  if (!(magnitude > 0.0) || !std::isfinite(magnitude) || !std::isfinite(absoluteSum))
+    return false;
+  const Scalar condition = absoluteSum / magnitude;
+  // The quadrature error is bounded by roughly condition * epsilon times the
+  // square root of the number of panels; 1e4 keeps it well below 1e-9.
+  if (!(condition <= 1.0e4)) return false;
+  logValue = Complex(logScale + std::log(magnitude),
+                     std::atan2(imaginarySum, realSum));
+  return true;
+}
+
 // Multiprecision scaled rotated-contour integral.  The cancellation is
 // measured in natural-log units so that the caller can check that the
 // precision is sufficient.
@@ -671,9 +1176,12 @@ inline Bool AsymptoticRemainderNegligible(const Scalar alpha,
   const Scalar logSaddleReMagnitude = std::log(alpha - 1.0)
                                       + exponent * logRatio
                                       + std::log(-cosAngle);
-  // The real part of the saddle exponent is -exp(logSaddleReMagnitude).  If
-  // it underflows double precision, the saddle is exponentially negligible.
-  if (logSaddleReMagnitude > std::log(745.0)) return true;
+  // The real part of the saddle exponent is -exp(logSaddleReMagnitude).
+  // Only a genuine exponential overflow makes the saddle contribution
+  // negligible on its own; compare its magnitude with the retained endpoint
+  // in the log domain instead of using double underflow of the CF.
+  if (logSaddleReMagnitude > std::log(std::numeric_limits<Scalar>::max()))
+    return true;
   const Scalar saddleDecay = -std::exp(logSaddleReMagnitude);
   const Scalar logPrefactor = 0.5 * std::log(2.0 * M_PI * alpha / (alpha - 1.0))
                               + 0.5 * exponent * logRatio;
@@ -768,6 +1276,12 @@ inline Bool AsymptoticExpansion(const Scalar alpha,
 inline Complex LogRotatedContourIntegral(const Scalar alpha,
                                          const Scalar argument)
 {
+  if (alpha >= 2.0)
+  {
+    Complex horizontalLogValue;
+    if (HorizontalContourLogarithm(alpha, argument, horizontalLogValue))
+      return horizontalLogValue;
+  }
   Scalar condition = SpecFunc::Infinity;
   Complex doubleLogValue;
   const ContourParameters doubleParameters = BuildContourParameters(alpha, argument, 80.0);

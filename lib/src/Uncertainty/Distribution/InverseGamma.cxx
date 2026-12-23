@@ -258,8 +258,10 @@ Complex InverseGamma::computeCharacteristicFunction(const Scalar x) const
 Complex InverseGamma::computeLogCharacteristicFunction(const Scalar x) const
 {
   // InverseGamma(k, lambda) samples 1 / (lambda * Gamma(k)), so its scale is
-  // 1 / lambda.  The shared helper takes the scale as its second parameter.
-  return InverseGammaFunctions::LogCharacteristicFunction(k_, 1.0 / lambda_, x);
+  // 1 / lambda.  Pass the dimensionless frequency x / lambda directly rather
+  // than forming the reciprocal 1 / lambda, which can overflow for tiny
+  // lambda even when x / lambda is finite.
+  return InverseGammaFunctions::LogCharacteristicFunction(k_, 1.0, x / lambda_);
 }
 
 /* Get the PDFGradient of the distribution */
