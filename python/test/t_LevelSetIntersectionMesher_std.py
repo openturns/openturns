@@ -237,6 +237,151 @@ largeSnapDistance = min(
 )
 assert largeSnapDistance < 1e138, "huge finite determinant must allow the snap"
 
+# A curved feature on two zero sets must be validated through its projected
+# midpoint on the intersection curve, not through the flat chord midpoint.
+curvedTetrahedron = ot.Mesh(
+    [[-1.0, 0.0, 0.0], [0.0, -1.0, 1.0], [0.0, 0.0, 1.0], [-1.0, -1.0, 1.0]],
+    [[0, 1, 2, 3]],
+)
+curvedCylinder = ot.SymbolicFunction(["x", "y", "z"], ["x^2+y^2"])
+curvedPlane = ot.SymbolicFunction(["x", "y", "z"], ["z"])
+curvedLevelSets = [
+    ot.LevelSet(curvedCylinder, ot.GreaterOrEqual(), 1.0),
+    ot.LevelSet(curvedPlane, ot.LessOrEqual(), 0.5),
+]
+curvedValues = ot.Sample(4, 2)
+for i, vertex in enumerate(curvedTetrahedron.getVertices()):
+    curvedValues[i, 0] = curvedCylinder(vertex)[0]
+    curvedValues[i, 1] = curvedPlane(vertex)[0]
+curvedField = ot.Field(curvedTetrahedron, curvedValues)
+curvedMesher = ot.LevelSetIntersectionMesher([1] * 3)
+curvedMesh = curvedMesher.build(curvedLevelSets, curvedField, True)
+curvedFeatureVertices = [
+    vertex
+    for vertex in curvedMesh.getVertices()
+    if abs(vertex[2] - 0.5) < 1e-6
+    and abs(vertex[0] ** 2 + vertex[1] ** 2 - 1.0) < 1e-6
+]
+assert curvedFeatureVertices, "curved feature chord midpoint must not reject the segment"
+
+# A nonzero edge component that underflows during determinant normalization
+# must reject the snap instead of bypassing the orientation check through a
+# spurious zero determinant.
+underflowScale = 1e-16
+underflowWidth = 1e170
+underflowHeight = 1e-155
+underflowOffset = 1e-12
+underflowMesh = ot.Mesh(
+    [
+        [0.0, 0.0],
+        [underflowWidth, 2.0 * underflowHeight],
+        [0.5 * underflowWidth, 1.5 * underflowHeight],
+    ],
+    [[0, 1, 2]],
+)
+underflowFirst = ot.LinearFunction(
+    [0.0, 0.0],
+    [underflowOffset],
+    ot.Matrix(
+        [
+            [
+                0.5 * underflowScale * underflowHeight,
+                -0.5 * underflowScale * underflowWidth,
+            ]
+        ]
+    ),
+)
+underflowSecond = ot.LinearFunction(
+    [0.0, 0.0],
+    [-0.5 * underflowScale * underflowWidth * underflowHeight + underflowOffset],
+    ot.Matrix(
+        [
+            [
+                1.5 * underflowScale * underflowHeight,
+                -0.5 * underflowScale * underflowWidth,
+            ]
+        ]
+    ),
+)
+underflowLevelSets = [
+    ot.LevelSet(underflowFirst, ot.LessOrEqual(), 0.0),
+    ot.LevelSet(underflowSecond, ot.LessOrEqual(), 0.0),
+]
+underflowValues = ot.Sample(3, 2)
+for i, vertex in enumerate(underflowMesh.getVertices()):
+    underflowValues[i, 0] = underflowFirst(vertex)[0]
+    underflowValues[i, 1] = underflowSecond(vertex)[0]
+underflowField = ot.Field(underflowMesh, underflowValues)
+underflowMesher = ot.LevelSetIntersectionMesher([1] * 2)
+underflowMesher.setUseQEF(False)
+underflowResult = underflowMesher.build(
+    underflowLevelSets, underflowField, True
+)
+underflowApex = [0.5 * underflowWidth, 1.5 * underflowHeight]
+assert min(
+    (vertex - underflowApex).norm() for vertex in underflowResult.getVertices()
+) <= 1e-12 * underflowHeight, "underflowing determinant normalization must reject the snap"
+
+# A long feature segment must project onto its interior without overflowing the
+# squared edge length.
+longScale = 6e154
+longOffset = 1e-3
+longMesh = ot.Mesh(
+    [
+        [0.0, -1.0, -1.0],
+        [longScale, 0.0, 0.0],
+        [longScale, 1.0, 1.0],
+        [0.55 * longScale, -longOffset, -longOffset],
+    ],
+    [[0, 1, 2, 3]],
+)
+longY = ot.LinearFunction(
+    [0.0, 0.0, 0.0], [0.0], ot.Matrix([[0.0, 1.0, 0.0]])
+)
+longZ = ot.LinearFunction(
+    [0.0, 0.0, 0.0], [0.0], ot.Matrix([[0.0, 0.0, 1.0]])
+)
+longLevelSets = [
+    ot.LevelSet(longY, ot.LessOrEqual(), 0.0),
+    ot.LevelSet(longZ, ot.LessOrEqual(), 0.0),
+]
+longValues = ot.Sample(4, 2)
+for i, vertex in enumerate(longMesh.getVertices()):
+    longValues[i, 0] = longY(vertex)[0]
+    longValues[i, 1] = longZ(vertex)[0]
+longField = ot.Field(longMesh, longValues)
+longMesher = ot.LevelSetIntersectionMesher([1] * 3)
+longResult = longMesher.build(longLevelSets, longField, True)
+longProjection = [0.55 * longScale, 0.0, 0.0]
+assert min(
+    (vertex - longProjection).norm() for vertex in longResult.getVertices()
+) <= 1e-6 * longScale, "long feature segment must project to its nearest point"
+
+# A feature point outside the original bounding box, even within the Newton
+# solver margin, must not be committed by point or segment snapping.
+boxSlope = 0.001 / (1e8 + 0.001)
+outsideFirst = ot.SymbolicFunction(
+    ["x", "y"], [f"-y + {boxSlope!r}*(x-1e8)"]
+)
+outsideSecond = ot.SymbolicFunction(["x", "y"], ["y - 11*x - 0.01"])
+outsideMesh = ot.Mesh([[0.0, 0.0], [1e8, 0.0], [0.0, 0.01]], [[0, 1, 2]])
+outsideLevelSets = [
+    ot.LevelSet(outsideFirst, ot.LessOrEqual(), 0.0),
+    ot.LevelSet(outsideSecond, ot.LessOrEqual(), 0.0),
+]
+outsideValues = ot.Sample(3, 2)
+for i, vertex in enumerate(outsideMesh.getVertices()):
+    outsideValues[i, 0] = outsideFirst(vertex)[0]
+    outsideValues[i, 1] = outsideSecond(vertex)[0]
+outsideField = ot.Field(outsideMesh, outsideValues)
+outsideMesher = ot.LevelSetIntersectionMesher([1] * 2)
+outsideResult = outsideMesher.build(outsideLevelSets, outsideField, True)
+outsideFeature = [-0.001, -0.001]
+assert min(
+    (vertex - outsideFeature).norm() for vertex in outsideResult.getVertices()
+) > 1e-4, "feature point outside the original box must not be committed"
+ott.assert_almost_equal(outsideResult.getVolume(), 5e5, 1e-9, 1e-6)
+
 # project=false must keep the delegate's linear placement and skip feature snapping
 boxMesher2D.setUseFeatureGraph(True)
 projectFalseMesh = boxMesher2D.build(boxLevelSets2D, boxBox2D, False)

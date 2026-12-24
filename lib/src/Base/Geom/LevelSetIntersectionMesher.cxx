@@ -628,8 +628,9 @@ Collection<FeatureSegment> ExtractFeatureSegments3D(const ConstraintSystem & sys
           continue;
         if ((first - second).norm() <= dedupTolerance)
           continue;
-        const Point midpoint((first + second) / 2.0);
-        if (!IsPointInside(system, midpoint, insideTolerance)
+        Point midpoint((first + second) / 2.0);
+        if (!ProjectOntoPair(system, firstConstraint, secondConstraint, midpoint, boundingBox)
+            || !IsPointInside(system, midpoint, insideTolerance)
             || !IsPointInside(system, first, insideTolerance)
             || !IsPointInside(system, second, insideTolerance))
           continue;
@@ -689,7 +690,15 @@ SimplexDeterminant ComputeSimplexDeterminant(const Sample & vertices,
   {
     const Point & edge = edges[column - 1];
     for (UnsignedInteger row = 0; row < dimension; ++row)
-      matrix(row, column - 1) = edge[row] / maxEdge;
+    {
+      const Scalar scaled = edge[row] / maxEdge;
+      // A nonzero finite component that underflows during normalization
+      // erases the orientation information: reject the candidate instead of
+      // computing a zero determinant from rounded matrix entries.
+      if ((edge[row] != 0.0) && (scaled == 0.0))
+        return result;
+      matrix(row, column - 1) = scaled;
+    }
   }
   const Scalar determinant = matrix.computeDeterminant();
   if (!std::isfinite(determinant))
@@ -794,13 +803,14 @@ Scalar DistanceToSegment(const Point & point,
                          Point & projected)
 {
   const Point edge(segment.second - segment.first);
-  const Scalar squaredLength = edge.normSquare();
-  if (!(squaredLength > 0.0))
+  const Scalar length = edge.norm();
+  if (!(length > 0.0))
   {
     projected = segment.first;
     return (point - projected).norm();
   }
-  Scalar parameter = (point - segment.first).dot(edge) / squaredLength;
+  const Point unitEdge(edge / length);
+  Scalar parameter = (point - segment.first).dot(unitEdge) / length;
   parameter = std::max(0.0, std::min(1.0, parameter));
   projected = Point(segment.first + edge * parameter);
   return (point - projected).norm();
@@ -821,6 +831,7 @@ Mesh SnapMeshVertices(const Mesh & mesh,
   const UnsignedInteger numVertices = vertices.getSize();
   const Scalar insideTolerance = 10.0 * system.residualTolerance;
   const Scalar coordinateScale = 1.0 + boundingBox.getLowerBound().norm() + boundingBox.getUpperBound().norm();
+  const Scalar boxRoundingMargin = 32.0 * SpecFunc::ScalarEpsilon * coordinateScale;
   const Scalar tieTolerance = 1.0e-12 * coordinateScale;
   const Scalar meshOrientation = ComputeMeshOrientation(vertices, simplices, dimension);
   Indices assigned(numVertices, 0);
@@ -882,6 +893,8 @@ Mesh SnapMeshVertices(const Mesh & mesh,
     if (assigned[candidate.vertexIndex])
       continue;
     const Point & point = featurePoints[candidate.pointIndex];
+    if (!InBoundingBox(point, boundingBox, boxRoundingMargin))
+      continue;
     if (!IsPointInside(system, point, insideTolerance))
       continue;
     if (!CanMoveVertex(vertices, simplices, dimension, candidate.vertexIndex, point, meshOrientation))
@@ -918,6 +931,8 @@ Mesh SnapMeshVertices(const Mesh & mesh,
     Point candidate(bestProjected);
     const FeatureSegment & segment = featureSegments[bestSegment];
     if (!ProjectOntoPair(system, segment.firstConstraint, segment.secondConstraint, candidate, boundingBox))
+      continue;
+    if (!InBoundingBox(candidate, boundingBox, boxRoundingMargin))
       continue;
     if (!IsPointInside(system, candidate, insideTolerance))
       continue;
