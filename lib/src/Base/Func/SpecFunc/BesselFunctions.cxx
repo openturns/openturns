@@ -1078,6 +1078,21 @@ Bool isFiniteComplex(const Complex & value)
   return std::isfinite(value.real()) && std::isfinite(value.imag());
 }
 
+// Principal logarithm of a complex number computed from the scaled
+// components.  The standard library implementations disagree on subnormal
+// arguments because forming |z| from its squared components loses the smaller
+// component and underflows to zero.
+Complex computeComplexLog(const Complex & z)
+{
+  const Scalar absReal = std::abs(z.real());
+  const Scalar absImaginary = std::abs(z.imag());
+  const Scalar largestComponent = std::max(absReal, absImaginary);
+  const Scalar smallestComponent = std::min(absReal, absImaginary);
+  const Scalar componentRatio = (largestComponent > 0.0) ? smallestComponent / largestComponent : 0.0;
+  const Scalar logMagnitude = std::log(largestComponent) + 0.5 * std::log1p(componentRatio * componentRatio);
+  return Complex(logMagnitude, std::atan2(z.imag(), z.real()));
+}
+
 // Principal logarithm of positiveNumerator / z without overflowing the
 // quotient for tiny |z|.  For finite nonzero quotients the rounded quotient
 // gives the expected branch; otherwise log(numerator) - log(z) keeps the same
@@ -1087,7 +1102,7 @@ Complex computeLogPositiveOverZ(const Scalar numerator, const Complex & z)
   const Complex quotient = Complex(numerator) / z;
   if (isFiniteComplex(quotient) && (std::abs(quotient) > 0.0))
     return std::log(quotient);
-  return Complex(std::log(numerator)) - std::log(z);
+  return Complex(std::log(numerator)) - computeComplexLog(z);
 }
 
 // Reduce a phase to (-pi, pi], matching the principal complex logarithm.
@@ -1204,11 +1219,12 @@ Bool computeTemmeLogBesselKPair(const Scalar dnu, const Complex & z, Complex & l
 
 void computeHalfIntegerLogBesselKPair(const Complex & z, Complex & logK0, Complex & logK1)
 {
-  logK0 = 0.5 * (Complex(std::log(M_PI / 2.0)) - std::log(z)) - z;
+  const Complex logZ = computeComplexLog(z);
+  logK0 = 0.5 * (Complex(std::log(M_PI / 2.0)) - logZ) - z;
   // For tiny right-half-plane arguments 1/z overflows before its logarithm
   // is formed; log(1+z)-log(z) has the same branch there and stays finite.
   if (std::abs(z) < 0.5)
-    logK1 = logK0 + SpecFunc::Log1p(z) - std::log(z);
+    logK1 = logK0 + SpecFunc::Log1p(z) - logZ;
   else
     logK1 = logK0 + std::log(Complex(1.0) + Complex(1.0) / z);
 }
@@ -1245,13 +1261,14 @@ Bool computeMillerLogBesselKPair(const Scalar dnu, const Complex & z, const Unsi
     }
   }
   if (!(std::abs(seriesSum) > 0.0) || !(std::abs(currentTerm) > 0.0)) return false;
-  const Complex logCoef = 0.5 * (Complex(std::log(M_PI / 2.0)) - std::log(z)) - z;
+  const Complex logZ = computeComplexLog(z);
+  const Complex logCoef = 0.5 * (Complex(std::log(M_PI / 2.0)) - logZ) - z;
   logK0 = logCoef + std::log(currentTerm / seriesSum);
   const Scalar currentTermAbs = std::abs(currentTerm);
   const Complex conjugateRatio = (previousTerm / currentTermAbs) * std::conj(currentTerm / currentTermAbs);
   Complex logNextOrderFactor;
   if (std::abs(z) < 0.5)
-    logNextOrderFactor = std::log(Complex(dnu + 0.5) - conjugateRatio + z) - std::log(z);
+    logNextOrderFactor = std::log(Complex(dnu + 0.5) - conjugateRatio + z) - logZ;
   else
     logNextOrderFactor = std::log((Complex(dnu + 0.5) - conjugateRatio) / z + Complex(1.0));
   logK1 = logK0 + logNextOrderFactor;
@@ -1303,7 +1320,7 @@ Bool computeHankelLogBesselK(const Scalar nu, const Complex & z, Complex & logK)
     if (termAbs <= 1.0e-17 * std::abs(seriesSum)) break;
   }
   if (!decreasing || !(std::abs(seriesSum) > 0.0) || (lastAbs > tolerance * std::abs(seriesSum))) return false;
-  const Complex correction = 0.5 * (Complex(std::log(M_PI / 2.0)) - std::log(z)) + std::log(seriesSum);
+  const Complex correction = 0.5 * (Complex(std::log(M_PI / 2.0)) - computeComplexLog(z)) + std::log(seriesSum);
   // Keep the exponential phase separate from the bounded correction:
   // adding Im(correction) to the huge Im(-z) would discard it.  Combine the
   // two unit phases through accurately reduced trigonometric values.
@@ -1369,14 +1386,7 @@ Bool computeSmallArgumentLogBesselK(const Scalar nu, const Complex & z, Complex 
     if (!converged) return false;
   }
   if (!(std::abs(seriesSum) > 0.0)) return false;
-  // std::abs on a complex with subnormal components can lose the smaller
-  // component, so evaluate log|z| from the scaled components instead.
-  const Scalar absReal = std::abs(z.real());
-  const Scalar absImaginary = std::abs(z.imag());
-  const Scalar largestComponent = std::max(absReal, absImaginary);
-  const Scalar smallestComponent = std::min(absReal, absImaginary);
-  const Scalar componentRatio = (largestComponent > 0.0) ? smallestComponent / largestComponent : 0.0;
-  const Scalar logAbsZ = std::log(largestComponent) + 0.5 * std::log1p(componentRatio * componentRatio);
+  const Scalar logAbsZ = computeComplexLog(z).real();
   const Scalar logHalfAbsZ = logAbsZ - M_LN2;
   const Scalar logMagnitude = -M_LN2 + SpecFunc::LogGamma(nu) - nu * logHalfAbsZ;
   Scalar prefactorPhase = 0.0;
