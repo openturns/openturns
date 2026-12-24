@@ -23,6 +23,7 @@
  */
 
 #include "openturns/LinearEvaluation.hxx"
+#include "openturns/Evaluation.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
