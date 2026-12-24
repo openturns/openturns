@@ -226,7 +226,10 @@ void CompositeDistribution::update()
   {
     a = b;
     fpA = fpB;
-    b = ((i + 1) * xMax + (n - i) * xMin) / (n + 1);
+    const Scalar fraction = (1.0 * (i + 1)) / (1.0 * (n + 1));
+    // Interpolate without forming xMax - xMin, which could overflow for bounds
+    // of magnitude close to the scalar maximum
+    b = xMin * (1.0 - fraction) + xMax * fraction;
     try
     {
       fpB = derivative(Point(1, b))[0];

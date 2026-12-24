@@ -272,6 +272,66 @@ assert not nonlinear_marginal.isLinear()
 assert not nonlinear_marginal.isLinearlyDependent(0)
 assert not nonlinear_marginal.isLinearlyDependent(1)
 
+# Nataf-derived evaluations keep their parameter accessors through a partial
+# marginal, and equality compares their linear state rather than being always
+# true
+gamma = ot.TriangularMatrix(2)
+gamma[0, 0] = 0.5
+gamma[1, 1] = 0.25
+nataf = ot.NatafEllipticalDistributionEvaluation([1.0, -2.0], gamma)
+nataf_marginal = nataf.getMarginal([1]).getImplementation()
+assert nataf_marginal.getClassName() == "MarginalEvaluation"
+ott.assert_almost_equal(nataf_marginal.getParameter(), [1.0, -2.0, 2.0, 4.0])
+ott.assert_almost_equal(
+    nataf.getMarginal(0).getImplementation().getParameter(),
+    [1.0, -2.0, 2.0, 4.0],
+)
+identity_gamma = ot.TriangularMatrix(2)
+identity_gamma[0, 0] = 1.0
+identity_gamma[1, 1] = 1.0
+first_nataf = ot.NatafEllipticalDistributionEvaluation([0.0, 0.0], identity_gamma)
+second_nataf = ot.NatafEllipticalDistributionEvaluation([1.0, 0.0], identity_gamma)
+assert first_nataf != second_nataf
+assert first_nataf == ot.NatafEllipticalDistributionEvaluation([0.0, 0.0], identity_gamma)
+first_marginal = ot.MarginalEvaluation(first_nataf, [0])
+second_marginal = ot.MarginalEvaluation(second_nataf, [0])
+assert first_marginal != second_marginal
+ott.assert_almost_equal(first_marginal([0.0, 0.0]), [0.0], 1e-12, 1e-12)
+ott.assert_almost_equal(second_marginal([0.0, 0.0]), [-1.0], 1e-12, 1e-12)
+inverse_gamma = ot.TriangularMatrix(2)
+inverse_gamma[0, 0] = 1.0
+inverse_gamma[1, 1] = 1.0
+first_inverse = ot.InverseNatafEllipticalDistributionEvaluation([0.0, 0.0], inverse_gamma)
+second_inverse = ot.InverseNatafEllipticalDistributionEvaluation([1.0, 0.0], inverse_gamma)
+assert first_inverse != second_inverse
+assert first_inverse == ot.InverseNatafEllipticalDistributionEvaluation([0.0, 0.0], inverse_gamma)
+inverse_marginal = first_inverse.getMarginal([0]).getImplementation()
+assert inverse_marginal.getClassName() == "MarginalEvaluation"
+ott.assert_almost_equal(inverse_marginal.getParameter(), [0.0, 0.0, 1.0, 1.0])
+
+# A stale user range whose dimension no longer matches the function is not
+# sliced into the marginals
+stale = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(0.0, 1.0)
+)
+stale.setRange(ot.Interval([0.0], [1.0]))
+stale.setRangeMode(OPTIMIZATION)
+stale.setFunction(ot.SymbolicFunction(["x"], ["x", "2.0 * x"]))
+stale_marginal = stale.getMarginal([1]).getImplementation()
+assert stale_marginal.getDimension() == 1
+ott.assert_almost_equal(
+    stale_marginal.getRange().getLowerBound(),
+    [0.0],
+    1e-8,
+    1e-10,
+)
+ott.assert_almost_equal(
+    stale_marginal.getRange().getUpperBound(),
+    [2.0],
+    1e-6,
+    1e-8,
+)
+
 # MarginalGradient and MarginalHessian compare content and serialize indices
 base_function = ot.SymbolicFunction(
     ["x0", "x1"], ["x0 + x1", "x0 * x1", "x0 - x1"]

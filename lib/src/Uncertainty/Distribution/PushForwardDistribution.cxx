@@ -22,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <exception>
 #include <iomanip>
 #include <limits>
 #include <memory>
@@ -527,59 +528,6 @@ Bool computeCoAreaBounds(const CoAreaConstraintCollection & system,
 }
 
 /**
- * Check whether the affine fibre origin + kernel * t meets the box delimited
- * by the finite bounds. The kernel columns are orthonormal, but only
- * feasibility is needed here: the Fourier-Motzkin elimination is run to the
- * end, and the zero-normal constraints left at each step are checked by
- * pruneCoAreaConstraints. Coordinates with an infinite bound do not constrain
- * the fibre.
- */
-Bool checkCoAreaSupport(const Matrix & kernel,
-                        const Point & origin,
-                        const Point & lowerBound,
-                        const Point & upperBound,
-                        const Interval::BoolCollection & finiteLowerBound,
-                        const Interval::BoolCollection & finiteUpperBound,
-                        const Scalar feasibilityTolerance,
-                        const Scalar constraintTolerance)
-{
-  const UnsignedInteger inputDimension = origin.getSize();
-  const UnsignedInteger fibreDimension = kernel.getNbColumns();
-  CoAreaConstraintCollection constraints(0);
-  for (UnsignedInteger i = 0; i < inputDimension; ++i)
-  {
-    Point normal(fibreDimension);
-    for (UnsignedInteger j = 0; j < fibreDimension; ++j)
-      normal[j] = kernel(i, j);
-    if (finiteUpperBound[i])
-    {
-      CoAreaConstraint constraint;
-      constraint.normal = normal;
-      constraint.bound = upperBound[i] - origin[i];
-      constraints.add(constraint);
-    }
-    if (finiteLowerBound[i])
-    {
-      CoAreaConstraint constraint;
-      constraint.normal = -normal;
-      constraint.bound = origin[i] - lowerBound[i];
-      constraints.add(constraint);
-    }
-  }
-  CoAreaConstraintCollection current(0);
-  if (!pruneCoAreaConstraints(constraints, feasibilityTolerance, constraintTolerance, current))
-    return false;
-  for (UnsignedInteger level = fibreDimension; level > 0; --level)
-  {
-    CoAreaConstraintCollection eliminated(0);
-    if (!eliminateCoAreaConstraint(current, level - 1, feasibilityTolerance, constraintTolerance, eliminated))
-      return false;
-    current = eliminated;
-  }
-  return true;
-}
-
-/**
  * Bound function of a nested integration level: it returns the lower or the
  * upper bound of t_level given the already integrated coordinates t_0, ...,
  * t_{level-1}. An empty section is returned as the zero length interval
@@ -639,12 +587,134 @@ private:
   Scalar constraintTolerance_;
 }; // CoAreaBoundFunction
 
+/**
+ * Integrate the antecedent density over the affine fibre origin + kernel * t
+ * intersected with the finite box. The kernel columns are orthonormal, so the
+ * integral is exactly the antecedent mass carried along the fibre per unit of
+ * fibre parameter. It is used to check that a singular fibre crosses the
+ * actual support of the antecedent and not only the numerical range box: a
+ * zero integral means that the fibre carries no mass (e.g. it crosses a gap
+ * between the components of a mixture).
+ */
+Scalar computeCoAreaFibreMass(const Distribution & antecedent,
+                              const Point & origin,
+                              const Matrix & kernel,
+                              const Interval & box,
+                              const Scalar constraintTolerance)
+{
+  const UnsignedInteger inputDimension = origin.getSize();
+  const UnsignedInteger fibreDimension = kernel.getNbColumns();
+  const Point lowerBound(box.getLowerBound());
+  const Point upperBound(box.getUpperBound());
+  if (fibreDimension == 1)
+  {
+    const Scalar directionTolerance = inputDimension * SpecFunc::ScalarEpsilon;
+    Scalar tMin = -SpecFunc::MaxScalar;
+    Scalar tMax = SpecFunc::MaxScalar;
+    for (UnsignedInteger i = 0; i < inputDimension; ++i)
+    {
+      const Scalar coefficient = kernel(i, 0);
+      if (std::abs(coefficient) <= directionTolerance)
+      {
+        if ((origin[i] < lowerBound[i]) || (origin[i] > upperBound[i]))
+          return 0.0;
+        continue;
+      }
+      Scalar first = (lowerBound[i] - origin[i]) / coefficient;
+      Scalar second = (upperBound[i] - origin[i]) / coefficient;
+      if (first > second) std::swap(first, second);
+      tMin = std::max(tMin, first);
+      tMax = std::min(tMax, second);
+    }
+    if (!(tMin < tMax)) return 0.0;
+    // The error requested from the adaptive rule is scaled by a density
+    // representative of the whole fibre: sampling origin, ends and midpoint
+    // avoids a zero scale when one of them falls in a gap between components
+    Scalar densityScale = antecedent.computePDF(origin);
+    for (const Scalar parameter : {tMin, 0.5 * (tMin + tMax), tMax})
+    {
+      const Scalar density = antecedent.computePDF(origin + kernel * Point(1, parameter));
+      if (std::isfinite(density))
+        densityScale = std::max(densityScale, density);
+    }
+    if (!std::isfinite(densityScale))
+      densityScale = 0.0;
+    const GaussKronrod integrator(ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CoAreaMaximumSubIntervals"),
+                                  ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaMaximumError") * std::max(densityScale, SpecFunc::ScalarEpsilon),
+                                  GaussKronrodRule(GaussKronrodRule::G7K15));
+    const CoAreaIntegrand integrand(origin, kernel, antecedent, 1.0);
+    Scalar error = 0.0;
+    return integrator.integrate(Function(integrand), Interval(tMin, tMax), error)[0];
+  }
+  const Scalar feasibilityTolerance = constraintTolerance * std::max(1.0, (upperBound - lowerBound).norm());
+  CoAreaConstraintCollection constraints(0);
+  for (UnsignedInteger i = 0; i < inputDimension; ++i)
+  {
+    Point normal(fibreDimension);
+    for (UnsignedInteger j = 0; j < fibreDimension; ++j)
+      normal[j] = kernel(i, j);
+    CoAreaConstraint constraint;
+    constraint.normal = normal;
+    constraint.bound = upperBound[i] - origin[i];
+    constraints.add(constraint);
+    constraint.normal = -normal;
+    constraint.bound = origin[i] - lowerBound[i];
+    constraints.add(constraint);
+  }
+  CoAreaConstraintCollection current(0);
+  if (!pruneCoAreaConstraints(constraints, feasibilityTolerance, constraintTolerance, current))
+    return 0.0;
+  Collection<CoAreaConstraintCollection> systems(fibreDimension + 1);
+  systems[fibreDimension] = current;
+  for (UnsignedInteger level = fibreDimension; level > 0; --level)
+  {
+    const UnsignedInteger coordinate = level - 1;
+    systems[coordinate] = current;
+    CoAreaConstraintCollection eliminated(0);
+    if (!eliminateCoAreaConstraint(current, coordinate, feasibilityTolerance, constraintTolerance, eliminated))
+      return 0.0;
+    current = eliminated;
+  }
+  Scalar tMin = 0.0;
+  Scalar tMax = 0.0;
+  if (!computeCoAreaBounds(systems[0], 0, Point(0), feasibilityTolerance, constraintTolerance, tMin, tMax))
+    return 0.0;
+  if (!(tMin < tMax)) return 0.0;
+  Point midParameter(fibreDimension, 0.0);
+  midParameter[0] = 0.5 * (tMin + tMax);
+  Scalar densityScale = antecedent.computePDF(origin);
+  const Scalar midDensity = antecedent.computePDF(origin + kernel * midParameter);
+  if (std::isfinite(midDensity))
+    densityScale = std::max(densityScale, midDensity);
+  if (!std::isfinite(densityScale))
+    densityScale = 0.0;
+  Scalar requestedError = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaMaximumError");
+  if (fibreDimension > 2)
+    requestedError = std::max(requestedError, ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaErrorFloor"));
+  const GaussKronrod algorithm(ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CoAreaMaximumSubIntervals"),
+                               requestedError * std::max(densityScale, SpecFunc::ScalarEpsilon),
+                               GaussKronrodRule(GaussKronrodRule::G7K15));
+  const CoAreaIntegrand integrand(origin, kernel, antecedent, 1.0);
+  NestedQuadrature::FunctionCollection lowerBounds(fibreDimension - 1);
+  NestedQuadrature::FunctionCollection upperBounds(fibreDimension - 1);
+  for (UnsignedInteger level = 1; level < fibreDimension; ++level)
+  {
+    lowerBounds[level - 1] = Function(new CoAreaBoundFunction(systems[level], level, false, feasibilityTolerance, constraintTolerance));
+    upperBounds[level - 1] = Function(new CoAreaBoundFunction(systems[level], level, true, feasibilityTolerance, constraintTolerance));
+  }
+  return NestedQuadrature(algorithm).integrate(Function(integrand), tMin, tMax, lowerBounds, upperBounds)[0];
+}
+
 struct RangeOptimizationState
 {
   Scalar bestFiniteObjective_ = SpecFunc::MaxScalar;
   Point bestNormalizedPoint_;
   Bool hasFiniteValue_ = false;
   Bool nonFiniteValue_ = false;
+  // An interruption raised during an evaluation is recorded here so that it
+  // can be rethrown once the optimizer returns, even when the optimizer
+  // swallows the exception (e.g. TNC catches std::exception)
+  std::exception_ptr interruption_;
 };
 
 /**
@@ -690,6 +760,9 @@ public:
 
   Point operator()(const Point & normalizedPoint) const override
   {
+    // Once interrupted, no further function evaluation is performed
+    if (state_->interruption_)
+      std::rethrow_exception(state_->interruption_);
     const UnsignedInteger dimension = searchInterval_.getDimension();
     const Point lowerBound(searchInterval_.getLowerBound());
     const Point upperBound(searchInterval_.getUpperBound());
@@ -718,6 +791,8 @@ public:
     }
     catch (const InterruptionException &)
     {
+      if (!state_->interruption_)
+        state_->interruption_ = std::current_exception();
       throw;
     }
     catch (const Exception &)
@@ -1193,8 +1268,10 @@ Distribution PushForwardDistribution::getMarginal(const Indices & indices) const
   // Keep the range mode and slice the current range and the user range
   // without switching to USER mode
   marginal.DistributionImplementation::setRange(range_.getMarginal(indices));
-  if (hasUserRange_)
+  if (hasUserRange_ && (userRange_.getDimension() == dimension_))
     marginal.userRange_ = userRange_.getMarginal(indices);
+  else
+    marginal.hasUserRange_ = false;
   marginal.setDescription(getDescription().select(indices));
   return marginal.clone();
 }
@@ -1310,8 +1387,16 @@ void PushForwardDistribution::computeRangeByOptimization()
       }
       catch (const Exception & ex)
       {
+        // A recorded interruption takes precedence over the solver failure it
+        // may have caused
+        if (state->interruption_)
+          std::rethrow_exception(state->interruption_);
         throw InternalException(HERE) << "Error: the range optimization failed for output marginal " << outputIndex << " in " << (side == 0 ? "minimization" : "maximization") << " mode: " << ex;
       }
+      // Some solvers swallow the interruption exception in their own handler:
+      // rethrow the recorded one after they return
+      if (state->interruption_)
+        std::rethrow_exception(state->interruption_);
       if (!state->hasFiniteValue_)
         throw InternalException(HERE) << "Error: the range optimization found no finite value for output marginal " << outputIndex;
       const Scalar bound = sign * state->bestFiniteObjective_;
@@ -1485,16 +1570,13 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
         kernel(i, kernelIndex) = leftFactor(i, index);
       ++kernelIndex;
     }
-    const Interval antecedentRange(antecedent_.getRange());
     const Scalar constraintTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaConstraintTolerance");
-    const Scalar feasibilityTolerance = constraintTolerance * std::max(1.0, (upperBound - lowerBound).norm());
-    if (!PushForwardDistributionFunctions::checkCoAreaSupport(kernel, origin,
-        antecedentRange.getLowerBound(),
-        antecedentRange.getUpperBound(),
-        antecedentRange.getFiniteLowerBound(),
-        antecedentRange.getFiniteUpperBound(),
-        feasibilityTolerance,
-        constraintTolerance))
+    const Scalar fibreMass = PushForwardDistributionFunctions::computeCoAreaFibreMass(antecedent_,
+                              origin,
+                              kernel,
+                              searchInterval,
+                              constraintTolerance);
+    if (!(fibreMass > 0.0))
       // The fibre does not meet the support of the antecedent: its density is
       // zero, even though the point belongs to the algebraic image
       return 0.0;
@@ -1755,16 +1837,13 @@ Scalar PushForwardDistribution::computePDFByLinearPreimage(const Point & point) 
           kernel(inputIndex, kernelIndex) = leftFactor(inputIndex, singularIndex);
         ++kernelIndex;
       }
-    const Interval antecedentRange(antecedent_.getRange());
     const Scalar constraintTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaConstraintTolerance");
-    const Scalar feasibilityTolerance = constraintTolerance * std::max(1.0, (searchInterval_.getUpperBound() - searchInterval_.getLowerBound()).norm());
-    if (!PushForwardDistributionFunctions::checkCoAreaSupport(kernel, origin,
-        antecedentRange.getLowerBound(),
-        antecedentRange.getUpperBound(),
-        antecedentRange.getFiniteLowerBound(),
-        antecedentRange.getFiniteUpperBound(),
-        feasibilityTolerance,
-        constraintTolerance))
+    const Scalar fibreMass = PushForwardDistributionFunctions::computeCoAreaFibreMass(antecedent_,
+                              origin,
+                              kernel,
+                              searchInterval_,
+                              constraintTolerance);
+    if (!(fibreMass > 0.0))
       // The fibre does not meet the support of the antecedent
       return 0.0;
     return SpecFunc::Infinity;

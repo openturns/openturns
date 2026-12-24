@@ -125,6 +125,15 @@ for y in [0.5, 1.0, 2.0, 4.0]:
         1e-12,
     )
 
+# A finite support near the scalar overflow threshold must not overflow the
+# composite grid intermediates: sin(x / 1e307) with x uniform on [-1e307, 1e307]
+# is the sine of a uniform variable on [-1, 1], whose CDF at zero is one half
+hugeUniform = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["sin(x / 1.0e307)"]),
+    ot.Uniform(-1.0e307, 1.0e307),
+)
+ott.assert_almost_equal(hugeUniform.computeCDF([0.0]), 0.5, 1e-4, 1e-6)
+
 # The cached univariate partition follows function and parameter updates, and
 # survives a save/load round trip.
 assert squared.computeCDF([1.0]) == squared.computeCDF([1.0])

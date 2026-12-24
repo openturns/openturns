@@ -162,19 +162,25 @@ int main(int, char *[])
     }
 
     // The push-forward range optimization must also let the interruption
-    // reach its caller instead of installing a range.
-    Bool caught = false;
-    try
+    // reach its caller instead of installing a range, whichever optimizer is
+    // configured: TNC catches std::exception in its callback
+    for (const String solverName : {"Cobyla", "TNC"})
     {
-      const Function pushingFunction = Function(InterruptionEvaluation());
-      PushForwardDistribution interruptingDistribution(pushingFunction, Uniform(0.0, 1.0));
+      ResourceMap::SetAsString("PushForwardDistribution-OptimizationAlgorithm", solverName);
+      Bool caught = false;
+      try
+      {
+        const Function pushingFunction = Function(InterruptionEvaluation());
+        PushForwardDistribution interruptingDistribution(pushingFunction, Uniform(0.0, 1.0));
+      }
+      catch (const InterruptionException &)
+      {
+        caught = true;
+      }
+      if (!caught)
+        throw TestFailed(OSS() << "Interruption was not propagated by PushForwardDistribution with " << solverName);
     }
-    catch (const InterruptionException &)
-    {
-      caught = true;
-    }
-    if (!caught)
-      throw TestFailed("Interruption was not propagated by PushForwardDistribution");
+    ResourceMap::SetAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla");
   }
   catch (TestFailed & ex)
   {

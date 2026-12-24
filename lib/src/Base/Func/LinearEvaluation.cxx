@@ -190,6 +190,11 @@ Evaluation LinearEvaluation::getMarginal(const Indices & indices) const
   full.fill();
   if (indices == full)
     return clone();
+  // Derived evaluations may carry extra state or parameter accessors (e.g.
+  // the Nataf elliptical transformations): keep the generic wrapper for them
+  // so that these accessors are forwarded to the original object
+  if (getClassName() != "LinearEvaluation")
+    return EvaluationImplementation::getMarginal(indices);
   const UnsignedInteger outputDimension = indices.getSize();
   const UnsignedInteger inputDimension = getInputDimension();
   Matrix linear(outputDimension, inputDimension);

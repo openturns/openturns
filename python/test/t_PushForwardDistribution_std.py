@@ -263,6 +263,35 @@ assert math.isinf(singularIntrinsicDistribution.computePDF([0.5, 0.5, 0.0]))
 assert singularIntrinsicDistribution.computePDF([0.5, 0.5, 0.1]) == 0.0
 assert singularIntrinsicDistribution.computePDF([2.0, 2.0, 0.0]) == 0.0
 
+# Rank deficient map whose fibre crosses a gap between two mixture components
+# carries no antecedent mass there, while a fibre crossing a component does
+mixtureX = ot.Mixture([ot.Uniform(-2.0, -1.0), ot.Uniform(1.0, 2.0)])
+mixtureAntecedent = ot.JointDistribution([mixtureX, ot.Uniform(0.0, 1.0)])
+projectionMatrix = ot.Matrix(2, 2)
+projectionMatrix[0, 0] = 1.0
+projectionFunction = ot.LinearFunction(ot.Point(2), ot.Point(2), projectionMatrix)
+mixtureProjection = otexp.PushForwardDistribution(
+    projectionFunction, mixtureAntecedent
+)
+assert mixtureProjection.computePDF([0.0, 0.0]) == 0.0
+assert math.isinf(mixtureProjection.computePDF([1.5, 0.0]))
+
+# Rank deficient intrinsic map on a three dimensional antecedent: the fibre is
+# a two dimensional plane, and a hole along it also gives a zero density
+mixtureAntecedent3 = ot.JointDistribution(
+    [mixtureX, ot.Uniform(0.0, 1.0), ot.Uniform(0.0, 1.0)]
+)
+mixtureIntrinsicMatrix = ot.Matrix(2, 3)
+mixtureIntrinsicMatrix[0, 0] = 1.0
+mixtureIntrinsicFunction = ot.LinearFunction(
+    ot.Point(3), ot.Point(2), mixtureIntrinsicMatrix
+)
+mixtureIntrinsic = otexp.PushForwardDistribution(
+    mixtureIntrinsicFunction, mixtureAntecedent3
+)
+assert mixtureIntrinsic.computePDF([0.0, 0.0]) == 0.0
+assert math.isinf(mixtureIntrinsic.computePDF([1.5, 0.0]))
+
 # Rank zero affine map in dimension one
 zeroAffineFunction = ot.LinearFunction(
     ot.Point(1), ot.Point(1), ot.Matrix(1, 1, [0.0])
