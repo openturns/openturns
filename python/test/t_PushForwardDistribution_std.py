@@ -331,6 +331,39 @@ narrowDistribution = otexp.PushForwardDistribution(
 assert math.isinf(narrowDistribution.computePDF([0.5, 0.0]))
 assert narrowDistribution.computePDF([1.5, 0.0]) == 0.0
 
+# Huge support ranges must not scale the strict-slack test of a constant
+# coordinate: the coordinate is strictly inside its uniform support
+wideUniformFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[1.0, 0.0], [0.0, 0.0]])
+)
+wideUniform = otexp.PushForwardDistribution(
+    wideUniformFunction,
+    ot.JointDistribution([ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0e12, 1.0e12)]),
+)
+assert math.isinf(wideUniform.computePDF([0.0, 0.0]))
+
+# Near-zero-normal constraint on a huge range also has positive slack
+nearZeroNormalFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[1.0, -1.0e-13], [1.0, -1.0e-13]])
+)
+nearZeroNormal = otexp.PushForwardDistribution(
+    nearZeroNormalFunction,
+    ot.JointDistribution([ot.Uniform(0.0, 1.0e13), ot.Uniform(-1.0, 1.0)]),
+)
+assert math.isinf(nearZeroNormal.computePDF([1.0e13 - 5.0, 1.0e13 - 5.0]))
+
+# The generic support box of a Dirichlet antecedent contains points outside
+# the simplex: the fibre x0 + x1 = 1.5 carries no mass even though it meets the
+# open range box, while x0 + x1 = 0.5 crosses the simplex
+dirichletFunction = ot.LinearFunction(
+    ot.Point(3), ot.Point(2), ot.Matrix([[1.0, 1.0, 0.0], [0.0, 0.0, 0.0]])
+)
+dirichlet = otexp.PushForwardDistribution(
+    dirichletFunction, ot.Dirichlet([1.0, 1.0, 1.0, 1.0])
+)
+assert dirichlet.computePDF([1.5, 0.0]) == 0.0
+assert math.isinf(dirichlet.computePDF([0.5, 0.0]))
+
 # Rank zero affine map in dimension one
 zeroAffineFunction = ot.LinearFunction(
     ot.Point(1), ot.Point(1), ot.Matrix(1, 1, [0.0])
