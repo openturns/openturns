@@ -227,6 +227,259 @@ Scalar SpecFunc::BesselInu(const Scalar x, const Scalar nu)
   return std::exp(LogBesselInu(x, nu));
 }
 
+#ifndef OPENTURNS_HAVE_BOOST
+// Sign of Gamma(argument) on the negative real axis, using the parity of
+// floor(argument); argument is never a non-positive integer here.
+static Scalar GammaArgumentSign(const Scalar argument)
+{
+  if (!(argument < 0.0))
+    return 1.0;
+  const Scalar floorArgument = std::floor(argument);
+  return (std::abs(std::remainder(floorArgument, 2.0)) == 1.0) ? -1.0 : 1.0;
+}
+
+// Double-double arithmetic for the alternating power series: at moderate
+// arguments (x around 10) the terms cancel by several orders of magnitude,
+// so plain double accumulation cannot reach the requested accuracy.
+struct DoubleDouble
+{
+  DoubleDouble() = default;
+  explicit DoubleDouble(const Scalar value) : high(value), low(0.0) {}
+  DoubleDouble(const Scalar highValue, const Scalar lowValue) : high(highValue), low(lowValue) {}
+  Scalar value() const
+  {
+    return high + low;
+  }
+  Scalar high = 0.0;
+  Scalar low = 0.0;
+};
+
+static DoubleDouble quickTwoSum(const Scalar a, const Scalar b)
+{
+  const Scalar sum = a + b;
+  return DoubleDouble(sum, b - (sum - a));
+}
+
+static DoubleDouble twoSum(const Scalar a, const Scalar b)
+{
+  const Scalar sum = a + b;
+  const Scalar virtualB = sum - a;
+  return DoubleDouble(sum, (a - (sum - virtualB)) + (b - virtualB));
+}
+
+static DoubleDouble twoProduct(const Scalar a, const Scalar b)
+{
+  const Scalar product = a * b;
+  return DoubleDouble(product, std::fma(a, b, -product));
+}
+
+static DoubleDouble operator-(const DoubleDouble & a)
+{
+  return DoubleDouble(-a.high, -a.low);
+}
+
+static DoubleDouble operator+(const DoubleDouble & a, const DoubleDouble & b)
+{
+  const DoubleDouble highSum = twoSum(a.high, b.high);
+  const DoubleDouble lowSum = twoSum(a.low, b.low);
+  const DoubleDouble middle = quickTwoSum(highSum.high, highSum.low + lowSum.high);
+  return quickTwoSum(middle.high, middle.low + lowSum.low);
+}
+
+static DoubleDouble operator-(const DoubleDouble & a, const DoubleDouble & b)
+{
+  return a + (-b);
+}
+
+static DoubleDouble operator*(const DoubleDouble & a, const DoubleDouble & b)
+{
+  const DoubleDouble product = twoProduct(a.high, b.high);
+  return quickTwoSum(product.high, product.low + a.high * b.low + a.low * b.high + a.low * b.low);
+}
+
+static DoubleDouble operator/(const DoubleDouble & a, const DoubleDouble & b)
+{
+  const Scalar quotient = a.high / b.high;
+  const DoubleDouble remainder = a - b * DoubleDouble(quotient);
+  return quickTwoSum(quotient, remainder.high / b.high);
+}
+
+static Scalar SmallArgumentBesselJ(const Scalar nu,
+                                   const Scalar x,
+                                   Bool & converged)
+{
+  const Scalar gammaArgument = nu + 1.0;
+  const Scalar gammaSign = GammaArgumentSign(gammaArgument);
+  const Scalar logHalfX = std::log(0.5 * x);
+  const DoubleDouble initialTerm(gammaSign * std::exp(nu * logHalfX - SpecFunc::LogGamma(gammaArgument)));
+  DoubleDouble term = initialTerm;
+  DoubleDouble sum = term;
+  const DoubleDouble numerator = DoubleDouble(x) * DoubleDouble(x) * DoubleDouble(-0.25);
+  converged = false;
+  for (UnsignedInteger m = 1; m < 10000; ++m)
+  {
+    const DoubleDouble orderFactor = DoubleDouble(1.0 * m) + DoubleDouble(nu);
+    const DoubleDouble denominator = DoubleDouble(1.0 * m) * orderFactor;
+    if (denominator.high == 0.0)
+      return sum.value();
+    const DoubleDouble nextTerm = term * (numerator / denominator);
+    if (!std::isfinite(nextTerm.high))
+      return sum.value();
+    sum = sum + nextTerm;
+    term = nextTerm;
+    if (std::abs(term.high) <= SpecFunc::ScalarEpsilon * std::abs(sum.high))
+    {
+      converged = true;
+      return sum.value();
+    }
+  }
+  return sum.value();
+}
+
+// Large-argument asymptotic expansion of J_nu(x), DLMF 10.17.3.
+static Scalar LargeArgumentBesselJAsymptotic(const Scalar nu,
+                                             const Scalar x)
+{
+  const Scalar phase = (0.5 * nu + 0.25) * M_PI;
+  const Scalar cosX = std::cos(x);
+  const Scalar sinX = std::sin(x);
+  const Scalar cosPhase = std::cos(phase);
+  const Scalar sinPhase = std::sin(phase);
+  const Scalar cosOmega = cosX * cosPhase + sinX * sinPhase;
+  const Scalar sinOmega = sinX * cosPhase - cosX * sinPhase;
+  const Scalar fourNuSquared = 4.0 * nu * nu;
+  Scalar evenSum = 1.0;
+  Scalar oddSum = 0.0;
+  Scalar coefficient = 1.0;
+  Scalar previousMagnitude = 1.0;
+  Bool decreasing = false;
+  for (UnsignedInteger k = 1; k <= 200; ++k)
+  {
+    const Scalar oddInteger = 1.0 * (2 * k - 1);
+    const Scalar factor = fourNuSquared - oddInteger * oddInteger;
+    coefficient *= factor / (8.0 * k * x);
+    if (!std::isfinite(coefficient))
+      break;
+    const Scalar magnitude = std::abs(coefficient);
+    if ((k > 1) && (magnitude > previousMagnitude) && decreasing)
+      break;
+    if (magnitude < previousMagnitude)
+      decreasing = true;
+    previousMagnitude = magnitude;
+    if (k % 2 == 0)
+      evenSum += (((k / 2) % 2 == 0) ? coefficient : -coefficient);
+    else
+      oddSum += ((((k - 1) / 2) % 2 == 0) ? coefficient : -coefficient);
+    if (magnitude == 0.0)
+      break;
+  }
+  return std::sqrt(2.0 / (M_PI * x)) * (cosOmega * evenSum - sinOmega * oddSum);
+}
+
+static const UnsignedInteger MaximumNonBoostBesselOrder = 1000000;
+
+static Scalar UpwardBesselJ(const Scalar nu,
+                            const Scalar x)
+{
+  const Scalar floorOrder = std::floor(nu);
+  if (!(floorOrder <= 1.0 * MaximumNonBoostBesselOrder))
+    throw InternalException(HERE) << "Error: BesselJ order nu=" << nu << " exceeds the recurrence range";
+  const SignedInteger targetOrder = static_cast<SignedInteger>(floorOrder);
+  const Scalar orderFraction = nu - floorOrder;
+  Scalar current = LargeArgumentBesselJAsymptotic(orderFraction, x);
+  if (targetOrder == 0)
+    return current;
+  Scalar next = LargeArgumentBesselJAsymptotic(orderFraction + 1.0, x);
+  for (SignedInteger k = 1; k < targetOrder; ++k)
+  {
+    const Scalar following = (2.0 * (orderFraction + 1.0 * k) / x) * next - current;
+    current = next;
+    next = following;
+    if (!std::isfinite(next))
+      throw InternalException(HERE) << "Error: BesselJ recurrence overflowed for nu=" << nu << ", x=" << x;
+  }
+  return next;
+}
+
+static Scalar DownwardBesselJ(const Scalar nu,
+                              const Scalar x)
+{
+  const Scalar floorOrder = std::floor(nu);
+  if (!(std::abs(floorOrder) <= 1.0 * MaximumNonBoostBesselOrder))
+    throw InternalException(HERE) << "Error: BesselJ order nu=" << nu << " exceeds the recurrence range";
+  const SignedInteger targetOrder = static_cast<SignedInteger>(floorOrder);
+  const Scalar orderFraction = nu - floorOrder;
+  const Scalar baseValue = LargeArgumentBesselJAsymptotic(orderFraction, x);
+  const Scalar maxOrder = std::max(std::abs(1.0 * targetOrder), x);
+  const Scalar required = std::ceil(maxOrder)
+                          + std::ceil(std::sqrt(40.0 * (maxOrder + x))) + 20.0;
+  if (!(required <= 1.0 * MaximumNonBoostBesselOrder))
+    throw InternalException(HERE) << "Error: BesselJ recurrence order exceeds the supported range for nu=" << nu << ", x=" << x;
+  const SignedInteger initialOrder = static_cast<SignedInteger>(required);
+  const SignedInteger stopOrder = std::min(targetOrder, static_cast<SignedInteger>(0));
+  Scalar nextValue = 0.0;
+  Scalar currentValue = 1.0;
+  Scalar logScale = 0.0;
+  Scalar targetValue = 0.0;
+  Scalar targetLogScale = 0.0;
+  Scalar originValue = 0.0;
+  Scalar originLogScale = 0.0;
+  Bool targetFound = false;
+  Bool originFound = false;
+  for (SignedInteger k = initialOrder; ; --k)
+  {
+    if (k == targetOrder)
+    {
+      targetValue = currentValue;
+      targetLogScale = logScale;
+      targetFound = true;
+    }
+    if (k == 0)
+    {
+      originValue = currentValue;
+      originLogScale = logScale;
+      originFound = true;
+    }
+    if (k == stopOrder)
+      break;
+    const Scalar previousValue = (2.0 * (orderFraction + 1.0 * k) / x) * currentValue
+                                 - nextValue;
+    nextValue = currentValue;
+    currentValue = previousValue;
+    const Scalar magnitude = std::max(std::abs(nextValue), std::abs(currentValue));
+    if (!std::isfinite(magnitude) || (magnitude == 0.0))
+      throw InternalException(HERE) << "Error: BesselJ recurrence failed for nu=" << nu << ", x=" << x;
+    if ((magnitude > 1.0e100) || (magnitude < 1.0e-100))
+    {
+      nextValue /= magnitude;
+      currentValue /= magnitude;
+      logScale += std::log(magnitude);
+    }
+  }
+  if (!targetFound || !originFound || (originValue == 0.0))
+    throw InternalException(HERE) << "Error: BesselJ recurrence failed for nu=" << nu << ", x=" << x;
+  return baseValue * (targetValue / originValue) * std::exp(targetLogScale - originLogScale);
+}
+
+static Scalar NonBoostBesselJ(const Scalar nu,
+                              const Scalar x)
+{
+  if (x <= 12.0)
+  {
+    Bool converged = false;
+    const Scalar value = SmallArgumentBesselJ(nu, x, converged);
+    if (!converged)
+      throw InternalException(HERE) << "Error: BesselJ series did not converge for nu=" << nu << ", x=" << x;
+    return value;
+  }
+  if ((std::abs(nu) <= 2.0) || ((nu * nu <= x) && (std::abs(nu) <= 200.0)))
+    return LargeArgumentBesselJAsymptotic(nu, x);
+  if ((nu >= 0.0) && (nu < x))
+    return UpwardBesselJ(nu, x);
+  return DownwardBesselJ(nu, x);
+}
+#endif
+
 // First kind Bessel function of order nu: BesselJ(nu, x)=J_\nu(x)=\sum_{m=0}^\infty (-1)^m (x/2)^{2m+\nu}/(m!\Gamma(m+\nu+1))
 Scalar SpecFunc::BesselJ(const Scalar nu,
                          const Scalar x)
@@ -259,28 +512,12 @@ Scalar SpecFunc::BesselJ(const Scalar nu,
 #ifdef OPENTURNS_HAVE_BOOST
   return sign * boost::math::cyl_bessel_j(nn, xx);
 #else
-  // Ascending power series, convergent for all xx >= 0 (slower for large xx)
   if (xx == 0.0)
   {
     if (nn == 0.0) return sign;
     return (nn > 0.0) ? 0.0 : sign * Infinity;
   }
-  const Scalar logHalfX = std::log(0.5 * xx);
-  Scalar term = std::exp(nn * logHalfX - LogGamma(nn + 1.0));
-  Scalar sum = term;
-  Bool converged = false;
-  for (UnsignedInteger m = 1; m < 10000; ++m)
-  {
-    term *= -(0.25 * xx * xx) / (m * (m + nn));
-    sum += term;
-    if (std::abs(term) <= ScalarEpsilon * std::abs(sum))
-    {
-      converged = true;
-      break;
-    }
-  }
-  if (!converged) throw InternalException(HERE) << "Error: BesselJ series did not converge for nu=" << nu << ", x=" << x;
-  return sign * sum;
+  return sign * NonBoostBesselJ(nn, xx);
 #endif
 }
 
@@ -660,6 +897,7 @@ private:
   Scalar x_ = 0.0;
 };
 
+#ifdef OPENTURNS_HAVE_BOOST
 // Log-domain addition of two positive quantities given by their logarithms
 static Scalar logAddExp(const Scalar logA, const Scalar logB)
 {
@@ -668,6 +906,7 @@ static Scalar logAddExp(const Scalar logA, const Scalar logB)
   const Scalar maxLog = std::max(logA, logB);
   return maxLog + std::log1p(std::exp(-std::abs(logA - logB)));
 }
+#endif
 
 // Small-argument expansion of LogBesselK for large orders, obtained from
 // K_nu(x) = Gamma(nu)/2 (x/2)^{-nu} sum_{k>=0} (x^2/4)^k/(k!(1-nu)_k) + (subdominant branch).
@@ -784,6 +1023,20 @@ Scalar SpecFunc::LogBesselK(const Scalar nuIn,
   }
   return logCurrent;
 #else
+  // The complex right-half-plane implementation combines the Hankel
+  // asymptotic expansion, the Temme pair and Miller's recurrence, which is
+  // accurate throughout the domain. The direct numerical integral of the
+  // integral representation converges too slowly near its endpoint
+  // singularity for noninteger orders.
+  try
+  {
+    const Complex complexValue = LogBesselK(nu, Complex(x, 0.0));
+    if (std::isfinite(complexValue.real()) && std::isfinite(complexValue.imag())) return complexValue.real();
+  }
+  catch (const Exception &)
+  {
+    // Keep the integral representation as a last resort.
+  }
   Scalar logFactor = 0.0;
   const Function integrand(LogBesselKIntegrandEvaluation(nu, x));
   UnsignedInteger precision = PlatformInfo::GetNumericalPrecision();
@@ -1253,7 +1506,10 @@ Bool computePowerLogBesselI(const Scalar nu, const Complex & w, Complex & logI)
     }
   }
   if (!converged || !(std::abs(seriesSum) > 0.0)) return false;
-  const Complex logPrefactor = nu * std::log(Complex(0.5) * w) - Complex(SpecFunc::LogGamma(nu + 1.0));
+  const Complex logHalfW = std::log(w) - Complex(M_LN2);
+  const Complex logPrefactor = (nu == 0.0)
+                               ? Complex(0.0)
+                               : nu * logHalfW - Complex(SpecFunc::LogGamma(nu + 1.0));
   logI = logPrefactor + std::log(seriesSum);
   return isFiniteComplex(logI);
 }
@@ -1298,16 +1554,22 @@ Bool computeHankelLogBesselI(const Scalar nu, const Complex & w, Complex & logI)
   const Complex phase = (w.imag() >= 0.0)
                         ? Complex(0.0, 1.0) * std::exp(Complex(0.0, M_PI * reducedOrder))
                         : Complex(0.0, -1.0) * std::exp(Complex(0.0, -M_PI * reducedOrder));
-  const Complex secondTerm = std::exp(-2.0 * w) * phase * seriesMinus;
+  // Compute exp(-2 w) without overflowing -2*Im(w): the exponential magnitude
+  // is bounded because w lies in the right half-plane, and the unit phase is
+  // obtained from the double angle of the accurately reduced cos/sin(Im(w)).
+  const Scalar cosW = std::cos(w.imag());
+  const Scalar sinW = std::sin(w.imag());
+  const Complex doubledAnglePhase(cosW * cosW - sinW * sinW, -2.0 * cosW * sinW);
+  const Scalar exponentialMagnitude = std::exp(-2.0 * w.real());
+  const Complex secondTerm = exponentialMagnitude * doubledAnglePhase * phase * seriesMinus;
   const Complex value = seriesPlus + secondTerm;
   if (!(std::abs(value) > 0.0)) return false;
-  const Complex correction = -0.5 * std::log(Complex(2.0 * M_PI) * w) + std::log(value);
+  const Complex correction = Complex(-0.5 * std::log(2.0 * M_PI))
+                             - 0.5 * std::log(w) + std::log(value);
   // Keep the exponential phase exp(i Im(w)) separate from the bounded
   // correction so that adding a large Im(w) does not discard the correction.
   const Scalar cosCorrection = std::cos(correction.imag());
   const Scalar sinCorrection = std::sin(correction.imag());
-  const Scalar cosW = std::cos(w.imag());
-  const Scalar sinW = std::sin(w.imag());
   const Scalar directionReal = cosW * cosCorrection - sinW * sinCorrection;
   const Scalar directionImaginary = sinW * cosCorrection + cosW * sinCorrection;
   const Scalar imaginaryPart = std::atan2(directionImaginary, directionReal);

@@ -51,7 +51,11 @@ Complex Ei(const Complex & z)
     throw InvalidArgumentException(HERE) << "Error: the argument of the complex exponential integral must be finite, here z=" << z;
   // exp(z) only overflows or underflows through its real part: a large
   // pure imaginary argument must keep the full asymptotic expansion.
-  if (std::abs(std::real(z)) >= SpecFunc::LogMaxScalar) return std::exp(z) / z + Complex(0.0, sign(std::imag(z)) * M_PI);
+  if (std::abs(std::real(z)) >= SpecFunc::LogMaxScalar)
+  {
+    const Scalar halfReal = 0.5 * std::real(z);
+    return (std::exp(z - halfReal) / z) * std::exp(halfReal) + Complex(0.0, sign(std::imag(z)) * M_PI);
+  }
   const Scalar absZ = std::abs(z);
   if (absZ > 2.0 - 1.035 * std::log(SpecFunc::Precision)) return EiAsymptoticSeries(z);
   if ((absZ > 1.0) && ((std::real(z) < 0.0) || (std::abs(std::imag(z)) > 1.0))) return EiContinuedFractionForward(z);

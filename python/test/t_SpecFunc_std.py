@@ -175,6 +175,15 @@ ott.assert_almost_equal(y, -0.43017147387562193, 1e-14, 0.0)
 yp = ot.SpecFunc.BesselJDerivative(2.0, -5.0)
 ott.assert_almost_equal(yp, 0.34620518410256607, 1e-14, 0.0)
 
+# Negative noninteger orders keep the sign of Gamma(nu + 1) and large
+# arguments use a cancellation-free expansion in the non-Boost fallback.
+ott.assert_almost_equal(
+    ot.SpecFunc.BesselJ(-1.5, 1.0), -1.1024955751601793, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.BesselJ(0.0, 40.0), 0.00736689058423729, 1e-12, 0.0
+)
+
 # Non-finite inputs must throw instead of hanging in boost
 for bad_nu, bad_x in [
     (float("inf"), 1.0),
@@ -355,6 +364,18 @@ ott.assert_almost_equal(
 hyperAxis = ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, complex(0.0, 16.0 * math.pi))
 ott.assert_almost_equal(hyperAxis.real, -3.8981718325193755e-17, 1e-10, 0.0)
 assert abs(hyperAxis.imag) < 1e-20
+# Nearby arguments keep the exact rotation plus a bounded angular correction.
+nearAxisHyper = ot.SpecFunc.HyperGeom_1_1(
+    1.0, 2.0, complex(1e-30, 16.0 * math.pi)
+)
+ott.assert_almost_equal(nearAxisHyper.real, -3.898171832519376e-17, 1e-10, 0.0)
+assert abs(nearAxisHyper.imag) < 1e-20
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(1.0, 2.0, complex(1e-30, 16.0 * math.pi)),
+    complex(-37.78343889855838, math.pi),
+    1e-12,
+    1e-12,
+)
 # The real negative-argument fallback keeps the exponential factor in the
 # log domain, including terminating and vanishing polynomials.
 ott.assert_almost_equal(
@@ -756,6 +777,22 @@ for value, reference in [
 for nonFiniteEi in [complex(0.0, math.inf), complex(math.inf, 0.0), complex(math.nan, 0.0)]:
     with ott.assert_raises(Exception):
         ot.SpecFunc.Ei(nonFiniteEi)
+# Large real parts scale exp(z) before dividing by z, keeping in-range values
+# finite instead of overflowing the exponential.
+largeEi = ot.SpecFunc.Ei(712.0)
+assert math.isfinite(largeEi)
+ott.assert_almost_equal(largeEi, 2.3184146982986436e306, 1e-12, 0.0)
+largeComplexEi = ot.SpecFunc.Ei(complex(712.0, 1000.0))
+assert math.isfinite(largeComplexEi.real) and math.isfinite(largeComplexEi.imag)
+ott.assert_almost_equal(
+    largeComplexEi,
+    complex(1.3443811527211767e306, 2.8873904198036146e304),
+    1e-12,
+    1e-12,
+)
+negativeLargeEi = ot.SpecFunc.Ei(-712.0)
+assert math.isfinite(negativeLargeEi) and negativeLargeEi < 0.0
+assert abs(negativeLargeEi) > 0.0
 
 
 # --- Complex Expm1: cancellation-free evaluation across real parts ---
@@ -963,6 +1000,18 @@ ott.assert_almost_equal(
     1e-12,
     1e-12,
 )
+# Subnormal complex arguments keep the logarithmic prefactor before halving w.
+ott.assert_almost_equal(
+    ot.SpecFunc.LogBesselK(0.0, complex(-5e-324, 5e-324)),
+    complex(6.61232749882084, -0.003166026286524),
+    1e-12,
+    1e-12,
+)
+# A huge imaginary part stays finite through the double-angle phase and the
+# log-domain prefactor.
+hugeImaginaryLogK = ot.SpecFunc.LogBesselK(0.5, complex(-1.0, 1e308))
+assert math.isfinite(hugeImaginaryLogK.real)
+assert math.isfinite(hugeImaginaryLogK.imag)
 # Near the turning point the leading log stays finite when eta cancels.
 # Extended precision is required to resolve eta to the asserted accuracy.
 if ot.PlatformInfo.HasFeature("boost"):

@@ -183,8 +183,6 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
   if (!logGammaA.valid || !logGammaB.valid || !logGammaBA.valid || logGammaB.pole)
     return false;
   const Scalar logModulus = std::log(modulusArgument);
-  const Scalar argumentValue = std::arg(argument);
-  const Scalar minusArgumentValue = std::arg(-argument);
   const Scalar firstModulus = std::abs(firstSeries.sum);
   if (!logGammaBA.pole && firstModulus > 0.0)
   {
@@ -203,7 +201,16 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
       firstPhase = complexExpPiMultiple(-firstParameter);
     else if ((argument.imag() == 0.0) && (argument.real() < 0.0))
       firstPhase = Complex(1.0, 0.0);
-    else firstPhase = std::exp(Complex(0.0, -firstParameter * minusArgumentValue));
+    else
+    {
+      // Keep the exact multiple-of-pi rotation and a bounded angular
+      // correction near the imaginary axis so that the two asymptotic
+      // terms remain accurately phase-aligned.
+      const Scalar imaginarySign = (argument.imag() > 0.0) ? 1.0 : -1.0;
+      const Scalar angularCorrection = imaginarySign * std::atan2(argument.real(), std::abs(argument.imag()));
+      firstPhase = complexExpPiMultiple(firstParameter * imaginarySign / 2.0)
+                   * std::exp(Complex(0.0, firstParameter * angularCorrection));
+    }
     terms.first.logMagnitude = logMagnitude;
     terms.first.unit = (sign * firstSeries.sum / firstModulus) * firstPhase;
     terms.first.active = true;
@@ -231,7 +238,13 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
       orderPhase = Complex(1.0, 0.0);
     else if ((argument.imag() == 0.0) && (argument.real() < 0.0))
       orderPhase = complexExpPiMultiple(parameterDifference);
-    else orderPhase = std::exp(Complex(0.0, parameterDifference * argumentValue));
+    else
+    {
+      const Scalar imaginarySign = (argument.imag() > 0.0) ? 1.0 : -1.0;
+      const Scalar angularCorrection = imaginarySign * std::atan2(argument.real(), std::abs(argument.imag()));
+      orderPhase = complexExpPiMultiple(parameterDifference * imaginarySign / 2.0)
+                   * std::exp(Complex(0.0, -parameterDifference * angularCorrection));
+    }
     const Complex imaginaryArgumentPhase = (argument.imag() == 0.0)
                                            ? Complex(1.0, 0.0)
                                            : std::exp(Complex(0.0, argument.imag()));

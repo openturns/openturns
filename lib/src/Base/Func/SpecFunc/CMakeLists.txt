@@ -11,7 +11,7 @@ ot_add_source_file (Faddeeva.cc)
 ot_add_source_file (GammaFunctions.cxx)
 ot_add_source_file (HyperGeomFunctions.cxx)
 ot_add_source_file (SpecFunc.cxx)
-if (NOT Boost_FOUND)
+if (NOT OPENTURNS_HAVE_BOOST)
   ot_add_source_file (incgam.cxx)
 endif ()
 
