@@ -70,7 +70,7 @@ CenteredFiniteDifferenceHessian * CenteredFiniteDifferenceHessian::clone() const
 /* Comparison operator */
 Bool CenteredFiniteDifferenceHessian::operator ==(const CenteredFiniteDifferenceHessian & other) const
 {
-  return (getEpsilon() == other.getEpsilon());
+  return FiniteDifferenceHessian::operator ==(other);
 }
 
 Bool CenteredFiniteDifferenceHessian::equals(const HessianImplementation & other) const

@@ -42,6 +42,7 @@
 #include "openturns/FiniteDifferenceHessian.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/GaussLegendre.hxx"
+#include "openturns/Histogram.hxx"
 #include "openturns/IdentityFunction.hxx"
 #include "openturns/IndependentCopula.hxx"
 #include "openturns/IntervalMesher.hxx"
@@ -51,6 +52,8 @@
 #include "openturns/LeastSquaresEquationsSolver.hxx"
 #include "openturns/LevelSetContinuation.hxx"
 #include "openturns/LinearFunction.hxx"
+#include "openturns/MarginalGradient.hxx"
+#include "openturns/MarginalHessian.hxx"
 #include "openturns/MultiStart.hxx"
 #include "openturns/OptimizationAlgorithm.hxx"
 #include "openturns/OptimizationProblem.hxx"
@@ -742,6 +745,38 @@ CoAreaIntervalCollection collectCoAreaSupportIntervals(const Distribution & marg
     const JointDistribution::DistributionCollection components(joint->getDistributionCollection());
     if (components.getSize() == 1)
       return collectCoAreaSupportIntervals(components[0]);
+  }
+  const Histogram * histogram = dynamic_cast<const Histogram *>(implementation);
+  if ((histogram != nullptr) && (marginal.getDimension() == 1))
+  {
+    // A zero-height bin belongs to the range of the histogram but carries no
+    // density: only the bins with a positive height describe the support.
+    const Point widths(histogram->getWidth());
+    const Point heights(histogram->getHeight());
+    Scalar cursor = histogram->getFirst();
+    Bool open = false;
+    Scalar start = cursor;
+    for (UnsignedInteger i = 0; i < widths.getSize(); ++i)
+    {
+      const Scalar next = cursor + widths[i];
+      if (heights[i] > 0.0)
+      {
+        if (!open)
+        {
+          start = cursor;
+          open = true;
+        }
+      }
+      else if (open)
+      {
+        intervals.add(Interval(Point(1, start), Point(1, cursor)));
+        open = false;
+      }
+      cursor = next;
+    }
+    if (open)
+      intervals.add(Interval(Point(1, start), Point(1, cursor)));
+    return intervals;
   }
   intervals.add(Interval(marginal.getRange()));
   return intervals;
@@ -1438,13 +1473,25 @@ Bool functionExposesGradient(const Function & function)
   if (function.getUseDefaultGradientImplementation())
     return false;
   const GradientImplementation * implementation = function.getGradient().getImplementation().get();
-  if ((implementation == nullptr) || !implementation->isActualImplementation())
-    return false;
-  // A finite-difference wrapper is installed as a fallback by some
-  // constructors (for instance SymbolicFunction) but it still evaluates the
-  // map many more times than the caller sees; treat it as absent rather than
-  // hiding those calls inside a single gradient evaluation.
-  return dynamic_cast<const FiniteDifferenceGradient *>(implementation) == nullptr;
+  // Unwrap marginal gradient wrappers: a value-only function reached through
+  // getMarginal() exposes a MarginalGradient that still calls the default
+  // finite-difference gradient of its wrapped evaluation.
+  while (implementation != nullptr)
+  {
+    if (!implementation->isActualImplementation())
+      return false;
+    // A finite-difference wrapper is installed as a fallback by some
+    // constructors (for instance SymbolicFunction) but it still evaluates the
+    // map many more times than the caller sees; treat it as absent rather than
+    // hiding those calls inside a single gradient evaluation.
+    if (dynamic_cast<const FiniteDifferenceGradient *>(implementation) != nullptr)
+      return false;
+    const MarginalGradient * marginal = dynamic_cast<const MarginalGradient *>(implementation);
+    if (marginal == nullptr)
+      return true;
+    implementation = marginal->getGradient().get();
+  }
+  return false;
 }
 
 Bool functionExposesHessian(const Function & function)
@@ -1452,9 +1499,18 @@ Bool functionExposesHessian(const Function & function)
   if (function.getUseDefaultHessianImplementation())
     return false;
   const HessianImplementation * implementation = function.getHessian().getImplementation().get();
-  if ((implementation == nullptr) || !implementation->isActualImplementation())
-    return false;
-  return dynamic_cast<const FiniteDifferenceHessian *>(implementation) == nullptr;
+  while (implementation != nullptr)
+  {
+    if (!implementation->isActualImplementation())
+      return false;
+    if (dynamic_cast<const FiniteDifferenceHessian *>(implementation) != nullptr)
+      return false;
+    const MarginalHessian * marginal = dynamic_cast<const MarginalHessian *>(implementation);
+    if (marginal == nullptr)
+      return true;
+    implementation = marginal->getHessian().get();
+  }
+  return false;
 }
 
 /* Adaptive antecedent-space integration of a scalar sublevel-set probability
@@ -1679,6 +1735,10 @@ private:
       if (std::isfinite(probability))
         mass.estimate = std::min(mass.upper, std::max(mass.lower, probability));
     }
+    catch (const InterruptionException &)
+    {
+      throw;
+    }
     catch (const Exception &)
     {
       // Keep the midpoint of the Frechet bounds as the heuristic estimate.
@@ -1706,6 +1766,10 @@ private:
       if (image.getSize() != 1)
         return false;
       value = image[0];
+    }
+    catch (const InterruptionException &)
+    {
+      throw;
     }
     catch (const Exception &)
     {
@@ -1800,6 +1864,10 @@ private:
           return false;
       }
     }
+    catch (const InterruptionException &)
+    {
+      throw;
+    }
     catch (const Exception &)
     {
       return false;
@@ -1824,6 +1892,10 @@ private:
           if (!std::isfinite(hessian(i, j)))
             return false;
         }
+    }
+    catch (const InterruptionException &)
+    {
+      throw;
     }
     catch (const Exception &)
     {
@@ -2067,6 +2139,10 @@ private:
                                              - antecedent_.computeConditionalCDF(intervalLower, condition));
         }
       }
+      catch (const InterruptionException &)
+      {
+        throw;
+      }
       catch (const Exception &)
       {
         return false;
@@ -2163,6 +2239,10 @@ private:
           try
           {
             quantilePoint = marginal1.computeQuantile(SpecFunc::Clip01(quantileValue));
+          }
+          catch (const InterruptionException &)
+          {
+            throw;
           }
           catch (const Exception &)
           {

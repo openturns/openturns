@@ -162,6 +162,7 @@ assert marginalGrad != ot.MarginalGradient(
 )
 _ = marginalGrad.getCallsNumber()
 marginalHess = ot.MarginalHessian(baseFunc.getHessian().getImplementation(), [1])
+assert marginalHess.getHessian().getClassName() == "SymbolicHessian"
 assert marginalHess.getInputDimension() == 2
 assert marginalHess.getOutputDimension() == 1
 ott.assert_almost_equal(
@@ -400,3 +401,82 @@ assert ot.Function() != ot.SymbolicFunction(["x"], ["x"])
 assert not (ot.Function() == ot.SymbolicFunction(["x"], ["x"]))
 assert ot.SymbolicFunction(["x"], ["x"]) != ot.SymbolicFunction(["x"], ["2*x"])
 assert ot.DatabaseFunction() != ot.SymbolicFunction(["x"], ["x"])
+
+
+# Python-backed marginal comparisons do not throw when the wrapped
+# implementations provide polymorphic equality
+def pythonEvalPoint(x):
+    return [x[0] + x[1], x[0] - x[1]]
+
+
+def pythonGradPoint(x):
+    return [[1.0, 1.0], [1.0, -1.0]]
+
+
+def pythonHessPoint(x):
+    return [[[0.0], [0.0]], [[0.0], [0.0]]]
+
+
+pythonFunc1 = ot.PythonFunction(
+    2, 2, pythonEvalPoint, gradient=pythonGradPoint, hessian=pythonHessPoint
+)
+pythonFunc2 = ot.PythonFunction(
+    2, 2, pythonEvalPoint, gradient=pythonGradPoint, hessian=pythonHessPoint
+)
+pythonMarginal1 = pythonFunc1.getMarginal(0)
+pythonMarginal2 = pythonFunc2.getMarginal(0)
+assert pythonMarginal1.getEvaluation().getImplementation().getClassName() == "MarginalEvaluation"
+assert pythonMarginal1.getEvaluation() == pythonMarginal2.getEvaluation()
+assert pythonMarginal1.getGradient() == pythonMarginal2.getGradient()
+assert pythonMarginal1.getHessian() == pythonMarginal2.getHessian()
+assert pythonMarginal1.getEvaluation() != pythonFunc1.getMarginal(1).getEvaluation()
+
+# Finite-difference marginal equality includes the evaluation and the step
+constantStep = ot.ConstantStep(ot.Point([0.25]))
+unitFunction = ot.SymbolicFunction(["x"], ["x"])
+scaledFunction = ot.SymbolicFunction(["x"], ["2*x"])
+centeredGradient1 = ot.CenteredFiniteDifferenceGradient(
+    constantStep, unitFunction.getEvaluation()
+)
+centeredGradient2 = ot.CenteredFiniteDifferenceGradient(
+    constantStep, scaledFunction.getEvaluation()
+)
+assert ot.MarginalGradient(centeredGradient1, [0]) == ot.MarginalGradient(
+    ot.CenteredFiniteDifferenceGradient(constantStep, unitFunction.getEvaluation()), [0]
+)
+assert ot.MarginalGradient(centeredGradient1, [0]) != ot.MarginalGradient(
+    centeredGradient2, [0]
+)
+assert ot.MarginalGradient(centeredGradient1, [0]) != ot.MarginalGradient(
+    ot.NonCenteredFiniteDifferenceGradient(constantStep, unitFunction.getEvaluation()),
+    [0],
+)
+nonCenteredGradient1 = ot.NonCenteredFiniteDifferenceGradient(
+    constantStep, unitFunction.getEvaluation()
+)
+nonCenteredGradient2 = ot.NonCenteredFiniteDifferenceGradient(
+    constantStep, scaledFunction.getEvaluation()
+)
+assert ot.MarginalGradient(nonCenteredGradient1, [0]) != ot.MarginalGradient(
+    nonCenteredGradient2, [0]
+)
+squareFunction = ot.SymbolicFunction(["x"], ["x*x"])
+tripleSquareFunction = ot.SymbolicFunction(["x"], ["3*x*x"])
+centeredHessian1 = ot.CenteredFiniteDifferenceHessian(
+    constantStep, squareFunction.getEvaluation()
+)
+centeredHessian2 = ot.CenteredFiniteDifferenceHessian(
+    constantStep, tripleSquareFunction.getEvaluation()
+)
+assert ot.MarginalHessian(centeredHessian1, [0]) == ot.MarginalHessian(
+    ot.CenteredFiniteDifferenceHessian(constantStep, squareFunction.getEvaluation()), [0]
+)
+assert ot.MarginalHessian(centeredHessian1, [0]) != ot.MarginalHessian(
+    ot.CenteredFiniteDifferenceHessian(
+        ot.ConstantStep(ot.Point([0.5])), squareFunction.getEvaluation()
+    ),
+    [0],
+)
+assert ot.MarginalHessian(centeredHessian1, [0]) != ot.MarginalHessian(
+    centeredHessian2, [0]
+)

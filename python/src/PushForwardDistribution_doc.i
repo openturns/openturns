@@ -40,8 +40,10 @@ solution is retained and a relative image residual above
 ``Distribution-DefaultCDFEpsilon`` rejects a point outside the image. When the
 Jacobian is rank deficient, membership of the image and of the support of the
 antecedent are tested through the same SVD and affine fibre as in the co-area
-case: a point on the image whose fibre meets the support has the singular
-density `+inf`, and all other points have density zero.
+case: a point on the image whose fibre carries positive antecedent density on a
+set of positive fibre measure has the singular density `+inf`, and all other
+points have density zero. A fibre that only meets the support, for instance at
+a boundary point, carries no mass and yields a zero density.
 
 For a nonlinear function, in the square case :math:`\outputDim = \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
 are sought numerically by a damped Newton solver with step control, which
@@ -179,9 +181,10 @@ the full SVD in the output directions that the Jacobian does not reach: a
 relative residual above the CDF epsilon of the distribution (by default
 ``Distribution-DefaultCDFEpsilon``) is treated as outside the image and yields
 a zero density, whereas a point on the image yields the singular density,
-provided that the affine fibre meets the support of the antecedent. When the
-fibre misses that support, the density is zero even though the point belongs
-to the algebraic image.
+provided that the antecedent density is positive on a set of positive fibre
+measure. When the fibre misses that support, or only meets it on a set of zero
+fibre measure, the density is zero even though the point belongs to the
+algebraic image.
 
 The mean and the covariance are available in closed form for an affine
 function:

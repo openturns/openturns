@@ -97,6 +97,12 @@ Bool PythonHessian::operator ==(const PythonHessian & ) const
   return true;
 }
 
+Bool PythonHessian::equals(const HessianImplementation & other) const
+{
+  const PythonHessian * p_other = dynamic_cast<const PythonHessian *>(&other);
+  return p_other && (*this == *p_other);
+}
+
 /* String converter */
 String PythonHessian::__repr__() const
 {

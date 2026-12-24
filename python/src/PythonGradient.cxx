@@ -97,6 +97,12 @@ Bool PythonGradient::operator ==(const PythonGradient & ) const
   return true;
 }
 
+Bool PythonGradient::equals(const GradientImplementation & other) const
+{
+  const PythonGradient * p_other = dynamic_cast<const PythonGradient *>(&other);
+  return p_other && (*this == *p_other);
+}
+
 /* String converter */
 String PythonGradient::__repr__() const
 {

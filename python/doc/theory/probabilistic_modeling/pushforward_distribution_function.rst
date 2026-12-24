@@ -29,7 +29,14 @@ The probability content of an interval :math:`[a, b]` is
 .. math::
     :label: pushforward_interval
 
-    \Prob{a \leq \outputRV \leq b} = F_{\outputRV}(b) - F_{\outputRV}(a).
+    \Prob{a \leq \outputRV \leq b} = F_{\outputRV}(b) - F_{\outputRV}(a^-),
+
+where :math:`F_{\outputRV}(a^-)` is the left limit of the CDF at :math:`a`.
+An absolutely continuous antecedent does not exclude an atom in the push-forward,
+for instance when :math:`f` is constant. The two-dimensional adaptive path
+evaluates the finite-bound probability as the CDF difference
+:math:`F_{\outputRV}(b) - F_{\outputRV}(a)`, which assumes that there is no
+atom at :math:`a`.
 
 The algorithms treat :math:`f` as a black box: they call it pointwise, use its
 gradient and Hessian only when the :class:`~openturns.Function` actually

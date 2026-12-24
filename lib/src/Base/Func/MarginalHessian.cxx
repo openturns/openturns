@@ -98,6 +98,12 @@ SymmetricTensor MarginalHessian::hessian(const Point & inP) const
   return result;
 }
 
+/* Accessor for underlying hessian */
+Pointer<HessianImplementation> MarginalHessian::getHessian() const
+{
+  return p_hessian_;
+}
+
 /* Accessor for input point dimension */
 UnsignedInteger MarginalHessian::getInputDimension() const
 {

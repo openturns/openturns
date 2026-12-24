@@ -214,7 +214,7 @@ def productGradient(x):
 
 def productHessian(x):
     hessianCalls[0] += 1
-    return [[[0.0, 1.0], [1.0, 0.0]]]
+    return [[[0.0], [1.0]], [[1.0], [0.0]]]
 
 
 productTrain = [
@@ -232,6 +232,11 @@ productTrain = [
         1.0e-4,
     ),
 ]
+productHessianTensor = productTrain[2][1].hessian([0.3, 0.4])
+ott.assert_almost_equal(productHessianTensor[0, 0, 0], 0.0)
+ott.assert_almost_equal(productHessianTensor[1, 1, 0], 0.0)
+ott.assert_almost_equal(productHessianTensor[0, 1, 0], 1.0)
+ott.assert_almost_equal(productHessianTensor[1, 0, 0], 1.0)
 previousTolerance = ot.ResourceMap.GetAsScalar("PushForwardDistribution-CDFTolerance")
 try:
     for label, productFunction, tolerance in productTrain:
@@ -309,6 +314,63 @@ finally:
     ot.ResourceMap.SetAsUnsignedInteger(
         "PushForwardDistribution-CDFMaximumEvaluations", previousEvaluations
     )
+
+# Derivative availability must unwrap marginal wrappers: a value-only
+# function reached through getMarginal() must not trigger the finite
+# difference gradient wrapped by MarginalGradient, and a function with an
+# analytic gradient but default Hessian must not trigger the wrapped
+# finite difference Hessian.
+marginalMapCalls = [0]
+gradientOnlyMapCalls = [0]
+
+
+def marginalExec(x):
+    marginalMapCalls[0] += 1
+    return [x[0] + x[1], x[0] - x[1]]
+
+
+def gradientOnlyExec(x):
+    gradientOnlyMapCalls[0] += 1
+    return [x[0] + x[1], x[0] - x[1]]
+
+
+def gradientOnlyGradient(x):
+    return [[1.0, 1.0], [1.0, -1.0]]
+
+
+valueOnlyMarginal = ot.PythonFunction(2, 2, marginalExec).getMarginal(0)
+gradientOnlyMarginal = ot.PythonFunction(
+    2, 2, gradientOnlyExec, gradient=gradientOnlyGradient
+).getMarginal(0)
+for marginalFunction, callCounter, maximumCalls in [
+    (valueOnlyMarginal, marginalMapCalls, 3),
+    (gradientOnlyMarginal, gradientOnlyMapCalls, 3),
+]:
+    marginalDistribution = otexp.PushForwardDistribution(
+        marginalFunction, ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 2)
+    )
+    previousTolerance = ot.ResourceMap.GetAsScalar(
+        "PushForwardDistribution-CDFTolerance"
+    )
+    previousEvaluations = ot.ResourceMap.GetAsUnsignedInteger(
+        "PushForwardDistribution-CDFMaximumEvaluations"
+    )
+    ot.ResourceMap.SetAsScalar("PushForwardDistribution-CDFTolerance", 1.0e-8)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "PushForwardDistribution-CDFMaximumEvaluations", 3
+    )
+    callsBefore = callCounter[0]
+    try:
+        with ott.assert_raises(RuntimeError):
+            marginalDistribution.computeCDF([0.5])
+    finally:
+        ot.ResourceMap.SetAsScalar(
+            "PushForwardDistribution-CDFTolerance", previousTolerance
+        )
+        ot.ResourceMap.SetAsUnsignedInteger(
+            "PushForwardDistribution-CDFMaximumEvaluations", previousEvaluations
+        )
+    assert callCounter[0] - callsBefore <= maximumCalls
 
 # Maximum depth exhaustion also fails explicitly.
 previousTolerance = ot.ResourceMap.GetAsScalar("PushForwardDistribution-CDFTolerance")

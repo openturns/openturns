@@ -141,6 +141,12 @@ Bool PythonEvaluation::operator ==(const PythonEvaluation & ) const
   return true;
 }
 
+Bool PythonEvaluation::equals(const EvaluationImplementation & other) const
+{
+  const PythonEvaluation * p_other = dynamic_cast<const PythonEvaluation *>(&other);
+  return p_other && (*this == *p_other);
+}
+
 /* String converter */
 String PythonEvaluation::__repr__() const
 {
