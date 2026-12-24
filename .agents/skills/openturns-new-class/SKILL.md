@@ -244,7 +244,7 @@ then
   LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$py" python/test/t_MyClass_std.py
 else
-  exit 1
+  false
 fi
 ```
 

@@ -36,18 +36,21 @@ py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
 if PYTHONPATH="$site" \
    LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
    "$py" - "$site" <<'PY'
+import importlib.util
 import os
 import sys
-import openturns
 site = os.path.realpath(sys.argv[1])
-module = os.path.realpath(openturns.__file__)
 package = os.path.join(site, "openturns")
+spec = importlib.util.find_spec("openturns")
+if spec is None or spec.origin is None:
+    sys.exit("openturns not found, expected " + package)
+module = os.path.realpath(spec.origin)
 try:
     inside = os.path.commonpath([module, package]) == package
 except ValueError:  # different drives on Windows
     inside = False
 if not inside:
-    sys.exit("openturns imported from " + module + ", not from " + package)
+    sys.exit("openturns resolved from " + module + ", not from " + package)
 PY
 then
   PYTHONPATH="$site" \
@@ -67,8 +70,10 @@ those builds ship without an RPATH, and `Python_EXECUTABLE` is the interpreter
 CMake found, possibly a virtualenv. A glob such as
 `build/install/lib*/python3.*/site-packages` joins several matches into one
 invalid `PYTHONPATH` entry and matches nothing on a non-standard layout. The
-import check runs before gdb and skips it when `openturns` comes from another
-tree, instead of debugging the wrong installation.
+location check resolves `openturns` with `importlib.util.find_spec` without
+importing it, so an import-time crash still reaches gdb; it skips gdb when
+`openturns` would come from another tree, instead of debugging the wrong
+installation.
 
 ### Import succeeds, the first C++ call segfaults
 An exit code 139 at the first Python-to-C++ call, with plain `import openturns`
