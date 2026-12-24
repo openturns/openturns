@@ -292,6 +292,45 @@ mixtureIntrinsic = otexp.PushForwardDistribution(
 assert mixtureIntrinsic.computePDF([0.0, 0.0]) == 0.0
 assert math.isinf(mixtureIntrinsic.computePDF([1.5, 0.0]))
 
+# Boundary-only fibre contact carries no mass: the fibre lies on the shared
+# vertex of two uniform squares, where the PDF is positive but the fibre length
+# inside either support is zero
+boundaryMixture = ot.Mixture(
+    [
+        ot.JointDistribution([ot.Uniform(-1.0, 0.0), ot.Uniform(-1.0, 0.0)]),
+        ot.JointDistribution([ot.Uniform(0.0, 1.0), ot.Uniform(0.0, 1.0)]),
+    ]
+)
+boundaryFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[1.0, 1.0], [0.0, 0.0]])
+)
+boundaryDistribution = otexp.PushForwardDistribution(
+    boundaryFunction, boundaryMixture
+)
+assert boundaryDistribution.computePDF([0.0, 0.0]) == 0.0
+assert math.isinf(boundaryDistribution.computePDF([0.5, 0.0]))
+
+# Narrow interior mixture component with vanishing densities at the support
+# breakpoints: the fibre carries mass even though fixed quadrature nodes miss it
+narrowMixture = ot.Mixture(
+    [
+        ot.Triangular(-1000.0, -999.5, -999.0),
+        ot.Uniform(0.3, 0.31),
+        ot.Triangular(999.0, 999.5, 1000.0),
+    ]
+)
+narrowFunction = ot.LinearFunction(
+    ot.Point(3), ot.Point(2), ot.Matrix([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+)
+narrowAntecedent = ot.JointDistribution(
+    [ot.Uniform(-1.0, 1.0), narrowMixture, ot.Uniform(-1.0, 1.0)]
+)
+narrowDistribution = otexp.PushForwardDistribution(
+    narrowFunction, narrowAntecedent
+)
+assert math.isinf(narrowDistribution.computePDF([0.5, 0.0]))
+assert narrowDistribution.computePDF([1.5, 0.0]) == 0.0
+
 # Rank zero affine map in dimension one
 zeroAffineFunction = ot.LinearFunction(
     ot.Point(1), ot.Point(1), ot.Matrix(1, 1, [0.0])
