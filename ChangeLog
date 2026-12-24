@@ -20,6 +20,7 @@
  * Added SpecFunc.HasNaN(Point/Sample)
  * Added experimental PushForwardDistribution.setRangeMode/getRangeMode and setRange to select the numerical range computation between multi-start optimization (default), sampling and a user-supplied interval
  * experimental PushForwardDistribution.getMarginal returns the push-forward of the restricted function instead of a MarginalDistribution
+ * experimental PushForwardDistribution.computeCDF/computeProbability use a generic adaptive antecedent-space integrator for scalar maps from R^2 (new PushForwardDistribution-CDFTolerance/CDFTailQuantileEpsilon/CDFMaximumCells/CDFMaximumEvaluations/CDFMaximumDepth/CDFBoundaryQuadratureNodes ResourceMap keys)
 
 === Documentation ===
 

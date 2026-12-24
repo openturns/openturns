@@ -195,23 +195,25 @@ iterated quadrature becomes too expensive and the moments are estimated from a
 maps with :math:`\outputDim < \inputDim`: their moments are available,
 including the cases whose density is not implemented.
 
-In the univariate scalar case :math:`\inputDim = \outputDim = 1`, the CDF
-and the probability content of an interval are evaluated in the antecedent
-space from the monotone partition of :math:`f`, reusing the monotone
-partition of :class:`~openturns.CompositeDistribution`: on each monotone
-branch, the preimage of the integration domain is an antecedent interval or
-the complement of one, so its probability is a difference of antecedent CDF
-values. This avoids evaluating :math:`f` at the singular corners of its
-domain. Each unbounded side of the antecedent support is clipped at its
-quantile of probability ``Distribution-DefaultQuantileEpsilon`` (lower) or
-``1 - Distribution-DefaultQuantileEpsilon`` (upper); when the function or its
-derivative is not finite at a closed support endpoint, the closed support
-endpoints are clipped at the same quantiles. The probability mass outside the
-clipped support is at most twice that epsilon and is neglected; the clipped
-antecedent is not renormalized, so the returned probabilities are those of the
-original measure restricted to the clipped support. In the other dimensions,
-``computeCDF()`` and ``computeProbability()`` still integrate the pushed
-density over the numerical range.
+For a scalar map :math:`\outputDim = 1`, the CDF and the interval probability
+are evaluated in the antecedent space. In the univariate case
+:math:`\inputDim = \outputDim = 1`, the monotone partition of :math:`f` is
+used, with clipping at probability ``Distribution-DefaultQuantileEpsilon``
+without renormalizing the clipped measure. In the two-dimensional case
+:math:`\inputDim = 2, \outputDim = 1`, the CDF is estimated by adaptive
+antecedent-space subdivision from pointwise values and, only when the
+:class:`~openturns.Function` actually exposes them, its gradient and Hessian;
+default finite-difference wrappers are treated as absent. Marginal supports
+are clipped at probability ``PushForwardDistribution-CDFTailQuantileEpsilon``,
+and the clipped tail mass enters the internal uncertainty indicator. The
+returned value is a deterministic heuristic estimate, not a certified bracket;
+a value-only map uses the constant model and needs a looser tolerance or a
+larger evaluation budget for a curved interface. Refinement fails explicitly
+when a cell, evaluation or depth budget is exhausted. In the other dimensions,
+``computeCDF()`` and ``computeProbability()`` still integrate the pushed density
+over the numerical range. Refer to :any:`pushforward_distribution_function` for
+the derivation, local models, boundary quadrature, budgets, measured accuracy
+and limits.
 
 The numerical range is computed in one of three modes selected by
 :meth:`~openturns.experimental.PushForwardDistribution.setRangeMode` and read
@@ -305,6 +307,30 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - ``Scalar``
      - ``0.5``
      - Reduction factor applied to the step when it fails to decrease the residual norm.
+   * - ``PushForwardDistribution-CDFTolerance``
+     - ``Scalar``
+     - ``1.0e-5``
+     - Target absolute tolerance on the heuristic residual uncertainty indicator of the generic adaptive CDF in two-dimensional antecedent spaces.
+   * - ``PushForwardDistribution-CDFTailQuantileEpsilon``
+     - ``Scalar``
+     - ``1.0e-12``
+     - Probability used to clip each marginal support of the two-dimensional antecedent; the clipped tail mass enters the CDF uncertainty indicator.
+   * - ``PushForwardDistribution-CDFMaximumCells``
+     - ``UnsignedInteger``
+     - ``100000``
+     - Maximum number of boxes created by the adaptive two-dimensional CDF before it fails explicitly.
+   * - ``PushForwardDistribution-CDFMaximumEvaluations``
+     - ``UnsignedInteger``
+     - ``200000``
+     - Maximum total number of point, gradient and Hessian evaluations allowed by the adaptive two-dimensional CDF before it fails explicitly.
+   * - ``PushForwardDistribution-CDFMaximumDepth``
+     - ``UnsignedInteger``
+     - ``50``
+     - Maximum subdivision depth of a box in the adaptive two-dimensional CDF.
+   * - ``PushForwardDistribution-CDFBoundaryQuadratureNodes``
+     - ``UnsignedInteger``
+     - ``16``
+     - Number of Gauss-Legendre nodes used to integrate the affine boundary contribution of a box over one coordinate.
    * - ``PushForwardDistribution-MaximumBisections``
      - ``UnsignedInteger``
      - ``64``

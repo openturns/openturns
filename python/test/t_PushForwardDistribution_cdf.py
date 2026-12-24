@@ -164,7 +164,9 @@ loadedStudy.fillObject("distribution", loaded)
 ott.assert_almost_equal(loaded.computeCDF([1.0]), reference.computeCDF([1.0]), 1e-8, 1e-12)
 os.remove(studyFile)
 
-# Higher-dimensional maps keep the generic integration of the pushed density.
+# A scalar map with two-dimensional antecedent uses the generic adaptive
+# antecedent-space integrator; the exact triangular CDF is checked here and
+# the full test matrix lives in t_PushForwardDistribution_cdf2d.py.
 sumDimension = 2
 sumFunction = ot.SymbolicFunction(
     ["x0", "x1"], ["x0 + x1"]

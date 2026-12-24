@@ -1466,6 +1466,12 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("PushForwardDistribution-PreimageSearchSampleSize", 256);
   addAsUnsignedInteger("PushForwardDistribution-NewtonMaximumIterations", 50);
   addAsScalar("PushForwardDistribution-NewtonStepReduction", 0.5);
+  addAsScalar("PushForwardDistribution-CDFTolerance", 1.0e-5);
+  addAsScalar("PushForwardDistribution-CDFTailQuantileEpsilon", 1.0e-12);
+  addAsUnsignedInteger("PushForwardDistribution-CDFMaximumCells", 100000);
+  addAsUnsignedInteger("PushForwardDistribution-CDFMaximumEvaluations", 200000);
+  addAsUnsignedInteger("PushForwardDistribution-CDFMaximumDepth", 50);
+  addAsUnsignedInteger("PushForwardDistribution-CDFBoundaryQuadratureNodes", 16);
 
   // PushForwardOverMesh parameters //
   addAsScalar("PushForwardOverMesh-OnSimplexEpsilon", 1.0e-10);

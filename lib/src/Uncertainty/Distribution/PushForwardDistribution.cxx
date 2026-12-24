@@ -24,7 +24,9 @@
 #include <cmath>
 #include <exception>
 #include <iomanip>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <set>
 #include <utility>
@@ -36,6 +38,8 @@
 #include "openturns/ConstantFunction.hxx"
 #include "openturns/EvaluationImplementation.hxx"
 #include "openturns/Exception.hxx"
+#include "openturns/FiniteDifferenceGradient.hxx"
+#include "openturns/FiniteDifferenceHessian.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/IdentityFunction.hxx"
@@ -1375,6 +1379,876 @@ void configureUnivariateCDFSolver(CompositeDistribution & composite,
   const UnsignedInteger maximumCallsNumber = static_cast<UnsignedInteger>(2 * (std::numeric_limits<Scalar>::max_exponent - std::numeric_limits<Scalar>::min_exponent + std::numeric_limits<Scalar>::digits));
   composite.setSolver(Brent(absoluteError, solverEpsilon, solverEpsilon, maximumCallsNumber));
 }
+
+// Mass information attached to a box.  In the independent case the three
+// values are equal; for a general joint antecedent they are respectively a
+// lower bound, an upper bound and a numerical estimate of the box mass.
+struct SublevelBoxMass
+{
+  Scalar lower = 0.0;
+  Scalar upper = 0.0;
+  Scalar estimate = 0.0;
+};
+
+// A box of the adaptive antecedent-space partition, together with its
+// probability mass bounds and the current heuristic contribution estimate
+// (contribution) and mass-based uncertainty indicator (uncertainty).
+struct SublevelBox
+{
+  Point lower;
+  Point upper;
+  SublevelBoxMass mass;
+  UnsignedInteger depth = 0;
+  Scalar contribution = 0.0;
+  Scalar uncertainty = 0.0;
+  UnsignedInteger splitCoordinate = 0;
+
+  SublevelBox(const Point & lowerPoint,
+              const Point & upperPoint,
+              const SublevelBoxMass & massBounds,
+              const UnsignedInteger depthValue)
+    : lower(lowerPoint)
+    , upper(upperPoint)
+    , mass(massBounds)
+    , depth(depthValue)
+  {
+    // Nothing to do
+  }
+};
+
+// Local black-box model of the scalar map at the centre of a box.  Only
+// pointwise values and derivatives actually exposed by the Function are
+// used; missing derivatives simply lower the model order.
+struct SublevelLocalModel
+{
+  Point center;
+  Scalar centerValue = 0.0;
+  Bool hasGradient = false;
+  Point gradient;
+  Bool hasHessian = false;
+  Matrix hessian;
+  Scalar selectedMinimum = 0.0;
+  Scalar selectedMaximum = 0.0;
+  Scalar selectedResidual = 0.0;
+  Scalar affineResidual = 0.0;
+};
+
+Bool functionExposesGradient(const Function & function)
+{
+  if (function.getUseDefaultGradientImplementation())
+    return false;
+  const GradientImplementation * implementation = function.getGradient().getImplementation().get();
+  if ((implementation == nullptr) || !implementation->isActualImplementation())
+    return false;
+  // A finite-difference wrapper is installed as a fallback by some
+  // constructors (for instance SymbolicFunction) but it still evaluates the
+  // map many more times than the caller sees; treat it as absent rather than
+  // hiding those calls inside a single gradient evaluation.
+  return dynamic_cast<const FiniteDifferenceGradient *>(implementation) == nullptr;
+}
+
+Bool functionExposesHessian(const Function & function)
+{
+  if (function.getUseDefaultHessianImplementation())
+    return false;
+  const HessianImplementation * implementation = function.getHessian().getImplementation().get();
+  if ((implementation == nullptr) || !implementation->isActualImplementation())
+    return false;
+  return dynamic_cast<const FiniteDifferenceHessian *>(implementation) == nullptr;
+}
+
+/* Adaptive antecedent-space integration of a scalar sublevel-set probability
+   for a black-box map f: R^n -> R.
+
+   The partition is made of axis-aligned boxes in R^n.  Valid without
+   assumption on the map, it only calls f pointwise, calls its gradient and
+   Hessian when the Function actually exposes them, and uses checkable
+   structural information of the antecedent (its marginals and independence
+   copula).  On each box a constant, affine or quadratic local model is built
+   from interior probes; the measured model discrepancy drives the heuristic
+   unresolved-mass indicator.  In independent dimension two, the affine model
+   gives a deterministic height-function quadrature of the box contribution.
+   No symbolic expression tree is inspected and no model-specific monotone or
+   conditional reduction is used.
+
+   The present mode is the generic black-box heuristic contract: the returned
+   scalar is an empirical adaptive estimate and its internal uncertainty
+   indicator is not a certified enclosure.  The same partition loop is
+   dimension-generic; its first activation in PushForwardDistribution is n=2,
+   p=1 and the certified enclosure layer will plug into the same box
+   interface.  The certified lower/upper bracket invariant, when certificates
+   are supplied, is the interval-analysis branch-and-bound framework of
+   L. Jaulin, M. Kieffer, O. Didrit and E. Walter, Applied Interval Analysis,
+   Springer, 2001; high-order cut-cell quadrature is deferred to the optional
+   Saye accelerator (M. Saye, High-order quadrature methods for implicitly
+   defined surfaces and volumes in hyperrectangles, SIAM Journal on
+   Scientific Computing, 37(2):A993-A1019, 2015, DOI 10.1137/130935964). */
+class AdaptiveSublevelCDF
+{
+public:
+  AdaptiveSublevelCDF(const Function & function,
+                      const Distribution & antecedent,
+                      const Scalar threshold)
+    : function_(function)
+    , antecedent_(antecedent)
+    , dimension_(antecedent.getDimension())
+    , threshold_(threshold)
+    , tolerance_(ResourceMap::GetAsScalar("PushForwardDistribution-CDFTolerance"))
+    , tailEpsilon_(ResourceMap::GetAsScalar("PushForwardDistribution-CDFTailQuantileEpsilon"))
+    , maximumCells_(ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CDFMaximumCells"))
+    , maximumEvaluations_(ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CDFMaximumEvaluations"))
+    , maximumDepth_(ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CDFMaximumDepth"))
+    , boundaryNodesNumber_(ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CDFBoundaryQuadratureNodes"))
+    , independent_(antecedent.hasIndependentCopula())
+    , gradientAvailable_(functionExposesGradient(function))
+    , hessianAvailable_(false)
+    , marginals_(dimension_)
+    , clippedLower_(dimension_)
+    , clippedUpper_(dimension_)
+  {
+    if (!(tolerance_ > 0.0) || !std::isfinite(tolerance_))
+      throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-CDFTolerance must be a finite positive number, here " << tolerance_;
+    if (!(tailEpsilon_ > 0.0) || !(tailEpsilon_ < 1.0) || !std::isfinite(tailEpsilon_))
+      throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-CDFTailQuantileEpsilon must lie strictly between 0 and 1, here " << tailEpsilon_;
+    if (!(maximumCells_ > 0))
+      throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-CDFMaximumCells must be positive";
+    if (!(maximumEvaluations_ > 0))
+      throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-CDFMaximumEvaluations must be positive";
+    if (!(maximumDepth_ > 0))
+      throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-CDFMaximumDepth must be positive";
+    if (!(boundaryNodesNumber_ > 0))
+      throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution-CDFBoundaryQuadratureNodes must be positive";
+    if (gradientAvailable_)
+      hessianAvailable_ = functionExposesHessian(function_);
+    for (UnsignedInteger i = 0; i < dimension_; ++i)
+      marginals_[i] = antecedent_.getMarginal(i);
+    // The rule over [0, 1] is used to integrate the one-dimensional
+    // height-function representation of an affine halfspace in a box.
+    const GaussLegendre rule(Indices(1, boundaryNodesNumber_));
+    boundaryNodes_ = rule.getNodes();
+    boundaryWeights_ = rule.getWeights();
+    // A second, finer rule estimates the quadrature error of the affine
+    // boundary integral without relying on the local-model residual.
+    const GaussLegendre fineRule(Indices(1, 2 * boundaryNodesNumber_));
+    boundaryNodesFine_ = fineRule.getNodes();
+    boundaryWeightsFine_ = fineRule.getWeights();
+    buildClippedDomain();
+  }
+
+  Scalar compute()
+  {
+    const SublevelBoxMass rootMass(computeBoxMass(clippedLower_, clippedUpper_));
+    SublevelBox root(clippedLower_, clippedUpper_, rootMass, 0);
+    createdCells_ = 1;
+    totalUncertainty_ = tailUpper_;
+    // Active boundary boxes are ordered by decreasing uncertainty through
+    // the last element of an ordered map keyed by (uncertainty, unique id).
+    assessBox(root);
+    totalEstimate_ += root.contribution;
+    totalUncertainty_ += root.uncertainty;
+    if (root.uncertainty > 0.0)
+      activeBoxes_.insert(std::make_pair(std::make_pair(root.uncertainty, ++nextBoxId_), root));
+    while (totalUncertainty_ > tolerance_)
+    {
+      if (activeBoxes_.empty())
+      {
+        OSS reason;
+        reason << "the uncertainty indicator remained " << totalUncertainty_ << " above tolerance " << tolerance_;
+        failBudget(reason.str());
+      }
+      const auto lastEntry = std::prev(activeBoxes_.end());
+      const SublevelBox box(lastEntry->second);
+      activeBoxes_.erase(lastEntry);
+      // A box at maximum depth or at machine resolution is left in the
+      // totals: it cannot be refined further, and the loop will fail if its
+      // uncertainty prevents reaching the tolerance.
+      if ((box.depth >= maximumDepth_) || !canSplit(box))
+        continue;
+      if (createdCells_ + 2 > maximumCells_)
+      {
+        OSS reason;
+        reason << "maximum cell count " << maximumCells_ << " reached with uncertainty indicator " << totalUncertainty_;
+        failBudget(reason.str());
+      }
+      totalEstimate_ -= box.contribution;
+      totalUncertainty_ -= box.uncertainty;
+      const UnsignedInteger splitCoordinate = box.splitCoordinate;
+      const Point middle(0.5 * box.lower + 0.5 * box.upper);
+      if (!(middle[splitCoordinate] > box.lower[splitCoordinate])
+          || !(middle[splitCoordinate] < box.upper[splitCoordinate]))
+      {
+        OSS reason;
+        reason << "box width became numerically unable to split in coordinate " << splitCoordinate;
+        failBudget(reason.str());
+      }
+      Point childLower(box.lower);
+      Point childUpper(box.upper);
+      childUpper[splitCoordinate] = middle[splitCoordinate];
+      SublevelBox firstChild(childLower, childUpper, computeBoxMass(childLower, childUpper), box.depth + 1);
+      childLower = box.lower;
+      childUpper = box.upper;
+      childLower[splitCoordinate] = middle[splitCoordinate];
+      SublevelBox secondChild(childLower, childUpper, computeBoxMass(childLower, childUpper), box.depth + 1);
+      createdCells_ += 2;
+      addChild(firstChild);
+      addChild(secondChild);
+    }
+    return SpecFunc::Clip01(totalEstimate_);
+  }
+
+private:
+  void failBudget(const String & detail) const
+  {
+    throw NotDefinedException(HERE) << "Error: generic adaptive push-forward CDF did not reach tolerance " << tolerance_
+                                     << " (estimate=" << totalEstimate_
+                                     << ", uncertainty indicator=" << totalUncertainty_
+                                     << ", tail mass bound=" << tailUpper_
+                                     << ", cells=" << createdCells_
+                                     << ", evaluations=" << evaluationCount_
+                                     << ", gradients=" << gradientCount_
+                                     << ", hessians=" << hessianCount_
+                                     << ", maximum evaluations=" << maximumEvaluations_
+                                     << ", maximum depth=" << maximumDepth_
+                                     << "): " << detail;
+  }
+
+  void buildClippedDomain()
+  {
+    Scalar marginalTailUpper = 0.0;
+    for (UnsignedInteger i = 0; i < dimension_; ++i)
+    {
+      const Scalar lower = computeAntecedentSupportBound(marginals_[i], true, tailEpsilon_);
+      const Scalar upper = computeAntecedentSupportBound(marginals_[i], false, tailEpsilon_);
+      if (!std::isfinite(lower) || !std::isfinite(upper) || !(lower < upper) || !std::isfinite(upper - lower))
+        throw NotDefinedException(HERE) << "Error: cannot build a finite clipped integration box for antecedent dimension " << dimension_
+                                         << ": marginal " << i << " has clipped bounds [" << lower << ", " << upper << "]";
+      clippedLower_[i] = lower;
+      clippedUpper_[i] = upper;
+      const Scalar cdfLower = specClip01(marginals_[i].computeCDF(lower));
+      const Scalar cdfUpper = specClip01(marginals_[i].computeCDF(upper));
+      marginalTailUpper += specClip01(cdfLower + (1.0 - cdfUpper));
+    }
+    // Union bound: the probability mass outside the clipped box is at most
+    // the sum of the marginal tail masses, for any dependence structure.
+    tailUpper_ = specClip01(marginalTailUpper);
+  }
+
+  static Scalar specClip01(const Scalar value)
+  {
+    if (!std::isfinite(value)) return 0.0;
+    return std::min(1.0, std::max(0.0, value));
+  }
+
+  SublevelBoxMass computeBoxMass(const Point & lower, const Point & upper) const
+  {
+    SublevelBoxMass mass;
+    if (independent_)
+    {
+      Scalar product = 1.0;
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+      {
+        const Scalar cdfUpper = marginals_[i].computeCDF(upper[i]);
+        const Scalar cdfLower = marginals_[i].computeCDF(lower[i]);
+        const Scalar marginalMass = specClip01(cdfUpper - cdfLower);
+        product *= marginalMass;
+      }
+      mass.lower = product;
+      mass.upper = product;
+      mass.estimate = product;
+      return mass;
+    }
+    // Frechet bounds from the marginal box probabilities, plus the
+    // distribution's own probability estimate when it is available.
+    Scalar sumMarginals = 0.0;
+    Scalar minimumMarginal = 1.0;
+    for (UnsignedInteger i = 0; i < dimension_; ++i)
+    {
+      const Scalar cdfUpper = marginals_[i].computeCDF(upper[i]);
+      const Scalar cdfLower = marginals_[i].computeCDF(lower[i]);
+      const Scalar marginalMass = specClip01(cdfUpper - cdfLower);
+      sumMarginals += marginalMass;
+      minimumMarginal = std::min(minimumMarginal, marginalMass);
+    }
+    mass.lower = std::max(0.0, sumMarginals - (1.0 * dimension_ - 1.0));
+    mass.upper = minimumMarginal;
+    mass.estimate = 0.5 * (mass.lower + mass.upper);
+    try
+    {
+      const Interval interval(lower, upper);
+      const Scalar probability = antecedent_.computeProbability(interval);
+      if (std::isfinite(probability))
+        mass.estimate = std::min(mass.upper, std::max(mass.lower, probability));
+    }
+    catch (const Exception &)
+    {
+      // Keep the midpoint of the Frechet bounds as the heuristic estimate.
+    }
+    return mass;
+  }
+
+  void checkEvaluationBudget() const
+  {
+    if (evaluationCount_ + gradientCount_ + hessianCount_ >= maximumEvaluations_)
+    {
+      OSS reason;
+      reason << "maximum evaluation count " << maximumEvaluations_ << " reached";
+      failBudget(reason.str());
+    }
+  }
+
+  Bool evaluateScalar(const Point & point, Scalar & value)
+  {
+    checkEvaluationBudget();
+    ++evaluationCount_;
+    try
+    {
+      const Point image(function_(point));
+      if (image.getSize() != 1)
+        return false;
+      value = image[0];
+    }
+    catch (const Exception &)
+    {
+      return false;
+    }
+    return std::isfinite(value);
+  }
+
+  Point boxCenter(const SublevelBox & box) const
+  {
+    return 0.5 * box.lower + 0.5 * box.upper;
+  }
+
+  Collection<Point> buildInteriorProbes(const SublevelBox & box) const
+  {
+    const Point center(boxCenter(box));
+    // Probes stay strictly inside the box, close to the faces but away from
+    // the support endpoints, so no support endpoint or forbidden corner is
+    // evaluated and the measured range covers nearly the whole box.
+    const Scalar probeOffset = 0.01;
+    Collection<Point> probes(2 * dimension_ + 4);
+    UnsignedInteger index = 0;
+    for (UnsignedInteger i = 0; i < dimension_; ++i)
+    {
+      const Scalar width = box.upper[i] - box.lower[i];
+      Point lowProbe(center);
+      lowProbe[i] = box.lower[i] + probeOffset * width;
+      probes[index] = lowProbe;
+      ++index;
+      Point highProbe(center);
+      highProbe[i] = box.upper[i] - probeOffset * width;
+      probes[index] = highProbe;
+      ++index;
+    }
+    for (UnsignedInteger pattern = 0; pattern < 4; ++pattern)
+    {
+      Point diagonal(center);
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+      {
+        const Scalar width = box.upper[i] - box.lower[i];
+        Bool useLow = false;
+        if (pattern == 0)
+          useLow = true;
+        else if (pattern == 1)
+          useLow = false;
+        else if (pattern == 2)
+          useLow = ((i % 2) == 0);
+        else
+          useLow = ((i % 2) != 0);
+        diagonal[i] = useLow ? (box.lower[i] + probeOffset * width) : (box.upper[i] - probeOffset * width);
+      }
+      probes[index] = diagonal;
+      ++index;
+    }
+    return probes;
+  }
+
+  Scalar evaluateModel(const SublevelLocalModel & model, const Point & point) const
+  {
+    Point delta(point - model.center);
+    Scalar value = model.centerValue;
+    if (model.hasGradient)
+    {
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+        value += model.gradient[i] * delta[i];
+    }
+    if (model.hasHessian)
+    {
+      Scalar quadratic = 0.0;
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+        for (UnsignedInteger j = 0; j < dimension_; ++j)
+          quadratic += delta[i] * model.hessian(i, j) * delta[j];
+      value += 0.5 * quadratic;
+    }
+    return value;
+  }
+
+  Bool evaluateGradient(const Point & point, Point & gradient) const
+  {
+    checkEvaluationBudget();
+    ++gradientCount_;
+    try
+    {
+      const Matrix matrix(function_.getGradient().getImplementation()->gradient(point));
+      if ((matrix.getNbRows() != dimension_) || (matrix.getNbColumns() != 1))
+        return false;
+      gradient = Point(dimension_);
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+      {
+        gradient[i] = matrix(i, 0);
+        if (!std::isfinite(gradient[i]))
+          return false;
+      }
+    }
+    catch (const Exception &)
+    {
+      return false;
+    }
+    return true;
+  }
+
+  Bool evaluateHessian(const Point & point, Matrix & hessian) const
+  {
+    checkEvaluationBudget();
+    ++hessianCount_;
+    try
+    {
+      const SymmetricTensor tensor(function_.getHessian().getImplementation()->hessian(point));
+      if ((tensor.getNbRows() != dimension_) || (tensor.getNbColumns() != dimension_) || (tensor.getNbSheets() != 1))
+        return false;
+      hessian = Matrix(dimension_, dimension_);
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+        for (UnsignedInteger j = 0; j < dimension_; ++j)
+        {
+          hessian(i, j) = tensor(i, j, 0);
+          if (!std::isfinite(hessian(i, j)))
+            return false;
+        }
+    }
+    catch (const Exception &)
+    {
+      return false;
+    }
+    return true;
+  }
+
+  void assessBox(SublevelBox & box)
+  {
+    box.contribution = 0.0;
+    box.uncertainty = 0.0;
+    // Default split coordinate: the widest coordinate in relative terms, used
+    // only if the box cannot be assessed and must be split blindly.
+    box.splitCoordinate = 0;
+    Scalar widestRelative = -1.0;
+    for (UnsignedInteger i = 0; i < dimension_; ++i)
+    {
+      const Scalar width = box.upper[i] - box.lower[i];
+      const Scalar relativeWidth = width / std::max(1.0, std::max(std::abs(box.lower[i]), std::abs(box.upper[i])));
+      if (relativeWidth > widestRelative)
+      {
+        widestRelative = relativeWidth;
+        box.splitCoordinate = i;
+      }
+    }
+    if (!(box.mass.upper > 0.0) && !(box.mass.estimate > 0.0))
+      return;
+    // In generic black-box mode the box mass estimate drives both the
+    // contribution and the heuristic residual uncertainty.  The rigorous
+    // upper bound is kept in the box mass structure for the future
+    // certified mode, where it will replace this estimate.
+    const Scalar boxMassEstimate = box.mass.estimate > 0.0 ? box.mass.estimate : box.mass.upper;
+    const Point center(boxCenter(box));
+    Scalar centerValue = 0.0;
+    if (!evaluateScalar(center, centerValue))
+    {
+      box.contribution = 0.0;
+      box.uncertainty = boxMassEstimate;
+      return;
+    }
+    SublevelLocalModel model;
+    model.center = center;
+    model.centerValue = centerValue;
+    if (gradientAvailable_)
+    {
+      Point gradient;
+      if (evaluateGradient(center, gradient))
+      {
+        model.hasGradient = true;
+        model.gradient = gradient;
+        if (hessianAvailable_)
+        {
+          Matrix hessian;
+          if (evaluateHessian(center, hessian))
+          {
+            model.hasHessian = true;
+            model.hessian = hessian;
+          }
+        }
+      }
+    }
+    const Collection<Point> probes(buildInteriorProbes(box));
+    const UnsignedInteger probeCount = probes.getSize();
+    Point probeValues(probeCount, 0.0);
+    for (UnsignedInteger i = 0; i < probeCount; ++i)
+    {
+      if (!evaluateScalar(probes[i], probeValues[i]))
+      {
+        box.contribution = 0.0;
+        box.uncertainty = boxMassEstimate;
+        return;
+      }
+    }
+    // Coordinate-wise majorants of the linear and quadratic terms on the
+    // box.  They avoid enumerating the 2^n corners and remain exact for an
+    // affine map.
+    Point halfWidth(dimension_);
+    Scalar linearBound = 0.0;
+    for (UnsignedInteger i = 0; i < dimension_; ++i)
+    {
+      halfWidth[i] = 0.5 * (box.upper[i] - box.lower[i]);
+      if (model.hasGradient)
+        linearBound += std::abs(model.gradient[i]) * halfWidth[i];
+    }
+    Scalar quadraticBound = 0.0;
+    if (model.hasHessian)
+    {
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+        quadraticBound += 0.5 * std::abs(model.hessian(i, i)) * halfWidth[i] * halfWidth[i];
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+        for (UnsignedInteger j = i + 1; j < dimension_; ++j)
+          quadraticBound += std::abs(model.hessian(i, j)) * halfWidth[i] * halfWidth[j];
+    }
+    const Scalar modelHalfWidth = model.hasGradient ? linearBound : 0.0;
+    model.selectedMinimum = model.centerValue - modelHalfWidth - quadraticBound;
+    model.selectedMaximum = model.centerValue + modelHalfWidth + quadraticBound;
+    for (UnsignedInteger i = 0; i < probeCount; ++i)
+    {
+      const Scalar selectedValue = evaluateModel(model, probes[i]);
+      model.selectedResidual = std::max(model.selectedResidual, std::abs(probeValues[i] - selectedValue));
+      if (model.hasGradient)
+      {
+        Point delta(probes[i] - model.center);
+        Scalar affineValue = model.centerValue;
+        for (UnsignedInteger j = 0; j < dimension_; ++j)
+          affineValue += model.gradient[j] * delta[j];
+        model.affineResidual = std::max(model.affineResidual, std::abs(probeValues[i] - affineValue));
+      }
+    }
+    // Choose the split coordinate from the local model variation, which is
+    // already available, so that no extra derivative evaluation is needed.
+    // The quadratic diagonal and cross terms matter when the gradient
+    // vanishes at the box centre, as for a quadratic map near its minimum.
+    UnsignedInteger bestCoordinate = 0;
+    Scalar bestScore = -1.0;
+    for (UnsignedInteger i = 0; i < dimension_; ++i)
+    {
+      const Scalar width = box.upper[i] - box.lower[i];
+      Scalar score = 0.0;
+      if (model.hasGradient)
+        score += std::abs(model.gradient[i]) * width;
+      if (model.hasHessian)
+      {
+        score += 0.5 * std::abs(model.hessian(i, i)) * width * width;
+        for (UnsignedInteger j = 0; j < dimension_; ++j)
+          if (j != i)
+            score += 0.5 * std::abs(model.hessian(i, j)) * width * (box.upper[j] - box.lower[j]);
+      }
+      if (!(score > 0.0))
+        score = width / std::max(1.0, std::max(std::abs(box.lower[i]), std::abs(box.upper[i])));
+      if ((score > bestScore) || ((score == bestScore) && (width > (box.upper[bestCoordinate] - box.lower[bestCoordinate]))))
+      {
+        bestScore = score;
+        bestCoordinate = i;
+      }
+    }
+    box.splitCoordinate = bestCoordinate;
+    if (!std::isfinite(model.selectedResidual) || !std::isfinite(model.affineResidual))
+    {
+      box.contribution = 0.0;
+      box.uncertainty = boxMassEstimate;
+      return;
+    }
+    if (model.selectedMaximum + model.selectedResidual <= threshold_)
+    {
+      box.contribution = boxMassEstimate;
+      box.uncertainty = 0.0;
+      return;
+    }
+    if (model.selectedMinimum - model.selectedResidual > threshold_)
+    {
+      box.contribution = 0.0;
+      box.uncertainty = 0.0;
+      return;
+    }
+    // Boundary box: estimate its contribution from the local affine model
+    // when possible, with an uncertainty fraction driven by the measured
+    // discrepancy.  Otherwise the whole cell mass remains undecided.
+    if (model.hasGradient)
+    {
+      Scalar variation = 0.0;
+      for (UnsignedInteger i = 0; i < dimension_; ++i)
+        variation += std::abs(model.gradient[i]) * (box.upper[i] - box.lower[i]);
+      Scalar fraction = 1.0;
+      if (variation > 0.0)
+        fraction = std::min(1.0, std::max(0.0, 2.0 * model.affineResidual / variation));
+      Scalar affineMass = 0.0;
+      Scalar affineError = boxMassEstimate;
+      if ((dimension_ == 2) && estimateAffineHalfspaceMass(box, model, affineMass, affineError))
+      {
+        box.contribution = std::min(boxMassEstimate, std::max(0.0, affineMass));
+        box.uncertainty = std::min(boxMassEstimate, std::max(boxMassEstimate * fraction, affineError));
+      }
+      else
+      {
+        box.contribution = 0.0;
+        box.uncertainty = boxMassEstimate;
+      }
+      if (!std::isfinite(box.contribution) || !std::isfinite(box.uncertainty))
+      {
+        box.contribution = 0.0;
+        box.uncertainty = boxMassEstimate;
+      }
+      return;
+    }
+    box.contribution = 0.0;
+    box.uncertainty = boxMassEstimate;
+  }
+
+  Bool estimateAffineHalfspaceMass(const SublevelBox & box,
+                                   const SublevelLocalModel & model,
+                                   Scalar & mass,
+                                   Scalar & quadratureError) const
+  {
+    if (dimension_ != 2)
+      return false;
+    const Scalar lower1 = box.lower[0];
+    const Scalar upper1 = box.upper[0];
+    const Scalar lower2 = box.lower[1];
+    const Scalar upper2 = box.upper[1];
+    const Scalar center1 = model.center[0];
+    const Scalar center2 = model.center[1];
+    const Scalar gradient1 = model.gradient[0];
+    const Scalar gradient2 = model.gradient[1];
+    if (gradient1 == 0.0 && gradient2 == 0.0)
+    {
+      mass = (model.centerValue <= threshold_) ? box.mass.estimate : 0.0;
+      quadratureError = 0.0;
+      return true;
+    }
+    const Distribution & marginal1 = marginals_[0];
+    const Distribution & marginal2 = marginals_[1];
+    const Scalar residualY = threshold_ - model.centerValue;
+    const Scalar boxMass = box.mass.estimate;
+    const auto boundAt = [&](const Scalar firstCoordinate) -> Scalar
+    {
+      if (gradient2 == 0.0)
+        return 0.0;
+      return center2 + (residualY - gradient1 * (firstCoordinate - center1)) / gradient2;
+    };
+    // Conditional probability that the second coordinate lies in
+    // [intervalLower, intervalUpper] given the first coordinate.  For an
+    // independent antecedent this is a marginal CDF difference; for a
+    // general joint antecedent it uses the distribution's conditional CDF.
+    const auto conditionalMass = [&](const Scalar firstCoordinate, const Scalar intervalLower, const Scalar intervalUpper, Scalar & conditionalValue) -> Bool
+    {
+      if (!(intervalUpper > intervalLower))
+      {
+        conditionalValue = 0.0;
+        return true;
+      }
+      try
+      {
+        if (independent_)
+          conditionalValue = SpecFunc::Clip01(marginal2.computeCDF(intervalUpper) - marginal2.computeCDF(intervalLower));
+        else
+        {
+          const Point condition(1, firstCoordinate);
+          conditionalValue = SpecFunc::Clip01(antecedent_.computeConditionalCDF(intervalUpper, condition)
+                                             - antecedent_.computeConditionalCDF(intervalLower, condition));
+        }
+      }
+      catch (const Exception &)
+      {
+        return false;
+      }
+      return std::isfinite(conditionalValue);
+    };
+    // Event mass conditional on the first coordinate, restricted to the
+    // second-coordinate range of the box.
+    const auto eventMass = [&](const Scalar firstCoordinate, const Bool clippedToEvent, Scalar & conditionalValue) -> Bool
+    {
+      if (gradient2 == 0.0)
+      {
+        if (!clippedToEvent)
+        {
+          conditionalValue = 0.0;
+          return true;
+        }
+        return conditionalMass(firstCoordinate, lower2, upper2, conditionalValue);
+      }
+      const Scalar bound = boundAt(firstCoordinate);
+      if (!std::isfinite(bound))
+        return false;
+      if (gradient2 > 0.0)
+      {
+        if (bound >= upper2)
+          return conditionalMass(firstCoordinate, lower2, upper2, conditionalValue);
+        if (bound <= lower2)
+        {
+          conditionalValue = 0.0;
+          return true;
+        }
+        return conditionalMass(firstCoordinate, lower2, bound, conditionalValue);
+      }
+      if (bound <= lower2)
+        return conditionalMass(firstCoordinate, lower2, upper2, conditionalValue);
+      if (bound >= upper2)
+      {
+        conditionalValue = 0.0;
+        return true;
+      }
+      return conditionalMass(firstCoordinate, bound, upper2, conditionalValue);
+    };
+    // Split the first-coordinate range where the affine boundary enters or
+    // leaves the box, or where the sign of a purely first-coordinate event
+    // changes.
+    Collection<Scalar> cuts(2);
+    cuts[0] = lower1;
+    cuts[1] = upper1;
+    if (gradient2 != 0.0)
+    {
+      if (gradient1 != 0.0)
+      {
+        const Scalar cutAtLower = center1 + (residualY - gradient2 * (lower2 - center2)) / gradient1;
+        const Scalar cutAtUpper = center1 + (residualY - gradient2 * (upper2 - center2)) / gradient1;
+        if (std::isfinite(cutAtLower) && (cutAtLower > lower1) && (cutAtLower < upper1))
+          cuts.add(cutAtLower);
+        if (std::isfinite(cutAtUpper) && (cutAtUpper > lower1) && (cutAtUpper < upper1))
+          cuts.add(cutAtUpper);
+      }
+    }
+    else if (gradient1 != 0.0)
+    {
+      const Scalar firstRoot = center1 + residualY / gradient1;
+      if (std::isfinite(firstRoot) && (firstRoot > lower1) && (firstRoot < upper1))
+        cuts.add(firstRoot);
+    }
+    std::sort(cuts.begin(), cuts.end());
+    const auto integrateRule = [&](const Sample & nodes,
+                                   const Point & weights,
+                                   Scalar & integral) -> Bool
+    {
+      integral = 0.0;
+      for (UnsignedInteger segment = 0; segment + 1 < cuts.getSize(); ++segment)
+      {
+        const Scalar segmentLower = cuts[segment];
+        const Scalar segmentUpper = cuts[segment + 1];
+        if (!(segmentUpper > segmentLower))
+          continue;
+        const Scalar quantileStart = SpecFunc::Clip01(marginal1.computeCDF(segmentLower));
+        const Scalar quantileEnd = SpecFunc::Clip01(marginal1.computeCDF(segmentUpper));
+        const Scalar intervalProbability = quantileEnd - quantileStart;
+        if (!(intervalProbability > 0.0))
+          continue;
+        // Determine whether the event is active at the segment midpoint in
+        // case the event depends only on the first coordinate.
+        const Scalar midpointAbscissa = 0.5 * segmentLower + 0.5 * segmentUpper;
+        const Bool eventActive = (gradient2 == 0.0)
+                                 && ((gradient1 * (midpointAbscissa - center1) + model.centerValue) <= threshold_);
+        Scalar segmentIntegral = 0.0;
+        for (UnsignedInteger node = 0; node < nodes.getSize(); ++node)
+        {
+          const Scalar quantileValue = quantileStart + nodes(node, 0) * intervalProbability;
+          Point quantilePoint;
+          try
+          {
+            quantilePoint = marginal1.computeQuantile(SpecFunc::Clip01(quantileValue));
+          }
+          catch (const Exception &)
+          {
+            return false;
+          }
+          if (quantilePoint.getSize() != 1 || !std::isfinite(quantilePoint[0]))
+            return false;
+          const Scalar firstCoordinate = quantilePoint[0];
+          Scalar conditional = 0.0;
+          if (!eventMass(firstCoordinate, eventActive, conditional))
+            return false;
+          segmentIntegral += weights[node] * conditional;
+        }
+        integral += intervalProbability * segmentIntegral;
+      }
+      return std::isfinite(integral);
+    };
+    Scalar coarseMass = 0.0;
+    Scalar fineMass = 0.0;
+    if (!integrateRule(boundaryNodes_, boundaryWeights_, coarseMass)
+        || !integrateRule(boundaryNodesFine_, boundaryWeightsFine_, fineMass))
+      return false;
+    const Scalar clippedFine = std::min(boxMass, std::max(0.0, fineMass));
+    const Scalar clippedCoarse = std::min(boxMass, std::max(0.0, coarseMass));
+    if (!std::isfinite(clippedFine) || !std::isfinite(clippedCoarse))
+      return false;
+    mass = clippedFine;
+    // The finer rule is the estimate; the difference between the two rules
+    // is the quadrature error indicator passed to the box residual budget.
+    quadratureError = std::min(boxMass, 2.0 * std::abs(clippedFine - clippedCoarse));
+    return true;
+  }
+
+  Bool canSplit(const SublevelBox & box) const
+  {
+    for (UnsignedInteger i = 0; i < dimension_; ++i)
+    {
+      if ((box.upper[i] > box.lower[i])
+          && (0.5 * box.lower[i] + 0.5 * box.upper[i] > box.lower[i])
+          && (0.5 * box.lower[i] + 0.5 * box.upper[i] < box.upper[i]))
+        return true;
+    }
+    return false;
+  }
+
+  void addChild(SublevelBox & child)
+  {
+    assessBox(child);
+    totalEstimate_ += child.contribution;
+    totalUncertainty_ += child.uncertainty;
+    if (child.uncertainty > 0.0)
+      activeBoxes_.insert(std::make_pair(std::make_pair(child.uncertainty, ++nextBoxId_), child));
+  }
+
+  // Store the function and antecedent by copy: the integrator is short-lived
+  // and the Function/Distribution interfaces use shared implementations.
+  Function function_;
+  Distribution antecedent_;
+  UnsignedInteger dimension_ = 0;
+  Scalar threshold_ = 0.0;
+  Scalar tolerance_ = 0.0;
+  Scalar tailEpsilon_ = 0.0;
+  UnsignedInteger maximumCells_ = 0;
+  UnsignedInteger maximumEvaluations_ = 0;
+  UnsignedInteger maximumDepth_ = 0;
+  UnsignedInteger boundaryNodesNumber_ = 0;
+  Bool independent_ = false;
+  Bool gradientAvailable_ = false;
+  Bool hessianAvailable_ = false;
+  Collection<Distribution> marginals_;
+  Point clippedLower_;
+  Point clippedUpper_;
+  Scalar tailUpper_ = 0.0;
+  Sample boundaryNodes_;
+  Point boundaryWeights_;
+  Sample boundaryNodesFine_;
+  Point boundaryWeightsFine_;
+  std::map<std::pair<Scalar, UnsignedInteger>, SublevelBox> activeBoxes_;
+  UnsignedInteger nextBoxId_ = 0;
+  UnsignedInteger createdCells_ = 0;
+  Scalar totalEstimate_ = 0.0;
+  Scalar totalUncertainty_ = 0.0;
+  mutable UnsignedInteger evaluationCount_ = 0;
+  mutable UnsignedInteger gradientCount_ = 0;
+  mutable UnsignedInteger hessianCount_ = 0;
+}; // AdaptiveSublevelCDF
 
 String rangeModeToString(const PushForwardDistribution::RangeMode rangeMode)
 {
@@ -3599,6 +4473,11 @@ Scalar PushForwardDistribution::computeCDF(const Point & point) const
     const Distribution composite(getUnivariateCDFDistribution());
     return univariateCDFAntecedentMass_ * composite.computeCDF(point);
   }
+  if ((antecedent_.getDimension() == 2) && (function_.getOutputDimension() == 1) && (point.getSize() == 1))
+  {
+    PushForwardDistributionFunctions::AdaptiveSublevelCDF integrator(function_, antecedent_, point[0]);
+    return integrator.compute();
+  }
   return DistributionImplementation::computeCDF(point);
 }
 
@@ -3621,6 +4500,22 @@ Scalar PushForwardDistribution::computeProbability(const Interval & interval) co
   {
     const Distribution composite(getUnivariateCDFDistribution());
     return univariateCDFAntecedentMass_ * composite.computeProbability(interval);
+  }
+  if ((antecedent_.getDimension() == 2) && (function_.getOutputDimension() == 1))
+  {
+    if (interval.getDimension() != 1)
+      throw InvalidArgumentException(HERE) << "Error: expected an interval of dimension=1, got dimension=" << interval.getDimension();
+    const Bool finiteLower = interval.getFiniteLowerBound()[0];
+    const Bool finiteUpper = interval.getFiniteUpperBound()[0];
+    if (!finiteLower && !finiteUpper)
+      return 1.0;
+    if (!finiteLower)
+      return computeCDF(Point(1, interval.getUpperBound()[0]));
+    if (!finiteUpper)
+      return SpecFunc::Clip01(1.0 - computeCDF(Point(1, interval.getLowerBound()[0])));
+    const Scalar upperCDF = computeCDF(Point(1, interval.getUpperBound()[0]));
+    const Scalar lowerCDF = computeCDF(Point(1, interval.getLowerBound()[0]));
+    return SpecFunc::Clip01(upperCDF - lowerCDF);
   }
   return DistributionImplementation::computeProbability(interval);
 }
