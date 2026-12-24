@@ -4,6 +4,8 @@
 
 ==== Major changes ====
 
+ * Support vector-valued Gaussian processes in the Gibbs sampler
+
 ==== New classes ====
 
 ==== API changes ====
