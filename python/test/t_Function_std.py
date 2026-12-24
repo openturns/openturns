@@ -3,6 +3,7 @@
 import openturns as ot
 import openturns.testing as ott
 import os
+import pickle
 
 ot.TESTPREAMBLE()
 
@@ -456,6 +457,61 @@ pythonFuncHessDiff = ot.PythonFunction(
 assert pythonFunc1.getMarginal(0).getEvaluation() != pythonFuncEvalDiff.getMarginal(0).getEvaluation()
 assert pythonFunc1.getMarginal(0).getGradient() != pythonFuncGradDiff.getMarginal(0).getGradient()
 assert pythonFunc1.getMarginal(0).getHessian() != pythonFuncHessDiff.getMarginal(0).getHessian()
+
+
+# Equivalent copies with nested identity-equality callback state stay equal
+class NestedState:
+    def __init__(self, scale):
+        self.scale = scale
+
+
+class NestedEvaluation:
+    def __init__(self, scale):
+        self.state = NestedState(scale)
+
+    def __call__(self, x):
+        return [self.state.scale * x[0]]
+
+
+class NestedGradient:
+    def __init__(self, scale):
+        self.state = NestedState(scale)
+
+    def __call__(self, x):
+        return [[self.state.scale]]
+
+
+class NestedHessian:
+    def __init__(self, scale):
+        self.state = NestedState(scale)
+
+    def __call__(self, x):
+        return [[[self.state.scale]]]
+
+
+nestedFunc1 = ot.PythonFunction(
+    1,
+    1,
+    NestedEvaluation(2.0),
+    gradient=NestedGradient(2.0),
+    hessian=NestedHessian(2.0),
+)
+nestedFunc2 = pickle.loads(pickle.dumps(nestedFunc1))
+nestedMarginal1 = nestedFunc1.getMarginal(0)
+nestedMarginal2 = nestedFunc2.getMarginal(0)
+assert nestedMarginal1.getEvaluation() == nestedMarginal2.getEvaluation()
+assert nestedMarginal1.getGradient() == nestedMarginal2.getGradient()
+assert nestedMarginal1.getHessian() == nestedMarginal2.getHessian()
+nestedFuncOther = ot.PythonFunction(
+    1,
+    1,
+    NestedEvaluation(3.0),
+    gradient=NestedGradient(3.0),
+    hessian=NestedHessian(3.0),
+)
+assert nestedMarginal1.getEvaluation() != nestedFuncOther.getMarginal(0).getEvaluation()
+assert nestedMarginal1.getGradient() != nestedFuncOther.getMarginal(0).getGradient()
+assert nestedMarginal1.getHessian() != nestedFuncOther.getMarginal(0).getHessian()
 
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))

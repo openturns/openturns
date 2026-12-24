@@ -25,6 +25,7 @@
 #include <Python.h>
 #include <csignal>
 #include <cstring>
+#include <utility>
 #include "openturns/ComplexTensor.hxx"
 #include "openturns/TriangularMatrix.hxx"
 #include "openturns/SymmetricMatrix.hxx"
@@ -2074,11 +2075,200 @@ void pickleLoad(Advocate & adv, PyObject * & pyObj, const String attributName = 
 
 
 
-// Compare two Python wrapper objects by their callback state.  Distinct
-// Python functions are equal only by identity, while wrapper instances
-// compare equal when they have the same type and equal instance attributes;
-// a deep copy of a wrapper preserves the function-valued attributes and
-// container-valued state, so equivalent copies still compare equal.
+// Compare Python type objects, accepting distinct class objects with the same
+// module and qualified name (dill may recreate classes when unpickling).
+inline
+Bool pythonTypesEqual(PyObject * first, PyObject * second)
+{
+  PyTypeObject * firstType = Py_TYPE(first);
+  PyTypeObject * secondType = Py_TYPE(second);
+  if (firstType == secondType)
+    return true;
+  ScopedPyObjectPointer firstModule(PyObject_GetAttrString(reinterpret_cast<PyObject *>(firstType), "__module__"));
+  ScopedPyObjectPointer secondModule(PyObject_GetAttrString(reinterpret_cast<PyObject *>(secondType), "__module__"));
+  ScopedPyObjectPointer firstName(PyObject_GetAttrString(reinterpret_cast<PyObject *>(firstType), "__qualname__"));
+  ScopedPyObjectPointer secondName(PyObject_GetAttrString(reinterpret_cast<PyObject *>(secondType), "__qualname__"));
+  if (!firstModule.get() || !secondModule.get() || !firstName.get() || !secondName.get())
+  {
+    PyErr_Clear();
+    return false;
+  }
+  const int moduleComparison = PyObject_RichCompareBool(firstModule.get(), secondModule.get(), Py_EQ);
+  const int nameComparison = PyObject_RichCompareBool(firstName.get(), secondName.get(), Py_EQ);
+  if ((moduleComparison < 0) || (nameComparison < 0))
+  {
+    PyErr_Clear();
+    return false;
+  }
+  return (moduleComparison == 1) && (nameComparison == 1);
+}
+
+inline
+Bool pythonStateObjectsEqualImpl(PyObject * first,
+                                 PyObject * second,
+                                 Collection<std::pair<PyObject *, PyObject *> > & activePairs);
+
+inline
+Bool pythonStateAttributesEqual(PyObject * first,
+                                PyObject * second,
+                                const char * const * attributeNames,
+                                const UnsignedInteger attributeCount,
+                                Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+{
+  for (UnsignedInteger i = 0; i < attributeCount; ++i)
+  {
+    ScopedPyObjectPointer firstValue(PyObject_GetAttrString(first, attributeNames[i]));
+    if (firstValue.isNull())
+    {
+      PyErr_Clear();
+      return false;
+    }
+    ScopedPyObjectPointer secondValue(PyObject_GetAttrString(second, attributeNames[i]));
+    if (secondValue.isNull())
+    {
+      PyErr_Clear();
+      return false;
+    }
+    if (!pythonStateObjectsEqualImpl(firstValue.get(), secondValue.get(), activePairs))
+      return false;
+  }
+  return true;
+}
+
+// Recursively compare two Python callback-state values.  Functions compare by
+// bytecode, constants, defaults and closure; code objects by their code fields;
+// dictionaries compare key by key; lists and tuples compare element by element;
+// closure cells compare their contents; instances of a comparable type compare
+// through their instance dictionary; and any other object compares through
+// Python equality.  Pairs already under comparison are treated as equal so
+// self-referential state terminates.
+inline
+Bool pythonStateObjectsEqualImpl(PyObject * first,
+                                 PyObject * second,
+                                 Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+{
+  const Bool firstHasCode = (PyObject_HasAttrString(first, "__code__") > 0);
+  const Bool secondHasCode = (PyObject_HasAttrString(second, "__code__") > 0);
+  if (PyErr_Occurred())
+    PyErr_Clear();
+  if (firstHasCode || secondHasCode)
+  {
+    if (!firstHasCode || !secondHasCode)
+      return false;
+    static const char * const functionAttributes[] = {
+      "__code__", "__defaults__", "__kwdefaults__", "__closure__",
+      "__annotations__", "__dict__", "__module__", "__qualname__"
+    };
+    return pythonStateAttributesEqual(first, second, functionAttributes, 8, activePairs);
+  }
+  const Bool firstHasBytecode = (PyObject_HasAttrString(first, "co_code") > 0);
+  const Bool secondHasBytecode = (PyObject_HasAttrString(second, "co_code") > 0);
+  if (PyErr_Occurred())
+    PyErr_Clear();
+  if (firstHasBytecode || secondHasBytecode)
+  {
+    if (!firstHasBytecode || !secondHasBytecode)
+      return false;
+    static const char * const codeAttributes[] = {
+      "co_code", "co_consts", "co_names", "co_varnames", "co_freevars",
+      "co_cellvars", "co_argcount", "co_kwonlyargcount", "co_flags",
+      "co_firstlineno", "co_filename", "co_name"
+    };
+    return pythonStateAttributesEqual(first, second, codeAttributes, 12, activePairs);
+  }
+  if (PyDict_Check(first))
+  {
+    if (PyDict_Size(first) != PyDict_Size(second))
+      return false;
+    Bool equal = true;
+    PyObject * key = nullptr;
+    PyObject * value = nullptr;
+    Py_ssize_t position = 0;
+    while (equal && PyDict_Next(first, &position, &key, &value))
+    {
+      PyObject * otherValue = PyDict_GetItemWithError(second, key);
+      if (otherValue == nullptr)
+      {
+        PyErr_Clear();
+        equal = false;
+      }
+      else
+        equal = pythonStateObjectsEqualImpl(value, otherValue, activePairs);
+    }
+    return equal;
+  }
+  if (PyList_Check(first) || PyTuple_Check(first))
+  {
+    const Py_ssize_t size = PySequence_Size(first);
+    if (size != PySequence_Size(second))
+      return false;
+    for (Py_ssize_t i = 0; i < size; ++i)
+    {
+      ScopedPyObjectPointer firstItem(PySequence_GetItem(first, i));
+      ScopedPyObjectPointer secondItem(PySequence_GetItem(second, i));
+      if (firstItem.isNull() || secondItem.isNull())
+      {
+        PyErr_Clear();
+        return false;
+      }
+      if (!pythonStateObjectsEqualImpl(firstItem.get(), secondItem.get(), activePairs))
+        return false;
+    }
+    return true;
+  }
+  const Bool firstHasCellContents = (PyObject_HasAttrString(first, "cell_contents") > 0);
+  const Bool secondHasCellContents = (PyObject_HasAttrString(second, "cell_contents") > 0);
+  if (PyErr_Occurred())
+    PyErr_Clear();
+  if (firstHasCellContents || secondHasCellContents)
+  {
+    if (!firstHasCellContents || !secondHasCellContents)
+      return false;
+    static const char * const cellAttributes[] = {"cell_contents"};
+    return pythonStateAttributesEqual(first, second, cellAttributes, 1, activePairs);
+  }
+  ScopedPyObjectPointer firstState(PyObject_GetAttrString(first, "__dict__"));
+  if (firstState.isNull())
+    PyErr_Clear();
+  ScopedPyObjectPointer secondState(PyObject_GetAttrString(second, "__dict__"));
+  if (secondState.isNull())
+    PyErr_Clear();
+  if (firstState.get() && secondState.get()
+      && PyDict_Check(firstState.get()) && PyDict_Check(secondState.get()))
+    return pythonStateObjectsEqualImpl(firstState.get(), secondState.get(), activePairs);
+  const int comparison = PyObject_RichCompareBool(first, second, Py_EQ);
+  if (comparison < 0)
+  {
+    PyErr_Clear();
+    return false;
+  }
+  return comparison == 1;
+}
+
+inline
+Bool pythonStateObjectsEqual(PyObject * first,
+                             PyObject * second,
+                             Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+{
+  if (first == second)
+    return true;
+  if ((first == nullptr) || (second == nullptr))
+    return false;
+  if (!pythonTypesEqual(first, second))
+    return false;
+  for (UnsignedInteger i = 0; i < activePairs.getSize(); ++i)
+    if ((activePairs[i].first == first) && (activePairs[i].second == second))
+      return true;
+  activePairs.add(std::make_pair(first, second));
+  const Bool equal = pythonStateObjectsEqualImpl(first, second, activePairs);
+  activePairs.resize(activePairs.getSize() - 1);
+  return equal;
+}
+
+// Compare two Python wrapper objects by their callback state.  An unchanged
+// deep copy preserves the top-level functions and containers while creating
+// new instances for stateful callables; the recursive comparison above keeps
+// such copies equal and returns false for different callbacks.
 inline
 Bool pythonCallablesEqual(PyObject * first, PyObject * second)
 {
@@ -2087,31 +2277,8 @@ Bool pythonCallablesEqual(PyObject * first, PyObject * second)
   if ((first == nullptr) || (second == nullptr))
     return false;
   const PyGILState_STATE gilState = PyGILState_Ensure();
-  Bool equal = false;
-  if ((PyObject_HasAttrString(first, "__code__") > 0)
-      || (PyObject_HasAttrString(second, "__code__") > 0))
-  {
-    PyErr_Clear();
-  }
-  else if (Py_TYPE(first) == Py_TYPE(second))
-  {
-    ScopedPyObjectPointer firstState(PyObject_GetAttrString(first, "__dict__"));
-    if (firstState.isNull())
-      PyErr_Clear();
-    ScopedPyObjectPointer secondState(PyObject_GetAttrString(second, "__dict__"));
-    if (secondState.isNull())
-      PyErr_Clear();
-    if (firstState.get() && secondState.get()
-        && PyDict_Check(firstState.get()) && PyDict_Check(secondState.get()))
-      equal = (PyObject_RichCompareBool(firstState.get(), secondState.get(), Py_EQ) == 1);
-    else
-      equal = (PyObject_RichCompareBool(first, second, Py_EQ) == 1);
-    if (PyErr_Occurred())
-    {
-      PyErr_Clear();
-      equal = false;
-    }
-  }
+  Collection<std::pair<PyObject *, PyObject *> > activePairs(0);
+  const Bool equal = pythonStateObjectsEqual(first, second, activePairs);
   PyGILState_Release(gilState);
   return equal;
 }
