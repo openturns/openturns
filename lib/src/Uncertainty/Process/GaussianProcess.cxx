@@ -240,7 +240,7 @@ Field GaussianProcess::getRealization() const
   {
     if (samplingMethod_ == SamplingMethod::GALLIGAOGIBBS)
       values = getRealizationGibbs();
-    else if (samplingMethod_ == 1)
+    else if (samplingMethod_ == SamplingMethod::HMAT)
       values = getRealizationHMatrix();
     else if (samplingMethod_ == SamplingMethod::HODLR)
       values = getRealizationHODLR();
@@ -287,6 +287,8 @@ Sample GaussianProcess::getRealizationGibbs() const
       {
         const Sample covarianceRow(covarianceModel_.discretizeRow(vertices, index));
         const Scalar diagonalIndex = covarianceRow(index, 0);
+        if (!(diagonalIndex > 0.0) || !std::isfinite(diagonalIndex))
+          throw InvalidArgumentException(HERE) << "Gibbs sampling requires positive finite component variances";
         const Point delta(1, (std::sqrt(diagonalIndex) * DistFunc::rNormal() - values(index, 0)) / diagonalIndex);
         values += covarianceRow * delta;
       }
