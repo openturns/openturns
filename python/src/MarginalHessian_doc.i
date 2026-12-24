@@ -3,7 +3,7 @@
 
 Parameters
 ----------
-hessian : ``Hessian``
+hessian : :class:`~openturns.HessianImplementation`
     The hessian.
 indices : :class:`~openturns.Indices`
     The indices of the output components to keep."
@@ -15,6 +15,6 @@ indices : :class:`~openturns.Indices`
 
 Returns
 -------
-hessian : ``Hessian``
+hessian : :class:`~openturns.HessianImplementation`
     The underlying hessian"
 

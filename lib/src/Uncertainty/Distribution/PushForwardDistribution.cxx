@@ -753,29 +753,30 @@ CoAreaIntervalCollection collectCoAreaSupportIntervals(const Distribution & marg
     // density: only the bins with a positive height describe the support.
     const Point widths(histogram->getWidth());
     const Point heights(histogram->getHeight());
-    Scalar cursor = histogram->getFirst();
+    const Scalar first = histogram->getFirst();
+    Scalar cumulativeWidth = 0.0;
     Bool open = false;
-    Scalar start = cursor;
+    Scalar startWidth = 0.0;
     for (UnsignedInteger i = 0; i < widths.getSize(); ++i)
     {
-      const Scalar next = cursor + widths[i];
+      const Scalar nextWidth = cumulativeWidth + widths[i];
       if (heights[i] > 0.0)
       {
         if (!open)
         {
-          start = cursor;
+          startWidth = cumulativeWidth;
           open = true;
         }
       }
       else if (open)
       {
-        intervals.add(Interval(Point(1, start), Point(1, cursor)));
+        intervals.add(Interval(Point(1, first + startWidth), Point(1, first + cumulativeWidth)));
         open = false;
       }
-      cursor = next;
+      cumulativeWidth = nextWidth;
     }
     if (open)
-      intervals.add(Interval(Point(1, start), Point(1, cursor)));
+      intervals.add(Interval(Point(1, first + startWidth), Point(1, first + cumulativeWidth)));
     return intervals;
   }
   intervals.add(Interval(marginal.getRange()));

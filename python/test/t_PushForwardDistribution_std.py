@@ -306,6 +306,18 @@ histogramDistribution = otexp.PushForwardDistribution(
 assert histogramDistribution.computePDF([1.5, 1.5]) == 0.0
 assert histogramDistribution.computePDF([0.5, 0.5]) == math.inf
 
+# Accumulating bin widths from zero keeps a positive-width support interval
+# when the origin is large enough that adding unit widths rounds back to it
+largeHistogram = ot.Histogram(1.0e16, [1.0] * 10, [1.0] * 10)
+largeHistogramAntecedent = ot.JointDistribution([largeHistogram, ot.Uniform(0.0, 1.0)])
+largeHistogramFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[0.0, 1.0], [0.0, 1.0]])
+)
+largeHistogramDistribution = otexp.PushForwardDistribution(
+    largeHistogramFunction, largeHistogramAntecedent
+)
+assert largeHistogramDistribution.computePDF([0.5, 0.5]) == math.inf
+
 # Boundary-only fibre contact carries no mass: the fibre lies on the shared
 # vertex of two uniform squares, where the PDF is positive but the fibre length
 # inside either support is zero

@@ -136,9 +136,11 @@ PythonEvaluation::~PythonEvaluation()
 }
 
 /* Comparison operator */
-Bool PythonEvaluation::operator ==(const PythonEvaluation & ) const
+Bool PythonEvaluation::operator ==(const PythonEvaluation & other) const
 {
-  return true;
+  if (this == &other)
+    return true;
+  return hasEqualBase(other) && pythonCallablesEqual(pyObj_, other.pyObj_);
 }
 
 Bool PythonEvaluation::equals(const EvaluationImplementation & other) const

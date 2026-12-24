@@ -2074,6 +2074,48 @@ void pickleLoad(Advocate & adv, PyObject * & pyObj, const String attributName = 
 
 
 
+// Compare two Python wrapper objects by their callback state.  Distinct
+// Python functions are equal only by identity, while wrapper instances
+// compare equal when they have the same type and equal instance attributes;
+// a deep copy of a wrapper preserves the function-valued attributes and
+// container-valued state, so equivalent copies still compare equal.
+inline
+Bool pythonCallablesEqual(PyObject * first, PyObject * second)
+{
+  if (first == second)
+    return true;
+  if ((first == nullptr) || (second == nullptr))
+    return false;
+  const PyGILState_STATE gilState = PyGILState_Ensure();
+  Bool equal = false;
+  if ((PyObject_HasAttrString(first, "__code__") > 0)
+      || (PyObject_HasAttrString(second, "__code__") > 0))
+  {
+    PyErr_Clear();
+  }
+  else if (Py_TYPE(first) == Py_TYPE(second))
+  {
+    ScopedPyObjectPointer firstState(PyObject_GetAttrString(first, "__dict__"));
+    if (firstState.isNull())
+      PyErr_Clear();
+    ScopedPyObjectPointer secondState(PyObject_GetAttrString(second, "__dict__"));
+    if (secondState.isNull())
+      PyErr_Clear();
+    if (firstState.get() && secondState.get()
+        && PyDict_Check(firstState.get()) && PyDict_Check(secondState.get()))
+      equal = (PyObject_RichCompareBool(firstState.get(), secondState.get(), Py_EQ) == 1);
+    else
+      equal = (PyObject_RichCompareBool(first, second, Py_EQ) == 1);
+    if (PyErr_Occurred())
+    {
+      PyErr_Clear();
+      equal = false;
+    }
+  }
+  PyGILState_Release(gilState);
+  return equal;
+}
+
 inline
 PyObject* deepCopy(PyObject* pyObj)
 {

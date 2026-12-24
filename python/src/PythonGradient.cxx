@@ -92,9 +92,11 @@ PythonGradient::~PythonGradient()
 }
 
 /* Comparison operator */
-Bool PythonGradient::operator ==(const PythonGradient & ) const
+Bool PythonGradient::operator ==(const PythonGradient & other) const
 {
-  return true;
+  if (this == &other)
+    return true;
+  return hasEqualBase(other) && pythonCallablesEqual(pyObj_, other.pyObj_);
 }
 
 Bool PythonGradient::equals(const GradientImplementation & other) const

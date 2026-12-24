@@ -431,6 +431,32 @@ assert pythonMarginal1.getGradient() == pythonMarginal2.getGradient()
 assert pythonMarginal1.getHessian() == pythonMarginal2.getHessian()
 assert pythonMarginal1.getEvaluation() != pythonFunc1.getMarginal(1).getEvaluation()
 
+
+def pythonEvalPointOther(x):
+    return [x[0] + 2.0 * x[1], x[0] - x[1]]
+
+
+def pythonGradPointOther(x):
+    return [[2.0, 1.0], [1.0, -1.0]]
+
+
+def pythonHessPointOther(x):
+    return [[[0.0], [1.0]], [[1.0], [0.0]]]
+
+
+pythonFuncEvalDiff = ot.PythonFunction(
+    2, 2, pythonEvalPointOther, gradient=pythonGradPoint, hessian=pythonHessPoint
+)
+pythonFuncGradDiff = ot.PythonFunction(
+    2, 2, pythonEvalPoint, gradient=pythonGradPointOther, hessian=pythonHessPoint
+)
+pythonFuncHessDiff = ot.PythonFunction(
+    2, 2, pythonEvalPoint, gradient=pythonGradPoint, hessian=pythonHessPointOther
+)
+assert pythonFunc1.getMarginal(0).getEvaluation() != pythonFuncEvalDiff.getMarginal(0).getEvaluation()
+assert pythonFunc1.getMarginal(0).getGradient() != pythonFuncGradDiff.getMarginal(0).getGradient()
+assert pythonFunc1.getMarginal(0).getHessian() != pythonFuncHessDiff.getMarginal(0).getHessian()
+
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))
 unitFunction = ot.SymbolicFunction(["x"], ["x"])
