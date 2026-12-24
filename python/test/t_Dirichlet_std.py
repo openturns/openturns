@@ -504,3 +504,13 @@ ott.assert_almost_equal(
 # The L2 norm of the PDF diverges when a concentration is <= 0.5
 with ott.assert_raises(Exception):
     ot.Dirichlet([0.5, 0.5, 0.5]).getRoughness()
+
+# Huge theta overflows to nan: must be rejected, not nan
+with ott.assert_raises(Exception):
+    ot.Dirichlet([1e308, 1e308])
+# A rejected setTheta leaves the previous valid distribution unchanged
+dirichlet = ot.Dirichlet([1.0, 1.0, 1.0])
+with ott.assert_raises(Exception):
+    dirichlet.setTheta([1e308, 1e308])
+ott.assert_almost_equal(dirichlet.getTheta(), [1.0, 1.0, 1.0])
+ott.assert_almost_equal(dirichlet.getMean(), [1.0 / 3.0, 1.0 / 3.0], 1e-12, 0.0)

@@ -22,6 +22,7 @@
 
 #include "openturns/FarlieGumbelMorgensternCopulaFactory.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include "openturns/SpecFunc.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -63,6 +64,7 @@ FarlieGumbelMorgensternCopula FarlieGumbelMorgensternCopulaFactory::buildAsFarli
 {
   if (sample.getSize() == 0) throw InvalidArgumentException(HERE) << "Error: cannot build a FarlieGumbelMorgensternCopula distribution from an empty sample";
   if (sample.getDimension() != 2) throw InvalidArgumentException(HERE) << "Error: cannot build a FarlieGumbelMorgensternCopula distribution from a sample of dimension not equal to 2";
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a FarlieGumbelMorgensternCopula distribution from a sample containing NaN";
   Scalar theta = 4.5 * sample.computeKendallTau().operator()(0, 1);
   // If it is not possible to use Kendall's tau to build the copula, try Spearman's rho
   if (std::abs(theta) > 1.0)

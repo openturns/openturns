@@ -82,7 +82,7 @@ Bool DomainDisjunctiveUnion::contains(const Point & point) const
 Scalar DomainDisjunctiveUnion::computeDistance(const Point & point) const
 {
   // NaN belongs to no domain, the distance is not defined
-  for (UnsignedInteger i = 0; i < point.getDimension(); ++ i) if (std::isnan(point[i])) return std::numeric_limits<Scalar>::quiet_NaN();
+  if (SpecFunc::HasNaN(point)) return std::numeric_limits<Scalar>::quiet_NaN();
   Scalar best = SpecFunc::Infinity;
   UnsignedInteger count = 0;
   for (UnsignedInteger i = 0; i < collection_.getSize(); ++ i)

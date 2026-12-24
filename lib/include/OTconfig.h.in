@@ -58,6 +58,9 @@
 /* Define to 1 if you have the CMinpack library. */
 #cmakedefine OPENTURNS_HAVE_CMINPACK
 
+/* Define to 1 if you have CMinpack >= 1.4.0 (lmder_bc available). */
+#cmakedefine OPENTURNS_HAVE_CMINPACK_140
+
 /* Define to 1 if you have the nanoflann library. */
 #cmakedefine OPENTURNS_HAVE_NANOFLANN
 

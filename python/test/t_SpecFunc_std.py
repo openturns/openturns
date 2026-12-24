@@ -105,6 +105,17 @@ assert ot.SpecFunc.Clip(1.7, 1.5, 2.3) == 1.7
 assert ot.SpecFunc.Clip(1.2, 1.5, 2.3) == 1.5
 assert ot.SpecFunc.Clip(2.6, 1.5, 2.3) == 2.3
 
+# HasNaN: point and sample overloads; infinities are not NaN
+assert not ot.SpecFunc.HasNaN([])
+assert not ot.SpecFunc.HasNaN([1.0, -2.5])
+assert ot.SpecFunc.HasNaN([1.0, math.nan])
+assert ot.SpecFunc.HasNaN(ot.Point([math.nan]))
+assert not ot.SpecFunc.HasNaN([math.inf, -math.inf])
+assert not ot.SpecFunc.HasNaN(ot.Sample())
+assert not ot.SpecFunc.HasNaN([[1.0, 2.0], [3.0, 4.0]])
+assert ot.SpecFunc.HasNaN([[1.0, 2.0], [3.0, math.nan]])
+assert not ot.SpecFunc.HasNaN(ot.Sample([[math.inf], [1.0]]))
+
 # BesselInu/logBesselInu
 # Reference values from Maple
 # Check all the evaluation paths
@@ -212,8 +223,9 @@ ott.assert_almost_equal(logy, 992.39959816700513, 1e-10, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogHyperGeom_1_1(0.5, 1.5, 0.0), 0.0, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogHyperGeom_1_1(2.0, 2.0, 3.0), 3.0, 1e-15, 0.0)
 
-# Nonpositive 1F1 has no real logarithm and must throw
-with ott.assert_raises(TypeError):
+# Nonpositive 1F1 has no real logarithm and must throw (here the
+# fallback series itself does not converge within the iteration cap)
+with ott.assert_raises(Exception):
     ot.SpecFunc.LogHyperGeom_1_1(-0.5, 1.0, 1000.0)
 
 # Lauricella F_A
@@ -342,6 +354,157 @@ assert math.isfinite(ot.SpecFunc.LogBesselK(0.0, 1.0))
 assert math.isfinite(ot.SpecFunc.LogBesselK(1.5, 1.0))
 assert math.isfinite(ot.SpecFunc.LogGamma(100.0))
 assert math.isfinite(ot.SpecFunc.IGamma1pm1(0.2))
+# Floating-point limits used below, no hardcoded extremal literals
+maxScalar = ot.SpecFunc.MaxScalar
+minDenormal = ot.SpecFunc.MinScalar * ot.SpecFunc.ScalarEpsilon
+assert minDenormal == 5e-324
+# IGamma1pm1(a) = 1/Gamma(1+a) - 1: shift recurrences and extreme values
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(1.0), 0.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(2.0), -0.5, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(3.0), -5.0 / 6.0, 1e-15, 0.0)
+ott.assert_almost_equal(
+    ot.SpecFunc.IGamma1pm1(-0.75), 1.0 / math.gamma(0.25) - 1.0, 1e-15, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.IGamma1pm1(-1.5), 1.0 / math.gamma(-0.5) - 1.0, 1e-15, 0.0
+)
+# negative integers are poles of Gamma: 1/Gamma is 0 by continuity
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-3.0), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-21.0), -1.0, 1e-15, 0.0)
+# large positive a: 1/Gamma(1+a) underflows, no stack overflow
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(25.0), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(1.0e10), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(maxScalar), -1.0, 1e-15, 0.0)
+# large negative a: no stack overflow
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-1.0e10), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IGamma1pm1(-maxScalar), -1.0, 1e-15, 0.0)
+ott.assert_almost_equal(
+    ot.SpecFunc.IGamma1pm1(-21.5), 1.0 / math.gamma(-20.5) - 1.0, 1e-12, 0.0
+)
+# large arguments must not silently underflow via 2*pi*x overflow
+ott.assert_almost_equal(ot.SpecFunc.BesselI0(maxScalar), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.BesselI0(-maxScalar), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.BesselI1(maxScalar), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.BesselI1(-maxScalar), -ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.LogBesselI0(maxScalar), maxScalar, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.LogBesselI1(maxScalar), maxScalar, 1e-12, 0.0)
+# ErfInverse hits the branches at +-1 and the linear regime for tiny x
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(1.0), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(-1.0), -ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(0.0), 0.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(1.0e-300), 0.5 * math.sqrt(math.pi) * 1.0e-300, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(-1.0e-16), 0.5 * math.sqrt(math.pi) * -1.0e-16, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.ErfInverse(0.5), 0.4769362762044699, 1e-15, 0.0)
+# IncompleteBeta with denormal b: Reg underflows to 0 while Beta overflows
+ott.assert_almost_equal(ot.SpecFunc.IncompleteBeta(2.0, minDenormal, 0.5), 0.1931471805599453, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteBeta(2.0, 1e-310, 0.5), 0.1931471805599453, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteBeta(2.0, minDenormal, 0.0), 0.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteBeta(2.0, minDenormal, 1.0, True), 0.0, 1e-15, 0.0)
+# IncompleteBeta with overflowing Beta at x=0.9: direct tail, not inf-inf=nan
+ott.assert_almost_equal(
+    ot.SpecFunc.IncompleteBeta(2.0, 1e-310, 0.9), 1.402585092994046, 1e-12, 0.0
+)
+# DiGammaInv overflows like exp for large a, underflows like -1/a for tiny a
+ott.assert_almost_equal(ot.SpecFunc.DiGammaInv(1.0e10), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.DiGammaInv(800.0), ot.SpecFunc.Infinity, 1e-15, 0.0)
+assert math.isfinite(ot.SpecFunc.DiGammaInv(709.0))
+ott.assert_almost_equal(ot.SpecFunc.DiGammaInv(-maxScalar), 1.0 / maxScalar, 1e-15, 0.0)
+# HyperGeom_2_2 MPFR loop used += instead of *= (wrong values, hangs)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.0), 1.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.5), 1.1403028410431721, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, minDenormal), 1.0, 1e-15, 0.0)
+# Negative parameters: the log-domain fallback must track factor signs
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_2_2(-0.5, 1.0, 2.0, 2.0, 0.5), 0.9356782323818729, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, -0.5, 2.0, 0.5), 0.06824862749324608, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_2_2(-1.0, 1.0, 2.0, 2.0, 0.5), 0.875, 1e-15, 0.0
+)
+# Non-positive integer q is a pole of the series
+with ott.assert_raises(TypeError):
+    ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 0.0, 2.0, 0.5)
+with ott.assert_raises(TypeError):
+    ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, -1.0, 0.5)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_1(1.0, 1.0, 2.0, 0.5), 1.3862943611198906, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, 100.0), 2.6881171418161352e41, 1e-12, 0.0)
+# HyperGeom_2_2 / 2_1 / 1_1 against independent references (mpmath),
+# covering negative and larger arguments and unequal parameters; these
+# must hold in both MPFR/MPC and scalar fallback builds
+for args, ref in [
+    ((1.0, 1.0, 2.0, 2.0, -0.5), 0.88768415823549673),
+    ((2.0, 3.0, 4.0, 5.0, -1.5), 0.65833833523626387),
+    ((0.5, 1.5, 2.5, 3.5, 2.0), 1.22451125635666),
+    ((0.7, 1.3, 2.1, 3.4, 0.8), 1.1150405923478691),
+    ((0.3, 2.7, 1.9, 4.1, 3.0), 1.5760484099962956),
+    ((-0.5, 2.5, 3.5, 1.5, -0.3), 1.0698183520372039),
+]:
+    ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_2(*args), ref, 1e-12, 0.0)
+for args, ref in [
+    ((1.5, 2.0, 3.0, 0.5), 1.9411254969542812),
+    ((0.5, 0.5, 1.0, 0.5), 1.1803405990160962),
+    ((2.5, 1.5, 4.5, -0.5), 0.7015906407732086),
+    ((0.7, 1.3, 2.9, 0.3), 1.1115360872756873),
+]:
+    ott.assert_almost_equal(ot.SpecFunc.HyperGeom_2_1(*args), ref, 1e-12, 0.0)
+for args, ref in [
+    ((0.7, 2.3, -3.0), 0.50750140778912976),
+    ((2.5, 3.7, 1.3), 2.4982200761867162),
+    ((-2.0, 5.0, 4.0), -0.066666666666666667),
+    ((0.5, 1.5, -10.0), 0.28024739050664274),
+    ((3.5, 1.2, 0.7), 5.2861981176680793),
+]:
+    ott.assert_almost_equal(ot.SpecFunc.HyperGeom_1_1(*args), ref, 1e-12, 0.0)
+for args, ref in [
+    ((0.5, 1.5, 1.0 + 2.0j), (0.78203367006893339, 0.88787008674154671)),
+    ((1.0, 2.0, -3.0 + 0.5j), (0.31144408724454597, 0.043950950518161845)),
+    ((2.5, 3.5, 0.3 - 1.2j), (0.77123013928103784, -0.92380918955335175)),
+]:
+    value = ot.SpecFunc.HyperGeom_1_1(*args)
+    ott.assert_almost_equal(value.real, ref[0], 1e-12, 0.0)
+    ott.assert_almost_equal(value.imag, ref[1], 1e-12, 0.0)
+# A series that reaches the iteration cap throws instead of returning
+# a silently truncated sum
+maximumIteration = ot.ResourceMap.GetAsUnsignedInteger("SpecFunc-MaximumIteration")
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("SpecFunc-MaximumIteration", 2)
+    with ott.assert_raises(Exception):
+        ot.SpecFunc.HyperGeom_2_2(1.0, 1.0, 2.0, 2.0, 0.5)
+    with ott.assert_raises(Exception):
+        ot.SpecFunc.HyperGeom_2_1(1.0, 1.0, 2.0, 0.5)
+    with ott.assert_raises(Exception):
+        ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, 100.0)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("SpecFunc-MaximumIteration", maximumIteration)
+# LogBeta/Beta for huge parameters: a + b and first**2 overflow
+ott.assert_almost_equal(ot.SpecFunc.LogBeta(1e308, 1e308), -1.3862943611198906e308, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.LogBeta(maxScalar, maxScalar), -ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.Beta(maxScalar, maxScalar), 0.0, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.LogBeta(1.0, maxScalar), -709.782712893384, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.Beta(1.0, maxScalar), 1.0 / maxScalar, 1e-12, 0.0)
+assert ot.SpecFunc.LogBeta(1e306, maxScalar) < 0.0
+assert math.isfinite(ot.SpecFunc.LogBeta(1e306, maxScalar))
+# Debye for huge x: exp(-x) underflows while x**(n+1) overflows
+ott.assert_almost_equal(ot.SpecFunc.Debye(maxScalar, 1), (math.pi**2 / 6.0) / maxScalar, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.Debye(1e10, 1), 1.6449340668482263e-10, 1e-12, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.Debye(maxScalar, 20), 0.0, 1e-15, 0.0)
+# IncompleteGamma for huge a: regularized value underflows, Gamma overflows
+ott.assert_almost_equal(ot.SpecFunc.IncompleteGamma(1e10, 1.0), 3.678794411714423e-11, 1e-9, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteGamma(1e10, 1.0, True), ot.SpecFunc.Infinity, 1e-15, 0.0)
+ott.assert_almost_equal(ot.SpecFunc.IncompleteGamma(1e10, maxScalar, True), 0.0, 1e-15, 0.0)
+# IncompleteGamma upper tail just above a (two-term asymptotic was 69% off)
+ott.assert_almost_equal(
+    ot.SpecFunc.IncompleteGamma(172.0, 200.0, True),
+    2.479851730704798e307,
+    1e-12,
+    0.0,
+)
+# IncompleteGamma lower tail overflowing Gamma(a): +inf, not an exception
+ott.assert_almost_equal(
+    ot.SpecFunc.IncompleteGamma(172.0, 1000.0), ot.SpecFunc.Infinity, 1e-15, 0.0
+)
 
 # A series stopped at its degree limit without convergence must not be
 # reported as a valid value: the caller has to use its fallback.

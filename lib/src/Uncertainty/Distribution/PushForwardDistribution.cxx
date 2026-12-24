@@ -3205,6 +3205,7 @@ void PushForwardDistribution::setParametersCollection(const PointCollection & pa
 /* Parameters value accessors */
 void PushForwardDistribution::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: PushForwardDistribution parameter must not contain NaN";
   Distribution candidateAntecedent(antecedent_);
   candidateAntecedent.setParameter(parameter);
   setFunctionAndAntecedent(function_, candidateAntecedent);

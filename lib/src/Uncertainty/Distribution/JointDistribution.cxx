@@ -44,6 +44,7 @@
 #include "openturns/TBBImplementation.hxx"
 #include "openturns/ComposedFunction.hxx"
 #include "openturns/Exception.hxx"
+#include "openturns/SpecFunc.hxx"
 #include "openturns/OSS.hxx"
 #include "openturns/Tuples.hxx"
 
@@ -1397,6 +1398,7 @@ Point JointDistribution::getParameter() const
 
 void JointDistribution::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: JointDistribution parameter must not contain NaN";
   // Check the size before updating any distribution: no partial update on error,
   // and no silently ignored extra values
   if (parameter.getSize() != getParameterDimension()) throw InvalidArgumentException(HERE) << "Error: expected " << getParameterDimension() << " values, got " << parameter.getSize();

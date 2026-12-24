@@ -1,8 +1,3 @@
-img.padimg {
-    padding-bottom: 5px;
-    cursor: pointer;
-}
-
 li.hide {
   display: none !important;
 }
@@ -11,14 +6,17 @@ li.show {
   display: list-item !important;
 }
 
-div.sphx-glr-clear {
-    clear: left;
-}
-
 /* hide the top link */
 div.sphx-glr-download-link-note {
   height: 0px;
   visibility: hidden;
+}
+
+/* sphinx-gallery backreference links inside code blocks: keep the
+   Pygments coloring (inherited text color) but do not bold them,
+   so linked names look like the surrounding code */
+div.highlight a {
+    font-weight: normal;
 }
 
 /* Remove big whitespace to solve #1642 */

@@ -396,6 +396,7 @@ Point Kent::getParameter() const
 
 void Kent::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: Kent parameter must not contain NaN";
   if (parameter.getSize() != 11)
     throw InvalidArgumentException(HERE) << "Error: expected 11 values, got " << parameter.getSize();
   SquareMatrix gamma(3);

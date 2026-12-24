@@ -830,6 +830,7 @@ Point RatioDistribution::getParameter() const
 
 void RatioDistribution::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: RatioDistribution parameter must not contain NaN";
   const UnsignedInteger leftSize = p_left_->getParameterDimension();
   const UnsignedInteger rightSize = p_right_->getParameterDimension();
   if (parameter.getSize() != leftSize + rightSize)

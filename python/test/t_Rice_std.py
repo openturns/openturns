@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math
 import openturns as ot
 import openturns.testing as ott
 
@@ -108,3 +109,10 @@ cov2 = dist2.getCovariance()
 dist3 = ot.Rice(2.0, 5.0)
 ott.assert_almost_equal(std2[0], dist3.getStandardDeviation()[0])
 ott.assert_almost_equal(cov2[0, 0], dist3.getCovariance()[0, 0])
+
+# Huge |x|: generic FD step is absorbed, DDF must stay 0 not nan
+hugeRice = ot.Rice(1.0, 1.0)
+for x in [1e308, -1e308]:
+    assert math.isfinite(float(hugeRice.computePDF([x])))
+    ott.assert_almost_equal(float(hugeRice.computePDF([x])), 0.0)
+    ott.assert_almost_equal(hugeRice.computeDDF([x]), [0.0])

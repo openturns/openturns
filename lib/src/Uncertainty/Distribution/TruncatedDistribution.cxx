@@ -28,6 +28,7 @@
 #include "openturns/MultivariateUniform.hxx"
 #include "openturns/FiniteDiscreteDistribution.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include "openturns/SpecFunc.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/JointDistribution.hxx"
 #include "openturns/BlockIndependentDistribution.hxx"
@@ -99,6 +100,7 @@ TruncatedDistribution::TruncatedDistribution(const Distribution & distribution,
   : DistributionImplementation()
   , bounds_(truncationInterval)
 {
+  if (SpecFunc::HasNaN(truncationInterval.getLowerBound()) || SpecFunc::HasNaN(truncationInterval.getUpperBound())) throw InvalidArgumentException(HERE) << "The bound parameter is NaN";
   setName("TruncatedDistribution");
   // This call also set the range and compute the normalization factor
   // Don't use the bounds accessor to avoid computing the range and
@@ -839,6 +841,7 @@ Scalar TruncatedDistribution::getThresholdRealization() const
 void TruncatedDistribution::setBounds(const Interval & bounds)
 {
   if (distribution_.getDimension() != bounds.getDimension()) throw InvalidArgumentException(HERE) << "The truncation interval dimension must match the distribution dimension.";
+  if (SpecFunc::HasNaN(bounds.getLowerBound()) || SpecFunc::HasNaN(bounds.getUpperBound())) throw InvalidArgumentException(HERE) << "The bound parameter is NaN";
   if (bounds_ != bounds)
   {
     bounds_ = bounds;
