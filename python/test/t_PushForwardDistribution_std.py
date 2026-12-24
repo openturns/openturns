@@ -302,6 +302,43 @@ zeroAffineDistribution = otexp.PushForwardDistribution(
 assert math.isinf(zeroAffineDistribution.computePDF([0.0]))
 assert zeroAffineDistribution.computePDF([1.0]) == 0.0
 
+# Rank zero affine map on a mixture with components far from the origin: the
+# initial quadrature nodes all fall in the gap, but the fibre still carries the
+# whole mass through its support endpoints and breakpoints
+farMixture = ot.Mixture([ot.Uniform(-1001.0, -1000.0), ot.Uniform(1000.0, 1001.0)])
+farZeroFunction = ot.LinearFunction(
+    ot.Point(1), ot.Point(1), ot.Matrix(1, 1, [0.0])
+)
+farZeroDistribution = otexp.PushForwardDistribution(farZeroFunction, farMixture)
+assert math.isinf(farZeroDistribution.computePDF([0.0]))
+assert farZeroDistribution.computePDF([1.0]) == 0.0
+
+# Rank zero affine map in two dimensions on a mixture: the fibre is the whole
+# plane and positive-density witnesses are taken in the support box
+farZeroSurfaceFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(1), ot.Matrix(1, 2)
+)
+farZeroSurfaceDistribution = otexp.PushForwardDistribution(
+    farZeroSurfaceFunction,
+    ot.JointDistribution([farMixture, ot.Uniform(0.0, 1.0)]),
+)
+assert math.isinf(farZeroSurfaceDistribution.computePDF([0.0]))
+assert farZeroSurfaceDistribution.computePDF([1.0]) == 0.0
+
+# A singular fibre at x1 = 10 lies outside the quantile-clipped search box of a
+# two dimensional normal antecedent, but the normal support is unbounded and
+# the fibre carries positive density
+normalProjectionMatrix = ot.Matrix(2, 2)
+normalProjectionMatrix[0, 0] = 1.0
+normalProjectionFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), normalProjectionMatrix
+)
+normalProjection = otexp.PushForwardDistribution(
+    normalProjectionFunction, ot.Normal(2)
+)
+assert math.isinf(normalProjection.computePDF([10.0, 0.0]))
+assert normalProjection.computePDF([10.0, 1.0]) == 0.0
+
 # Accessors
 fPrime = ot.SymbolicFunction(["x"], ["3.0 * x"])
 distribution.setFunction(fPrime)

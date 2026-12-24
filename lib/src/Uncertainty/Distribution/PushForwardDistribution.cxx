@@ -588,65 +588,276 @@ private:
 }; // CoAreaBoundFunction
 
 /**
- * Integrate the antecedent density over the affine fibre origin + kernel * t
- * intersected with the finite box. The kernel columns are orthonormal, so the
- * integral is exactly the antecedent mass carried along the fibre per unit of
- * fibre parameter. It is used to check that a singular fibre crosses the
- * actual support of the antecedent and not only the numerical range box: a
- * zero integral means that the fibre carries no mass (e.g. it crosses a gap
- * between the components of a mixture).
+ * Check whether the affine fibre origin + kernel * t meets the support box of
+ * the antecedent delimited by its finite range bounds. Coordinates with an
+ * infinite bound do not constrain the fibre.
  */
-Scalar computeCoAreaFibreMass(const Distribution & antecedent,
-                              const Point & origin,
-                              const Matrix & kernel,
-                              const Interval & box,
-                              const Scalar constraintTolerance)
+Bool checkCoAreaSupport(const Matrix & kernel,
+                        const Point & origin,
+                        const Point & lowerBound,
+                        const Point & upperBound,
+                        const Interval::BoolCollection & finiteLowerBound,
+                        const Interval::BoolCollection & finiteUpperBound,
+                        const Scalar feasibilityTolerance,
+                        const Scalar constraintTolerance)
 {
   const UnsignedInteger inputDimension = origin.getSize();
   const UnsignedInteger fibreDimension = kernel.getNbColumns();
-  const Point lowerBound(box.getLowerBound());
-  const Point upperBound(box.getUpperBound());
+  CoAreaConstraintCollection constraints(0);
+  for (UnsignedInteger i = 0; i < inputDimension; ++i)
+  {
+    Point normal(fibreDimension);
+    for (UnsignedInteger j = 0; j < fibreDimension; ++j)
+      normal[j] = kernel(i, j);
+    if (finiteUpperBound[i])
+    {
+      CoAreaConstraint constraint;
+      constraint.normal = normal;
+      constraint.bound = upperBound[i] - origin[i];
+      constraints.add(constraint);
+    }
+    if (finiteLowerBound[i])
+    {
+      CoAreaConstraint constraint;
+      constraint.normal = -normal;
+      constraint.bound = origin[i] - lowerBound[i];
+      constraints.add(constraint);
+    }
+  }
+  CoAreaConstraintCollection current(0);
+  if (!pruneCoAreaConstraints(constraints, feasibilityTolerance, constraintTolerance, current))
+    return false;
+  for (UnsignedInteger level = fibreDimension; level > 0; --level)
+  {
+    CoAreaConstraintCollection eliminated(0);
+    if (!eliminateCoAreaConstraint(current, level - 1, feasibilityTolerance, constraintTolerance, eliminated))
+      return false;
+    current = eliminated;
+  }
+  return true;
+}
+
+/**
+ * Evaluate the antecedent density at a deterministic set of feasible points of
+ * the nested description of the fibre polytope: all midpoints, all lower
+ * bounds, all upper bounds, and each coordinate at its lower or upper bound
+ * with the others at their midpoints. Any positive value proves that the fibre
+ * carries positive mass.
+ */
+Bool coAreaPolytopeHasPositiveDensity(const Distribution & antecedent,
+                                      const Point & origin,
+                                      const Matrix & kernel,
+                                      const Collection<CoAreaConstraintCollection> & systems,
+                                      const UnsignedInteger fibreDimension,
+                                      const Scalar feasibilityTolerance,
+                                      const Scalar constraintTolerance)
+{
+  const UnsignedInteger modeCount = 3 + 2 * fibreDimension;
+  for (UnsignedInteger mode = 0; mode < modeCount; ++mode)
+  {
+    Point prefix(0);
+    Bool feasible = true;
+    for (UnsignedInteger level = 0; level < fibreDimension; ++level)
+    {
+      Scalar lower = 0.0;
+      Scalar upper = 0.0;
+      if (!computeCoAreaBounds(systems[level], level, prefix, feasibilityTolerance, constraintTolerance, lower, upper))
+      {
+        feasible = false;
+        break;
+      }
+      Scalar value = 0.5 * (lower + upper);
+      if (mode == 1)
+        value = lower;
+      else if (mode == 2)
+        value = upper;
+      else if (mode >= 3)
+      {
+        const UnsignedInteger coordinate = (mode - 3) / 2;
+        if (level == coordinate)
+          value = ((mode - 3) % 2 == 1) ? upper : lower;
+      }
+      prefix.add(value);
+    }
+    if (!feasible)
+      continue;
+    const Scalar density = antecedent.computePDF(origin + kernel * prefix);
+    if (density > 0.0)
+      return true;
+  }
+  return false;
+}
+
+/**
+ * Check whether the affine fibre origin + kernel * t carries positive
+ * antecedent mass. The actual support bounds of the antecedent are separated
+ * from the numerical search box used for integration: finite support bounds
+ * define feasibility, while unbounded directions are only clipped to a finite
+ * window of the search box scale. Positive-density witnesses at sampled fibre
+ * points, support breakpoints and polytope vertices establish positive mass
+ * even when an initial quadrature rule misses a narrow component; the
+ * integral is kept as a fallback for positive mass between sampled points.
+ */
+Bool hasCoAreaFibreMass(const Distribution & antecedent,
+                        const Point & origin,
+                        const Matrix & kernel,
+                        const Interval & box,
+                        const Scalar constraintTolerance)
+{
+  const UnsignedInteger inputDimension = origin.getSize();
+  const UnsignedInteger fibreDimension = kernel.getNbColumns();
+  const Interval antecedentRange(antecedent.getRange());
+  const Point supportLowerBound(antecedentRange.getLowerBound());
+  const Point supportUpperBound(antecedentRange.getUpperBound());
+  const Interval::BoolCollection finiteLowerBound(antecedentRange.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpperBound(antecedentRange.getFiniteUpperBound());
+  const Scalar windowScale = std::max(1.0, (box.getUpperBound() - box.getLowerBound()).norm());
   if (fibreDimension == 1)
   {
     const Scalar directionTolerance = inputDimension * SpecFunc::ScalarEpsilon;
-    Scalar tMin = -SpecFunc::MaxScalar;
-    Scalar tMax = SpecFunc::MaxScalar;
+    Bool lowerDefined = false;
+    Bool upperDefined = false;
+    Scalar tMin = 0.0;
+    Scalar tMax = 0.0;
     for (UnsignedInteger i = 0; i < inputDimension; ++i)
     {
       const Scalar coefficient = kernel(i, 0);
       if (std::abs(coefficient) <= directionTolerance)
       {
-        if ((origin[i] < lowerBound[i]) || (origin[i] > upperBound[i]))
-          return 0.0;
+        if (finiteLowerBound[i] && (origin[i] < supportLowerBound[i]))
+          return false;
+        if (finiteUpperBound[i] && (origin[i] > supportUpperBound[i]))
+          return false;
         continue;
       }
-      Scalar first = (lowerBound[i] - origin[i]) / coefficient;
-      Scalar second = (upperBound[i] - origin[i]) / coefficient;
-      if (first > second) std::swap(first, second);
-      tMin = std::max(tMin, first);
-      tMax = std::min(tMax, second);
+      Bool coordinateLowerDefined = false;
+      Bool coordinateUpperDefined = false;
+      Scalar coordinateLower = 0.0;
+      Scalar coordinateUpper = 0.0;
+      if (finiteLowerBound[i])
+      {
+        const Scalar bound = (supportLowerBound[i] - origin[i]) / coefficient;
+        if (coefficient > 0.0)
+        {
+          coordinateLower = bound;
+          coordinateLowerDefined = true;
+        }
+        else
+        {
+          coordinateUpper = bound;
+          coordinateUpperDefined = true;
+        }
+      }
+      if (finiteUpperBound[i])
+      {
+        const Scalar bound = (supportUpperBound[i] - origin[i]) / coefficient;
+        if (coefficient > 0.0)
+        {
+          coordinateUpper = bound;
+          coordinateUpperDefined = true;
+        }
+        else
+        {
+          coordinateLower = bound;
+          coordinateLowerDefined = true;
+        }
+      }
+      if (coordinateLowerDefined && (!lowerDefined || (coordinateLower > tMin)))
+      {
+        tMin = coordinateLower;
+        lowerDefined = true;
+      }
+      if (coordinateUpperDefined && (!upperDefined || (coordinateUpper < tMax)))
+      {
+        tMax = coordinateUpper;
+        upperDefined = true;
+      }
     }
-    if (!(tMin < tMax)) return 0.0;
-    // The error requested from the adaptive rule is scaled by a density
-    // representative of the whole fibre: sampling origin, ends and midpoint
-    // avoids a zero scale when one of them falls in a gap between components
-    Scalar densityScale = antecedent.computePDF(origin);
-    for (const Scalar parameter : {tMin, 0.5 * (tMin + tMax), tMax})
+    if (lowerDefined && upperDefined && !(tMin < tMax))
+      return false;
+    if (!lowerDefined && !upperDefined)
     {
-      const Scalar density = antecedent.computePDF(origin + kernel * Point(1, parameter));
+      tMin = -windowScale;
+      tMax = windowScale;
+    }
+    else if (!lowerDefined)
+      tMin = tMax - windowScale;
+    else if (!upperDefined)
+      tMax = tMin + windowScale;
+    if (!(tMin < tMax))
+      return false;
+    Point candidateParameters(0);
+    candidateParameters.add(tMin);
+    candidateParameters.add(0.5 * (tMin + tMax));
+    candidateParameters.add(tMax);
+    if ((0.0 > tMin) && (0.0 < tMax))
+      candidateParameters.add(0.0);
+    for (UnsignedInteger i = 0; i < inputDimension; ++i)
+    {
+      const Scalar coefficient = kernel(i, 0);
+      if (std::abs(coefficient) <= directionTolerance)
+        continue;
+      Point singularities(0);
+      try
+      {
+        singularities = antecedent.getMarginal(i).getSingularities();
+      }
+      catch (...)
+      {
+        singularities = Point(0);
+      }
+      for (UnsignedInteger j = 0; j < singularities.getSize(); ++j)
+      {
+        const Scalar parameter = (singularities[j] - origin[i]) / coefficient;
+        if ((parameter > tMin) && (parameter < tMax))
+          candidateParameters.add(parameter);
+      }
+    }
+    std::sort(candidateParameters.begin(), candidateParameters.end());
+    const UnsignedInteger candidateCount = candidateParameters.getSize();
+    Point witnessParameters(candidateParameters);
+    for (UnsignedInteger i = 0; i + 1 < candidateCount; ++i)
+    {
+      const Scalar left = candidateParameters[i];
+      const Scalar right = candidateParameters[i + 1];
+      if (right > left)
+        witnessParameters.add(0.5 * (left + right));
+    }
+    Scalar densityScale = 0.0;
+    for (UnsignedInteger i = 0; i < witnessParameters.getSize(); ++i)
+    {
+      const Scalar density = antecedent.computePDF(origin + kernel * Point(1, witnessParameters[i]));
+      if (density > 0.0)
+        return true;
       if (std::isfinite(density))
         densityScale = std::max(densityScale, density);
     }
-    if (!std::isfinite(densityScale))
-      densityScale = 0.0;
     const GaussKronrod integrator(ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CoAreaMaximumSubIntervals"),
                                   ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaMaximumError") * std::max(densityScale, SpecFunc::ScalarEpsilon),
                                   GaussKronrodRule(GaussKronrodRule::G7K15));
     const CoAreaIntegrand integrand(origin, kernel, antecedent, 1.0);
     Scalar error = 0.0;
-    return integrator.integrate(Function(integrand), Interval(tMin, tMax), error)[0];
+    return integrator.integrate(Function(integrand), Interval(tMin, tMax), error)[0] > 0.0;
   }
-  const Scalar feasibilityTolerance = constraintTolerance * std::max(1.0, (upperBound - lowerBound).norm());
+  const Scalar feasibilityTolerance = constraintTolerance * windowScale;
+  if (!checkCoAreaSupport(kernel, origin, supportLowerBound, supportUpperBound,
+                          finiteLowerBound, finiteUpperBound,
+                          feasibilityTolerance, constraintTolerance))
+    return false;
+  Bool originInSupport = true;
+  for (UnsignedInteger i = 0; i < inputDimension; ++i)
+  {
+    if (finiteLowerBound[i] && (origin[i] < supportLowerBound[i]))
+      originInSupport = false;
+    if (finiteUpperBound[i] && (origin[i] > supportUpperBound[i]))
+      originInSupport = false;
+  }
+  if (originInSupport && (antecedent.computePDF(origin) > 0.0))
+    return true;
+  // Build the finite numerical polytope: exact finite support bounds where
+  // available, and a centred window on unbounded axes so that the origin
+  // remains admissible
+  const Scalar halfWidth = 0.5 * windowScale;
   CoAreaConstraintCollection constraints(0);
   for (UnsignedInteger i = 0; i < inputDimension; ++i)
   {
@@ -655,15 +866,15 @@ Scalar computeCoAreaFibreMass(const Distribution & antecedent,
       normal[j] = kernel(i, j);
     CoAreaConstraint constraint;
     constraint.normal = normal;
-    constraint.bound = upperBound[i] - origin[i];
+    constraint.bound = finiteUpperBound[i] ? (supportUpperBound[i] - origin[i]) : halfWidth;
     constraints.add(constraint);
     constraint.normal = -normal;
-    constraint.bound = origin[i] - lowerBound[i];
+    constraint.bound = finiteLowerBound[i] ? (origin[i] - supportLowerBound[i]) : halfWidth;
     constraints.add(constraint);
   }
   CoAreaConstraintCollection current(0);
   if (!pruneCoAreaConstraints(constraints, feasibilityTolerance, constraintTolerance, current))
-    return 0.0;
+    return false;
   Collection<CoAreaConstraintCollection> systems(fibreDimension + 1);
   systems[fibreDimension] = current;
   for (UnsignedInteger level = fibreDimension; level > 0; --level)
@@ -672,22 +883,24 @@ Scalar computeCoAreaFibreMass(const Distribution & antecedent,
     systems[coordinate] = current;
     CoAreaConstraintCollection eliminated(0);
     if (!eliminateCoAreaConstraint(current, coordinate, feasibilityTolerance, constraintTolerance, eliminated))
-      return 0.0;
+      return false;
     current = eliminated;
   }
+  if (coAreaPolytopeHasPositiveDensity(antecedent, origin, kernel, systems,
+                                       fibreDimension, feasibilityTolerance, constraintTolerance))
+    return true;
   Scalar tMin = 0.0;
   Scalar tMax = 0.0;
   if (!computeCoAreaBounds(systems[0], 0, Point(0), feasibilityTolerance, constraintTolerance, tMin, tMax))
-    return 0.0;
-  if (!(tMin < tMax)) return 0.0;
+    return false;
+  if (!(tMin < tMax))
+    return false;
   Point midParameter(fibreDimension, 0.0);
   midParameter[0] = 0.5 * (tMin + tMax);
-  Scalar densityScale = antecedent.computePDF(origin);
+  Scalar densityScale = 0.0;
   const Scalar midDensity = antecedent.computePDF(origin + kernel * midParameter);
   if (std::isfinite(midDensity))
-    densityScale = std::max(densityScale, midDensity);
-  if (!std::isfinite(densityScale))
-    densityScale = 0.0;
+    densityScale = std::max(0.0, midDensity);
   Scalar requestedError = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaMaximumError");
   if (fibreDimension > 2)
     requestedError = std::max(requestedError, ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaErrorFloor"));
@@ -702,7 +915,7 @@ Scalar computeCoAreaFibreMass(const Distribution & antecedent,
     lowerBounds[level - 1] = Function(new CoAreaBoundFunction(systems[level], level, false, feasibilityTolerance, constraintTolerance));
     upperBounds[level - 1] = Function(new CoAreaBoundFunction(systems[level], level, true, feasibilityTolerance, constraintTolerance));
   }
-  return NestedQuadrature(algorithm).integrate(Function(integrand), tMin, tMax, lowerBounds, upperBounds)[0];
+  return NestedQuadrature(algorithm).integrate(Function(integrand), tMin, tMax, lowerBounds, upperBounds)[0] > 0.0;
 }
 
 struct RangeOptimizationState
@@ -1571,12 +1784,11 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
       ++kernelIndex;
     }
     const Scalar constraintTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaConstraintTolerance");
-    const Scalar fibreMass = PushForwardDistributionFunctions::computeCoAreaFibreMass(antecedent_,
-                              origin,
-                              kernel,
-                              searchInterval,
-                              constraintTolerance);
-    if (!(fibreMass > 0.0))
+    if (!PushForwardDistributionFunctions::hasCoAreaFibreMass(antecedent_,
+        origin,
+        kernel,
+        searchInterval,
+        constraintTolerance))
       // The fibre does not meet the support of the antecedent: its density is
       // zero, even though the point belongs to the algebraic image
       return 0.0;
@@ -1838,12 +2050,11 @@ Scalar PushForwardDistribution::computePDFByLinearPreimage(const Point & point) 
         ++kernelIndex;
       }
     const Scalar constraintTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaConstraintTolerance");
-    const Scalar fibreMass = PushForwardDistributionFunctions::computeCoAreaFibreMass(antecedent_,
-                              origin,
-                              kernel,
-                              searchInterval_,
-                              constraintTolerance);
-    if (!(fibreMass > 0.0))
+    if (!PushForwardDistributionFunctions::hasCoAreaFibreMass(antecedent_,
+        origin,
+        kernel,
+        searchInterval_,
+        constraintTolerance))
       // The fibre does not meet the support of the antecedent
       return 0.0;
     return SpecFunc::Infinity;
