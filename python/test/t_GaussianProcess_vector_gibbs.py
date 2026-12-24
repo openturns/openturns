@@ -3,6 +3,8 @@
 import openturns as ot
 import openturns.testing as ott
 
+ot.TESTPREAMBLE()
+
 
 def reference(covariance, mesh, sweeps, seed):
     """Path oracle using the full covariance, not blocks from the sampler."""
