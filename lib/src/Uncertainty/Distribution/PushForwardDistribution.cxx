@@ -796,6 +796,151 @@ Bool coAreaJointBoxesHavePositiveMass(const Point & origin,
 }
 
 /**
+ * Check whether a point lies in the support of the antecedent, using the
+ * logarithm of the density so that far-tail points whose density underflows
+ * to zero in double precision are still recognized as supported.
+ */
+Bool coAreaHasFiniteLogPDF(const Distribution & distribution,
+                           const Point & point)
+{
+  return std::isfinite(distribution.computeLogPDF(point));
+}
+
+/**
+ * Check whether a supported point of the fibre is surrounded by supported
+ * points at arbitrarily small distances along the fibre direction. An isolated
+ * boundary contact is rejected because no neighbour is supported.
+ */
+Bool coAreaPointHasSupportedNeighbour(const Distribution & antecedent,
+                                      const Point & point,
+                                      const Point & direction,
+                                      const Scalar scale)
+{
+  if (!coAreaHasFiniteLogPDF(antecedent, point))
+    return false;
+  Scalar step = scale;
+  for (UnsignedInteger k = 0; (k < 64) && (step > 0.0); ++k)
+  {
+    const Point forward(point + step * direction);
+    const Point backward(point - step * direction);
+    if (coAreaHasFiniteLogPDF(antecedent, forward)
+        || coAreaHasFiniteLogPDF(antecedent, backward))
+      return true;
+    step *= 0.5;
+  }
+  return false;
+}
+
+/**
+ * Check whether the one dimensional fibre origin + kernel * t carries positive
+ * density on a segment of positive length for t in [tMin, tMax]. Geometric
+ * probes from both ends of the feasible parameter interval locate narrow
+ * supported strips attached to the support boundary, independently of the
+ * quadrature nodes used for the subsequent integration.
+ */
+Bool coAreaSegmentHasPositiveSupport(const Distribution & antecedent,
+                                     const Point & origin,
+                                     const Matrix & kernel,
+                                     const Scalar tMin,
+                                     const Scalar tMax)
+{
+  const Scalar width = tMax - tMin;
+  if (!(width > 0.0) || !std::isfinite(width))
+    return false;
+  const Point unitParameter(1, 1.0);
+  const Point direction(kernel * unitParameter);
+  if (direction.norm() == 0.0)
+    return false;
+  for (UnsignedInteger side = 0; side < 2; ++side)
+  {
+    Scalar offset = width;
+    const Scalar endParameter = (side == 0) ? tMin : tMax;
+    const Scalar sign = (side == 0) ? 1.0 : -1.0;
+    for (UnsignedInteger k = 0; k < 64; ++k)
+    {
+      offset *= 0.5;
+      if (!(offset > 0.0))
+        break;
+      const Scalar parameter = endParameter + sign * offset;
+      const Point point(origin + kernel * Point(1, parameter));
+      if (coAreaPointHasSupportedNeighbour(antecedent, point, direction, width))
+        return true;
+    }
+  }
+  const Scalar midParameter = 0.5 * (tMin + tMax);
+  const Point midpoint(origin + kernel * Point(1, midParameter));
+  if (coAreaPointHasSupportedNeighbour(antecedent, midpoint, direction, width))
+    return true;
+  if ((tMin < 0.0) && (0.0 < tMax))
+  {
+    if (coAreaPointHasSupportedNeighbour(antecedent, origin, direction, width))
+      return true;
+  }
+  const UnsignedInteger gridCount = 16;
+  for (UnsignedInteger k = 1; k < gridCount; ++k)
+  {
+    const Scalar parameter = tMin + width * (1.0 * k) / gridCount;
+    const Point point(origin + kernel * Point(1, parameter));
+    if (coAreaPointHasSupportedNeighbour(antecedent, point, direction, width))
+      return true;
+  }
+  return false;
+}
+
+/**
+ * Check whether the affine fibre meets the support of the antecedent in a
+ * segment of positive length. The origin is only the point of the fibre
+ * closest to the mean of the antecedent: for a strongly correlated
+ * distribution the density peak along the fibre may be far from it, and its
+ * density may underflow around the origin. Probing decreasing distances from
+ * the origin along each fibre direction, with log-density evaluations, locates
+ * such supported regions without relying on a fixed integration window. A
+ * candidate is retained only when a neighbour along the same fibre direction
+ * is also supported, so that an isolated boundary contact is rejected.
+ */
+Bool coAreaFibreMeetsSupport(const Distribution & antecedent,
+                             const Point & origin,
+                             const Matrix & kernel,
+                             const Scalar scale)
+{
+  const UnsignedInteger fibreDimension = kernel.getNbColumns();
+  const Bool originSupported = coAreaHasFiniteLogPDF(antecedent, origin);
+  for (UnsignedInteger j = 0; j < fibreDimension; ++j)
+  {
+    Point parameter(fibreDimension, 0.0);
+    parameter[j] = 1.0;
+    const Point stepDirection(kernel * parameter);
+    Scalar step = scale;
+    for (UnsignedInteger k = 0; (k < 60) && (step > 0.0); ++k)
+    {
+      for (SignedInteger side = -1; side <= 1; side += 2)
+      {
+        const Scalar signedStep = (side < 0) ? -step : step;
+        const Point candidate(origin + signedStep * stepDirection);
+        if ((candidate - origin).norm() == 0.0)
+          continue;
+        if (!coAreaHasFiniteLogPDF(antecedent, candidate))
+          continue;
+        if (originSupported)
+          return true;
+        Scalar innerStep = 0.5 * step;
+        for (UnsignedInteger probe = 0; (probe < 60) && (innerStep > 0.0); ++probe)
+        {
+          const Point shiftedOrigin(origin + (signedStep + innerStep) * stepDirection);
+          const Point shiftedBack(origin + (signedStep - innerStep) * stepDirection);
+          if (coAreaHasFiniteLogPDF(antecedent, shiftedOrigin)
+              || coAreaHasFiniteLogPDF(antecedent, shiftedBack))
+            return true;
+          innerStep *= 0.5;
+        }
+      }
+      step *= 0.5;
+    }
+  }
+  return false;
+}
+
+/**
  * Check whether a generic antecedent actually carries positive mass on the
  * affine fibre inside the numerical search box. Its range box is only a
  * necessary condition: the support may be a strict subset of it, as for a
@@ -817,6 +962,9 @@ Bool coAreaGenericHasPositiveMass(const Distribution & antecedent,
   const Interval::BoolCollection finiteLowerBound(antecedentRange.getFiniteLowerBound());
   const Interval::BoolCollection finiteUpperBound(antecedentRange.getFiniteUpperBound());
   const Scalar windowScale = std::max(1.0, (box.getUpperBound() - box.getLowerBound()).norm());
+  if ((fibreDimension > 1)
+      && coAreaFibreMeetsSupport(antecedent, origin, kernel, windowScale))
+    return true;
   if (fibreDimension == 1)
   {
     const Scalar directionTolerance = inputDimension * SpecFunc::ScalarEpsilon;
@@ -875,6 +1023,8 @@ Bool coAreaGenericHasPositiveMass(const Distribution & antecedent,
       tMax = tMin + windowScale;
     if (!(tMin < tMax))
       return false;
+    if (coAreaSegmentHasPositiveSupport(antecedent, origin, kernel, tMin, tMax))
+      return true;
     Point parameters(0);
     parameters.add(tMin);
     parameters.add(0.5 * (tMin + tMax));

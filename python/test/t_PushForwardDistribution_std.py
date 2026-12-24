@@ -364,6 +364,50 @@ dirichlet = otexp.PushForwardDistribution(
 assert dirichlet.computePDF([1.5, 0.0]) == 0.0
 assert math.isinf(dirichlet.computePDF([0.5, 0.0]))
 
+# A strongly correlated normal has its conditional density peak far from the
+# point of the fibre closest to the mean: the support-aware test must not rely
+# on a fixed window around that origin
+correlation = ot.CorrelationMatrix(2)
+correlation[0, 1] = 0.999999
+correlatedNormal = ot.Normal([0.0, 0.0], [1.0, 1.0], correlation)
+correlatedFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[1.0, 0.0], [0.0, 0.0]])
+)
+correlatedDistribution = otexp.PushForwardDistribution(
+    correlatedFunction, correlatedNormal
+)
+assert math.isinf(correlatedDistribution.computePDF([30.0, 0.0]))
+assert correlatedDistribution.computePDF([30.0, 1.0]) == 0.0
+
+# A far mixture component reaches the fibre outside the origin-centred window
+shiftedMixture = ot.Mixture(
+    [
+        ot.Normal([0.0, 0.0, 0.0], [0.1, 0.1, 0.1]),
+        ot.Normal([100.0, 100.0, 0.0], [0.1, 0.1, 0.1]),
+    ],
+    [0.999, 0.001],
+)
+shiftedFunction = ot.LinearFunction(
+    ot.Point(3),
+    ot.Point(2),
+    ot.Matrix([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]),
+)
+shiftedDistribution = otexp.PushForwardDistribution(
+    shiftedFunction, shiftedMixture
+)
+assert math.isinf(shiftedDistribution.computePDF([100.0, 0.0]))
+
+# A narrow supported slice at the fibre origin is still detected even when
+# fixed quadrature nodes miss it
+narrowDirichlet = otexp.PushForwardDistribution(
+    ot.LinearFunction(
+        ot.Point(2), ot.Point(2), ot.Matrix([[1.0, 0.0], [0.0, 0.0]])
+    ),
+    ot.Dirichlet([1.0, 1.0, 1.0]),
+)
+assert math.isinf(narrowDirichlet.computePDF([0.9999, 0.0]))
+assert narrowDirichlet.computePDF([1.5, 0.0]) == 0.0
+
 # Rank zero affine map in dimension one
 zeroAffineFunction = ot.LinearFunction(
     ot.Point(1), ot.Point(1), ot.Matrix(1, 1, [0.0])
