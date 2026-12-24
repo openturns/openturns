@@ -13,7 +13,7 @@ fi
 
 ARCH=x86_64
 MINGW_PREFIX=/usr/${ARCH}-w64-mingw32
-PYMAJMIN=310
+PYMAJMIN=312
 PREFIX=${PWD}/install
 CFLAGS="-Wall -Wextra -Wpedantic -Werror" \
 CXXFLAGS="-Wall -Wextra -Wpedantic -Wshadow -Wsuggest-override -Werror -D_GLIBCXX_ASSERTIONS" \
