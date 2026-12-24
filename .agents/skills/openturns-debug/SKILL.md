@@ -26,11 +26,12 @@ esac
 destdir=$(sed -n 's/^INSTALL_DESTDIR:[A-Z]*=//p' build/CMakeCache.txt)
 site="$destdir$site"
 # The distro builds skip the RPATH: point the staged extension at the staged libOT.
-libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:PATH=//p' build/CMakeCache.txt)
+libdir=$(sed -n 's/^OPENTURNS_LIBRARY_PATH:[A-Z]*=//p' build/CMakeCache.txt)
 case "$libdir" in
   /*|[A-Za-z]:[\\/]*) ;;
-  *)                  libdir="$destdir$prefix/$libdir" ;;
+  *)                  libdir="$prefix/$libdir" ;;
 esac
+libdir="$destdir$libdir"
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
 if PYTHONPATH="$site" \
    LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -61,7 +62,7 @@ so it can be `lib64/`, `lib/`, `Lib/` or a custom value), it is relative to
 `CMAKE_INSTALL_PREFIX` unless it is already absolute (a Windows drive path is
 absolute for CMake, with either separator), `INSTALL_DESTDIR` is set only by the
 packaged builds and prefixes the installed tree (`distro/debian/rules`,
-`distro/rpm/openturns.spec`), `CMAKE_INSTALL_LIBDIR` locates the native libraries
+`distro/rpm/openturns.spec`), `OPENTURNS_LIBRARY_PATH` locates the native libraries
 those builds ship without an RPATH, and `Python_EXECUTABLE` is the interpreter
 CMake found, possibly a virtualenv. A glob such as
 `build/install/lib*/python3.*/site-packages` joins several matches into one
@@ -87,8 +88,16 @@ esac
 # The entry is UNINITIALIZED when -DINSTALL_DESTDIR=... is given without a type.
 destdir=$(sed -n 's/^INSTALL_DESTDIR:[A-Z]*=//p' build/CMakeCache.txt)
 site="$destdir$site"
+libdir=$(sed -n 's/^OPENTURNS_LIBRARY_PATH:[A-Z]*=//p' build/CMakeCache.txt)
+case "$libdir" in
+  /*|[A-Za-z]:[\\/]*) ;;
+  *)                  libdir="$prefix/$libdir" ;;
+esac
+libdir="$destdir$libdir"
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
-PYTHONPATH="$site" "$py" -c "import os, sys, openturns; print(sys.version_info[:2], os.path.realpath(openturns.__file__))"
+PYTHONPATH="$site" \
+LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+"$py" -c "import os, sys, openturns; print(sys.version_info[:2], os.path.realpath(openturns.__file__))"
 ```
 
 Run this with the interpreter and the `PYTHONPATH` that the failing command
@@ -105,7 +114,7 @@ module path is resolved, so compare it with the resolved package directory
 comparison. A module outside `$site/openturns` means another OpenTURNS — a conda
 environment, a virtualenv or a system package — silently satisfied
 `import openturns`.
-`PYTHONPATH="$site" "$py" -X faulthandler` turns the silent abort into a
+`PYTHONPATH="$site" LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$py" -X faulthandler` turns the silent abort into a
 Python-level stack, which locates the first C++ object if the versions still
 match. Use `$py`, never `python3` from `PATH`, which may be another interpreter.
 

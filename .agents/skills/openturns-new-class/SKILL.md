@@ -183,8 +183,8 @@ package, and run the testcase with **the install's own interpreter** (see
 ## 3. Python testcase
 
 - `python/test/t_MyClass_std.py`, registered once:
-  `ot_pyinstallcheck_test (MyClass_std)` in `python/test/CMakeLists.txt`
-  (`IGNOREOUT` when the test prints: no `.expout` for new tests).
+  `ot_pyinstallcheck_test (MyClass_std IGNOREOUT)` in `python/test/CMakeLists.txt`
+  (always `IGNOREOUT`: new tests assert instead of shipping an `.expout`).
 - Cover: the default constructor, every parameters constructor, each accessor
   round trip, the parameter domain (`with ott.assert_raises(...)`), the copy,
   and the numerical contract with `ott.assert_almost_equal`. A distribution or
@@ -216,11 +216,12 @@ esac
 destdir=$(sed -n 's/^INSTALL_DESTDIR:[A-Z]*=//p' build/CMakeCache.txt)
 site="$destdir$site"
 # The distro builds skip the RPATH: point the staged extension at the staged libOT.
-libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:PATH=//p' build/CMakeCache.txt)
+libdir=$(sed -n 's/^OPENTURNS_LIBRARY_PATH:[A-Z]*=//p' build/CMakeCache.txt)
 case "$libdir" in
   /*|[A-Za-z]:[\\/]*) ;;
-  *)                  libdir="$destdir$prefix/$libdir" ;;
+  *)                  libdir="$prefix/$libdir" ;;
 esac
+libdir="$destdir$libdir"
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
 if PYTHONPATH="$site" \
    LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -242,6 +243,8 @@ then
   PYTHONPATH="$site" \
   LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$py" python/test/t_MyClass_std.py
+else
+  exit 1
 fi
 ```
 
@@ -251,7 +254,7 @@ fi
   `CMAKE_INSTALL_PREFIX` unless it is already absolute (a Windows drive path is
   absolute for CMake, with either separator), `INSTALL_DESTDIR` is set by the
   Debian and RPM builds and prefixes the installed tree, exactly as ctest does
-  in `python/test/CMakeLists.txt`, `CMAKE_INSTALL_LIBDIR` locates the native
+  in `python/test/CMakeLists.txt`, `OPENTURNS_LIBRARY_PATH` locates the native
   libraries those builds ship without an RPATH and therefore need in
   `LD_LIBRARY_PATH`, and `Python_EXECUTABLE` is the interpreter it found. The
   import check skips the testcase when `openturns` comes from another tree, so
