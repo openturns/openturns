@@ -2627,10 +2627,31 @@ Bool pythonMappingContainsKey(PyObject * mapping, PyObject * key)
   return false;
 }
 
+// Slot member descriptors only define instance layout; their values are
+// compared through __slots__ on the instances themselves.
+inline
+Bool pythonIsSlotDescriptor(PyObject * value)
+{
+  ScopedPyObjectPointer typesModule(PyImport_ImportModule("types"));
+  if (typesModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer memberType(PyObject_GetAttrString(typesModule.get(), "MemberDescriptorType"));
+  if (memberType.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  return reinterpret_cast<PyObject *>(Py_TYPE(value)) == memberType.get();
+}
+
 // Compare a single behavior entry from two class dictionaries.  Method
-// wrappers, properties and callable entries are compared recursively;
-// descriptors that only define layout (slots, __dict__, __weakref__) are
-// considered structural and do not take part in the behavior comparison.
+// wrappers, properties, callable entries and descriptors are compared
+// recursively; slot member descriptors and the __dict__/__weakref__
+// descriptors only define layout and do not take part in the behavior
+// comparison.
 inline
 Bool pythonTypeEntryEqual(PyObject * firstValue,
                           PyObject * secondValue,
@@ -2668,10 +2689,14 @@ Bool pythonTypeEntryEqual(PyObject * firstValue,
       return false;
     return pythonStateObjectsEqual(firstValue, secondValue, comparisonCache);
   }
+  const Bool firstIsSlotDescriptor = pythonIsSlotDescriptor(firstValue);
+  const Bool secondIsSlotDescriptor = pythonIsSlotDescriptor(secondValue);
+  if (firstIsSlotDescriptor || secondIsSlotDescriptor)
+    return firstIsSlotDescriptor && secondIsSlotDescriptor;
   const Bool firstHasDescriptorGet = pythonHasAttribute(firstValue, "__get__");
   const Bool secondHasDescriptorGet = pythonHasAttribute(secondValue, "__get__");
-  if (firstHasDescriptorGet || secondHasDescriptorGet)
-    return firstHasDescriptorGet && secondHasDescriptorGet;
+  if (firstHasDescriptorGet != secondHasDescriptorGet)
+    return false;
   return pythonStateObjectsEqual(firstValue, secondValue, comparisonCache);
 }
 

@@ -855,6 +855,30 @@ assert (
     != dictCallableFunc3.getMarginal(0).getEvaluation()
 )
 
+
+def makeCachedPropertyCallable(scale):
+    class CachedPropertyCallable:
+        @functools.cached_property
+        def scale(self):
+            return scale
+
+        def __call__(self, x):
+            return [self.scale * x[0]]
+    return CachedPropertyCallable()
+
+
+cachedPropertyFunc1 = ot.PythonFunction(1, 1, makeCachedPropertyCallable(2.0))
+cachedPropertyFunc2 = ot.PythonFunction(1, 1, makeCachedPropertyCallable(2.0))
+cachedPropertyFunc3 = ot.PythonFunction(1, 1, makeCachedPropertyCallable(3.0))
+assert (
+    cachedPropertyFunc1.getMarginal(0).getEvaluation()
+    == cachedPropertyFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    cachedPropertyFunc1.getMarginal(0).getEvaluation()
+    != cachedPropertyFunc3.getMarginal(0).getEvaluation()
+)
+
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))
 unitFunction = ot.SymbolicFunction(["x"], ["x"])
