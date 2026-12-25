@@ -132,6 +132,7 @@ Vectors
     CovarianceMatrixCollection
     ProcessCollection
     TestResultCollection
+    experimental.MixtureFactoryResultCollection
     GaussKronrodRuleCollection
 
 Comparison operators

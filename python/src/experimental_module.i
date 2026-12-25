@@ -91,6 +91,10 @@
 %include Kent.i
 %include KentFactory.i
 %include MarginalUniformOrderStatistics.i
+/* MixtureFactoryResult must be wrapped before MixtureFactory: the factory has a
+   buildAsMixture method taking a reference to the result class. */
+%include MixtureFactoryResult.i
+%include MixtureFactory.i
 %include MultivariateUniform.i
 %include MultivariateUniformFactory.i
 %include MultivariateHypergeometric.i

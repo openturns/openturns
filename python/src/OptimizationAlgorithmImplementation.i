@@ -25,6 +25,7 @@ static OT::Bool OptimizationAlgorithmImplementation_StopCallback(void * data) {
 
 %ignore OT::OptimizationAlgorithmImplementation::setProgressCallback(ProgressCallback callBack, void * data);
 %ignore OT::OptimizationAlgorithmImplementation::setStopCallback(StopCallback callBack, void * data);
+%ignore OT::OptimizationAlgorithmImplementation::getStopCallback;
 
 %copyctor OT::OptimizationAlgorithmImplementation;
 %include openturns/OptimizationAlgorithmImplementation.hxx
