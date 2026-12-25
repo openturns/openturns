@@ -2104,9 +2104,9 @@ Bool pythonTypesEqual(PyObject * first, PyObject * second)
 }
 
 inline
-Bool pythonStateObjectsEqualImpl(PyObject * first,
-                                 PyObject * second,
-                                 Collection<std::pair<PyObject *, PyObject *> > & activePairs);
+Bool pythonStateObjectsEqual(PyObject * first,
+                             PyObject * second,
+                             Collection<std::pair<PyObject *, PyObject *> > & activePairs);
 
 inline
 Bool pythonStateAttributesEqual(PyObject * first,
@@ -2129,24 +2129,348 @@ Bool pythonStateAttributesEqual(PyObject * first,
       PyErr_Clear();
       return false;
     }
-    if (!pythonStateObjectsEqualImpl(firstValue.get(), secondValue.get(), activePairs))
+    if (!pythonStateObjectsEqual(firstValue.get(), secondValue.get(), activePairs))
       return false;
   }
   return true;
 }
 
-// Recursively compare two Python callback-state values.  Functions compare by
-// bytecode, constants, defaults and closure; code objects by their code fields;
-// dictionaries compare key by key; lists and tuples compare element by element;
-// closure cells compare their contents; instances of a comparable type compare
-// through their instance dictionary; and any other object compares through
-// Python equality.  Pairs already under comparison are treated as equal so
-// self-referential state terminates.
+// Resolve a global name from a function globals dictionary, falling back to
+// its __builtins__ mapping.  Returns a new reference or nullptr when absent;
+// lookupFailed distinguishes an absent name from a Python error.
+inline
+PyObject * pythonLookupBinding(PyObject * globals,
+                                PyObject * name,
+                                Bool & lookupFailed)
+{
+  lookupFailed = false;
+  PyObject * value = PyDict_GetItemWithError(globals, name);
+  if (value != nullptr)
+  {
+    Py_INCREF(value);
+    return value;
+  }
+  if (PyErr_Occurred())
+  {
+    PyErr_Clear();
+    lookupFailed = true;
+    return nullptr;
+  }
+  ScopedPyObjectPointer builtinsKey(PyUnicode_FromString("__builtins__"));
+  if (builtinsKey.isNull())
+  {
+    PyErr_Clear();
+    lookupFailed = true;
+    return nullptr;
+  }
+  PyObject * builtins = PyDict_GetItemWithError(globals, builtinsKey.get());
+  if (builtins == nullptr)
+  {
+    if (PyErr_Occurred())
+    {
+      PyErr_Clear();
+      lookupFailed = true;
+    }
+    return nullptr;
+  }
+  PyObject * builtinsDict = nullptr;
+  ScopedPyObjectPointer builtinsDictHolder;
+  if (PyDict_Check(builtins))
+    builtinsDict = builtins;
+  else
+  {
+    builtinsDictHolder = PyObject_GetAttrString(builtins, "__dict__");
+    if (builtinsDictHolder.isNull() || !PyDict_Check(builtinsDictHolder.get()))
+    {
+      PyErr_Clear();
+      lookupFailed = true;
+      return nullptr;
+    }
+    builtinsDict = builtinsDictHolder.get();
+  }
+  value = PyDict_GetItemWithError(builtinsDict, name);
+  if (value != nullptr)
+  {
+    Py_INCREF(value);
+    return value;
+  }
+  if (PyErr_Occurred())
+  {
+    PyErr_Clear();
+    lookupFailed = true;
+  }
+  return nullptr;
+}
+
+inline
+Bool pythonCodeGlobalsEqual(PyObject * code,
+                            PyObject * firstGlobals,
+                            PyObject * secondGlobals,
+                            Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+{
+  ScopedPyObjectPointer names(PyObject_GetAttrString(code, "co_names"));
+  if (names.isNull() || !PyTuple_Check(names.get()))
+  {
+    PyErr_Clear();
+    return false;
+  }
+  const Py_ssize_t nameCount = PySequence_Size(names.get());
+  for (Py_ssize_t i = 0; i < nameCount; ++i)
+  {
+    ScopedPyObjectPointer name(PySequence_GetItem(names.get(), i));
+    if (name.isNull())
+    {
+      PyErr_Clear();
+      return false;
+    }
+    Bool firstFailed = false;
+    Bool secondFailed = false;
+    ScopedPyObjectPointer firstValue(pythonLookupBinding(firstGlobals, name.get(), firstFailed));
+    ScopedPyObjectPointer secondValue(pythonLookupBinding(secondGlobals, name.get(), secondFailed));
+    if (firstFailed || secondFailed)
+      return false;
+    if (firstValue.isNull() != secondValue.isNull())
+      return false;
+    if (firstValue.get() && !pythonStateObjectsEqual(firstValue.get(), secondValue.get(), activePairs))
+      return false;
+  }
+  ScopedPyObjectPointer constants(PyObject_GetAttrString(code, "co_consts"));
+  if (constants.isNull() || !PyTuple_Check(constants.get()))
+  {
+    PyErr_Clear();
+    return false;
+  }
+  const Py_ssize_t constantCount = PySequence_Size(constants.get());
+  for (Py_ssize_t i = 0; i < constantCount; ++i)
+  {
+    ScopedPyObjectPointer constant(PySequence_GetItem(constants.get(), i));
+    if (constant.isNull())
+    {
+      PyErr_Clear();
+      return false;
+    }
+    const Bool isCode = (PyObject_HasAttrString(constant.get(), "co_code") > 0);
+    if (PyErr_Occurred())
+      PyErr_Clear();
+    if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, secondGlobals, activePairs))
+      return false;
+  }
+  return true;
+}
+
+inline
+Bool pythonFunctionGlobalsEqual(PyObject * first,
+                                PyObject * second,
+                                Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+{
+  ScopedPyObjectPointer firstGlobals(PyObject_GetAttrString(first, "__globals__"));
+  ScopedPyObjectPointer secondGlobals(PyObject_GetAttrString(second, "__globals__"));
+  ScopedPyObjectPointer firstCode(PyObject_GetAttrString(first, "__code__"));
+  ScopedPyObjectPointer secondCode(PyObject_GetAttrString(second, "__code__"));
+  if (!firstGlobals.get() || !secondGlobals.get() || !firstCode.get() || !secondCode.get()
+      || !PyDict_Check(firstGlobals.get()) || !PyDict_Check(secondGlobals.get()))
+  {
+    PyErr_Clear();
+    return false;
+  }
+  return pythonCodeGlobalsEqual(firstCode.get(), firstGlobals.get(), secondGlobals.get(), activePairs);
+}
+
+inline
+Bool pythonCompareSlot(PyObject * first,
+                       PyObject * second,
+                       PyObject * slotNameObject,
+                       PyObject * ownerClass,
+                       Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+{
+  if (!PyUnicode_Check(slotNameObject))
+    return false;
+  const char * slotName = PyUnicode_AsUTF8(slotNameObject);
+  if (slotName == nullptr)
+  {
+    PyErr_Clear();
+    return false;
+  }
+  String attributeName(slotName);
+  if ((attributeName.size() > 2) && (attributeName[0] == '_') && (attributeName[1] == '_')
+      && !((attributeName.size() > 4) && (attributeName[attributeName.size() - 2] == '_')
+           && (attributeName[attributeName.size() - 1] == '_')))
+  {
+    ScopedPyObjectPointer classNameObject(PyObject_GetAttrString(ownerClass, "__name__"));
+    if (classNameObject.get() && PyUnicode_Check(classNameObject.get()))
+    {
+      const char * rawClassName = PyUnicode_AsUTF8(classNameObject.get());
+      if (rawClassName != nullptr)
+      {
+        String className(rawClassName);
+        while (!className.empty() && (className[0] == '_'))
+          className.erase(0, 1);
+        if (!className.empty())
+          attributeName = "_" + className + attributeName;
+      }
+    }
+    if (PyErr_Occurred())
+      PyErr_Clear();
+  }
+  if ((attributeName == "__dict__") || (attributeName == "__weakref__"))
+    return true;
+  ScopedPyObjectPointer firstValue(PyObject_GetAttrString(first, attributeName.c_str()));
+  Bool firstPresent = true;
+  if (firstValue.isNull())
+  {
+    if (!PyErr_ExceptionMatches(PyExc_AttributeError))
+    {
+      PyErr_Clear();
+      return false;
+    }
+    PyErr_Clear();
+    firstPresent = false;
+  }
+  ScopedPyObjectPointer secondValue(PyObject_GetAttrString(second, attributeName.c_str()));
+  Bool secondPresent = true;
+  if (secondValue.isNull())
+  {
+    if (!PyErr_ExceptionMatches(PyExc_AttributeError))
+    {
+      PyErr_Clear();
+      return false;
+    }
+    PyErr_Clear();
+    secondPresent = false;
+  }
+  if (firstPresent != secondPresent)
+    return false;
+  if (!firstPresent)
+    return true;
+  return pythonStateObjectsEqual(firstValue.get(), secondValue.get(), activePairs);
+}
+
+inline
+Bool pythonSlotsEqual(PyObject * first,
+                      PyObject * second,
+                      Bool & compared,
+                      Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+{
+  compared = false;
+  ScopedPyObjectPointer mro(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(first)), "__mro__"));
+  if (mro.isNull() || !PyTuple_Check(mro.get()))
+  {
+    PyErr_Clear();
+    return true;
+  }
+  const Py_ssize_t classCount = PySequence_Size(mro.get());
+  for (Py_ssize_t i = 0; i < classCount; ++i)
+  {
+    ScopedPyObjectPointer cls(PySequence_GetItem(mro.get(), i));
+    if (cls.isNull())
+    {
+      PyErr_Clear();
+      return false;
+    }
+    ScopedPyObjectPointer slots(PyObject_GetAttrString(cls.get(), "__slots__"));
+    if (slots.isNull())
+    {
+      PyErr_Clear();
+      continue;
+    }
+    if (PyUnicode_Check(slots.get()))
+    {
+      compared = true;
+      if (!pythonCompareSlot(first, second, slots.get(), cls.get(), activePairs))
+        return false;
+    }
+    else if (PyTuple_Check(slots.get()) || PyList_Check(slots.get()))
+    {
+      compared = true;
+      const Py_ssize_t slotCount = PySequence_Size(slots.get());
+      for (Py_ssize_t j = 0; j < slotCount; ++j)
+      {
+        ScopedPyObjectPointer slotName(PySequence_GetItem(slots.get(), j));
+        if (slotName.isNull())
+        {
+          PyErr_Clear();
+          return false;
+        }
+        if (!pythonCompareSlot(first, second, slotName.get(), cls.get(), activePairs))
+          return false;
+      }
+    }
+  }
+  return true;
+}
+
+inline
+Bool pythonInstancesEqual(PyObject * first,
+                          PyObject * second,
+                          Bool & compared,
+                          Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+{
+  compared = false;
+  ScopedPyObjectPointer firstDict(PyObject_GetAttrString(first, "__dict__"));
+  if (firstDict.isNull())
+    PyErr_Clear();
+  ScopedPyObjectPointer secondDict(PyObject_GetAttrString(second, "__dict__"));
+  if (secondDict.isNull())
+    PyErr_Clear();
+  const Bool firstHasDict = firstDict.get() && PyDict_Check(firstDict.get());
+  const Bool secondHasDict = secondDict.get() && PyDict_Check(secondDict.get());
+  if (firstHasDict || secondHasDict)
+  {
+    if (!firstHasDict || !secondHasDict)
+      return false;
+    if (!pythonStateObjectsEqual(firstDict.get(), secondDict.get(), activePairs))
+      return false;
+    compared = true;
+  }
+  const Bool firstHasPartial = (PyObject_HasAttrString(first, "func") > 0)
+                               && (PyObject_HasAttrString(first, "args") > 0)
+                               && (PyObject_HasAttrString(first, "keywords") > 0);
+  const Bool secondHasPartial = (PyObject_HasAttrString(second, "func") > 0)
+                                && (PyObject_HasAttrString(second, "args") > 0)
+                                && (PyObject_HasAttrString(second, "keywords") > 0);
+  if (PyErr_Occurred())
+    PyErr_Clear();
+  if (firstHasPartial || secondHasPartial)
+  {
+    if (!firstHasPartial || !secondHasPartial)
+      return false;
+    static const char * const partialAttributes[] = {"func", "args", "keywords"};
+    if (!pythonStateAttributesEqual(first, second, partialAttributes, 3, activePairs))
+      return false;
+    compared = true;
+  }
+  Bool slotsCompared = false;
+  if (!pythonSlotsEqual(first, second, slotsCompared, activePairs))
+    return false;
+  compared = compared || slotsCompared;
+  return true;
+}
+
+// Recursively compare two Python callback-state values.  Bound methods compare
+// their function and receiver; functions compare by bytecode, constants,
+// defaults, closure and relevant global bindings; code objects by their code
+// fields; dictionaries compare key by key; lists and tuples compare element
+// by element; closure cells compare their contents; instances compare their
+// dictionary, slot values and partial arguments; and any other object compares
+// through Python equality (or elementwise equality for array-like results).
+// Pairs already under comparison are treated as equal so self-referential
+// state terminates.
 inline
 Bool pythonStateObjectsEqualImpl(PyObject * first,
                                  PyObject * second,
                                  Collection<std::pair<PyObject *, PyObject *> > & activePairs)
 {
+  const Bool firstHasSelf = (PyObject_HasAttrString(first, "__self__") > 0);
+  const Bool secondHasSelf = (PyObject_HasAttrString(second, "__self__") > 0);
+  if (PyErr_Occurred())
+    PyErr_Clear();
+  if (firstHasSelf || secondHasSelf)
+  {
+    if (!firstHasSelf || !secondHasSelf)
+      return false;
+    static const char * const methodAttributes[] = {"__func__", "__self__"};
+    return pythonStateAttributesEqual(first, second, methodAttributes, 2, activePairs);
+  }
   const Bool firstHasCode = (PyObject_HasAttrString(first, "__code__") > 0);
   const Bool secondHasCode = (PyObject_HasAttrString(second, "__code__") > 0);
   if (PyErr_Occurred())
@@ -2159,7 +2483,9 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
       "__code__", "__defaults__", "__kwdefaults__", "__closure__",
       "__annotations__", "__dict__", "__module__", "__qualname__"
     };
-    return pythonStateAttributesEqual(first, second, functionAttributes, 8, activePairs);
+    if (!pythonStateAttributesEqual(first, second, functionAttributes, 8, activePairs))
+      return false;
+    return pythonFunctionGlobalsEqual(first, second, activePairs);
   }
   const Bool firstHasBytecode = (PyObject_HasAttrString(first, "co_code") > 0);
   const Bool secondHasBytecode = (PyObject_HasAttrString(second, "co_code") > 0);
@@ -2180,22 +2506,21 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
   {
     if (PyDict_Size(first) != PyDict_Size(second))
       return false;
-    Bool equal = true;
     PyObject * key = nullptr;
     PyObject * value = nullptr;
     Py_ssize_t position = 0;
-    while (equal && PyDict_Next(first, &position, &key, &value))
+    while (PyDict_Next(first, &position, &key, &value))
     {
       PyObject * otherValue = PyDict_GetItemWithError(second, key);
       if (otherValue == nullptr)
       {
         PyErr_Clear();
-        equal = false;
+        return false;
       }
-      else
-        equal = pythonStateObjectsEqualImpl(value, otherValue, activePairs);
+      if (!pythonStateObjectsEqual(value, otherValue, activePairs))
+        return false;
     }
-    return equal;
+    return true;
   }
   if (PyList_Check(first) || PyTuple_Check(first))
   {
@@ -2211,7 +2536,7 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
         PyErr_Clear();
         return false;
       }
-      if (!pythonStateObjectsEqualImpl(firstItem.get(), secondItem.get(), activePairs))
+      if (!pythonStateObjectsEqual(firstItem.get(), secondItem.get(), activePairs))
         return false;
     }
     return true;
@@ -2227,22 +2552,39 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     static const char * const cellAttributes[] = {"cell_contents"};
     return pythonStateAttributesEqual(first, second, cellAttributes, 1, activePairs);
   }
-  ScopedPyObjectPointer firstState(PyObject_GetAttrString(first, "__dict__"));
-  if (firstState.isNull())
-    PyErr_Clear();
-  ScopedPyObjectPointer secondState(PyObject_GetAttrString(second, "__dict__"));
-  if (secondState.isNull())
-    PyErr_Clear();
-  if (firstState.get() && secondState.get()
-      && PyDict_Check(firstState.get()) && PyDict_Check(secondState.get()))
-    return pythonStateObjectsEqualImpl(firstState.get(), secondState.get(), activePairs);
+  Bool instancesCompared = false;
+  if (!pythonInstancesEqual(first, second, instancesCompared, activePairs))
+    return false;
+  if (instancesCompared)
+    return true;
   const int comparison = PyObject_RichCompareBool(first, second, Py_EQ);
-  if (comparison < 0)
+  if (comparison >= 0)
+    return comparison == 1;
+  if (!PyErr_ExceptionMatches(PyExc_ValueError))
   {
     PyErr_Clear();
     return false;
   }
-  return comparison == 1;
+  PyErr_Clear();
+  ScopedPyObjectPointer elementwise(PyObject_RichCompare(first, second, Py_EQ));
+  if (elementwise.isNull())
+  {
+    PyErr_Clear();
+    return false;
+  }
+  ScopedPyObjectPointer allResult(PyObject_CallMethod(elementwise.get(), const_cast<char *>("all"), nullptr));
+  if (allResult.isNull())
+  {
+    PyErr_Clear();
+    return false;
+  }
+  const int allComparison = PyObject_IsTrue(allResult.get());
+  if (allComparison < 0)
+  {
+    PyErr_Clear();
+    return false;
+  }
+  return allComparison == 1;
 }
 
 inline

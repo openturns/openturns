@@ -2,6 +2,8 @@
 
 import openturns as ot
 import openturns.testing as ott
+import functools
+import numpy as np
 import os
 import pickle
 
@@ -512,6 +514,91 @@ nestedFuncOther = ot.PythonFunction(
 assert nestedMarginal1.getEvaluation() != nestedFuncOther.getMarginal(0).getEvaluation()
 assert nestedMarginal1.getGradient() != nestedFuncOther.getMarginal(0).getGradient()
 assert nestedMarginal1.getHessian() != nestedFuncOther.getMarginal(0).getHessian()
+
+
+def makeGlobalScaled(scale):
+    namespace = {"__name__": "callback_scope", "scale": scale}
+    exec("def evaluate(x):\n    return [scale * x[0]]\n", namespace)
+    return namespace["evaluate"]
+
+
+globalFunc1 = ot.PythonFunction(1, 1, makeGlobalScaled(2.0))
+globalFunc2 = ot.PythonFunction(1, 1, makeGlobalScaled(2.0))
+globalFunc3 = ot.PythonFunction(1, 1, makeGlobalScaled(3.0))
+assert globalFunc1.getMarginal(0).getEvaluation() == globalFunc2.getMarginal(0).getEvaluation()
+assert globalFunc1.getMarginal(0).getEvaluation() != globalFunc3.getMarginal(0).getEvaluation()
+
+
+class BoundReceiver:
+    def __init__(self, scale):
+        self.scale = scale
+
+    def evaluate(self, x):
+        return [self.scale * x[0]]
+
+
+boundFunc1 = ot.PythonFunction(1, 1, BoundReceiver(2.0).evaluate)
+boundFunc2 = ot.PythonFunction(1, 1, BoundReceiver(2.0).evaluate)
+boundFunc3 = ot.PythonFunction(1, 1, BoundReceiver(3.0).evaluate)
+assert boundFunc1.getMarginal(0).getEvaluation() == boundFunc2.getMarginal(0).getEvaluation()
+assert boundFunc1.getMarginal(0).getEvaluation() != boundFunc3.getMarginal(0).getEvaluation()
+
+
+class SelfReferential:
+    def __init__(self):
+        self.state = self
+
+    def __call__(self, x):
+        return [x[0]]
+
+
+selfRefFunc1 = ot.PythonFunction(1, 1, SelfReferential())
+selfRefFunc2 = ot.PythonFunction(1, 1, SelfReferential())
+assert selfRefFunc1.getMarginal(0).getEvaluation() == selfRefFunc2.getMarginal(0).getEvaluation()
+
+
+def scaledPartial(scale, x):
+    return [scale * x[0]]
+
+
+partialFunc1 = ot.PythonFunction(1, 1, functools.partial(scaledPartial, 2.0))
+partialFunc2 = ot.PythonFunction(1, 1, functools.partial(scaledPartial, 2.0))
+partialFunc3 = ot.PythonFunction(1, 1, functools.partial(scaledPartial, 3.0))
+assert partialFunc1.getMarginal(0).getEvaluation() == partialFunc2.getMarginal(0).getEvaluation()
+assert partialFunc1.getMarginal(0).getEvaluation() != partialFunc3.getMarginal(0).getEvaluation()
+
+
+class SlottedCallback:
+    __slots__ = ("scale", "__dict__")
+
+    def __init__(self, scale, offset):
+        self.scale = scale
+        self.offset = offset
+
+    def __call__(self, x):
+        return [self.scale * x[0] + self.offset]
+
+
+slottedFunc1 = ot.PythonFunction(1, 1, SlottedCallback(2.0, 1.0))
+slottedFunc2 = ot.PythonFunction(1, 1, SlottedCallback(2.0, 1.0))
+slottedFunc3 = ot.PythonFunction(1, 1, SlottedCallback(3.0, 1.0))
+assert slottedFunc1.getMarginal(0).getEvaluation() == slottedFunc2.getMarginal(0).getEvaluation()
+assert slottedFunc1.getMarginal(0).getEvaluation() != slottedFunc3.getMarginal(0).getEvaluation()
+
+
+class ArrayStateCallback:
+    def __init__(self, values):
+        self.values = np.array(values, dtype=float)
+
+    def __call__(self, x):
+        return [float(self.values.sum() * x[0])]
+
+
+arrayFunc1 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 2.0]))
+arrayFunc2 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 2.0]))
+arrayFunc3 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 3.0]))
+assert arrayFunc1.getMarginal(0).getEvaluation() == arrayFunc2.getMarginal(0).getEvaluation()
+assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc3.getMarginal(0).getEvaluation()
 
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))
