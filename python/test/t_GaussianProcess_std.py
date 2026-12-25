@@ -74,13 +74,12 @@ for i in range(size):
 
 ott.assert_almost_equal(sample.computeStandardDeviation()[0], 10.0676)
 
-# Multivariate outputs
+# Multivariate Cholesky outputs (Gibbs is covered by its dedicated test).
 ot.RandomGenerator.SetSeed(1)
 inputDimension = 1
 outputDimension = 2
 
 size = 1000
-ot.ResourceMap.SetAsUnsignedInteger("GaussianProcess-GibbsMaximumIteration", 1000)
 # Amplitude values
 amplitude = [2.0, 3.0]
 # Scale values
@@ -95,10 +94,6 @@ myProcess4.setSamplingMethod(ot.GaussianProcess.CHOLESKY)
 sample = myProcess4.getSample(size)
 print("mean over ", size, " realizations = ", sample.computeMean())
 print("variance over ", size, " realizations = ", sample.computeVariance())
-myProcess4.setSamplingMethod(ot.GaussianProcess.GALLIGAOGIBBS)
-sample = myProcess4.getSample(size)
-print("mean over ", size, " realizations = ", sample.computeMean())
-print("variance over ", size, " realizations = ", sample.computeVariance())
 
 trend5 = ot.TrendTransform(
     ot.SymbolicFunction(["t"], ["sin(pi_ / 2 * t)", "2 * sin(pi_ / 2 * t)"]), myTimeGrid
@@ -107,10 +102,6 @@ myProcess5 = ot.GaussianProcess(trend5, myCovModel, myTimeGrid)
 print("myProcess5 = ", myProcess5)
 print("is stationary? ", myProcess5.isStationary())
 myProcess5.setSamplingMethod(ot.GaussianProcess.CHOLESKY)
-sample = myProcess5.getSample(size)
-print("mean over ", size, " realizations = ", sample.computeMean())
-print("variance over ", size, " realizations = ", sample.computeVariance())
-myProcess5.setSamplingMethod(ot.GaussianProcess.GALLIGAOGIBBS)
 sample = myProcess5.getSample(size)
 print("mean over ", size, " realizations = ", sample.computeMean())
 print("variance over ", size, " realizations = ", sample.computeVariance())
