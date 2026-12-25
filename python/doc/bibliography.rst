@@ -256,6 +256,10 @@ Bibliography
     *Fast calculation of Gaussian Process Multiple-Fold Cross-Validation Residuals and their Covariances*,
     Journal of Computational and Graphical Statistics, 34:1, 1-14.
     `pdf <https://www.tandfonline.com/doi/pdf/10.1080/10618600.2024.2353633>`__
+.. [gal2014] Gal, Y. & van der Wilk, M. *Variational inference in sparse Gaussian process
+    regression and latent variable models - a gentle tutorial*,
+    arXiv:1402.1412 [stat.ML], 2014.
+    `pdf <https://arxiv.org/pdf/1402.1412>`__
 .. [haberstich2022] Haberstich, C., Nouy, A. and Perrin, G. (2022).
     *Boosted optimal weighted least-squares.*
     Mathematics of Computation, 91(335), 1281-1315.
@@ -414,6 +418,10 @@ Bibliography
     *Metamodel-based sensitivity analysis: polynomial chaos expansions and
     Gaussian processes.* In Handbook of uncertainty quantification
     1289-1325. Springer, Cham.
+.. [leibfried2020] Leibfried, F., Dutordoir, V., John, S. T. & Durrande, N.
+    *A tutorial on sparse Gaussian processes and variational inference*,
+    arXiv:2012.13962 [cs.LG], 2020.
+    `pdf <https://arxiv.org/pdf/2012.13962>`__
 .. [lecuyer2005] L’Ecuyer P., Lemieux C. (2005) Recent Advances in Randomized
     Quasi-Monte Carlo Methods. In: Dror M., L’Ecuyer P., Szidarovszky F. (eds)
     Modeling Uncertainty. International Series in Operations Research &
@@ -680,6 +688,13 @@ Bibliography
     *LIF: a new Kriging based learning function and its application to structural reliability analysis.*
     Reliability Engineering & System Safety, 157, 152-165.
     https://doi.org/10.1016/j.ress.2016.09.003
+.. [titsias2009] Titsias, M. K. *Variational learning of inducing variables in sparse Gaussian processes*,
+    Proceedings of the 12th International Conference on Artificial Intelligence and Statistics (AISTATS),
+    pp. 567-574, 2009.
+    `pdf <http://proceedings.mlr.press/v5/titsias09a/titsias09a.pdf>`__
+.. [titsias2025] Titsias, M. K. *New bounds for sparse variational Gaussian processes*,
+    arXiv:2502.08730 [cs.LG], 2025.
+    `pdf <https://arxiv.org/pdf/2502.08730>`__
 .. [townsend2016] Townsend, A., Trogdon, T., Olver, S. (2016).
     *Fast computation of Gauss quadrature nodes and weights on the whole real line.*
     IMA Journal of Numerical Analysis, 36(2), 802-824.
