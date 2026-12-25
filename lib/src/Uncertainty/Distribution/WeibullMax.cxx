@@ -24,6 +24,7 @@
 #include "openturns/SpecFunc.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Distribution.hxx"
+#include "WeibullFunctions.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -188,47 +189,42 @@ Scalar WeibullMax::computeProbability(const Interval & interval) const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex WeibullMax::computeCharacteristicFunction(const Scalar x) const
 {
-  /*
-  X=mu+sigma*Y;
-  phi_X(u)=E(exp(I*u*(mu+sigma*Y)))=exp(I*u*mu)*E(I*u*sigma*Y)=exp(I*u*mu)*phi_Y(sigma*u)
-  phi_Y(u)=1+(\sum_{r=1}^{\infty}(iu)^r\frac{\Gamma(r/\lambda)}{\Gamma(r)}
-  */
-  if (x == 0.0) return 1.0;
-  // Special case: beta == 1 -> exponential distribution
-  if (alpha_ == 1.0) return std::exp(Complex(0.0, x * gamma_)) / Complex(1.0, x * beta_);
-  // If beta < 1.0, the series based on the Gamma function is divergent so use the generic implementation
-  if (alpha_ < 1.0) return DistributionImplementation::computeCharacteristicFunction(x);
-  Complex value(1.0);
-  const Scalar u = x * beta_;
-  const Scalar sign = x < 0.0 ? -1.0 : 1.0;
-  const Scalar logAbsU = std::log(std::abs(u));
-  Scalar oldNorm = 0.0;
-  Scalar norm = oldNorm;
-  UnsignedInteger r = 1;
-  Bool increasing = true;
-  while (increasing || (norm > std::abs(value) * SpecFunc::ScalarEpsilon))
+  if (x == 0.0) return Complex(1.0);
+  try
   {
-    const Scalar term1 = std::exp(r * logAbsU - SpecFunc::LogGamma(r) + SpecFunc::LogGamma(r / alpha_));
-    ++r;
-    const Scalar term2 = std::exp(r * logAbsU - SpecFunc::LogGamma(r) + SpecFunc::LogGamma(r / alpha_));
-    ++r;
-    const Scalar term3 = std::exp(r * logAbsU - SpecFunc::LogGamma(r) + SpecFunc::LogGamma(r / alpha_));
-    ++r;
-    const Scalar term4 = std::exp(r * logAbsU - SpecFunc::LogGamma(r) + SpecFunc::LogGamma(r / alpha_));
-    ++r;
-    const Complex term((term4 - term2) / alpha_, sign * (term1 - term3) / alpha_);
-    oldNorm = norm;
-    norm = std::abs(term);
-    // If the term grows too much, the cancellation will be too large
-    if (norm > 1e3) return DistributionImplementation::computeCharacteristicFunction(x);
-    value += term;
-    increasing = norm > oldNorm;
+    // Multiply the standard characteristic function by the location phase
+    // directly so that a large location keeps its phase.
+    return std::exp(WeibullFunctions::LogCharacteristicFunction(alpha_, -x * beta_)) * std::exp(Complex(0.0, x * gamma_));
   }
-  // X = gamma - beta * W with W a standard Weibull variable, hence the
-  // characteristic function is the location phase times the conjugate of
-  // the standard one, unlike WeibullMin which needs no conjugation
-  value = std::exp(Complex(0.0, x * gamma_)) * std::conj(value);
-  return value;
+  catch (const InternalException &)
+  {
+    // When the multiprecision backend is unavailable or insufficient, retain
+    // the generic PDF quadrature fallback instead of rejecting a computation.
+    return DistributionImplementation::computeCharacteristicFunction(x);
+  }
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex WeibullMax::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  try
+  {
+    // X = gamma - beta W where W is standard Weibull, hence the argument of
+    // the standard characteristic function carries the opposite sign.
+    const Complex standardLogCF = WeibullFunctions::LogCharacteristicFunction(alpha_, -x * beta_);
+    const Complex direction = std::exp(Complex(0.0, standardLogCF.imag()))
+                              * std::exp(Complex(0.0, x * gamma_));
+    Scalar phase = standardLogCF.imag() + x * gamma_;
+    if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1e-8)
+      phase = std::atan2(direction.imag(), direction.real());
+    return Complex(standardLogCF.real(), phase);
+  }
+  catch (const InternalException &)
+  {
+    // Keep the logarithm consistent with the generic quadrature fallback.
+    return std::log(DistributionImplementation::computeCharacteristicFunction(x));
+  }
 }
 
 /* Compute the entropy of the distribution */

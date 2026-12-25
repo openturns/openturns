@@ -20,6 +20,8 @@
  */
 
 #include <cmath>
+#include "openturns/OTconfig.hxx"
+#include "openturns/Exception.hxx"
 #include "openturns/MixedHistogramFiniteDiscreteDistribution.hxx"
 #include "openturns/JointDistribution.hxx"
 #include "openturns/Dirac.hxx"
@@ -31,6 +33,10 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/RandomGenerator.hxx"
+#ifdef OPENTURNS_HAVE_BOOST
+#include <boost/math/constants/constants.hpp>
+#include <boost/multiprecision/cpp_dec_float.hpp>
+#endif
 
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -38,6 +44,100 @@ BEGIN_NAMESPACE_OPENTURNS
 CLASSNAMEINIT(MixedHistogramFiniteDiscreteDistribution)
 
 static const Factory<MixedHistogramFiniteDiscreteDistribution> Factory_MixedHistogramFiniteDiscreteDistribution;
+
+namespace
+{
+// Evaluate exp(i * coordinate * frequency) with the exact product rounding
+// residual as a separate small phase, so nearby products keep their relative
+// phase even when the rounded product loses it.
+Complex computeProductPhase(const Scalar coordinate, const Scalar frequency)
+{
+  const Scalar product = coordinate * frequency;
+  if (std::isfinite(product))
+  {
+    const Scalar productError = std::fma(coordinate, frequency, -product);
+    if (productError == 0.0) return std::exp(Complex(0.0, product));
+    return std::exp(Complex(0.0, product)) * std::exp(Complex(0.0, productError));
+  }
+  // The product of two finite doubles can overflow double while its phase
+  // still has to be reduced modulo 2*pi.  A 700-digit decimal type covers the
+  // full double product range and keeps enough digits for the remainder.
+#ifdef OPENTURNS_HAVE_BOOST
+  using ProductPhaseFloat = boost::multiprecision::number<boost::multiprecision::cpp_dec_float<700>>;
+  const ProductPhaseFloat exactProduct = ProductPhaseFloat(coordinate) * ProductPhaseFloat(frequency);
+  const ProductPhaseFloat twoPi = 2.0 * boost::math::constants::pi<ProductPhaseFloat>();
+  const ProductPhaseFloat remainder = exactProduct
+                                      - boost::multiprecision::floor(exactProduct / twoPi) * twoPi;
+  const Scalar phase = remainder.convert_to<Scalar>();
+  return Complex(std::cos(phase), std::sin(phase));
+#else
+  // Without Boost, reconstruct the product as the sum of its rounded
+  // wide-precision product and the fma residual.  The split recovers about
+  // twice the long double precision, and the two phases are added through
+  // their trigonometric components without forming the sum.
+  const long double wideCoordinate = coordinate;
+  const long double wideFrequency = frequency;
+  const long double wideProduct = wideCoordinate * wideFrequency;
+  if (!std::isfinite(wideProduct))
+    throw NotYetImplementedException(HERE)
+        << "Error: cannot evaluate a product phase beyond the wide floating-point range without Boost multiprecision";
+  const long double productResidual = std::fma(wideCoordinate, wideFrequency, -wideProduct);
+  const long double wideReal = std::cos(wideProduct) * std::cos(productResidual)
+                               - std::sin(wideProduct) * std::sin(productResidual);
+  const long double wideImaginary = std::sin(wideProduct) * std::cos(productResidual)
+                                    + std::cos(wideProduct) * std::sin(productResidual);
+  return Complex(wideReal, wideImaginary);
+#endif
+}
+
+// Half width (upper - lower) / 2 computed from separately halved endpoints so
+// that their difference cannot overflow, together with the exact subtraction
+// residual: exact halfWidth = halfWidth + halfWidthError.
+void computeHalfWidth(const Scalar lower,
+                      const Scalar upper,
+                      Scalar & halfWidth,
+                      Scalar & halfWidthError)
+{
+  const Scalar upperHalf = 0.5 * upper;
+  const Scalar lowerHalf = 0.5 * lower;
+  halfWidth = upperHalf - lowerHalf;
+  // Knuth's error-free subtraction residual (upperHalf - lowerHalf) - halfWidth.
+  const Scalar roundedError = halfWidth - upperHalf;
+  halfWidthError = (upperHalf - (halfWidth - roundedError)) - (lowerHalf + roundedError);
+}
+
+// Contribution of one continuous bin [lower, upper] to the characteristic
+// function at frequency x.  The half-width phase preserves both multiplication
+// residuals through their sine/cosine factors, and its sine feeds the sinc
+// numerator without forming an overflowing product.
+Complex computeContinuousBinContribution(const Scalar lower,
+                                         const Scalar upper,
+                                         const Scalar frequency)
+{
+  Scalar halfWidth = 0.0;
+  Scalar halfWidthError = 0.0;
+  computeHalfWidth(lower, upper, halfWidth, halfWidthError);
+  const Scalar reducedArgument = halfWidth * frequency;
+  const Complex halfWidthPhase = computeProductPhase(halfWidth, frequency)
+                                 * computeProductPhase(halfWidthError, frequency);
+  Scalar sinc = 0.0;
+  if (std::abs(reducedArgument) < 1.0e-4)
+  {
+    const Scalar square = reducedArgument * reducedArgument;
+    sinc = 1.0 - square / 6.0 + square * square / 120.0;
+  }
+  else if (std::isfinite(reducedArgument))
+    sinc = halfWidthPhase.imag() / reducedArgument;
+  else
+  {
+    // The product overflows double while the sine remains finite: divide by
+    // the frequency and the half-width separately to retain subnormal values.
+    sinc = (halfWidthPhase.imag() / frequency) / halfWidth;
+  }
+  const Complex binPhase = computeProductPhase(lower, frequency) * halfWidthPhase;
+  return sinc * binPhase;
+}
+} // anonymous namespace
 
 /* Default constructor */
 MixedHistogramFiniteDiscreteDistribution::MixedHistogramFiniteDiscreteDistribution()
@@ -346,9 +446,79 @@ Scalar MixedHistogramFiniteDiscreteDistribution::computeComplementaryCDF(const P
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex MixedHistogramFiniteDiscreteDistribution::computeCharacteristicFunction(const Scalar x) const
 {
-  return DistributionImplementation::computeCharacteristicFunction(x);
+  if (getDimension() != 1)
+    throw InvalidDimensionException(HERE) << "Error: cannot use the computeCharacteristicFunction method with distributions of dimension > 1";
+  if (x == 0.0) return Complex(1.0);
+  const UnsignedInteger size = normalizedProbabilityTable_.getSize();
+  const Point ticks(ticksCollection_[0]);
+  Complex localValue(0.0);
+  if (kind_[0] == DISCRETE)
+  {
+    // Account for the product rounding error so close large ticks keep their
+    // relative phase without subtracting a reference.
+    for (UnsignedInteger i = 0; i < size; ++i)
+      localValue += normalizedProbabilityTable_[i] * computeProductPhase(ticks[i], x);
+  }
+  else
+  {
+    for (UnsignedInteger i = 0; i < size; ++i)
+      localValue += normalizedProbabilityTable_[i]
+                    * computeContinuousBinContribution(ticks[i], ticks[i + 1], x);
+  }
+  return localValue;
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (getDimension() != 1)
+    throw InvalidDimensionException(HERE) << "Error: cannot use the computeLogCharacteristicFunction method with distributions of dimension > 1";
+  if (x == 0.0) return Complex(0.0);
+  const UnsignedInteger size = normalizedProbabilityTable_.getSize();
+  const Point ticks(ticksCollection_[0]);
+  Complex localValue(0.0);
+  if (kind_[0] == DISCRETE)
+  {
+    for (UnsignedInteger i = 0; i < size; ++i)
+      localValue += normalizedProbabilityTable_[i] * computeProductPhase(ticks[i], x);
+  }
+  else
+  {
+    for (UnsignedInteger i = 0; i < size; ++i)
+      localValue += normalizedProbabilityTable_[i]
+                    * computeContinuousBinContribution(ticks[i], ticks[i + 1], x);
+  }
+  // Center the phase on the mean so that no multiple of 2*pi is picked up
+  // by the local expansion around the first tick.
+  const Scalar mean = getMean()[0];
+  const Scalar meanPhase = mean * x;
+  if (!std::isfinite(meanPhase))
+  {
+    // The mean phase overflows while the local value remains finite: use its
+    // principal logarithm instead of forming NaN in the centered product.
+    if ((localValue.imag() == 0.0) && (localValue.real() < 0.0))
+      return Complex(std::log(-localValue.real()), (x < 0.0 ? -M_PI : M_PI));
+    return std::log(localValue);
+  }
+  const Scalar meanPhaseError = std::fma(mean, x, -meanPhase);
+  const Complex centeredValue = localValue * std::conj(computeProductPhase(mean, x));
+  Complex logCentered;
+  if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
+    logCentered = Complex(std::log(-centeredValue.real()), (x < 0.0 ? -M_PI : M_PI));
+  else logCentered = std::log(centeredValue);
+  Scalar phase = meanPhase + (meanPhaseError + logCentered.imag());
+  const Scalar modulus = std::abs(localValue);
+  if (modulus > 0.0)
+  {
+    const Complex targetDirection(localValue.real() / modulus, localValue.imag() / modulus);
+    if (std::abs(std::exp(Complex(0.0, phase)) - targetDirection) > 1.0e-8)
+      phase = std::atan2(targetDirection.imag(), targetDirection.real());
+  }
+  // Use the unrotated modulus: rotating a subnormal scaled product by a unit
+  // phase rounds both components onto the subnormal grid and shifts the
+  // recovered log-magnitude.
+  return Complex(std::log(std::abs(localValue)), phase);
+}
 /* Get the quantile of the distribution */
 Point MixedHistogramFiniteDiscreteDistribution::computeQuantile(const Scalar prob,
     const Bool tail) const
@@ -492,7 +662,14 @@ void MixedHistogramFiniteDiscreteDistribution::computeMean() const
       if (kind_[j] == DISCRETE)
         meani[j] = ticks[k];
       else
-        meani[j] = 0.5 * (ticks[k] + ticks[k + 1]);
+      {
+        // Halve the sum when finite to avoid premature underflow, and halve
+        // each endpoint separately only when their sum would overflow.
+        const Scalar endpointSum = ticks[k] + ticks[k + 1];
+        meani[j] = std::isfinite(endpointSum)
+                   ? 0.5 * endpointSum
+                   : 0.5 * ticks[k] + 0.5 * ticks[k + 1];
+      }
     }
     mean_ += meani * normalizedProbabilityTable_[i];
   }

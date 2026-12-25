@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import cmath
+import math
 import openturns as ot
 import openturns.testing as ott
 
@@ -126,3 +128,114 @@ ott.assert_almost_equal(distribution.computePDF(lower), 0.0625, 1e-12, 0.0)
 ott.assert_almost_equal(distribution.computePDF(upper), 0.3125, 1e-12, 0.0)
 assert distribution.computePDF(lower) > 0.0
 assert distribution.computePDF(upper) > 0.0
+
+
+# --- Histogram: centered sinc formula for small arguments ---
+tinyHistogram = ot.Histogram([0.0, 1.0, 3.0, 6.0], [0.25, 0.5, 0.25])
+for t, expected in [
+    (1e-8, complex(1.0, 2.25e-8)),
+    (0.7, complex(0.10176701915287617, 0.5357086941119541)),
+    (-2.3, complex(0.07610779703697473, -0.03759909136957379)),
+    (50.0, complex(-0.004049181165265797, 0.002705991677203223)),
+]:
+    cf = tinyHistogram.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cf, expected, 1e-10, 0.0)
+    ott.assert_almost_equal(
+        tinyHistogram.computeCharacteristicFunction(-t),
+        expected.conjugate(),
+        1e-10,
+        0.0,
+    )
+    log_cf = tinyHistogram.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(log_cf.real, math.log(abs(cf)), 1e-12, 1e-12)
+    phase_difference = (
+        log_cf.imag - cmath.phase(cf) + math.pi
+    ) % (2.0 * math.pi) - math.pi
+    ott.assert_almost_equal(phase_difference, 0.0, 0.0, 1e-12)
+    ott.assert_almost_equal(
+        tinyHistogram.computeLogCharacteristicFunction(-t),
+        log_cf.conjugate(),
+        1e-12,
+        1e-12,
+    )
+smallHistogramLogCF = tinyHistogram.computeLogCharacteristicFunction(1e-8)
+ott.assert_almost_equal(smallHistogramLogCF.imag, 2.25e-8, 1e-12, 1e-15)
+assert abs(smallHistogramLogCF.real) < 1e-15
+assert tinyHistogram.computeLogCharacteristicFunction(0.0) == 0.0
+
+# Shifted support: the centered phase is translation covariant without a
+# spurious multiple of 2*pi.
+shiftedHistogram = ot.Histogram(
+    [1e6, 1e6 + 1.0, 1e6 + 3.0, 1e6 + 6.0], [0.25, 0.5, 0.25]
+)
+for t in [1e-8, 0.7, -2.3, 50.0]:
+    log_cf = shiftedHistogram.computeLogCharacteristicFunction(t)
+    # The 1e6 shift adds a phase of order 1e6*t whose subtraction costs a few
+    # ulps, hence the 1e-8 absolute floor on the recentered phase.
+    centered_log_cf = log_cf - 1j * 1e6 * t
+    ott.assert_almost_equal(
+        centered_log_cf,
+        tinyHistogram.computeLogCharacteristicFunction(t),
+        1e-12,
+        1e-8,
+    )
+    # The unwrapped log phase is of order 1e6*t, so exp(log_cf) carries a
+    # few ulps of that phase relative to the phase-preserving ordinary CF.
+    ott.assert_almost_equal(
+        cmath.exp(log_cf),
+        shiftedHistogram.computeCharacteristicFunction(t),
+        1e-12,
+        max(1e-12, 1e-14 * abs(log_cf.imag)),
+    )
+
+# Large location: the ordinary CF multiplies the local bin sum by the
+# location exponential directly.
+largePhaseHistogram = ot.Histogram(1e16, [4.0], [0.25]).computeCharacteristicFunction(2.0)
+ott.assert_almost_equal(largePhaseHistogram.real, 0.11312156364903121, 1e-12, 0.0)
+ott.assert_almost_equal(largePhaseHistogram.imag, -0.15165878772467276, 1e-12, 0.0)
+
+# Large-offset and overflowing-width bins keep local phases separate.
+largeOffsetHistogram = ot.Histogram(-1e16, [1e16, 2.0], [0.0, 0.5])
+largeOffsetCF = largeOffsetHistogram.computeCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    largeOffsetCF,
+    complex(0.4546487134128409, 0.7080734182735712),
+    1e-12,
+    0.0,
+)
+largeOffsetLogCF = largeOffsetHistogram.computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(cmath.exp(largeOffsetLogCF), largeOffsetCF, 1e-12, 1e-12)
+
+largeOffsetSmallMean = ot.Histogram(1e16, [1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])
+ott.assert_almost_equal(largeOffsetSmallMean.getMean(), [1e16 + 4.0], 0.0, 0.0)
+wideHistogram = ot.Histogram(0.0, [8e307, 8e307], [6.25e-309, 6.25e-309])
+ott.assert_almost_equal(wideHistogram.getMean(), [8e307], 1e-12, 0.0)
+wideCF = wideHistogram.computeCharacteristicFunction(1e-308)
+ott.assert_almost_equal(
+    wideCF,
+    complex(0.6247335019009408, 0.6432497014383054),
+    1e-12,
+    0.0,
+)
+wideLogCF = wideHistogram.computeLogCharacteristicFunction(1e-308)
+ott.assert_almost_equal(
+    wideLogCF,
+    complex(-0.10903937032591925, 0.8),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(cmath.exp(wideLogCF), wideCF, 1e-12, 1e-12)
+
+# A finite CF with an overflowing mean phase keeps its principal logarithm
+overflowMeanHistogram = ot.Histogram(1e308, [4e307], [1.0 / 4e307])
+overflowCF = overflowMeanHistogram.computeCharacteristicFunction(1.5)
+ott.assert_almost_equal(
+    overflowCF,
+    complex(-2.9227826869151286e-308, 1.2833288882965774e-308),
+    1e-12,
+    0.0,
+)
+overflowLogCF = overflowMeanHistogram.computeLogCharacteristicFunction(1.5)
+ott.assert_almost_equal(overflowLogCF, cmath.log(overflowCF), 1e-12, 1e-12)
+ott.assert_almost_equal(cmath.exp(overflowLogCF), overflowCF, 1e-12, 1e-12)

@@ -59,6 +59,10 @@ b : float, :math:`a < b`
 
     Default value is 1.0.
 
+Notes
+-----
+The realization algorithm is based on [geweke1991]_.
+
 Examples
 --------
 Create a distribution:

@@ -202,6 +202,44 @@ Complex Chi::computeCharacteristicFunction(const Scalar x) const
   return result;
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Chi::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const Scalar t = -0.5 * x * x;
+  if (std::abs(t) >= 50.0)
+  {
+    // The real and imaginary parts are two 1F1 values evaluated in the log
+    // domain so that a component underflowing to zero does not destroy the
+    // logarithm of the full characteristic function.
+    const Complex logReal = SpecFunc::LogHyperGeom_1_1(0.5 * nu_, 0.5, Complex(t, 0.0));
+    const Complex logImag = SpecFunc::LogHyperGeom_1_1(0.5 * (nu_ + 1.0), 1.5, Complex(t, 0.0));
+    const Scalar logCoefficient = 0.5 * std::log(2.0) + std::log(std::abs(x)) + SpecFunc::LogGamma(0.5 * (nu_ + 1.0)) - SpecFunc::LogGamma(0.5 * nu_);
+    const Scalar logRealMagnitude = logReal.real();
+    const Scalar logImagMagnitude = logCoefficient + logImag.real();
+    const Bool realActive = std::isfinite(logRealMagnitude);
+    const Bool imagActive = std::isfinite(logImagMagnitude);
+    if (realActive || imagActive)
+    {
+      Scalar logScale = -SpecFunc::Infinity;
+      if (realActive) logScale = std::max(logScale, logRealMagnitude);
+      if (imagActive) logScale = std::max(logScale, logImagMagnitude);
+      Complex scaled(0.0);
+      if (realActive)
+        scaled += std::exp(logRealMagnitude - logScale) * std::exp(Complex(0.0, logReal.imag()));
+      if (imagActive)
+      {
+        Scalar phase = logImag.imag() + 0.5 * M_PI;
+        if (x < 0.0) phase += M_PI;
+        scaled += std::exp(logImagMagnitude - logScale) * std::exp(Complex(0.0, phase));
+      }
+      if (scaled != Complex(0.0))
+        return Complex(logScale, 0.0) + std::log(scaled);
+    }
+  }
+  return std::log(computeCharacteristicFunction(x));
+}
+
 /* Get the PDFGradient of the distribution */
 Point Chi::computePDFGradient(const Point & point) const
 {

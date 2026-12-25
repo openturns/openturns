@@ -19,6 +19,7 @@
  *
  */
 #include <cmath>
+#include <limits>
 #include "openturns/KernelMixture.hxx"
 #include "openturns/RandomGenerator.hxx"
 #include "openturns/Exception.hxx"
@@ -526,6 +527,26 @@ Complex KernelMixture::computeCharacteristicFunction(const Scalar x) const
     cfValue += p_kernel_->computeCharacteristicFunction(x * bandwidth_[0]) * std::exp(Complex(0.0, sample_(i, 0) * x));
   } /* end for */
   return cfValue * (1.0 / size);
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex KernelMixture::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const UnsignedInteger size = sample_.getSize();
+  const Complex logKernel = p_kernel_->computeLogCharacteristicFunction(x * bandwidth_[0]);
+  if (std::isnan(logKernel.real()) || std::isnan(logKernel.imag()))
+    return Complex(std::numeric_limits<Scalar>::quiet_NaN(), std::numeric_limits<Scalar>::quiet_NaN());
+  if (!std::isfinite(logKernel.real())) return Complex(-SpecFunc::Infinity, 0.0);
+  Complex scaledSum(0.0);
+  for (UnsignedInteger i = 0; i < size; ++i)
+    scaledSum += std::exp(Complex(0.0, sample_(i, 0) * x));
+  if (scaledSum == Complex(0.0)) return Complex(-SpecFunc::Infinity, 0.0);
+  // Combine the kernel and sample directions before extracting the phase so
+  // that a large kernel phase does not erase the sample contribution.
+  const Complex direction = std::exp(Complex(0.0, logKernel.imag())) * scaledSum;
+  const Scalar logMagnitude = logKernel.real() - std::log(1.0 * size) + std::log(std::abs(scaledSum));
+  return Complex(logMagnitude, std::atan2(direction.imag(), direction.real()));
 }
 
 /* Get the PDF gradient of the distribution */

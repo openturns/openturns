@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math
 
 import openturns as ot
@@ -249,4 +250,55 @@ ott.assert_almost_equal(
     2.0 * (ot.Normal().computeLogPDF([0.0]) - math.log(1.0e-320)),
     1.0e-12,
     0.0,
+)
+
+# --- KernelMixture: direct logarithmic characteristic function ---
+kernel_mixture = ot.KernelMixture(ot.Normal(), [0.5], ot.Sample([[1.0], [3.0]]))
+assert kernel_mixture.computeLogCharacteristicFunction(0.0) == 0.0
+for x in [1.0e-6, 0.5, -2.0]:
+    log_cf = kernel_mixture.computeLogCharacteristicFunction(x)
+    cf = kernel_mixture.computeCharacteristicFunction(x)
+    expected_cf = cmath.exp(-0.5 * (0.5 * x) ** 2) * 0.5 * (
+        cmath.exp(1j * 1.0 * x) + cmath.exp(1j * 3.0 * x)
+    )
+    ott.assert_almost_equal(cf, expected_cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        kernel_mixture.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-12,
+        1e-14,
+    )
+# The kernel factor underflows at a large argument while its logarithm stays
+# finite.  With a single atom the law is exactly a shifted normal distribution.
+single_mixture = ot.KernelMixture(ot.Normal(), [0.5], ot.Sample([[2.0]]))
+large_x = 1000.0
+large_logcf = single_mixture.computeLogCharacteristicFunction(large_x)
+assert math.isfinite(large_logcf.real) and math.isfinite(large_logcf.imag)
+ott.assert_almost_equal(large_logcf.real, -0.5 * (0.5 * large_x) ** 2, 1e-12, 1e-10)
+phase_diff = (large_logcf.imag - 2.0 * large_x + math.pi) % (
+    2.0 * math.pi
+) - math.pi
+ott.assert_almost_equal(phase_diff, 0.0, 0.0, 1e-10)
+assert abs(cmath.exp(large_logcf)) == 0.0
+assert abs(single_mixture.computeCharacteristicFunction(large_x)) == 0.0
+# A large kernel phase must not erase the sample phase in the log-CF.
+ot.ResourceMap.SetAsBool("KernelMixture-EnableInterpolation", False)
+large_location_kernel = ot.KernelMixture(
+    ot.Normal(1.0e16, 1.0), [1.0], ot.Sample([[1.0]])
+)
+ot.ResourceMap.SetAsBool("KernelMixture-EnableInterpolation", True)
+large_location_cf = large_location_kernel.computeCharacteristicFunction(1.0)
+large_location_logcf = large_location_kernel.computeLogCharacteristicFunction(1.0)
+expected_cf = math.exp(-0.5) * cmath.exp(1j * 1.0e16) * cmath.exp(1j * 1.0)
+ott.assert_almost_equal(large_location_cf, expected_cf, 1e-12, 1e-15)
+ott.assert_almost_equal(large_location_logcf.real, -0.5, 1e-12, 0.0)
+ott.assert_almost_equal(
+    large_location_logcf.imag,
+    cmath.phase(cmath.exp(1j * 1.0e16) * cmath.exp(1j * 1.0)),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    cmath.exp(large_location_logcf), large_location_cf, 1e-12, 1e-15
 )

@@ -38,6 +38,34 @@ static const Factory<TruncatedNormal> Factory_TruncatedNormal;
 // implementations evaluated on log-accurate PDF/CDF are more accurate.
 static const Scalar minimalNaturalMass = 1e-6;
 
+namespace
+{
+// log(1 - exp(d)) with the principal branch, stable near d = 0 and when
+// exp(d) would overflow.
+Complex log1mexp(const Complex & arg)
+{
+  // 1 - exp(d) is 2*pi*i periodic in d.
+  const Complex d(arg.real(), std::remainder(arg.imag(), 2.0 * M_PI));
+  if (std::abs(d) < 0.5)
+    return std::log(-SpecFunc::Expm1(d));
+  if (d.real() > 700.0)
+  {
+    // 1 - exp(d) = -exp(d) * (1 - exp(-d)), with |exp(-d)| tiny.
+    const Scalar phase = std::atan2(-std::sin(d.imag()), -std::cos(d.imag()));
+    return Complex(d.real(), phase) + std::log(1.0 - std::exp(-d));
+  }
+  return std::log(1.0 - std::exp(d));
+}
+
+// log(0.5 * erfc(z)) for Re(z) >= 0.  In this half-plane erfcx(z) is
+// Faddeeva(i*z) with nonnegative imaginary part, hence bounded and computed
+// without overflow even when exp(-z*z) would overflow.
+Complex logHalfErfcPositiveReal(const Complex & z)
+{
+  return std::log(0.5 * SpecFunc::ErfCX(z)) - z * z;
+}
+}
+
 /* Default onstructor */
 TruncatedNormal::TruncatedNormal()
   : DistributionImplementation()
@@ -146,7 +174,7 @@ void TruncatedNormal::computeRange()
 Point TruncatedNormal::getRealization() const
 {
   /* Find a better method, e.g.
-     Algorithm from John Geweke, "Efficient Simulation from the Multivariate Normal and Student-t Distributions Subject to Linear Constraints and the Evaluation of Constraint Probabilities", communication at the meeting "Computer Science and Statistics: the Twenty-Third Symposium on the Interface", April 22-24, 1991. */
+     Algorithm from John Geweke, "Efficient Simulation from the Multivariate Normal and Student-t Distributions Subject to Linear Constraints and the Evaluation of Constraint Probabilities", in Proceedings of the 23rd Symposium on the Interface, April 22-24, 1991 (no DOI). */
   // If the truncation is strong, use CDF inversion, else use rejection. The cut-off must balance the cost of the two methods
   if (PhiBNorm_ - PhiANorm_ < 0.25) return computeQuantile(RandomGenerator::Generate());
   Scalar value = -1.0;
@@ -331,34 +359,30 @@ Complex TruncatedNormal::computeCharacteristicFunction(const Scalar x) const
 Complex TruncatedNormal::computeLogCharacteristicFunction(const Scalar x) const
 {
   if (x == 0.0) return Complex(0.0, 0.0);
+  // The distribution is real: phi(-x) = conj(phi(x)).
+  if (x < 0.0) return std::conj(computeLogCharacteristicFunction(-x));
   const Scalar s = x * sigma_;
   const Complex za(aNorm_, -s);
   const Complex zb(bNorm_, -s);
   const Scalar iSqrt2 = 1.0 / std::sqrt(2.0);
-  const Complex half(0.5, 0.0);
-  // log(Phi(z)) for complex z, stable for large |Re(z)|
+  // log(Phi(z)) for complex z
   auto logPhi = [&](const Complex & z) -> Complex
   {
     const Complex w = -z * iSqrt2;
-    if (w.real() > 0.0)
-      return std::log(half * SpecFunc::ErfCX(w)) - w * w;
-    const Complex tail = half * SpecFunc::ErfC(-w);
-    return SpecFunc::Log1p(-tail);
+    if (w.real() >= 0.0)
+      return logHalfErfcPositiveReal(w);
+    const Complex logTailValue = logHalfErfcPositiveReal(-w);
+    return log1mexp(logTailValue);
   };
-  // log(1 - Phi(z)) for complex z, stable for large |Re(z)|
+  // log(1 - Phi(z)) for complex z
   auto logTail = [&](const Complex & z) -> Complex
   {
     const Complex w = -z * iSqrt2;
     const Complex v = -w;
-    if (v.real() > 0.0)
-      return std::log(half * SpecFunc::ErfCX(v)) - v * v;
-    const Complex phi = half * SpecFunc::ErfC(w);
-    return SpecFunc::Log1p(-phi);
-  };
-  // log(1 - exp(d)) for complex d with Re(d) <= 0, stable for d close to 0
-  auto log1mexp = [&](const Complex & d) -> Complex
-  {
-    return std::log(-SpecFunc::Expm1(d));
+    if (v.real() >= 0.0)
+      return logHalfErfcPositiveReal(v);
+    const Complex logPhiValue = logHalfErfcPositiveReal(w);
+    return log1mexp(logPhiValue);
   };
   // log(Phi(bNorm) - Phi(aNorm)): the stored log-scale normalization factor
   // already holds -log(Phi(bNorm) - Phi(aNorm)), no Erf/Erfc recomputation needed

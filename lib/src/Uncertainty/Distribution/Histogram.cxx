@@ -35,6 +35,25 @@ CLASSNAMEINIT(Histogram)
 
 static const Factory<Histogram> Factory_Histogram;
 
+namespace
+{
+// Error-free two-sum accumulation keeps the rounding residual of a running
+// sum so it can be restored after a cancellation with a large reference.
+struct CompensatedAccumulator
+{
+  Scalar sum;
+  Scalar residual;
+  CompensatedAccumulator() : sum(0.0), residual(0.0) {}
+  void addTerm(const Scalar term)
+  {
+    const Scalar newSum = sum + term;
+    const Scalar virtualTerm = newSum - sum;
+    residual += (sum - (newSum - virtualTerm)) + (term - virtualTerm);
+    sum = newSum;
+  }
+};
+}
+
 /* Default constructor */
 Histogram::Histogram()
   : DistributionImplementation()
@@ -204,25 +223,91 @@ Scalar Histogram::computeCDF(const Point & point) const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Histogram::computeCharacteristicFunction(const Scalar x) const
 {
-  if (x == 0.0) return 1.0;
-  Complex result(0.0);
+  if (x == 0.0) return Complex(1.0);
+  Complex localValue(0.0);
   const UnsignedInteger size = width_.getSize();
-  if (std::abs(cumulatedWidth_[size - 1] * x) < 1e-10)
+  Scalar left = 0.0;
+  for (UnsignedInteger k = 0; k < size; ++k)
   {
-    Scalar term = height_[0] * cumulatedWidth_[0] * cumulatedWidth_[0];
-    for (UnsignedInteger k = 1; k < size; ++k) term += height_[k] * (cumulatedWidth_[k - 1] + cumulatedWidth_[k]) * width_[k];
-    result = Complex(1.0, 0.5 * x * term);
+    const Scalar binWidth = width_[k];
+    const Scalar right = left + binWidth;
+    const Scalar halfWidth = 0.5 * binWidth;
+    const Scalar reducedArgument = halfWidth * x;
+    Scalar sinc;
+    if (std::abs(reducedArgument) < 1.0e-4)
+    {
+      const Scalar square = reducedArgument * reducedArgument;
+      sinc = 1.0 - square / 6.0 + square * square / 120.0;
+    }
+    else sinc = std::sin(reducedArgument) / reducedArgument;
+    // Keep the bin-start and local half-width phases separate instead of
+    // forming the rounded midpoint first.
+    const Complex binPhase = std::exp(Complex(0.0, left * x))
+                             * std::exp(Complex(0.0, halfWidth * x));
+    localValue += height_[k] * binWidth * sinc * binPhase;
+    left = right;
   }
-  else
-  {
-    result = height_[0] * SpecFunc::Expm1(Complex(0.0, cumulatedWidth_[0] * x));
-    for (UnsignedInteger k = 1; k < size; ++k) result += height_[k] * (std::exp(Complex(0.0, cumulatedWidth_[k] * x)) - std::exp(Complex(0.0, cumulatedWidth_[k - 1] * x)));
-    result = Complex(result.imag() / x, -result.real() / x); // =result/(i*x)
-  }
-  result *= std::exp(Complex(0.0, first_ * x));
-  return result;
+  // Restore the location phase separately so that a large first bin keeps
+  // its phase instead of losing it in an unwrapped logarithm.
+  return localValue * std::exp(Complex(0.0, first_ * x));
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Histogram::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  Complex localValue(0.0);
+  const UnsignedInteger size = width_.getSize();
+  Scalar left = 0.0;
+  for (UnsignedInteger k = 0; k < size; ++k)
+  {
+    const Scalar binWidth = width_[k];
+    const Scalar right = left + binWidth;
+    const Scalar halfWidth = 0.5 * binWidth;
+    const Scalar reducedArgument = halfWidth * x;
+    Scalar sinc;
+    if (std::abs(reducedArgument) < 1.0e-4)
+    {
+      const Scalar square = reducedArgument * reducedArgument;
+      sinc = 1.0 - square / 6.0 + square * square / 120.0;
+    }
+    else sinc = std::sin(reducedArgument) / reducedArgument;
+    const Complex binPhase = std::exp(Complex(0.0, left * x))
+                             * std::exp(Complex(0.0, halfWidth * x));
+    localValue += height_[k] * binWidth * sinc * binPhase;
+    left = right;
+  }
+  // Center the phase on the mean so that no multiple of 2*pi is picked up
+  // by the local expansion around first_.  Keep the first-bin and mean
+  // phases separate so that their difference keeps the local offsets.
+  const Scalar mean = getMean()[0];
+  const Complex totalValue = localValue * std::exp(Complex(0.0, first_ * x));
+  const Scalar meanPhase = mean * x;
+  if (!std::isfinite(meanPhase))
+  {
+    // The mean phase overflows while the total CF remains finite: use its
+    // principal logarithm instead of forming NaN in the centered product.
+    if ((totalValue.imag() == 0.0) && (totalValue.real() < 0.0))
+      return Complex(std::log(-totalValue.real()), (x < 0.0 ? -M_PI : M_PI));
+    return std::log(totalValue);
+  }
+  const Complex centeredValue = totalValue * std::exp(Complex(0.0, -meanPhase));
+  Complex logCentered;
+  if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
+    logCentered = Complex(std::log(-centeredValue.real()), (x < 0.0 ? -M_PI : M_PI));
+  else logCentered = std::log(centeredValue);
+  Scalar phase = meanPhase + logCentered.imag();
+  // When the unwrapped phase is too large to retain the fractional radian,
+  // return the principal representative so that exp(logCF) keeps the phase.
+  const Scalar modulus = std::abs(totalValue);
+  if (modulus > 0.0)
+  {
+    const Complex targetDirection(totalValue.real() / modulus, totalValue.imag() / modulus);
+    if (std::abs(std::exp(Complex(0.0, phase)) - targetDirection) > 1.0e-8)
+      phase = std::atan2(targetDirection.imag(), targetDirection.real());
+  }
+  return Complex(logCentered.real(), phase);
+}
 /* Get the PDFGradient of the distribution */
 Point Histogram::computePDFGradient(const Point & point) const
 {
@@ -363,16 +448,26 @@ Scalar Histogram::computeProbability(const Interval & interval) const
 /* Compute the mean of the distribution */
 void Histogram::computeMean() const
 {
-  Scalar mean = first_;
   const UnsignedInteger size = width_.getSize();
-  Scalar lower = 0.0;
+  // Accumulate bin midpoints relative to first_ so a large location does not
+  // absorb small cumulative widths.  The accumulated residuals are restored
+  // when first_ cancels the relative mean.
+  CompensatedAccumulator localMean;
+  CompensatedAccumulator localOffset;
   for (UnsignedInteger i = 0; i < size; ++i)
   {
-    const Scalar upper = lower + width_[i];
-    mean += 0.5 * width_[i] * height_[i] * (lower + upper);
-    lower = upper;
+    const Scalar binWidth = width_[i];
+    const Scalar binMass = binWidth * height_[i];
+    const Scalar halfWidth = 0.5 * binWidth;
+    localMean.addTerm(binMass * localOffset.sum);
+    localMean.addTerm(binMass * localOffset.residual);
+    localMean.addTerm(binMass * halfWidth);
+    localOffset.addTerm(binWidth);
   }
-  mean_ = Point(1, mean);
+  const Scalar roundedMean = first_ + localMean.sum;
+  const Scalar meanVirtual = roundedMean - first_;
+  const Scalar combineResidual = (first_ - (roundedMean - meanVirtual)) + (localMean.sum - meanVirtual);
+  mean_ = Point(1, roundedMean + (combineResidual + localMean.residual));
   isAlreadyComputedMean_ = true;
 }
 

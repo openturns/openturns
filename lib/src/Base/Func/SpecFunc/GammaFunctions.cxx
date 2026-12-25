@@ -36,6 +36,16 @@ BEGIN_NAMESPACE_OPENTURNS
 namespace GammaFunctions
 {
 
+namespace
+{
+// Preserve log(1 + a) for small a, where LogGamma(a + 1) loses the
+// increment; LogGamma(a + 1) is accurate for larger shapes.
+Scalar ComputeLogGamma1p(const Scalar a)
+{
+  return (a < 0.5) ? SpecFunc::LogGamma1p(a) : SpecFunc::LogGamma(a + 1.0);
+}
+} // anonymous namespace
+
 Scalar IncompleteGamma(const Scalar a,
                        const Scalar x,
                        const Bool tail)
@@ -153,6 +163,19 @@ Scalar RegularizedIncompleteGammaInverse(const Scalar a,
   if (!(a > 0.0)) throw InvalidArgumentException(HERE) << "Error: a must be positive, here a=" << a;
   if (!(x >= 0.0) || !(x <= 1.0)) throw InvalidArgumentException(HERE) << "Quantile level must be in [0, 1] here x=" << x;
   if ((!tail && (x >= 1.0)) || (tail && (x <= 0.0))) return SpecFunc::Infinity;
+  if (!tail && (x > 0.0) && ((a <= 1.0) || (x <= SpecFunc::MinScalar)))
+  {
+    // For a small root, the small-x expansion
+    // P(a, x) = x^a / Gamma(a + 1) * (1 + O(a x)) is exact to double precision
+    const Scalar logRoot = (std::log(x) + ComputeLogGamma1p(a)) / a;
+    if (logRoot <= 0.0)
+    {
+      const Scalar root = std::exp(logRoot);
+      // The small-root expansion also carries a relative inverse correction
+      // root / (a + 1), so require both effects to be at roundoff.
+      if ((a * root <= SpecFunc::ScalarEpsilon) && (root / (a + 1.0) <= SpecFunc::ScalarEpsilon)) return root;
+    }
+  }
 #ifdef OPENTURNS_HAVE_BOOST
   try
   {
