@@ -331,22 +331,10 @@ if (USE_SCIP)
       message (STATUS "Found SCIP ${SCIP_VERSION}, but version >= 10 is required, disabling SCIP support")
       set (SCIP_FOUND FALSE)
     else ()
-      # Some SCIP installations ship an import library that does not expose
-      # the C API symbols, so check that a minimal program links before
-      # enabling the optional solver.
-      try_compile (OPENTURNS_HAVE_SCIP_LINKABLE
-        ${CMAKE_CURRENT_BINARY_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}/cmake/scip_linkable.cxx
-        LINK_LIBRARIES libscip)
-      if (NOT OPENTURNS_HAVE_SCIP_LINKABLE)
-        message (STATUS "Found SCIP ${SCIP_VERSION}, but the library cannot be linked, disabling SCIP support")
-        set (SCIP_FOUND FALSE)
-      else ()
-        message (STATUS "Found SCIP: ${SCIP_DIR} (found version \"${SCIP_VERSION}\")")
-        set (OPENTURNS_HAVE_SCIP TRUE)
-        list (APPEND OPENTURNS_PRIVATE_LIBRARIES libscip)
-        list (APPEND OPENTURNS_ENABLED_FEATURES "scip")
-      endif ()
+      message (STATUS "Found SCIP: ${SCIP_DIR} (found version \"${SCIP_VERSION}\")")
+      set (OPENTURNS_HAVE_SCIP TRUE)
+      list (APPEND OPENTURNS_PRIVATE_LIBRARIES libscip)
+      list (APPEND OPENTURNS_ENABLED_FEATURES "scip")
     endif ()
   endif ()
 endif ()
