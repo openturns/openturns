@@ -597,8 +597,71 @@ class ArrayStateCallback:
 arrayFunc1 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 2.0]))
 arrayFunc2 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 2.0]))
 arrayFunc3 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 3.0]))
+arrayFunc4 = ot.PythonFunction(1, 1, ArrayStateCallback([[1.0, 2.0], [1.0, 2.0]]))
 assert arrayFunc1.getMarginal(0).getEvaluation() == arrayFunc2.getMarginal(0).getEvaluation()
 assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc3.getMarginal(0).getEvaluation()
+assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc4.getMarginal(0).getEvaluation()
+
+
+def makeAttributeNameCallbacks(extra):
+    namespace = {"__name__": "attribute_scope", **extra}
+    exec("def evaluate(x):\n    return [x.count(1)]\n", namespace)
+    return namespace["evaluate"]
+
+
+attributeFunc1 = ot.PythonFunction(1, 1, makeAttributeNameCallbacks({}))
+attributeFunc2 = ot.PythonFunction(1, 1, makeAttributeNameCallbacks({"count": 1}))
+attributeFunc3 = ot.PythonFunction(1, 1, makeAttributeNameCallbacks({"count": 2}))
+assert attributeFunc1.getMarginal(0).getEvaluation() == attributeFunc2.getMarginal(0).getEvaluation()
+assert attributeFunc1.getMarginal(0).getEvaluation() == attributeFunc3.getMarginal(0).getEvaluation()
+
+
+def makeSharedStateCallback():
+    state = 0
+    for _ in range(30):
+        state = [state, state]
+    namespace = {"__name__": "shared_state_scope", "state": state}
+    exec("def evaluate(x):\n    return [len(state) * x[0]]\n", namespace)
+    return namespace["evaluate"]
+
+
+sharedStateFunc1 = ot.PythonFunction(1, 1, makeSharedStateCallback())
+sharedStateFunc2 = ot.PythonFunction(1, 1, makeSharedStateCallback())
+assert sharedStateFunc1.getMarginal(0).getEvaluation() == sharedStateFunc2.getMarginal(0).getEvaluation()
+
+
+class DictSlottedBase:
+    pass
+
+
+class DictSlottedCallback(DictSlottedBase):
+    __slots__ = {"scale": "scale documentation"}
+
+    def __init__(self, scale, offset):
+        self.scale = scale
+        self.offset = offset
+
+    def __call__(self, x):
+        return [self.scale * x[0] + self.offset]
+
+
+dictSlottedFunc1 = ot.PythonFunction(1, 1, DictSlottedCallback(2.0, 1.0))
+dictSlottedFunc2 = ot.PythonFunction(1, 1, DictSlottedCallback(2.0, 1.0))
+dictSlottedFunc3 = ot.PythonFunction(1, 1, DictSlottedCallback(3.0, 1.0))
+assert (
+    dictSlottedFunc1.getMarginal(0).getEvaluation()
+    == dictSlottedFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    dictSlottedFunc1.getMarginal(0).getEvaluation()
+    != dictSlottedFunc3.getMarginal(0).getEvaluation()
+)
+
+
+matrix = np.array([[2.0, 0.0], [0.0, 2.0]])
+builtinMethodFunc1 = ot.PythonFunction(2, 2, matrix.dot, copy=True)
+builtinMethodFunc2 = ot.PythonFunction(2, 2, matrix.dot, copy=True)
+assert builtinMethodFunc1.getEvaluation() == builtinMethodFunc2.getEvaluation()
 
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))
