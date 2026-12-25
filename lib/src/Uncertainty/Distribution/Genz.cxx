@@ -3,6 +3,11 @@
  *  @brief Genz algorithm to compute rectangular probabilities of multivariate
  *         Normal and Student distributions.
  *
+ *  The quasi-Monte Carlo estimator follows:
+ *    A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+ *    Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+ *    DOI: 10.1080/10618600.1992.10477010.
+ *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
  *  This library is free software: you can redistribute it and/or modify
@@ -93,6 +98,11 @@ LowDiscrepancySequence GetGenzSequence(const UnsignedInteger dimension)
 }
 } // anonymous namespace
 
+/* Rectangular probability of a multivariate normal distribution by the
+   quasi-Monte Carlo algorithm of:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010. */
 Scalar mvn_rectangular_probability(
   const Point & a,
   const Point & b,
@@ -193,6 +203,12 @@ Scalar mvn_rectangular_probability(
   return mvn_rectangular_probability(a, b, Point(d, 0.0), L, n);
 }
 
+/* Rectangular probability of a multivariate Student distribution by the
+   quasi-Monte Carlo algorithm of:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010,
+   applied to each chi-square-scaled normal rectangular probability. */
 Scalar mvt_rectangular_probability(
   const Point & a,
   const Point & b,
