@@ -27,6 +27,7 @@ BEGIN_NAMESPACE_OPENTURNS
 
 typedef kissfft<Scalar> KISSFFTScalar;
 
+
 /**
  * @class KissFFT
  */

@@ -460,7 +460,7 @@ Matrix CovarianceModelImplementation::partialGradient (const Point & s,
   // Convert result into MatrixImplementation to symmetrize & get the collection
   MatrixImplementation covarianceSTImplementation(*covarianceST.getImplementation());
   covarianceSTImplementation.symmetrize();
-  const Point centralValue(covarianceSTImplementation);
+  const Point centralValue(covarianceSTImplementation.begin(), covarianceSTImplementation.end());
   const Scalar epsilon = std::sqrt(SpecFunc::ScalarEpsilon);
   // Loop over the shifted points
   for (UnsignedInteger i = 0; i < inputDimension_; ++i)
@@ -470,7 +470,7 @@ Matrix CovarianceModelImplementation::partialGradient (const Point & s,
     SquareMatrix localCovariance(operator()(currentPoint, t));
     MatrixImplementation localCovarianceImplementation(*localCovariance.getImplementation());
     localCovarianceImplementation.symmetrize();
-    const Point currentValue(localCovarianceImplementation);
+    const Point currentValue(localCovarianceImplementation.begin(), localCovarianceImplementation.end());
     for (UnsignedInteger j = 0; j < centralValue.getDimension(); ++j)
       gradient(i, j) = (currentValue[j] - centralValue[j]) / epsilon;
   }
@@ -1601,7 +1601,10 @@ Graph CovarianceModelImplementation::draw(const UnsignedInteger rowIndex,
   Sample data(pointNumber * pointNumber, 1);
   // Here we extract the relevant data for multidimensional output models
   if (outputDimension_ == 1)
-    data.getImplementation()->setData(*matrix.getImplementation());
+    {
+      const MatrixImplementation & matrix_impl(*matrix.getImplementation());
+      data.getImplementation()->setData(Collection<Scalar>(matrix_impl.begin(), matrix_impl.end()));
+    }
   else
   {
     UnsignedInteger sampleIndex = 0;
