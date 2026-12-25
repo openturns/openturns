@@ -45,3 +45,4 @@ Error: L(i,i) <= 0
 Edge: a == b
 Edge: wide interval
 MVN d=3 independent
+MVN d=2 deep right tail
