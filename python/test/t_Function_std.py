@@ -663,6 +663,27 @@ builtinMethodFunc1 = ot.PythonFunction(2, 2, matrix.dot, copy=True)
 builtinMethodFunc2 = ot.PythonFunction(2, 2, matrix.dot, copy=True)
 assert builtinMethodFunc1.getEvaluation() == builtinMethodFunc2.getEvaluation()
 
+
+class InterruptingState:
+    def __getattribute__(self, name):
+        if name == "__dict__":
+            raise KeyboardInterrupt("interrupted state comparison")
+        return object.__getattribute__(self, name)
+
+
+class InterruptingCallback:
+    def __init__(self):
+        self.state = InterruptingState()
+
+    def __call__(self, x):
+        return [x[0]]
+
+
+interruptingFunc1 = ot.PythonFunction(1, 1, InterruptingCallback())
+interruptingFunc2 = ot.PythonFunction(1, 1, InterruptingCallback())
+with ott.assert_raises(KeyboardInterrupt):
+    interruptingFunc1.getEvaluation() == interruptingFunc2.getEvaluation()
+
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))
 unitFunction = ot.SymbolicFunction(["x"], ["x"])

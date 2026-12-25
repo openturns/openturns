@@ -25,6 +25,7 @@
 #include <Python.h>
 #include <csignal>
 #include <cstring>
+#include <unordered_set>
 #include <utility>
 #include "openturns/ComplexTensor.hxx"
 #include "openturns/TriangularMatrix.hxx"
@@ -2075,6 +2076,61 @@ void pickleLoad(Advocate & adv, PyObject * & pyObj, const String attributName = 
 
 
 
+inline
+void pythonClearComparisonError()
+{
+  if (PyErr_ExceptionMatches(PyExc_KeyboardInterrupt)
+      || PyErr_ExceptionMatches(PyExc_SystemExit))
+    handleException();
+  PyErr_Clear();
+}
+
+// Comparison-local cache of checked Python object pairs.  It owns references
+// to both members of every cached pair so shared subgraphs are traversed once
+// while addresses cannot be recycled during the comparison.
+class PythonStateComparisonCache
+{
+public:
+  PythonStateComparisonCache() = default;
+  PythonStateComparisonCache(const PythonStateComparisonCache &) = delete;
+  PythonStateComparisonCache & operator=(const PythonStateComparisonCache &) = delete;
+
+  ~PythonStateComparisonCache()
+  {
+    for (auto checkedPair : checkedPairs_)
+    {
+      Py_XDECREF(checkedPair.first);
+      Py_XDECREF(checkedPair.second);
+    }
+  }
+
+  Bool contains(PyObject * first, PyObject * second) const
+  {
+    return checkedPairs_.find(std::make_pair(first, second)) != checkedPairs_.end();
+  }
+
+  void add(PyObject * first, PyObject * second)
+  {
+    checkedPairs_.insert(std::make_pair(first, second));
+    Py_INCREF(first);
+    Py_INCREF(second);
+  }
+
+private:
+  struct PairHash
+  {
+    std::size_t operator()(const std::pair<PyObject *, PyObject *> & pair) const noexcept
+    {
+      const std::size_t firstHash = std::hash<PyObject *>()(pair.first);
+      const std::size_t secondHash = std::hash<PyObject *>()(pair.second);
+      const std::size_t goldenRatio = 0x9e3779b9UL;
+      return firstHash ^ (secondHash + goldenRatio + (firstHash << 6) + (firstHash >> 2));
+    }
+  };
+
+  std::unordered_set<std::pair<PyObject *, PyObject *>, PairHash> checkedPairs_;
+};
+
 // Compare Python type objects, accepting distinct class objects with the same
 // module and qualified name (dill may recreate classes when unpickling).
 inline
@@ -2090,14 +2146,14 @@ Bool pythonTypesEqual(PyObject * first, PyObject * second)
   ScopedPyObjectPointer secondName(PyObject_GetAttrString(reinterpret_cast<PyObject *>(secondType), "__qualname__"));
   if (!firstModule.get() || !secondModule.get() || !firstName.get() || !secondName.get())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   const int moduleComparison = PyObject_RichCompareBool(firstModule.get(), secondModule.get(), Py_EQ);
   const int nameComparison = PyObject_RichCompareBool(firstName.get(), secondName.get(), Py_EQ);
   if ((moduleComparison < 0) || (nameComparison < 0))
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   return (moduleComparison == 1) && (nameComparison == 1);
@@ -2106,30 +2162,30 @@ Bool pythonTypesEqual(PyObject * first, PyObject * second)
 inline
 Bool pythonStateObjectsEqual(PyObject * first,
                              PyObject * second,
-                             Collection<std::pair<PyObject *, PyObject *> > & activePairs);
+                             PythonStateComparisonCache & comparisonCache);
 
 inline
 Bool pythonStateAttributesEqual(PyObject * first,
                                 PyObject * second,
                                 const char * const * attributeNames,
                                 const UnsignedInteger attributeCount,
-                                Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+                                PythonStateComparisonCache & comparisonCache)
 {
   for (UnsignedInteger i = 0; i < attributeCount; ++i)
   {
     ScopedPyObjectPointer firstValue(PyObject_GetAttrString(first, attributeNames[i]));
     if (firstValue.isNull())
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
     ScopedPyObjectPointer secondValue(PyObject_GetAttrString(second, attributeNames[i]));
     if (secondValue.isNull())
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
-    if (!pythonStateObjectsEqual(firstValue.get(), secondValue.get(), activePairs))
+    if (!pythonStateObjectsEqual(firstValue.get(), secondValue.get(), comparisonCache))
       return false;
   }
   return true;
@@ -2142,13 +2198,13 @@ Bool pythonUnicodeToString(PyObject * text, String & output)
   ScopedPyObjectPointer encodedBytes(PyUnicode_AsUTF8String(text));
   if (encodedBytes.isNull())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   const char * rawText = PyBytes_AsString(encodedBytes.get());
   if (rawText == nullptr)
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   output = rawText;
@@ -2156,7 +2212,7 @@ Bool pythonUnicodeToString(PyObject * text, String & output)
   const char * rawText = PyUnicode_AsUTF8(text);
   if (rawText == nullptr)
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   output = rawText;
@@ -2193,14 +2249,14 @@ PyObject * pythonLookupBinding(PyObject * globals,
   }
   if (PyErr_Occurred())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     lookupFailed = true;
     return nullptr;
   }
   ScopedPyObjectPointer builtinsKey(PyUnicode_FromString("__builtins__"));
   if (builtinsKey.isNull())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     lookupFailed = true;
     return nullptr;
   }
@@ -2209,7 +2265,7 @@ PyObject * pythonLookupBinding(PyObject * globals,
   {
     if (PyErr_Occurred())
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       lookupFailed = true;
     }
     return nullptr;
@@ -2223,7 +2279,7 @@ PyObject * pythonLookupBinding(PyObject * globals,
     builtinsDictHolder = PyObject_GetAttrString(builtins, "__dict__");
     if (builtinsDictHolder.isNull() || !PyDict_Check(builtinsDictHolder.get()))
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       lookupFailed = true;
       return nullptr;
     }
@@ -2237,7 +2293,7 @@ PyObject * pythonLookupBinding(PyObject * globals,
   }
   if (PyErr_Occurred())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     lookupFailed = true;
   }
   return nullptr;
@@ -2247,30 +2303,30 @@ inline
 Bool pythonCodeGlobalsEqual(PyObject * code,
                             PyObject * firstGlobals,
                             PyObject * secondGlobals,
-                            Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+                            PythonStateComparisonCache & comparisonCache)
 {
   ScopedPyObjectPointer disModule(PyImport_ImportModule("dis"));
   if (disModule.isNull())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   ScopedPyObjectPointer getInstructions(PyObject_GetAttrString(disModule.get(), "get_instructions"));
   if (getInstructions.isNull())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   ScopedPyObjectPointer instructions(PyObject_CallFunctionObjArgs(getInstructions.get(), code, nullptr));
   if (instructions.isNull())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   ScopedPyObjectPointer iterator(PyObject_GetIter(instructions.get()));
   if (iterator.isNull())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   while (true)
@@ -2281,7 +2337,7 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
     ScopedPyObjectPointer opNameObject(PyObject_GetAttrString(instruction.get(), "opname"));
     if (opNameObject.isNull() || !PyUnicode_Check(opNameObject.get()))
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
     String opName;
@@ -2292,7 +2348,7 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
     ScopedPyObjectPointer name(PyObject_GetAttrString(instruction.get(), "argval"));
     if (name.isNull() || !PyUnicode_Check(name.get()))
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
     Bool firstFailed = false;
@@ -2303,18 +2359,18 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
       return false;
     if (firstValue.isNull() != secondValue.isNull())
       return false;
-    if (firstValue.get() && !pythonStateObjectsEqual(firstValue.get(), secondValue.get(), activePairs))
+    if (firstValue.get() && !pythonStateObjectsEqual(firstValue.get(), secondValue.get(), comparisonCache))
       return false;
   }
   if (PyErr_Occurred())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   ScopedPyObjectPointer constants(PyObject_GetAttrString(code, "co_consts"));
   if (constants.isNull() || !PyTuple_Check(constants.get()))
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   const Py_ssize_t constantCount = PySequence_Size(constants.get());
@@ -2323,13 +2379,13 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
     ScopedPyObjectPointer constant(PySequence_GetItem(constants.get(), i));
     if (constant.isNull())
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
     const Bool isCode = (PyObject_HasAttrString(constant.get(), "co_code") > 0);
     if (PyErr_Occurred())
-      PyErr_Clear();
-    if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, secondGlobals, activePairs))
+      pythonClearComparisonError();
+    if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, secondGlobals, comparisonCache))
       return false;
   }
   return true;
@@ -2338,7 +2394,7 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
 inline
 Bool pythonFunctionGlobalsEqual(PyObject * first,
                                 PyObject * second,
-                                Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+                                PythonStateComparisonCache & comparisonCache)
 {
   ScopedPyObjectPointer firstGlobals(PyObject_GetAttrString(first, "__globals__"));
   ScopedPyObjectPointer secondGlobals(PyObject_GetAttrString(second, "__globals__"));
@@ -2347,10 +2403,10 @@ Bool pythonFunctionGlobalsEqual(PyObject * first,
   if (!firstGlobals.get() || !secondGlobals.get() || !firstCode.get() || !secondCode.get()
       || !PyDict_Check(firstGlobals.get()) || !PyDict_Check(secondGlobals.get()))
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
-  return pythonCodeGlobalsEqual(firstCode.get(), firstGlobals.get(), secondGlobals.get(), activePairs);
+  return pythonCodeGlobalsEqual(firstCode.get(), firstGlobals.get(), secondGlobals.get(), comparisonCache);
 }
 
 inline
@@ -2358,7 +2414,7 @@ Bool pythonCompareSlot(PyObject * first,
                        PyObject * second,
                        PyObject * slotNameObject,
                        PyObject * ownerClass,
-                       Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+                       PythonStateComparisonCache & comparisonCache)
 {
   if (!PyUnicode_Check(slotNameObject))
     return false;
@@ -2382,7 +2438,7 @@ Bool pythonCompareSlot(PyObject * first,
       }
     }
     if (PyErr_Occurred())
-      PyErr_Clear();
+      pythonClearComparisonError();
   }
   if ((attributeName == "__dict__") || (attributeName == "__weakref__"))
     return true;
@@ -2392,10 +2448,10 @@ Bool pythonCompareSlot(PyObject * first,
   {
     if (!PyErr_ExceptionMatches(PyExc_AttributeError))
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
-    PyErr_Clear();
+    pythonClearComparisonError();
     firstPresent = false;
   }
   ScopedPyObjectPointer secondValue(PyObject_GetAttrString(second, attributeName.c_str()));
@@ -2404,30 +2460,30 @@ Bool pythonCompareSlot(PyObject * first,
   {
     if (!PyErr_ExceptionMatches(PyExc_AttributeError))
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
-    PyErr_Clear();
+    pythonClearComparisonError();
     secondPresent = false;
   }
   if (firstPresent != secondPresent)
     return false;
   if (!firstPresent)
     return true;
-  return pythonStateObjectsEqual(firstValue.get(), secondValue.get(), activePairs);
+  return pythonStateObjectsEqual(firstValue.get(), secondValue.get(), comparisonCache);
 }
 
 inline
 Bool pythonSlotsEqual(PyObject * first,
                       PyObject * second,
                       Bool & compared,
-                      Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+                      PythonStateComparisonCache & comparisonCache)
 {
   compared = false;
   ScopedPyObjectPointer mro(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(first)), "__mro__"));
   if (mro.isNull() || !PyTuple_Check(mro.get()))
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return true;
   }
   const Py_ssize_t classCount = PySequence_Size(mro.get());
@@ -2436,19 +2492,19 @@ Bool pythonSlotsEqual(PyObject * first,
     ScopedPyObjectPointer cls(PySequence_GetItem(mro.get(), i));
     if (cls.isNull())
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
     ScopedPyObjectPointer slots(PyObject_GetAttrString(cls.get(), "__slots__"));
     if (slots.isNull())
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       continue;
     }
     if (PyUnicode_Check(slots.get()))
     {
       compared = true;
-      if (!pythonCompareSlot(first, second, slots.get(), cls.get(), activePairs))
+      if (!pythonCompareSlot(first, second, slots.get(), cls.get(), comparisonCache))
         return false;
     }
     else if (PyDict_Check(slots.get()))
@@ -2457,7 +2513,7 @@ Bool pythonSlotsEqual(PyObject * first,
       ScopedPyObjectPointer slotNames(PySequence_List(slots.get()));
       if (slotNames.isNull())
       {
-        PyErr_Clear();
+        pythonClearComparisonError();
         return false;
       }
       const Py_ssize_t slotCount = PySequence_Size(slotNames.get());
@@ -2466,10 +2522,10 @@ Bool pythonSlotsEqual(PyObject * first,
         ScopedPyObjectPointer slotName(PySequence_GetItem(slotNames.get(), j));
         if (slotName.isNull())
         {
-          PyErr_Clear();
+          pythonClearComparisonError();
           return false;
         }
-        if (!pythonCompareSlot(first, second, slotName.get(), cls.get(), activePairs))
+        if (!pythonCompareSlot(first, second, slotName.get(), cls.get(), comparisonCache))
           return false;
       }
     }
@@ -2482,10 +2538,10 @@ Bool pythonSlotsEqual(PyObject * first,
         ScopedPyObjectPointer slotName(PySequence_GetItem(slots.get(), j));
         if (slotName.isNull())
         {
-          PyErr_Clear();
+          pythonClearComparisonError();
           return false;
         }
-        if (!pythonCompareSlot(first, second, slotName.get(), cls.get(), activePairs))
+        if (!pythonCompareSlot(first, second, slotName.get(), cls.get(), comparisonCache))
           return false;
       }
     }
@@ -2497,22 +2553,22 @@ inline
 Bool pythonInstancesEqual(PyObject * first,
                           PyObject * second,
                           Bool & compared,
-                          Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+                          PythonStateComparisonCache & comparisonCache)
 {
   compared = false;
   ScopedPyObjectPointer firstDict(PyObject_GetAttrString(first, "__dict__"));
   if (firstDict.isNull())
-    PyErr_Clear();
+    pythonClearComparisonError();
   ScopedPyObjectPointer secondDict(PyObject_GetAttrString(second, "__dict__"));
   if (secondDict.isNull())
-    PyErr_Clear();
+    pythonClearComparisonError();
   const Bool firstHasDict = firstDict.get() && PyDict_Check(firstDict.get());
   const Bool secondHasDict = secondDict.get() && PyDict_Check(secondDict.get());
   if (firstHasDict || secondHasDict)
   {
     if (!firstHasDict || !secondHasDict)
       return false;
-    if (!pythonStateObjectsEqual(firstDict.get(), secondDict.get(), activePairs))
+    if (!pythonStateObjectsEqual(firstDict.get(), secondDict.get(), comparisonCache))
       return false;
     compared = true;
   }
@@ -2523,18 +2579,18 @@ Bool pythonInstancesEqual(PyObject * first,
                                 && (PyObject_HasAttrString(second, "args") > 0)
                                 && (PyObject_HasAttrString(second, "keywords") > 0);
   if (PyErr_Occurred())
-    PyErr_Clear();
+    pythonClearComparisonError();
   if (firstHasPartial || secondHasPartial)
   {
     if (!firstHasPartial || !secondHasPartial)
       return false;
     static const char * const partialAttributes[] = {"func", "args", "keywords"};
-    if (!pythonStateAttributesEqual(first, second, partialAttributes, 3, activePairs))
+    if (!pythonStateAttributesEqual(first, second, partialAttributes, 3, comparisonCache))
       return false;
     compared = true;
   }
   Bool slotsCompared = false;
-  if (!pythonSlotsEqual(first, second, slotsCompared, activePairs))
+  if (!pythonSlotsEqual(first, second, slotsCompared, comparisonCache))
     return false;
   compared = compared || slotsCompared;
   return true;
@@ -2552,14 +2608,14 @@ Bool pythonInstancesEqual(PyObject * first,
 inline
 Bool pythonStateObjectsEqualImpl(PyObject * first,
                                  PyObject * second,
-                                 Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+                                 PythonStateComparisonCache & comparisonCache)
 {
   const Bool firstHasSelf = (PyObject_HasAttrString(first, "__self__") > 0);
   const Bool secondHasSelf = (PyObject_HasAttrString(second, "__self__") > 0);
   const Bool firstHasFunc = (PyObject_HasAttrString(first, "__func__") > 0);
   const Bool secondHasFunc = (PyObject_HasAttrString(second, "__func__") > 0);
   if (PyErr_Occurred())
-    PyErr_Clear();
+    pythonClearComparisonError();
   const Bool firstIsMethod = firstHasSelf && firstHasFunc;
   const Bool secondIsMethod = secondHasSelf && secondHasFunc;
   if (firstIsMethod || secondIsMethod)
@@ -2567,12 +2623,12 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     if (!firstIsMethod || !secondIsMethod)
       return false;
     static const char * const methodAttributes[] = {"__func__", "__self__"};
-    return pythonStateAttributesEqual(first, second, methodAttributes, 2, activePairs);
+    return pythonStateAttributesEqual(first, second, methodAttributes, 2, comparisonCache);
   }
   const Bool firstHasCode = (PyObject_HasAttrString(first, "__code__") > 0);
   const Bool secondHasCode = (PyObject_HasAttrString(second, "__code__") > 0);
   if (PyErr_Occurred())
-    PyErr_Clear();
+    pythonClearComparisonError();
   if (firstHasCode || secondHasCode)
   {
     if (!firstHasCode || !secondHasCode)
@@ -2581,14 +2637,14 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
       "__code__", "__defaults__", "__kwdefaults__", "__closure__",
       "__annotations__", "__dict__", "__module__", "__qualname__"
     };
-    if (!pythonStateAttributesEqual(first, second, functionAttributes, 8, activePairs))
+    if (!pythonStateAttributesEqual(first, second, functionAttributes, 8, comparisonCache))
       return false;
-    return pythonFunctionGlobalsEqual(first, second, activePairs);
+    return pythonFunctionGlobalsEqual(first, second, comparisonCache);
   }
   const Bool firstHasBytecode = (PyObject_HasAttrString(first, "co_code") > 0);
   const Bool secondHasBytecode = (PyObject_HasAttrString(second, "co_code") > 0);
   if (PyErr_Occurred())
-    PyErr_Clear();
+    pythonClearComparisonError();
   if (firstHasBytecode || secondHasBytecode)
   {
     if (!firstHasBytecode || !secondHasBytecode)
@@ -2598,7 +2654,7 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
       "co_cellvars", "co_argcount", "co_kwonlyargcount", "co_flags",
       "co_firstlineno", "co_filename", "co_name"
     };
-    return pythonStateAttributesEqual(first, second, codeAttributes, 12, activePairs);
+    return pythonStateAttributesEqual(first, second, codeAttributes, 12, comparisonCache);
   }
   if (PyDict_Check(first))
   {
@@ -2612,10 +2668,10 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
       PyObject * otherValue = PyDict_GetItemWithError(second, key);
       if (otherValue == nullptr)
       {
-        PyErr_Clear();
+        pythonClearComparisonError();
         return false;
       }
-      if (!pythonStateObjectsEqual(value, otherValue, activePairs))
+      if (!pythonStateObjectsEqual(value, otherValue, comparisonCache))
         return false;
     }
     return true;
@@ -2631,10 +2687,10 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
       ScopedPyObjectPointer secondItem(PySequence_GetItem(second, i));
       if (firstItem.isNull() || secondItem.isNull())
       {
-        PyErr_Clear();
+        pythonClearComparisonError();
         return false;
       }
-      if (!pythonStateObjectsEqual(firstItem.get(), secondItem.get(), activePairs))
+      if (!pythonStateObjectsEqual(firstItem.get(), secondItem.get(), comparisonCache))
         return false;
     }
     return true;
@@ -2642,25 +2698,25 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
   const Bool firstHasCellContents = (PyObject_HasAttrString(first, "cell_contents") > 0);
   const Bool secondHasCellContents = (PyObject_HasAttrString(second, "cell_contents") > 0);
   if (PyErr_Occurred())
-    PyErr_Clear();
+    pythonClearComparisonError();
   if (firstHasCellContents || secondHasCellContents)
   {
     if (!firstHasCellContents || !secondHasCellContents)
       return false;
     static const char * const cellAttributes[] = {"cell_contents"};
-    return pythonStateAttributesEqual(first, second, cellAttributes, 1, activePairs);
+    return pythonStateAttributesEqual(first, second, cellAttributes, 1, comparisonCache);
   }
   Bool instancesCompared = false;
-  if (!pythonInstancesEqual(first, second, instancesCompared, activePairs))
+  if (!pythonInstancesEqual(first, second, instancesCompared, comparisonCache))
     return false;
   if (instancesCompared)
     return true;
   ScopedPyObjectPointer firstShape(PyObject_GetAttrString(first, "shape"));
   if (firstShape.isNull())
-    PyErr_Clear();
+    pythonClearComparisonError();
   ScopedPyObjectPointer secondShape(PyObject_GetAttrString(second, "shape"));
   if (secondShape.isNull())
-    PyErr_Clear();
+    pythonClearComparisonError();
   const Bool firstHasShape = !firstShape.isNull();
   const Bool secondHasShape = !secondShape.isNull();
   if (firstHasShape || secondHasShape)
@@ -2670,7 +2726,7 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     const int shapeComparison = PyObject_RichCompareBool(firstShape.get(), secondShape.get(), Py_EQ);
     if (shapeComparison < 0)
     {
-      PyErr_Clear();
+      pythonClearComparisonError();
       return false;
     }
     if (shapeComparison != 1)
@@ -2681,26 +2737,26 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     return comparison == 1;
   if (!PyErr_ExceptionMatches(PyExc_ValueError))
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
-  PyErr_Clear();
+  pythonClearComparisonError();
   ScopedPyObjectPointer elementwise(PyObject_RichCompare(first, second, Py_EQ));
   if (elementwise.isNull())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   ScopedPyObjectPointer allResult(PyObject_CallMethod(elementwise.get(), const_cast<char *>("all"), nullptr));
   if (allResult.isNull())
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   const int allComparison = PyObject_IsTrue(allResult.get());
   if (allComparison < 0)
   {
-    PyErr_Clear();
+    pythonClearComparisonError();
     return false;
   }
   return allComparison == 1;
@@ -2709,25 +2765,22 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
 inline
 Bool pythonStateObjectsEqual(PyObject * first,
                              PyObject * second,
-                             Collection<std::pair<PyObject *, PyObject *> > & activePairs)
+                             PythonStateComparisonCache & comparisonCache)
 {
   if (first == second)
     return true;
   if ((first == nullptr) || (second == nullptr))
     return false;
-  if (!pythonTypesEqual(first, second))
-    return false;
-  for (UnsignedInteger i = 0; i < activePairs.getSize(); ++i)
-    if ((activePairs[i].first == first) && (activePairs[i].second == second))
-      return true;
   Py_INCREF(first);
   Py_INCREF(second);
   ScopedPyObjectPointer firstRef(first);
   ScopedPyObjectPointer secondRef(second);
-  // Retain checked pairs for the duration of the comparison so shared
-  // subgraphs are traversed once; a cycle resolves as equal immediately.
-  activePairs.add(std::make_pair(first, second));
-  return pythonStateObjectsEqualImpl(first, second, activePairs);
+  if (!pythonTypesEqual(first, second))
+    return false;
+  if (comparisonCache.contains(first, second))
+    return true;
+  comparisonCache.add(first, second);
+  return pythonStateObjectsEqualImpl(first, second, comparisonCache);
 }
 
 // Compare two Python wrapper objects by their callback state.  An unchanged
@@ -2742,8 +2795,19 @@ Bool pythonCallablesEqual(PyObject * first, PyObject * second)
   if ((first == nullptr) || (second == nullptr))
     return false;
   const PyGILState_STATE gilState = PyGILState_Ensure();
-  Collection<std::pair<PyObject *, PyObject *> > activePairs(0);
-  const Bool equal = pythonStateObjectsEqual(first, second, activePairs);
+  Bool equal = false;
+  try
+  {
+    PythonStateComparisonCache comparisonCache;
+    equal = pythonStateObjectsEqual(first, second, comparisonCache);
+    if (PyErr_Occurred())
+      handleException();
+  }
+  catch (...)
+  {
+    PyGILState_Release(gilState);
+    throw;
+  }
   PyGILState_Release(gilState);
   return equal;
 }
