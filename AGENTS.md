@@ -7,6 +7,7 @@ This file provides guidance to AI agents such as OpenCode when working with code
 A number of short `SKILL.md` files under `.agents/skills/` are the canonical references for the most common tasks an AI agent performs in this repo. Open the matching file **before** improvising; each is one or two pages and contains the specific commands, flags, and conventions that AGENTS.md only summarises:
 
 - **`.agents/skills/openturns-conventions/SKILL.md`** — source and contribution conventions: code formatting, C++/Python style, commit message style.  Read before writing or editing `lib/` or `python/` code, comments, or commit messages.
+- **`.agents/skills/openturns-new-class/SKILL.md`** — implementing a class from a paper or a specification: which exemplar files to read, C++ copy semantics, CMake and aggregate-header registration, SWIG interface and experimental module, Python testcase, manual entry. Read before adding a class.
 - **`.agents/skills/openturns-test/SKILL.md`** — the canonical way to run the test suite and individual test cases. Read before running any test.
 - **`.agents/skills/openturns-doc/SKILL.md`** — editing Python docstrings or HTML Sphinx documentation. Read before any change to `python/doc/` or `python/src/*_doc.i`.
 - **`.agents/skills/openturns-debug/SKILL.md`** — debugging the C++ or SWIG layer, debug flags, gdb commands.
