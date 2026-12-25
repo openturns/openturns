@@ -417,3 +417,164 @@ for key in [
             sumDistribution.computeCDF([0.0])
     finally:
         ot.ResourceMap.SetAsUnsignedInteger(key, previousValue)
+
+# Vector output (n = 2, general p): affine map with full-rank Jacobian on a
+# standard Gaussian antecedent.  For [[1, 1], [1, -1]] the output covariance is
+# 2 I_2, so the joint CDF has an exact product reference.
+vectorFunction = ot.SymbolicFunction(["x0", "x1"], ["x0 + x1", "x0 - x1"])
+vectorAntecedent = ot.Normal(2)
+vectorDistribution = otexp.PushForwardDistribution(
+    vectorFunction, vectorAntecedent
+)
+vectorMarginal = ot.Normal(0.0, math.sqrt(2.0))
+previousTolerance = ot.ResourceMap.GetAsScalar("PushForwardDistribution-CDFTolerance")
+ot.ResourceMap.SetAsScalar("PushForwardDistribution-CDFTolerance", 1.0e-6)
+try:
+    for point in [[-1.0, 0.5], [0.0, 0.0], [0.75, -1.5], [1.5, 1.0]]:
+        value = vectorDistribution.computeCDF(point)
+        expected = vectorMarginal.computeCDF([point[0]]) * vectorMarginal.computeCDF(
+            [point[1]]
+        )
+        print(f"vector affine CDF({point})={value:.12g}")
+        ott.assert_almost_equal(value, expected, 2.0e-5, 0.0)
+    intervalProbability = vectorDistribution.computeProbability(
+        ot.Interval([-0.5, 1.0], [1.5, 2.5])
+    )
+    expectedProbability = (
+        vectorMarginal.computeCDF([1.5]) - vectorMarginal.computeCDF([-0.5])
+    ) * (vectorMarginal.computeCDF([2.5]) - vectorMarginal.computeCDF([1.0]))
+    print(f"vector affine interval probability={intervalProbability:.12g}")
+    ott.assert_almost_equal(intervalProbability, expectedProbability, 2.0e-5, 0.0)
+finally:
+    ot.ResourceMap.SetAsScalar(
+        "PushForwardDistribution-CDFTolerance", previousTolerance
+    )
+
+# Identity map on independent uniforms exercises the component-wise
+# classification and the direct rectangle probability for vector outputs.
+identityFunction = ot.SymbolicFunction(["x0", "x1"], ["x0", "x1"])
+uniformAntecedent = ot.JointDistribution([ot.Uniform(-1.0, 1.0)] * 2)
+identityDistribution = otexp.PushForwardDistribution(
+    identityFunction, uniformAntecedent
+)
+
+
+def uniformCDF(y):
+    if y <= -1.0:
+        return 0.0
+    if y >= 1.0:
+        return 1.0
+    return 0.5 * (y + 1.0)
+
+
+for point in [[-0.5, 0.25], [0.0, 0.0], [0.75, -0.25], [1.5, -0.2], [-2.0, 0.1]]:
+    value = identityDistribution.computeCDF(point)
+    expected = uniformCDF(point[0]) * uniformCDF(point[1])
+    print(f"vector uniform CDF({point})={value:.12g}")
+    ott.assert_almost_equal(value, expected, 1.0e-7, 1.0e-9)
+rectProbability = identityDistribution.computeProbability(
+    ot.Interval([-0.5, 0.25], [0.75, 0.5])
+)
+print(f"vector uniform rectangle probability={rectProbability:.12g}")
+ott.assert_almost_equal(rectProbability, 1.25 * 0.25 * 0.25, 1.0e-7, 1.0e-9)
+
+# General p > 2: duplicated outputs intersect their component constraints, and
+# the direct rectangle route handles both lower and upper bounds.
+vector4Function = ot.SymbolicFunction(
+    ["x0", "x1"], ["x0", "x1", "x0", "x1"]
+)
+vector4Distribution = otexp.PushForwardDistribution(
+    vector4Function, uniformAntecedent
+)
+value4 = vector4Distribution.computeCDF([0.25, -0.5, 0.75, 0.5])
+expected4 = uniformCDF(0.25) * uniformCDF(-0.5)
+print(f"vector p=4 CDF={value4:.12g}")
+ott.assert_almost_equal(value4, expected4, 1.0e-7, 1.0e-9)
+interval4 = vector4Distribution.computeProbability(
+    ot.Interval([-0.5, -0.25, -0.75, 0.0], [0.5, 0.75, 0.25, 0.5])
+)
+expectedInterval4 = (0.75 * 0.5) / 4.0
+print(f"vector p=4 interval probability={interval4:.12g}")
+ott.assert_almost_equal(interval4, expectedInterval4, 1.0e-7, 1.0e-9)
+
+# A slanted third output: with y0 = y1 = 1 the first two constraints are
+# inactive and the joint CDF reduces to the exact triangular sum CDF.  The
+# lower constraint on the sum gives an exact half probability.
+vector3Function = ot.SymbolicFunction(["x0", "x1"], ["x0", "x1", "x0 + x1"])
+vector3Distribution = otexp.PushForwardDistribution(
+    vector3Function, uniformAntecedent
+)
+for y in [-1.0, 0.0, 0.5, 1.5]:
+    value = vector3Distribution.computeCDF([1.0, 1.0, y])
+    print(f"vector p=3 CDF({y})={value:.12g}")
+    ott.assert_almost_equal(value, triangularCDF(y), 1.0e-7, 1.0e-9)
+slantedInterval = vector3Distribution.computeProbability(
+    ot.Interval([-2.0, -2.0, 0.0], [2.0, 2.0, 2.0])
+)
+print(f"vector p=3 slanted interval probability={slantedInterval:.12g}")
+ott.assert_almost_equal(slantedInterval, 0.5, 1.0e-7, 1.0e-9)
+
+# Far-tail vector interval and unbounded lower bound: the direct constraint
+# classification does not subtract nearly equal CDF values.
+gaussianIdentity = otexp.PushForwardDistribution(
+    identityFunction, ot.Normal(2)
+)
+standardNormal = ot.Normal()
+previousTolerance = ot.ResourceMap.GetAsScalar("PushForwardDistribution-CDFTolerance")
+ot.ResourceMap.SetAsScalar("PushForwardDistribution-CDFTolerance", 1.0e-7)
+try:
+    farTailVector = gaussianIdentity.computeProbability(
+        ot.Interval([1.9, -0.5], [2.5, 0.5])
+    )
+    expectedFarTailVector = (
+        standardNormal.computeCDF([2.5]) - standardNormal.computeCDF([1.9])
+    ) * (standardNormal.computeCDF([0.5]) - standardNormal.computeCDF([-0.5]))
+    print(f"vector far-tail interval probability={farTailVector:.12g}")
+    ott.assert_almost_equal(farTailVector, expectedFarTailVector, 1.0e-7, 0.0)
+    halfInfiniteVector = gaussianIdentity.computeProbability(
+        ot.Interval([1.9, 0.0], [2.5, 0.5], [True, False], [True, True])
+    )
+    expectedHalfInfinite = (
+        standardNormal.computeCDF([2.5]) - standardNormal.computeCDF([1.9])
+    ) * standardNormal.computeCDF([0.5])
+    print(f"vector half-infinite interval probability={halfInfiniteVector:.12g}")
+    ott.assert_almost_equal(halfInfiniteVector, expectedHalfInfinite, 1.0e-7, 0.0)
+finally:
+    ot.ResourceMap.SetAsScalar(
+        "PushForwardDistribution-CDFTolerance", previousTolerance
+    )
+
+# Flood joint CDFs against the independent conditional references of the
+# push-forward report.  The curved joint interface needs a tolerance loose
+# enough to fit inside the default evaluation budget, as for the scalar
+# pointwise flood case above; the estimate stays well inside the reference
+# assertion below.
+previousTolerance = ot.ResourceMap.GetAsScalar("PushForwardDistribution-CDFTolerance")
+ot.ResourceMap.SetAsScalar("PushForwardDistribution-CDFTolerance", 5.0e-3)
+try:
+    jointQHFunction = ot.SymbolicFunction(
+        ["q", "k"], ["q", f"(q / ({repr(c)} * k))^0.6"]
+    )
+    jointQHDistribution = otexp.PushForwardDistribution(
+        jointQHFunction, floodAntecedent
+    )
+    valueQH = jointQHDistribution.computeCDF([1300.0, 2.5])
+    print(f"flood joint (Q,H) CDF(1300, 2.5)={valueQH:.12g}")
+    ott.assert_almost_equal(valueQH, 0.4704734517539201, 1.0e-2, 0.0)
+    jointKsHFunction = ot.SymbolicFunction(
+        ["q", "k"], ["k", f"(q / ({repr(c)} * k))^0.6"]
+    )
+    jointKsHDistribution = otexp.PushForwardDistribution(
+        jointKsHFunction, floodAntecedent
+    )
+    valueKsH = jointKsHDistribution.computeCDF([30.0, 2.5])
+    print(f"flood joint (Ks,H) CDF(30, 2.5)={valueKsH:.12g}")
+    ott.assert_almost_equal(valueKsH, 0.1960058420646101, 1.0e-2, 0.0)
+finally:
+    ot.ResourceMap.SetAsScalar(
+        "PushForwardDistribution-CDFTolerance", previousTolerance
+    )
+
+# The vector interval route validates the output dimension.
+with ott.assert_raises(TypeError):
+    identityDistribution.computeProbability(ot.Interval([0.0], [1.0]))

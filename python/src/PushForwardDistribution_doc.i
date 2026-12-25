@@ -198,21 +198,32 @@ iterated quadrature becomes too expensive and the moments are estimated from a
 maps with :math:`\outputDim < \inputDim`: their moments are available,
 including the cases whose density is not implemented.
 
-For a scalar map :math:`\outputDim = 1`, the CDF and the interval probability
-are evaluated in the antecedent space. In the univariate case
+For a scalar or vector map, the CDF and the interval probability are
+evaluated in the antecedent space. In the univariate scalar case
 :math:`\inputDim = \outputDim = 1`, the monotone partition of :math:`f` is
 used, with clipping at probability ``Distribution-DefaultQuantileEpsilon``
 without renormalizing the clipped measure. In the two-dimensional case
-:math:`\inputDim = 2, \outputDim = 1`, the CDF is estimated by adaptive
-antecedent-space subdivision from pointwise values and, only when the
+:math:`\inputDim = 2` with any positive output dimension :math:`\outputDim`, the
+joint CDF and rectangle probability are estimated by adaptive antecedent-space
+subdivision from vector pointwise values and, only when the
 :class:`~openturns.Function` actually exposes them, its gradient and Hessian;
-default finite-difference wrappers are treated as absent. Marginal supports
-are clipped at probability ``PushForwardDistribution-CDFTailQuantileEpsilon``,
-and the clipped tail mass enters the internal uncertainty indicator. The
-returned value is a deterministic heuristic estimate, not a certified bracket;
-a value-only map uses the constant model and needs a looser tolerance or a
-larger evaluation budget for a curved interface. Refinement fails explicitly
-when a cell, evaluation or depth budget is exhausted. In the other dimensions,
+default finite-difference wrappers are treated as absent. The target event is
+represented as a list of scalar output constraints: one upper constraint per
+component for a joint CDF and the finite lower and upper constraints for an
+interval probability. Boxes are classified component-wise with tightened and
+relaxed component residuals, and in two dimensions the affine boundary
+contribution integrates the intersection of the box with all affine
+constraints, whose second-coordinate section is a single interval; the cost
+grows linearly with :math:`\outputDim` rather than exponentially. Rectangle
+probabilities are classified directly against their constraints instead of
+combining CDF corner values, which avoids inclusion-exclusion and cancellation
+in a far tail. Marginal supports are clipped at probability
+``PushForwardDistribution-CDFTailQuantileEpsilon``, and the clipped tail mass
+enters the internal uncertainty indicator. The returned value is a
+deterministic heuristic estimate, not a certified bracket; a value-only map
+uses the constant model and needs a looser tolerance or a larger evaluation
+budget for a curved interface. Refinement fails explicitly when a cell,
+evaluation or depth budget is exhausted. In the other dimensions,
 ``computeCDF()`` and ``computeProbability()`` still integrate the pushed density
 over the numerical range. Refer to :any:`pushforward_distribution_function` for
 the derivation, local models, boundary quadrature, budgets, measured accuracy
