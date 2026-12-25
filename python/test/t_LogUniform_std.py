@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math
 
 import openturns as ot
@@ -139,3 +140,131 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# --- LogUniform: small arguments must use the phase, not the linear width ---
+logUniform = ot.LogUniform(0.0, math.log(1e6))
+for x, reference in [
+    (1e-4, complex(0.624513719433860584, 0.113070411718413698)),
+    (-1e-4, complex(0.624513719433860584, -0.113070411718413698)),
+    (1e-5, complex(0.788262823975860873, 0.120034477716995162)),
+    (-1e-5, complex(0.788262823975860873, -0.120034477716995162)),
+    (1.0, complex(-0.024422135648175700, 0.045218185535373214)),
+]:
+    cf = logUniform.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, reference, 1e-13, 0.0)
+    ott.assert_almost_equal(
+        cf, logUniform.computeCharacteristicFunction(-x).conjugate(), 1e-13, 0.0
+    )
+
+# --- LogUniform: direct log-CF, small-argument series and Ei branches ---
+for x, reference in [
+    (1e-10, complex(-1.54760017450181498e-10, 7.23823412397498041e-6)),
+    (-1e-10, complex(-1.54760017450181498e-10, -7.23823412397498041e-6)),
+    (1e-9, complex(-1.5476001361754366e-8, 0.0000723823384302766901)),
+    (-1e-9, complex(-1.5476001361754366e-8, -0.0000723823384302766901)),
+    (1e-8, complex(-1.54759630353673585e-6, 0.000723820574832781023)),
+    (1e-6, complex(-0.0150881444365874855, 0.0695768922712848604)),
+    (1e-4, complex(-0.454654699385773695, 0.179113214676998516)),
+    (1.0, complex(-2.96827515570546402, 2.06600347734359838)),
+]:
+    log_cf = logUniform.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-13, 1e-15)
+    cf = logUniform.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-13, 1e-15)
+    ott.assert_almost_equal(
+        logUniform.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-13,
+        1e-15,
+    )
+assert logUniform.computeLogCharacteristicFunction(0.0) == 0.0
+
+# An endpoint product may underflow while its logarithmic contribution is finite.
+wideLogUniform = ot.LogUniform(-400.0, 400.0)
+underflowX = 0.002 / math.exp(400.0)
+wideCf = wideLogUniform.computeCharacteristicFunction(underflowX)
+wideLogCf = wideLogUniform.computeLogCharacteristicFunction(underflowX)
+ott.assert_almost_equal(
+    wideCf,
+    complex(0.9999999987500002, 2.499999444444511e-06),
+    1e-12,
+    1e-15,
+)
+ott.assert_almost_equal(
+    wideLogCf,
+    complex(-1.2468747938290208e-09, 2.4999994475643014e-06),
+    1e-12,
+    1e-15,
+)
+ott.assert_almost_equal(
+    wideLogUniform.computeLogCharacteristicFunction(-underflowX),
+    wideLogCf.conjugate(),
+    1e-12,
+    1e-15,
+)
+
+# A nonzero subnormal endpoint product must keep its stored logarithm too.
+subnormalLogUniform = ot.LogUniform(-338.0, 400.0)
+subnormalX = 0.002 / math.exp(400.0)
+subnormalCf = subnormalLogUniform.computeCharacteristicFunction(subnormalX)
+subnormalLogCf = subnormalLogUniform.computeLogCharacteristicFunction(subnormalX)
+ott.assert_almost_equal(
+    subnormalCf,
+    complex(0.9999999986449867, 2.7100264980428305e-06),
+    1e-12,
+    1e-15,
+)
+ott.assert_almost_equal(
+    subnormalLogCf,
+    complex(-1.3513412033979751e-09, 2.710026501708318e-06),
+    1e-12,
+    1e-15,
+)
+ott.assert_almost_equal(
+    subnormalLogUniform.computeLogCharacteristicFunction(-subnormalX),
+    subnormalLogCf.conjugate(),
+    1e-12,
+    1e-15,
+)
+
+# Narrow logarithmic support keeps the phase when the Ei endpoints subtract.
+narrowUpperLog = 100.0 + 2.0**-46
+narrowLogUniform = ot.LogUniform(100.0, narrowUpperLog)
+narrowX = 0.002 / math.exp(narrowUpperLog)
+for sign in [1.0, -1.0]:
+    narrowCf = narrowLogUniform.computeCharacteristicFunction(sign * narrowX)
+    narrowLogCf = narrowLogUniform.computeLogCharacteristicFunction(sign * narrowX)
+    ott.assert_almost_equal(
+        narrowCf,
+        complex(0.9999980000006667, sign * 0.001999998666666919),
+        1e-12,
+        0.0,
+    )
+    ott.assert_almost_equal(cmath.exp(narrowLogCf), narrowCf, 1e-12, 0.0)
+# A small detuning keeps the negative log-modulus even when the full CF rounds
+# to one in double precision.
+veryNarrowLogUniform = ot.LogUniform(0.0, 0.001)
+veryNarrowLogCf = veryNarrowLogUniform.computeLogCharacteristicFunction(1e-8)
+ott.assert_almost_equal(
+    veryNarrowLogCf.real, -4.1708356954169867e-24, 1e-6, 1e-30
+)
+ott.assert_almost_equal(
+    veryNarrowLogCf.imag, 1.0005001667083417e-8, 1e-12, 1e-20
+)
+ott.assert_almost_equal(
+    cmath.exp(veryNarrowLogCf),
+    veryNarrowLogUniform.computeCharacteristicFunction(1e-8),
+    1e-12,
+    0.0,
+)
+
+# Endpoint phase products that overflow double precision are reported
+# explicitly instead of looping in the exponential integral.
+for overflowDistribution, overflowX in [
+    (ot.LogUniform(700.0, 701.0), 1e10),
+    (ot.LogUniform(-1.0, 1.0), 1e308),
+]:
+    with ott.assert_raises(Exception):
+        overflowDistribution.computeCharacteristicFunction(overflowX)
+    with ott.assert_raises(Exception):
+        overflowDistribution.computeLogCharacteristicFunction(overflowX)

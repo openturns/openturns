@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import cmath
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -117,3 +119,38 @@ validation.run()
 single = ot.Gumbel(1.0)
 assert single == ot.Gumbel(1.0, 0.0)
 ott.assert_almost_equal(single.getParameter(), [1.0, 0.0], 0.0, 0.0)
+
+# --- Gumbel: continuous log-Gamma branch for large arguments ---
+gumbel = ot.Gumbel(1.0, 0.0)
+for x, reference in [
+    (480.0, complex(-749.976405276394736, -2484.202554425190794)),
+    (-480.0, complex(-749.976405276394736, 2484.202554425190794)),
+    (1000.0, complex(-1566.423510622200878, -5908.540593812198389)),
+    (-1000.0, complex(-1566.423510622200878, 5908.540593812198389)),
+]:
+    logcf = gumbel.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(logcf, reference, 1e-13, 0.0)
+    ott.assert_almost_equal(
+        gumbel.computeLogCharacteristicFunction(-x),
+        logcf.conjugate(),
+        1e-13,
+        0.0,
+    )
+
+# Large location: the centered phase stays separate from the location phase.
+shiftedGumbel = ot.Gumbel(1.0, 1e16)
+shiftedCf = shiftedGumbel.computeCharacteristicFunction(1.0)
+shiftedLogCf = shiftedGumbel.computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    shiftedCf, complex(-0.4326540963004485, 0.2912721887454679), 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    shiftedLogCf, complex(-0.6509231993018564, 2.5490655696299), 1e-12, 1e-12
+)
+ott.assert_almost_equal(cmath.exp(shiftedLogCf), shiftedCf, 1e-12, 0.0)
+ott.assert_almost_equal(
+    cmath.exp(shiftedGumbel.computeLogCharacteristicFunction(-1.0)),
+    shiftedCf.conjugate(),
+    1e-12,
+    0.0,
+)

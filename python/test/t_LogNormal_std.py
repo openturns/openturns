@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import cmath
+import math
 import openturns as ot
 import openturns.testing as ott
 
@@ -159,4 +161,24 @@ for native in ([0.0, 1.0, 0.0], [-1.0, 0.5, -0.5], [-1.0, 0.246, -2.0]):
             *ot.LogNormalMuSigmaOverMu().inverse(native)
         ).evaluate(),
         native,
+    )
+
+# --- LogNormal: the location phase must be applied after conjugation ---
+shifted = ot.LogNormal(0.0, 1.0, 2.0)
+references = [
+    (1.0, complex(-0.6028016382608262, 0.0983694534475474)),
+    (-1.0, complex(-0.6028016382608262, -0.0983694534475474)),
+    (2.0, complex(0.2590478275817076, -0.2863395940967027)),
+    (-2.0, complex(0.2590478275817076, 0.2863395940967027)),
+]
+for x, reference in references:
+    cf = shifted.computeCharacteristicFunction(x)
+    logcf = shifted.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, reference, 1e-11, 1e-12)
+    ott.assert_almost_equal(cmath.exp(logcf), reference, 1e-11, 1e-12)
+    ott.assert_almost_equal(logcf.real, math.log(abs(reference)), 1e-11, 1e-12)
+for x in [0.1, 1.0, 2.0, 5.0]:
+    logcf = shifted.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(
+        shifted.computeLogCharacteristicFunction(-x), logcf.conjugate(), 1e-11, 1e-12
     )

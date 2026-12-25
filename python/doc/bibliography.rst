@@ -718,3 +718,80 @@ Bibliography
     SMAI Journal of Computational Mathematics, 8, 21.
     `pdf <https://doi.org/10.5802/smai-jcm.89>`__
 .. [hackbusch1999] Hackbusch, W. (1999). *A sparse matrix arithmetic based on H-matrices. Part I: Introduction to H-matrices.* Computing, 62(2), 89-108.
+.. [abramowitzstegun1964] M. Abramowitz and I. A. Stegun (eds.),
+    *Handbook of Mathematical Functions with Formulas, Graphs, and Mathematical Tables*,
+    National Bureau of Standards Applied Mathematics Series 55, U.S. Government Printing Office,
+    Washington, D.C., 1964; 10th printing, Dover, 1972.
+.. [corless1996] R. M. Corless, G. H. Gonnet, D. E. G. Hare, D. J. Jeffrey and D. E. Knuth,
+    *On the Lambert W function*, Advances in Computational Mathematics 5 (1996) 329--359.
+    https://doi.org/10.1007/BF02124750
+.. [cuingnet2023] R. Cuingnet,
+    *On the computation of the logarithm of the modified Bessel function of the second kind*,
+    arXiv:2308.11964 (2023), HAL hal-04180298.
+    https://arxiv.org/abs/2308.11964
+.. [dlmf] NIST Digital Library of Mathematical Functions,
+    https://dlmf.nist.gov/
+.. [engeln1983] I. Engeln and D. Wobig,
+    *Computation of the generalized Debye functions delta(x,y) and D(x,y)*,
+    Colloid and Polymer Science 261(9) (1983) 736--743.
+    https://doi.org/10.1007/BF01410947
+.. [faddeeva] S. G. Johnson,
+    *Faddeeva package: computation of complex error functions*,
+    https://math.mit.edu/~stevenj/ (the original upstream URL
+    http://ab-initio.mit.edu/Faddeeva is currently unreachable).
+.. [gautschi1970] W. Gautschi,
+    *Efficient computation of the complex error function*,
+    SIAM Journal on Numerical Analysis 7(1) (1970) 187--198.
+    https://doi.org/10.1137/0707012
+.. [gil2012] A. Gil, J. Segura and N. M. Temme,
+    *Efficient and accurate algorithms for the computation and inversion of the incomplete gamma function ratios*,
+    SIAM Journal on Scientific Computing 34(6) (2012) A2965--A2981.
+    https://doi.org/10.1137/120872553
+.. [gubner2006] J. A. Gubner,
+    *A new formula for lognormal characteristic functions*,
+    IEEE Transactions on Vehicular Technology 55(5) (2006) 1668--1671.
+    https://doi.org/10.1109/TVT.2006.878610
+.. [guseinov2007] I. I. Guseinov and B. A. Mamedov,
+    *Calculation of integer and noninteger n-dimensional Debye functions using binomial coefficients and incomplete gamma functions*,
+    International Journal of Thermophysics 28(4) (2007) 1420--1426.
+    https://doi.org/10.1007/s10765-007-0256-1
+.. [hackersdelight2012] H. S. Warren Jr.,
+    *Hacker's Delight*, 2nd ed., Addison-Wesley, 2012.
+.. [kahan1965] W. Kahan,
+    *Pracniques: further remarks on reducing truncation errors*,
+    Communications of the ACM 8(1) (1965) 40.
+    https://doi.org/10.1145/363707.363723
+.. [luschny] P. Luschny,
+    *Stieltjes approximation of the factorial function* (web note),
+    https://www.luschny.de/math/factorial/approx/SimpleCases.html
+.. [maximon2003] L. C. Maximon,
+    *The dilogarithm function for complex argument*,
+    Proceedings of the Royal Society A 459(2039) (2003) 2807--2819.
+    https://doi.org/10.1098/rspa.2003.1156
+.. [ng1970] E. W. Ng and C. J. Devine,
+    *On the computation of Debye functions of integer orders*,
+    Mathematics of Computation 24(110) (1970) 405--407.
+    https://doi.org/10.1090/S0025-5718-1970-0272160-6
+.. [pegoraro2011] V. Pegoraro and P. Slusallek,
+    *On the evaluation of the complex-valued exponential integral*,
+    Journal of Graphics, GPU, and Game Tools 15(3) (2011) 183--198.
+    https://doi.org/10.1080/2151237X.2011.617177
+.. [plesner2024] A. Plesner, H. H. B. Sorensen and S. Hauberg,
+    *Accurate computation of the logarithm of modified Bessel functions on GPUs*,
+    in Proceedings of the 38th ACM International Conference on Supercomputing (ICS 2024), pp. 213--224.
+    https://doi.org/10.1145/3650200.3656624
+.. [poppe1990] G. P. M. Poppe and C. M. J. Wijers,
+    *More efficient computation of the complex error function*,
+    ACM Transactions on Mathematical Software 16(1) (1990) 38--46.
+    https://doi.org/10.1145/77626.77629
+.. [press2007] W. H. Press, S. A. Teukolsky, W. T. Vetterling and B. P. Flannery,
+    *Numerical Recipes: The Art of Scientific Computing*, 3rd ed.,
+    Cambridge University Press, 2007.
+.. [shaw2006] W. T. Shaw,
+    *Sampling Student's T distribution -- use of the inverse cumulative distribution function*,
+    The Journal of Computational Finance 9(4) (2006) 37--73.
+    https://doi.org/10.21314/JCF.2006.150
+.. [zaghloulali2011] M. R. Zaghloul and A. N. Ali,
+    *Algorithm 916: Computing the Faddeyeva and Voigt functions*,
+    ACM Transactions on Mathematical Software 38(2) (2011) 1--22.
+    https://doi.org/10.1145/2049673.2049679

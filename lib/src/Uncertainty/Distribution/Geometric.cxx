@@ -215,8 +215,21 @@ Scalar Geometric::computeEntropy() const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Geometric::computeCharacteristicFunction(const Scalar x) const
 {
-  const Complex value(p_ / (std::exp(Complex(0.0, -x)) - (1.0 - p_)));
-  return value;
+  return std::exp(computeLogCharacteristicFunction(x));
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Geometric::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  if (p_ == 1.0) return Complex(0.0, x);
+  // phi(x) = p / (exp(-i x) - (1 - p)) = p / (p + (exp(-i x) - 1)).
+  // Near zero, the Log1p form avoids cancellation in p + delta.  Away from
+  // zero, subtract the logarithms instead of dividing delta by p, which
+  // would overflow when p is subnormal.
+  const Complex delta = SpecFunc::Expm1(Complex(0.0, -x));
+  if (std::abs(delta) <= 0.5 * p_) return -SpecFunc::Log1p(delta / p_);
+  return Complex(std::log(p_)) - std::log(p_ + delta);
 }
 
 /* Get the generating function of the distribution, i.e. psi(z) = E(z^X) */

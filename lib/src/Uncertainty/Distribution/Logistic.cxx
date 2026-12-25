@@ -215,13 +215,19 @@ Complex Logistic::computeCharacteristicFunction(const Scalar x) const
 Complex Logistic::computeLogCharacteristicFunction(const Scalar x) const
 {
   if (x == 0.0) return 0.0;
-  const Scalar piBetaU = M_PI * beta_ * x;
-  const Scalar absPiBetaU = std::abs(piBetaU);
+  const Scalar absPiBetaU = std::abs(M_PI * beta_ * x);
   if (absPiBetaU > 20.0)
   {
     return Complex(0.0, x * mu_) + std::log(2.0 * absPiBetaU) - absPiBetaU;
   }
-  return Complex(0.0, x * mu_) + std::log(piBetaU) - std::log(std::sinh(piBetaU));
+  // For small argument use -log(sinh(z) / z), whose next omitted term is O(z^12)
+  if (absPiBetaU < 0.1)
+  {
+    const Scalar square = absPiBetaU * absPiBetaU;
+    const Scalar logSinhOverArgument = square * (1.0 / 6.0 + square * (-1.0 / 180.0 + square * (1.0 / 2835.0 + square * (-1.0 / 37800.0 + square / 467775.0))));
+    return Complex(0.0, x * mu_) - logSinhOverArgument;
+  }
+  return Complex(0.0, x * mu_) - std::log(std::sinh(absPiBetaU) / absPiBetaU);
 }
 
 /* Get the PDFGradient of the distribution */

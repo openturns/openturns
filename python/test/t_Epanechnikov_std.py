@@ -1,5 +1,8 @@
 #! /usr/bin/env python
 
+import cmath
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -113,3 +116,43 @@ validation.setEntropySamplingSize(int(1e5))
 validation.setMomentsSamplingSize(100000)
 validation.setDomainSamplingSize(100000)
 validation.run()
+
+# --- Epanechnikov: analytical characteristic function ---
+epanechnikov = ot.Epanechnikov()
+for x, reference in [
+    (0.5, 0.975222183816399413),
+    (-0.5, 0.975222183816399413),
+    (1e-6, 0.9999999999999),
+    (10.0, 0.023540082539625464),
+    (100.0, -0.000260214758609634),
+]:
+    cf = epanechnikov.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, complex(reference, 0.0), 1e-13, 0.0)
+
+# --- Epanechnikov: direct logarithmic characteristic function ---
+for x, reference in [
+    (1e-6, complex(-1.0000000000000142e-13, 0.0)),
+    (0.5, complex(-0.0250899531078512371, 0.0)),
+    (10.0, complex(-3.74905067079993172, 0.0)),
+    (100.0, complex(-8.25400327324215571, math.pi)),
+]:
+    log_cf = epanechnikov.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        cmath.exp(log_cf),
+        epanechnikov.computeCharacteristicFunction(x),
+        1e-12,
+        1e-12,
+    )
+negativeLogCf = epanechnikov.computeLogCharacteristicFunction(-100.0)
+ott.assert_almost_equal(
+    negativeLogCf, complex(-8.25400327324215571, -math.pi), 1e-12, 1e-12
+)
+assert epanechnikov.computeLogCharacteristicFunction(0.0) == 0.0
+
+# Scaled arithmetic keeps huge arguments finite instead of overflowing x^3.
+largeCf = epanechnikov.computeCharacteristicFunction(1e110)
+largeLogCf = epanechnikov.computeLogCharacteristicFunction(1e110)
+ott.assert_almost_equal(largeCf, complex(6.160740970991034e-221, 0.0), 1e-12, 0.0)
+ott.assert_almost_equal(largeLogCf, complex(-507.0531084938741, 0.0), 1e-12, 1e-12)
+ott.assert_almost_equal(cmath.exp(largeLogCf), largeCf, 1e-12, 0.0)

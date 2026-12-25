@@ -18,7 +18,9 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include "openturns/SpecFunc.hxx"
 #include "openturns/LogUniform.hxx"
 #include "openturns/RandomGenerator.hxx"
@@ -165,15 +167,147 @@ Scalar LogUniform::computeEntropy() const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex LogUniform::computeCharacteristicFunction(const Scalar x) const
 {
-  Complex result;
-  if (std::abs(x) <= 1.0e-8 * (b_ - a_)) result = Complex(1.0, (b_ - a_) * x / (bLog_ - aLog_));
-  else
-  {
-    result = (SpecFunc::Ei(Complex(0.0, x * b_)) - SpecFunc::Ei(Complex(0.0, x * a_))) / (bLog_ - aLog_);
-  }
-  return result;
+  return std::exp(computeLogCharacteristicFunction(x));
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex LogUniform::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const Scalar logWidth = bLog_ - aLog_;
+  if (logWidth <= 1.0e-2)
+  {
+    // Centered narrow-support expansion: set y = c exp(s), s in [-h, h], so
+    // the characteristic function is the average of exp(i p exp(s)) with
+    // p = x c.  Endpoint Ei differences lose O(1 / logWidth) precision here.
+    const Scalar halfLogWidth = 0.5 * logWidth;
+    const Scalar centerValue = std::sqrt(a_) * std::sqrt(b_);
+    const Scalar centerPhase = x * centerValue;
+    if (std::isfinite(centerPhase))
+    {
+      Complex value(0.0);
+      const Scalar maximumDetuning = std::abs(centerPhase) * std::expm1(halfLogWidth);
+      if (maximumDetuning <= 0.5)
+      {
+        // Below half a radian of detuning the integrand is non-oscillatory,
+        // and the eight-point Gauss-Legendre rule reaches double precision.
+        static const Scalar nodes[8] = {
+          -0.96028985649753623168356086856947,
+          -0.79666647741362673959155393647583,
+          -0.52553240991632898581773904918925,
+          -0.18343464249564980493947614236018,
+           0.18343464249564980493947614236018,
+           0.52553240991632898581773904918925,
+           0.79666647741362673959155393647583,
+           0.96028985649753623168356086856947};
+        static const Scalar weights[8] = {
+          0.10122853629037625915253135430996,
+          0.22238103445337447054435599442624,
+          0.31370664587788728733796220198660,
+          0.36268378337836198296515044927720,
+          0.36268378337836198296515044927720,
+          0.31370664587788728733796220198660,
+          0.22238103445337447054435599442624,
+          0.10122853629037625915253135430996};
+        Complex average(0.0);
+        Complex centeredCorrection(0.0);
+        for (UnsignedInteger i = 0; i < 8; ++i)
+        {
+          const Scalar detuning = centerPhase * std::expm1(halfLogWidth * nodes[i]);
+          const Scalar sineHalfDetuning = std::sin(0.5 * detuning);
+          average += weights[i] * Complex(std::cos(detuning), std::sin(detuning));
+          // cos(detuning) - 1 = -2 sin^2(detuning / 2), which keeps the
+          // small real correction when the full CF rounds to one.
+          centeredCorrection += weights[i] * Complex(-2.0 * sineHalfDetuning * sineHalfDetuning,
+                                                    std::sin(detuning));
+        }
+        average *= 0.5;
+        centeredCorrection *= 0.5;
+        value = Complex(std::cos(centerPhase), std::sin(centerPhase)) * average;
+        if (std::abs(value - 1.0) < 0.5)
+        {
+          const Complex logValue = SpecFunc::Log1p(value - 1.0);
+          const Scalar correctionReal = centeredCorrection.real();
+          const Scalar correctionImag = centeredCorrection.imag();
+          // |exp(i centerPhase) average| = |average| = |1 + centeredCorrection|.
+          const Scalar logModulus = 0.5 * std::log1p(2.0 * correctionReal
+                                                     + correctionReal * correctionReal
+                                                     + correctionImag * correctionImag);
+          return Complex(logModulus, logValue.imag());
+        }
+      }
+      else
+      {
+        // Integration by parts gives an inverse-power expansion whose terms
+        // decrease before the endpoint phases can cancel; its common phase is
+        // kept separate from the boundary difference.
+        const Scalar centerRealPhase = centerPhase * std::cosh(halfLogWidth);
+        const Scalar endpointHalfPhase = centerPhase * std::sinh(halfLogWidth);
+        const Scalar cosHalfPhase = std::cos(endpointHalfPhase);
+        const Scalar sinHalfPhase = std::sin(endpointHalfPhase);
+        Complex seriesSum(0.0);
+        Scalar previousTermMagnitude = std::numeric_limits<Scalar>::infinity();
+        Scalar factorial = 1.0;
+        Scalar inversePower = 1.0 / centerPhase;
+        for (UnsignedInteger m = 1; m < 100; ++m)
+        {
+          const Scalar scaledHalfWidth = 1.0 * m * halfLogWidth;
+          const Complex boundary(-2.0 * std::sinh(scaledHalfWidth) * cosHalfPhase,
+                                  2.0 * std::cosh(scaledHalfWidth) * sinHalfPhase);
+          const UnsignedInteger cycle = m % 4;
+          Complex rotated;
+          if (cycle == 0) rotated = boundary;
+          else if (cycle == 1) rotated = Complex(boundary.imag(), -boundary.real());
+          else if (cycle == 2) rotated = -boundary;
+          else rotated = Complex(-boundary.imag(), boundary.real());
+          const Complex term = rotated * (factorial * inversePower);
+          const Scalar termMagnitude = std::abs(term);
+          if ((m > 1) && (termMagnitude >= previousTermMagnitude)) break;
+          seriesSum += term;
+          if ((m > 1) && (termMagnitude <= 1.0e-17 * std::abs(seriesSum))) break;
+          previousTermMagnitude = termMagnitude;
+          factorial *= 1.0 * m;
+          inversePower /= centerPhase;
+        }
+        value = Complex(std::cos(centerRealPhase), std::sin(centerRealPhase)) * seriesSum / logWidth;
+      }
+      if (std::abs(value - 1.0) < 0.5) return SpecFunc::Log1p(value - 1.0);
+      return std::log(value);
+    }
+  }
+  const Scalar maximumPhase = std::abs(x) * std::max(std::abs(a_), std::abs(b_));
+  if (maximumPhase <= 1.0e-3)
+  {
+    // Expand (Ei(i x b) - Ei(i x a)) / log(b / a) around the origin.
+    // The factored differences avoid cancellation when b is close to a.
+    const Scalar yA = x * a_;
+    const Scalar yB = x * b_;
+    const Scalar deltaY = x * (b_ - a_);
+    const Scalar sumY = yA + yB;
+    const Scalar difference1 = deltaY;
+    const Scalar difference2 = deltaY * sumY;
+    const Scalar difference3 = deltaY * (yA * yA + yA * yB + yB * yB);
+    const Scalar difference4 = deltaY * sumY * (yA * yA + yB * yB);
+    const Scalar realOffset = -difference2 / (4.0 * logWidth) + difference4 / (96.0 * logWidth);
+    const Scalar imagPart = difference1 / logWidth - difference3 / (18.0 * logWidth);
+    return SpecFunc::Log1p(Complex(realOffset, imagPart));
+  }
+  const Scalar upperArgument = x * b_;
+  const Scalar lowerArgument = x * a_;
+  if (!std::isfinite(upperArgument) || !std::isfinite(lowerArgument))
+    throw NotYetImplementedException(HERE) << "Error: cannot compute the LogUniform characteristic function because the endpoint phase product overflows, x=" << x << ", a=" << a_ << ", b=" << b_;
+  const Complex upperEndpoint = SpecFunc::Ei(Complex(0.0, upperArgument));
+  // A product rounded to zero or to a subnormal loses the exact logarithm
+  // log(|x|) + aLog_; use the stored logarithm instead of log(|lowerArgument|).
+  const Bool subnormalLowerArgument = std::abs(lowerArgument) < std::numeric_limits<Scalar>::min();
+  const Complex lowerEndpoint = subnormalLowerArgument
+    ? Complex(SpecFunc::EulerConstant + std::log(std::abs(x)) + aLog_,
+              (x < 0.0 ? -M_PI_2 : M_PI_2))
+    : SpecFunc::Ei(Complex(0.0, lowerArgument));
+  const Complex value = (upperEndpoint - lowerEndpoint) / logWidth;
+  if (std::abs(value - 1.0) < 0.5) return SpecFunc::Log1p(value - 1.0);
+  return std::log(value);
+}
 /* Get the PDFGradient of the distribution */
 Point LogUniform::computePDFGradient(const Point & point) const
 {

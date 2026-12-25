@@ -113,6 +113,9 @@ R"RAW(Logarithm of the modified first kind Bessel function of order nu.
     \forall x \in \Rset, \quad
     LogBesselInu(x, nu) = \log (\mathrm{I}_\nu(x))
 
+The evaluation uses the asymptotic expansion and recurrence derived by
+[plesner2024]_.
+
 See also
 --------
 openturns.SpecFunc.BesselInu
@@ -222,6 +225,24 @@ R"RAW(Logarithm of the modified second kind Bessel function of order :math:`\nu`
     \forall x \in \Rset, \quad
     LogBesselK(\nu, x) = \log(\mathrm{K}_{\nu}(x))
 
+Large arguments use the asymptotic expansion of [dlmf]_ (10.40.2), large
+orders use the uniform asymptotic expansion of [plesner2024]_ and the
+remaining large-order cases use the log-domain forward recurrence of
+[cuingnet2023]_.
+
+For a real order :math:`\nu` and a complex argument :math:`z` off the
+negative real axis, the complex overload returns the principal logarithm of
+the analytic continuation of :math:`\mathrm{K}_{\nu}(z)` from the positive
+real axis, with imaginary part in :math:`(-\pi, \pi]`. It uses Hankel's
+asymptotic expansion for large :math:`|z|`, Temme's series and Miller's
+backward recurrence for small and moderate arguments, the uniform asymptotic
+expansion of [plesner2024]_ for large orders, and the continuation formula
+across the imaginary axis. For some real orders :math:`\mathrm{K}_{\nu}`
+vanishes in the left half-plane (for example :math:`\mathrm{K}_{5/2}` at
+:math:`z = (-3 \pm i\sqrt{3})/2`), where the logarithm has a singularity; the
+principal branch cut of the logarithm also follows the negative real axis of
+:math:`\mathrm{K}_{\nu}(z)`.
+
 See also
 --------
 openturns.SpecFunc.BesselK
@@ -229,11 +250,21 @@ openturns.SpecFunc.BesselK
 Parameters
 ----------
 nu : float
-x : float
+    The order, finite.
+x : float or complex
+    The argument. For the complex overload, a finite nonzero complex number
+    not on the negative real axis.
 
 Returns
 -------
-result : float)RAW"
+result : float or complex
+    The logarithm of the modified second kind Bessel function.
+
+Raises
+------
+InvalidArgumentException
+    If :math:`\nu` is not finite, or if :math:`z` is zero, not finite, or
+    lies on the negative real axis.)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -307,6 +338,10 @@ R"RAW(Incomplete Beta function.
 
     \forall (a, b) > 0, t \in [0, 1], \quad
     \mathrm{B}(x; a, b) = \int_0^x t^{a-1}(1-t)^{b-1}\di{t}
+
+It is evaluated using the continued fraction of [dlmf]_
+(equations 8.17.22--8.17.23) with the modified Lentz method
+described in [press2007]_.
 
 Parameters
 ----------
@@ -418,6 +453,8 @@ R"RAW(Dawson function.
     \forall x \in \Cset, \quad
     \mathrm{D}_+(x) = \exp(-x^2)\int_0^x \exp(t^2)\di{t}
 
+The complex evaluation uses the Faddeeva package [faddeeva]_.
+
 Parameters
 ----------
 x : float or complex
@@ -435,6 +472,10 @@ R"RAW(Debye function of order :math:`n`.
 
     \forall x \in \Rset, \forall n \in \Nset^* \text{and} \, n \leq 20, \quad
     \mathrm{D}_n(x) = \frac{n}{x^n} \int_0^x \frac{t^n}{\exp(t)-1}\di{t}
+
+The evaluation uses the power series and sums of [abramowitzstegun1964]_
+(27.1.1 and 27.1.2); see also [ng1970]_, [guseinov2007]_,
+[engeln1983]_ and [maximon2003]_.
 
 Parameters
 ----------
@@ -454,6 +495,9 @@ R"RAW(Exponential integral function.
 
     \forall z \in \Cset, \quad
     \mathrm{Ei}(z) = -\int_{-z}^{\infty} \frac{\exp(-t)}{t}\di{t}
+
+For complex arguments, the series and asymptotic expansions follow
+[pegoraro2011]_.
 
 Parameters
 ----------
@@ -497,6 +541,10 @@ R"RAW(Complex Faddeeva function.
     \mathrm{W}(x) = \exp(-x^2)\mathrm{erfc}(-ix)
 
 with :math:`ErfC` the complementary error function.
+
+The implementation follows the Faddeeva package [faddeeva]_, using the
+continued-fraction expansions of [gautschi1970]_ and [poppe1990]_ together
+with Algorithm 916 of [zaghloulali2011]_.
 
 See also
 --------
@@ -559,6 +607,8 @@ R"RAW(Logarithm of the Gamma function.
 
     \forall a \in \Cset, \quad
     LogGamma(a) = \log (\Gamma(a))
+
+The complex branch convention follows [dlmf]_ (5.11).
 
 See also
 --------
@@ -656,6 +706,8 @@ R"RAW(Regularized incomplete Gamma function.
     \mathrm{P}(a, x) = \frac{\gamma(a, x)}{\Gamma(a)}
                      = \frac{1}{\Gamma(a)}\int_0^x t^{a-1}\exp(-t)\di{t}
 
+The evaluation follows the algorithms of [gil2012]_.
+
 See also
 --------
 openturns.SpecFunc.Gamma
@@ -683,6 +735,8 @@ R"RAW(Inverse of the regularized incomplete Gamma function.
 
     \forall x \in \Rset, \quad
     RegularizedIncompleteGammaInverse(a, x) = \mathrm{P}^{-1}(a, x)
+
+The evaluation follows the inversion algorithms of [gil2012]_.
 
 See also
 --------
@@ -846,6 +900,9 @@ R"RAW(Hypergeometric function of type (1,1).
                            \left[
                            \prod_{k=0}^{n-1} \frac{(p_1 + k)}{(q_1 + k)}
                            \right]  \frac{x^n}{n!}
+
+Large arguments use the asymptotic expansions of [dlmf]_ (13.7.1 and
+13.7.2).
 
 Parameters
 ----------
@@ -1017,17 +1074,22 @@ R"RAW(Natural logarithm of the hypergeometric function of type (1,1).
 
     \log {}_1F_1(p_1, q_1, x)
 
-The value is computed through optimally-truncated asymptotic expansions
-for large :math:`|x|` and the logarithm of the direct series otherwise.
-It requires :math:`{}_1F_1(p_1, q_1, x) > 0`.
+The value is computed through optimally-truncated asymptotic expansions from
+[dlmf]_ (13.7.1 and 13.7.2) for large :math:`|x|` and the logarithm of the
+direct evaluation otherwise.
+For complex :math:`x`, the two-term asymptotic expansion is combined in the
+log domain so that the result stays finite when :math:`{}_1F_1` itself
+underflows or overflows. The real version requires
+:math:`{}_1F_1(p_1, q_1, x) > 0`.
 
 Parameters
 ----------
-p1, q1, x : float
+p1, q1 : float
+x : float or complex
 
 Returns
 -------
-result : float
+result : float or complex
 )RAW"
 
 // ---------------------------------------------------------------------
@@ -1299,6 +1361,10 @@ R"RAW(Integer base 2 logarithm of :math:`n`.
 
     Log2(n) = \log_2(n)
 
+Notes
+-----
+The implementation uses the bit-twiddling method of [hackersdelight2012]_.
+
 Parameters
 ----------
 n : positive int
@@ -1367,6 +1433,9 @@ The Lambert W function :math:`\mathrm{W}(x)` is defined by the relation:
 
     x = \mathrm{W}(x) \exp(\mathrm{W}(x))
 
+The evaluation uses the series expansions and branch continuation described
+in [corless1996]_.
+
 Parameters
 ----------
 x : float
@@ -1394,6 +1463,8 @@ R"RAW(Logarithm of the factorial function.
 
     \forall n \in \Nset, \quad
     LogFactorial(n) = \log(n!)
+
+Large arguments use the Stieltjes approximation of [luschny]_.
 
 See also
 --------
@@ -1435,7 +1506,7 @@ result : float)RAW"
 R"RAW(Accurate summation.
 
 Returns the value :math:`\sum_{i=0}^{n-1}x_i` using extended precision (if
-available) or Kahan's method
+available) or Kahan's compensated summation [kahan1965]_.
 
 Parameters
 ----------

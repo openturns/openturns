@@ -88,6 +88,12 @@ for i1 in range(nK):
     for iR in range(nR):
         print("rGamma(", k, ")=%.6g" % ot.DistFunc.rGamma(k))
 
+# Quantiles below the smallest normal float must not fail at root finders
+tiny = ot.SpecFunc.MinScalar
+assert 0.0 <= ot.DistFunc.qGamma(0.5, tiny) < tiny
+assert 0.0 < ot.DistFunc.qGamma(1.0, tiny)
+assert ot.DistFunc.qGamma(2.0, tiny) > tiny
+
 # qGamma rejects out-of-range and nan levels instead of extrapolating
 for bad_p in [-0.5, 1.5, float("nan")]:
     with ott.assert_raises(Exception):
@@ -106,3 +112,19 @@ ott.assert_almost_equal(
     0.0,
 )
 assert ot.Gamma(1.0, 1.0).computeQuantile(ot.SpecFunc.MinScalar)[0] >= 0.0
+
+# Tiny shapes retain logGamma(1 + a) in the small-root normalization
+ott.assert_almost_equal(
+    ot.DistFunc.qGamma(1.0e-17, 0.9999999999999928),
+    2.2023776545e-314,
+    1e-8,
+    0.0,
+)
+
+# Small shapes near one reject the inaccurate small-root expansion
+ott.assert_almost_equal(
+    ot.DistFunc.qGamma(1.0e-16, 1.0 - ot.SpecFunc.ScalarEpsilon),
+    0.064976775206971,
+    1e-10,
+    0.0,
+)
