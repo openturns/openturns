@@ -684,6 +684,56 @@ interruptingFunc2 = ot.PythonFunction(1, 1, InterruptingCallback())
 with ott.assert_raises(KeyboardInterrupt):
     interruptingFunc1.getEvaluation() == interruptingFunc2.getEvaluation()
 
+
+class InterruptingPresenceState:
+    def __getattribute__(self, name):
+        if name == "__self__":
+            raise KeyboardInterrupt("interrupted attribute probe")
+        return object.__getattribute__(self, name)
+
+
+class InterruptingPresenceCallback:
+    def __init__(self):
+        self.state = InterruptingPresenceState()
+
+    def __call__(self, x):
+        return [x[0]]
+
+
+interruptingPresenceFunc1 = ot.PythonFunction(1, 1, InterruptingPresenceCallback())
+interruptingPresenceFunc2 = ot.PythonFunction(1, 1, InterruptingPresenceCallback())
+with ott.assert_raises(KeyboardInterrupt):
+    interruptingPresenceFunc1.getEvaluation() == interruptingPresenceFunc2.getEvaluation()
+
+
+class InterruptingTypeMeta(type):
+    def __getattribute__(cls, name):
+        if name == "__module__":
+            raise KeyboardInterrupt("interrupted type lookup")
+        return super().__getattribute__(name)
+
+
+class InterruptingTypeA(metaclass=InterruptingTypeMeta):
+    pass
+
+
+class InterruptingTypeB:
+    pass
+
+
+class TypeStateCallback:
+    def __init__(self, value):
+        self.value = value
+
+    def __call__(self, x):
+        return [x[0]]
+
+
+interruptingTypeFunc1 = ot.PythonFunction(1, 1, TypeStateCallback(InterruptingTypeA()))
+interruptingTypeFunc2 = ot.PythonFunction(1, 1, TypeStateCallback(InterruptingTypeB()))
+with ott.assert_raises(KeyboardInterrupt):
+    interruptingTypeFunc1.getEvaluation() == interruptingTypeFunc2.getEvaluation()
+
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))
 unitFunction = ot.SymbolicFunction(["x"], ["x"])

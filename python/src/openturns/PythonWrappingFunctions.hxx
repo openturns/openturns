@@ -2085,6 +2085,21 @@ void pythonClearComparisonError()
   PyErr_Clear();
 }
 
+inline
+Bool pythonHasAttribute(PyObject * object, const char * name)
+{
+  ScopedPyObjectPointer attribute(PyObject_GetAttrString(object, name));
+  if (!attribute.isNull())
+    return true;
+  if (PyErr_ExceptionMatches(PyExc_AttributeError))
+  {
+    PyErr_Clear();
+    return false;
+  }
+  handleException();
+  return false;
+}
+
 // Comparison-local cache of checked Python object pairs.  It owns references
 // to both members of every cached pair so shared subgraphs are traversed once
 // while addresses cannot be recycled during the comparison.
@@ -2141,17 +2156,37 @@ Bool pythonTypesEqual(PyObject * first, PyObject * second)
   if (firstType == secondType)
     return true;
   ScopedPyObjectPointer firstModule(PyObject_GetAttrString(reinterpret_cast<PyObject *>(firstType), "__module__"));
+  if (firstModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
   ScopedPyObjectPointer secondModule(PyObject_GetAttrString(reinterpret_cast<PyObject *>(secondType), "__module__"));
+  if (secondModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
   ScopedPyObjectPointer firstName(PyObject_GetAttrString(reinterpret_cast<PyObject *>(firstType), "__qualname__"));
+  if (firstName.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
   ScopedPyObjectPointer secondName(PyObject_GetAttrString(reinterpret_cast<PyObject *>(secondType), "__qualname__"));
-  if (!firstModule.get() || !secondModule.get() || !firstName.get() || !secondName.get())
+  if (secondName.isNull())
   {
     pythonClearComparisonError();
     return false;
   }
   const int moduleComparison = PyObject_RichCompareBool(firstModule.get(), secondModule.get(), Py_EQ);
+  if (moduleComparison < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
   const int nameComparison = PyObject_RichCompareBool(firstName.get(), secondName.get(), Py_EQ);
-  if ((moduleComparison < 0) || (nameComparison < 0))
+  if (nameComparison < 0)
   {
     pythonClearComparisonError();
     return false;
@@ -2382,9 +2417,7 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
       pythonClearComparisonError();
       return false;
     }
-    const Bool isCode = (PyObject_HasAttrString(constant.get(), "co_code") > 0);
-    if (PyErr_Occurred())
-      pythonClearComparisonError();
+    const Bool isCode = pythonHasAttribute(constant.get(), "co_code");
     if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, secondGlobals, comparisonCache))
       return false;
   }
@@ -2397,15 +2430,31 @@ Bool pythonFunctionGlobalsEqual(PyObject * first,
                                 PythonStateComparisonCache & comparisonCache)
 {
   ScopedPyObjectPointer firstGlobals(PyObject_GetAttrString(first, "__globals__"));
-  ScopedPyObjectPointer secondGlobals(PyObject_GetAttrString(second, "__globals__"));
-  ScopedPyObjectPointer firstCode(PyObject_GetAttrString(first, "__code__"));
-  ScopedPyObjectPointer secondCode(PyObject_GetAttrString(second, "__code__"));
-  if (!firstGlobals.get() || !secondGlobals.get() || !firstCode.get() || !secondCode.get()
-      || !PyDict_Check(firstGlobals.get()) || !PyDict_Check(secondGlobals.get()))
+  if (firstGlobals.isNull())
   {
     pythonClearComparisonError();
     return false;
   }
+  ScopedPyObjectPointer secondGlobals(PyObject_GetAttrString(second, "__globals__"));
+  if (secondGlobals.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer firstCode(PyObject_GetAttrString(first, "__code__"));
+  if (firstCode.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer secondCode(PyObject_GetAttrString(second, "__code__"));
+  if (secondCode.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  if (!PyDict_Check(firstGlobals.get()) || !PyDict_Check(secondGlobals.get()))
+    return false;
   return pythonCodeGlobalsEqual(firstCode.get(), firstGlobals.get(), secondGlobals.get(), comparisonCache);
 }
 
@@ -2572,14 +2621,12 @@ Bool pythonInstancesEqual(PyObject * first,
       return false;
     compared = true;
   }
-  const Bool firstHasPartial = (PyObject_HasAttrString(first, "func") > 0)
-                               && (PyObject_HasAttrString(first, "args") > 0)
-                               && (PyObject_HasAttrString(first, "keywords") > 0);
-  const Bool secondHasPartial = (PyObject_HasAttrString(second, "func") > 0)
-                                && (PyObject_HasAttrString(second, "args") > 0)
-                                && (PyObject_HasAttrString(second, "keywords") > 0);
-  if (PyErr_Occurred())
-    pythonClearComparisonError();
+  const Bool firstHasPartial = pythonHasAttribute(first, "func")
+                               && pythonHasAttribute(first, "args")
+                               && pythonHasAttribute(first, "keywords");
+  const Bool secondHasPartial = pythonHasAttribute(second, "func")
+                                && pythonHasAttribute(second, "args")
+                                && pythonHasAttribute(second, "keywords");
   if (firstHasPartial || secondHasPartial)
   {
     if (!firstHasPartial || !secondHasPartial)
@@ -2610,12 +2657,10 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
                                  PyObject * second,
                                  PythonStateComparisonCache & comparisonCache)
 {
-  const Bool firstHasSelf = (PyObject_HasAttrString(first, "__self__") > 0);
-  const Bool secondHasSelf = (PyObject_HasAttrString(second, "__self__") > 0);
-  const Bool firstHasFunc = (PyObject_HasAttrString(first, "__func__") > 0);
-  const Bool secondHasFunc = (PyObject_HasAttrString(second, "__func__") > 0);
-  if (PyErr_Occurred())
-    pythonClearComparisonError();
+  const Bool firstHasSelf = pythonHasAttribute(first, "__self__");
+  const Bool secondHasSelf = pythonHasAttribute(second, "__self__");
+  const Bool firstHasFunc = pythonHasAttribute(first, "__func__");
+  const Bool secondHasFunc = pythonHasAttribute(second, "__func__");
   const Bool firstIsMethod = firstHasSelf && firstHasFunc;
   const Bool secondIsMethod = secondHasSelf && secondHasFunc;
   if (firstIsMethod || secondIsMethod)
@@ -2625,10 +2670,8 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     static const char * const methodAttributes[] = {"__func__", "__self__"};
     return pythonStateAttributesEqual(first, second, methodAttributes, 2, comparisonCache);
   }
-  const Bool firstHasCode = (PyObject_HasAttrString(first, "__code__") > 0);
-  const Bool secondHasCode = (PyObject_HasAttrString(second, "__code__") > 0);
-  if (PyErr_Occurred())
-    pythonClearComparisonError();
+  const Bool firstHasCode = pythonHasAttribute(first, "__code__");
+  const Bool secondHasCode = pythonHasAttribute(second, "__code__");
   if (firstHasCode || secondHasCode)
   {
     if (!firstHasCode || !secondHasCode)
@@ -2641,10 +2684,8 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
       return false;
     return pythonFunctionGlobalsEqual(first, second, comparisonCache);
   }
-  const Bool firstHasBytecode = (PyObject_HasAttrString(first, "co_code") > 0);
-  const Bool secondHasBytecode = (PyObject_HasAttrString(second, "co_code") > 0);
-  if (PyErr_Occurred())
-    pythonClearComparisonError();
+  const Bool firstHasBytecode = pythonHasAttribute(first, "co_code");
+  const Bool secondHasBytecode = pythonHasAttribute(second, "co_code");
   if (firstHasBytecode || secondHasBytecode)
   {
     if (!firstHasBytecode || !secondHasBytecode)
@@ -2695,10 +2736,8 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     }
     return true;
   }
-  const Bool firstHasCellContents = (PyObject_HasAttrString(first, "cell_contents") > 0);
-  const Bool secondHasCellContents = (PyObject_HasAttrString(second, "cell_contents") > 0);
-  if (PyErr_Occurred())
-    pythonClearComparisonError();
+  const Bool firstHasCellContents = pythonHasAttribute(first, "cell_contents");
+  const Bool secondHasCellContents = pythonHasAttribute(second, "cell_contents");
   if (firstHasCellContents || secondHasCellContents)
   {
     if (!firstHasCellContents || !secondHasCellContents)
