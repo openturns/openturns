@@ -286,10 +286,6 @@ OptimizationAlgorithm OptimizationAlgorithm::GetByName(const String & solverName
   {
     solver = NLopt(solverName);
   }
-  else if (PlatformInfo::HasFeature("dlib") && Dlib::GetAlgorithmNames().contains(solverName))
-  {
-    solver = Dlib(solverName);
-  }
   else if (PlatformInfo::HasFeature("scip") && solverName == "SCIP")
   {
     solver = SCIP();
