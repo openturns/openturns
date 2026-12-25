@@ -734,6 +734,127 @@ interruptingTypeFunc2 = ot.PythonFunction(1, 1, TypeStateCallback(InterruptingTy
 with ott.assert_raises(KeyboardInterrupt):
     interruptingTypeFunc1.getEvaluation() == interruptingTypeFunc2.getEvaluation()
 
+
+def makeFactoryCallable(scale):
+    class FactoryCallable:
+        def __call__(self, x):
+            return [scale * x[0]]
+    return FactoryCallable()
+
+
+factoryCallableFunc1 = ot.PythonFunction(1, 1, makeFactoryCallable(2.0))
+factoryCallableFunc2 = ot.PythonFunction(1, 1, makeFactoryCallable(2.0))
+factoryCallableFunc3 = ot.PythonFunction(1, 1, makeFactoryCallable(3.0))
+assert (
+    factoryCallableFunc1.getMarginal(0).getEvaluation()
+    == factoryCallableFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    factoryCallableFunc1.getMarginal(0).getEvaluation()
+    != factoryCallableFunc3.getMarginal(0).getEvaluation()
+)
+
+
+def makeHelperFactoryCallable(scale):
+    class HelperFactoryCallable:
+        def helper(self, x):
+            return [scale * x[0]]
+
+        def __call__(self, x):
+            return self.helper(x)
+    return HelperFactoryCallable()
+
+
+helperFactoryFunc1 = ot.PythonFunction(1, 1, makeHelperFactoryCallable(2.0))
+helperFactoryFunc2 = ot.PythonFunction(1, 1, makeHelperFactoryCallable(2.0))
+helperFactoryFunc3 = ot.PythonFunction(1, 1, makeHelperFactoryCallable(3.0))
+assert (
+    helperFactoryFunc1.getMarginal(0).getEvaluation()
+    == helperFactoryFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    helperFactoryFunc1.getMarginal(0).getEvaluation()
+    != helperFactoryFunc3.getMarginal(0).getEvaluation()
+)
+
+
+def makeCellCallback(value, empty):
+    state = value
+
+    def callback(x):
+        return [x[0]] if state is None else [state * x[0]]
+
+    if empty:
+        del state
+    return callback
+
+
+emptyCellFunc1 = ot.PythonFunction(1, 1, makeCellCallback(None, True))
+emptyCellFunc2 = ot.PythonFunction(1, 1, makeCellCallback(None, True))
+filledCellFunc1 = ot.PythonFunction(1, 1, makeCellCallback(2.0, False))
+filledCellFunc2 = ot.PythonFunction(1, 1, makeCellCallback(2.0, False))
+filledCellFunc3 = ot.PythonFunction(1, 1, makeCellCallback(3.0, False))
+assert (
+    emptyCellFunc1.getMarginal(0).getEvaluation()
+    == emptyCellFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    emptyCellFunc1.getMarginal(0).getEvaluation()
+    != filledCellFunc1.getMarginal(0).getEvaluation()
+)
+assert (
+    filledCellFunc1.getMarginal(0).getEvaluation()
+    == filledCellFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    filledCellFunc1.getMarginal(0).getEvaluation()
+    != filledCellFunc3.getMarginal(0).getEvaluation()
+)
+
+
+class ListCallable(list):
+    def __init__(self, scale):
+        super().__init__([1.0, 2.0])
+        self.scale = scale
+
+    def __call__(self, x):
+        return [self.scale * x[0]]
+
+
+listCallableFunc1 = ot.PythonFunction(1, 1, ListCallable(2.0))
+listCallableFunc2 = ot.PythonFunction(1, 1, ListCallable(2.0))
+listCallableFunc3 = ot.PythonFunction(1, 1, ListCallable(3.0))
+assert (
+    listCallableFunc1.getMarginal(0).getEvaluation()
+    == listCallableFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    listCallableFunc1.getMarginal(0).getEvaluation()
+    != listCallableFunc3.getMarginal(0).getEvaluation()
+)
+
+
+class DictCallable(dict):
+    def __init__(self, scale):
+        super().__init__({"key": 1.0})
+        self.scale = scale
+
+    def __call__(self, x):
+        return [self.scale * x[0]]
+
+
+dictCallableFunc1 = ot.PythonFunction(1, 1, DictCallable(2.0))
+dictCallableFunc2 = ot.PythonFunction(1, 1, DictCallable(2.0))
+dictCallableFunc3 = ot.PythonFunction(1, 1, DictCallable(3.0))
+assert (
+    dictCallableFunc1.getMarginal(0).getEvaluation()
+    == dictCallableFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    dictCallableFunc1.getMarginal(0).getEvaluation()
+    != dictCallableFunc3.getMarginal(0).getEvaluation()
+)
+
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))
 unitFunction = ot.SymbolicFunction(["x"], ["x"])

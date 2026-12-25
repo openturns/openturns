@@ -56,6 +56,38 @@ OTTypedInterfaceObjectHelper(Function)
 
 %include openturns/Function.hxx
 
+#if SWIG_VERSION < 0x040200
+// Fallback for SWIG<4.2: slot wrappers (__eq__, __ne__) turn Python
+// exceptions raised during callback-state comparison into NotImplemented.
+// Expose equality under a non-slot name (normal wrapper propagates) and
+// alias it to the dunders in %pythoncode below.
+namespace OT {
+%extend Function {
+Bool _equal(const Function & other)
+{
+  return *self == other;
+}
+}
+}
+%pythoncode %{
+def _Function_equal(self, other):
+    if not isinstance(other, (Function, FunctionImplementation)):
+        return NotImplemented
+    return self._equal(other)
+
+
+def _Function_ne(self, other):
+    result = _Function_equal(self, other)
+    if result is NotImplemented:
+        return NotImplemented
+    return not result
+
+
+Function.__eq__ = _Function_equal
+Function.__ne__ = _Function_ne
+%}
+#endif
+
 namespace OT {
 
 %extend Function {
