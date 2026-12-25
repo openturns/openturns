@@ -252,7 +252,18 @@ Scalar Wishart::computeLogPDF(const CovarianceMatrix & m) const
   }
 }
 
-/* Get the CDF of the distribution */
+/* Get the CDF of the distribution.  The Wishart product-moment distribution
+   is defined in:
+     J. Wishart, "The Generalised Product Moment Distribution in Samples from
+     a Normal Multivariate Population", Biometrika, 20A(1/2), 32-52, 1928,
+     DOI: 10.1093/biomet/20a.1-2.32.
+   In dimension one the CDF reduces to a gamma CDF.  In dimension two the
+   CDF is evaluated by the generic cell exploration
+   DistributionImplementation::computeCDFUnimodal, which has no published
+   algorithmic source and is an implementation-specific box exploration with
+   nested Gauss-Kronrod quadrature over the d = p(p + 1) / 2 = 3 flattened
+   entries; larger scale matrices raise NotYetImplementedException because
+   that exploration becomes intractable. */
 Scalar Wishart::computeCDF(const Point & point) const
 {
   if (point.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << getDimension() << ", here dimension=" << point.getDimension();
@@ -262,6 +273,12 @@ Scalar Wishart::computeCDF(const Point & point) const
     if (point[0] <= 0.0) return 0.0;
     return DistFunc::pGamma(0.5 * nu_, 0.5 * point[0] / (cholesky_(0, 0) * cholesky_(0, 0)));
   }
+  // The generic cell exploration performs one nested quadrature per cell and
+  // its cost grows exponentially with the dimension d = p(p + 1) / 2, which
+  // is tractable only for a scale matrix of size 2 (d = 3). For p >= 3 an
+  // explicit exception is preferable to a silent 0.
+  if (p > 2)
+    throw NotYetImplementedException(HERE) << "The CDF of a Wishart distribution is not implemented for a scale matrix of size p=" << p << ": the cell exploration is only tractable for p <= 2";
   const Scalar a = ResourceMap::GetAsScalar("Wishart-CDFScaleFactor");
   return DistributionImplementation::computeCDFUnimodal(point, getMean(), a * getStandardDeviation(), NestedQuadrature(), std::pow(cdfEpsilon_, dimension_));
 }
