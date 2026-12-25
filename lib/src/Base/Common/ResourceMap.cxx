@@ -1457,12 +1457,21 @@ void ResourceMap::loadDefaultConfiguration()
   addAsBool("PushForwardDistribution-NonlinearCoAreaContinuation", true);
   addAsUnsignedInteger("PushForwardDistribution-MaximumBisections", 64);
   addAsScalar("PushForwardDistribution-RangeMargin", 0.025);
+  addAsString("PushForwardDistribution-OptimizationAlgorithm", "Cobyla");
+  addAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16);
+  addAsScalar("PushForwardDistribution-RangeBoundaryTolerance", 1.0e-7);
   addAsScalar("PushForwardDistribution-DegenerateSearchIntervalHalfWidth", 1.0);
   addAsUnsignedInteger("PushForwardDistribution-SampleSize", 10000);
   addAsUnsignedInteger("PushForwardDistribution-MomentsMaximumDimension", 4);
   addAsUnsignedInteger("PushForwardDistribution-PreimageSearchSampleSize", 256);
   addAsUnsignedInteger("PushForwardDistribution-NewtonMaximumIterations", 50);
   addAsScalar("PushForwardDistribution-NewtonStepReduction", 0.5);
+  addAsScalar("PushForwardDistribution-CDFTolerance", 1.0e-5);
+  addAsScalar("PushForwardDistribution-CDFTailQuantileEpsilon", 1.0e-12);
+  addAsUnsignedInteger("PushForwardDistribution-CDFMaximumCells", 100000);
+  addAsUnsignedInteger("PushForwardDistribution-CDFMaximumEvaluations", 200000);
+  addAsUnsignedInteger("PushForwardDistribution-CDFMaximumDepth", 50);
+  addAsUnsignedInteger("PushForwardDistribution-CDFBoundaryQuadratureNodes", 16);
 
   // PushForwardOverMesh parameters //
   addAsScalar("PushForwardOverMesh-OnSimplexEpsilon", 1.0e-10);

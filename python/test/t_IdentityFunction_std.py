@@ -48,3 +48,5 @@ with ott.assert_raises(Exception):
     f.getHessian().hessian([1.0])
 with ott.assert_raises(Exception):
     f.getEvaluation().isLinearlyDependent(dim + 1)
+with ott.assert_raises(Exception):
+    f.getEvaluation().isLinearlyDependent(dim)

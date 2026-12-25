@@ -58,6 +58,9 @@ public:
   using GradientImplementation::operator ==;
   using GradientImplementation::gradient;
   Bool operator ==(const PythonGradient & other) const;
+protected:
+  Bool equals(const GradientImplementation & other) const override;
+public:
 
   /** String converter */
   String __repr__() const override;

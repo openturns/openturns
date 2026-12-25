@@ -50,12 +50,17 @@ logpdf = distribution.computeLogPDF([x])
 print(f"log pdf({x})= {logpdf:.12g}")
 ott.assert_almost_equal(logpdf, math.log(distribution.computePDF([x])), 1e-4, 0.0)
 
-# Range: finite, contains the reference support
+# Range: the default optimization mode clips the unbounded antecedent support
+# to a finite search box and flags both bounds as not proven finite
 rangeValue = distribution.getRange()
 print("range=", rangeValue)
 assert rangeValue.getDimension() == 1
+assert list(rangeValue.getFiniteLowerBound()) == [0]
+assert list(rangeValue.getFiniteUpperBound()) == [0]
 assert rangeValue.contains([0.0])
-assert not rangeValue.contains([50.0])
+assert rangeValue.contains([50.0])
+assert math.isfinite(rangeValue.getLowerBound()[0])
+assert math.isfinite(rangeValue.getUpperBound()[0])
 
 # Affine moments are analytical, not Monte-Carlo estimates: for Y = 2 X
 # with X ~ Normal(0, 1), the mean is 0 and the standard deviation is 2
@@ -163,6 +168,274 @@ ott.assert_almost_equal(uniformDistribution.computePDF([0.5]), 0.25, 1e-4, 0.0)
 # Points outside the support have a zero density
 ott.assert_almost_equal(uniformDistribution.computePDF([3.0]), 0.0, 0.0, 1e-12)
 ott.assert_almost_equal(uniformDistribution.computePDF([-3.0]), 0.0, 0.0, 1e-12)
+
+# Affine square map: the constant Jacobian is solved directly by a full SVD.
+# The non-zero center and shift check that the preimage uses f(mean), not the
+# raw linear term.
+affineSquareMatrix = ot.Matrix([[2.0, 1.0], [1.0, 3.0]])
+affineSquareFunction = ot.LinearFunction(
+    ot.Point([1.0, -1.0]), ot.Point([0.5, -0.25]), affineSquareMatrix
+)
+affineSquareAntecedent = ot.JointDistribution(
+    [ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)]
+)
+affineSquareDistribution = otexp.PushForwardDistribution(
+    affineSquareFunction, affineSquareAntecedent
+)
+affinePreimage = ot.Point([0.2, -0.4])
+ott.assert_almost_equal(
+    affineSquareDistribution.computePDF(affineSquareFunction(affinePreimage)),
+    affineSquareAntecedent.computePDF(affinePreimage) / 5.0,
+    1e-12,
+    1e-12,
+)
+assert (
+    affineSquareDistribution.computePDF(affineSquareFunction(ot.Point([2.0, 0.0])))
+    == 0.0
+)
+
+# Affine intrinsic map R^2 -> R^3: the overdetermined preimage system is solved
+# by the same SVD, the residual rejects points outside the image, and the
+# product of singular values gives sqrt(det(J^T J))
+affineIntrinsicMatrix = ot.Matrix(3, 2)
+affineIntrinsicMatrix[0, 0] = 1.0
+affineIntrinsicMatrix[0, 1] = 2.0
+affineIntrinsicMatrix[1, 0] = 3.0
+affineIntrinsicMatrix[1, 1] = -1.0
+affineIntrinsicMatrix[2, 0] = -0.5
+affineIntrinsicMatrix[2, 1] = 4.0
+affineIntrinsicFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point([1.0, -2.0, 0.5]), affineIntrinsicMatrix
+)
+affineIntrinsicAntecedent = ot.JointDistribution(
+    [ot.Uniform(-1.0, 1.0), ot.Uniform(0.0, 2.0)]
+)
+affineIntrinsicDistribution = otexp.PushForwardDistribution(
+    affineIntrinsicFunction, affineIntrinsicAntecedent
+)
+affineIntrinsicPreimage = ot.Point([0.2, 1.3])
+affineIntrinsicPoint = affineIntrinsicFunction(affineIntrinsicPreimage)
+expectedIntrinsicPDF = affineIntrinsicAntecedent.computePDF(
+    affineIntrinsicPreimage
+) / math.sqrt(206.25)
+ott.assert_almost_equal(
+    affineIntrinsicDistribution.computePDF(affineIntrinsicPoint),
+    expectedIntrinsicPDF,
+    1e-12,
+    1e-12,
+)
+affineOffImagePoint = ot.Point(affineIntrinsicPoint)
+affineOffImagePoint[2] += 0.1
+assert affineIntrinsicDistribution.computePDF(affineOffImagePoint) == 0.0
+assert (
+    affineIntrinsicDistribution.computePDF(
+        affineIntrinsicFunction(ot.Point([2.0, 1.0]))
+    )
+    == 0.0
+)
+
+# Rank deficient affine square map: the image is a line, the density is
+# singular where the fibre meets the support and zero elsewhere
+singularSquareMatrix = ot.Matrix([[1.0, 1.0], [0.0, 0.0]])
+singularSquareFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), singularSquareMatrix
+)
+singularSquareDistribution = otexp.PushForwardDistribution(
+    singularSquareFunction,
+    ot.JointDistribution([ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)]),
+)
+assert singularSquareDistribution.computePDF([0.5, 0.0]) == math.inf
+assert singularSquareDistribution.computePDF([0.5, 1.0]) == 0.0
+assert singularSquareDistribution.computePDF([3.0, 0.0]) == 0.0
+
+# Rank deficient affine intrinsic map R^2 -> R^3
+singularIntrinsicMatrix = ot.Matrix(3, 2)
+singularIntrinsicMatrix[0, 0] = 1.0
+singularIntrinsicMatrix[1, 0] = 1.0
+singularIntrinsicFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(3), singularIntrinsicMatrix
+)
+singularIntrinsicDistribution = otexp.PushForwardDistribution(
+    singularIntrinsicFunction,
+    ot.JointDistribution([ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)]),
+)
+assert singularIntrinsicDistribution.computePDF([0.5, 0.5, 0.0]) == math.inf
+assert singularIntrinsicDistribution.computePDF([0.5, 0.5, 0.1]) == 0.0
+assert singularIntrinsicDistribution.computePDF([2.0, 2.0, 0.0]) == 0.0
+
+# Rank deficient map whose fibre crosses a gap between two mixture components
+# carries no antecedent mass there, while a fibre crossing a component does
+mixtureX = ot.Mixture([ot.Uniform(-2.0, -1.0), ot.Uniform(1.0, 2.0)])
+mixtureAntecedent = ot.JointDistribution([mixtureX, ot.Uniform(0.0, 1.0)])
+projectionMatrix = ot.Matrix(2, 2)
+projectionMatrix[0, 0] = 1.0
+projectionFunction = ot.LinearFunction(ot.Point(2), ot.Point(2), projectionMatrix)
+mixtureProjection = otexp.PushForwardDistribution(
+    projectionFunction, mixtureAntecedent
+)
+assert mixtureProjection.computePDF([0.0, 0.0]) == 0.0
+assert mixtureProjection.computePDF([1.5, 0.0]) == math.inf
+
+# Rank deficient intrinsic map on a three dimensional antecedent: the fibre is
+# a two dimensional plane, and a hole along it also gives a zero density
+mixtureAntecedent3 = ot.JointDistribution(
+    [mixtureX, ot.Uniform(0.0, 1.0), ot.Uniform(0.0, 1.0)]
+)
+mixtureIntrinsicMatrix = ot.Matrix(2, 3)
+mixtureIntrinsicMatrix[0, 0] = 1.0
+mixtureIntrinsicFunction = ot.LinearFunction(
+    ot.Point(3), ot.Point(2), mixtureIntrinsicMatrix
+)
+mixtureIntrinsic = otexp.PushForwardDistribution(
+    mixtureIntrinsicFunction, mixtureAntecedent3
+)
+assert mixtureIntrinsic.computePDF([0.0, 0.0]) == 0.0
+assert mixtureIntrinsic.computePDF([1.5, 0.0]) == math.inf
+
+# A zero-height histogram bin belongs to the range but carries no density: a
+# fibre lying entirely in that bin must not be reported as singular
+histogramAntecedent = ot.JointDistribution(
+    [ot.Histogram(0.0, [1.0, 1.0, 1.0], [1.0, 0.0, 1.0]), ot.Uniform(0.0, 1.0)]
+)
+histogramFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[1.0, 0.0], [1.0, 0.0]])
+)
+histogramDistribution = otexp.PushForwardDistribution(
+    histogramFunction, histogramAntecedent
+)
+assert histogramDistribution.computePDF([1.5, 1.5]) == 0.0
+assert histogramDistribution.computePDF([0.5, 0.5]) == math.inf
+
+# Accumulating bin widths from zero keeps a positive-width support interval
+# when the origin is large enough that adding unit widths rounds back to it
+largeHistogram = ot.Histogram(1.0e16, [1.0] * 10, [1.0] * 10)
+largeHistogramAntecedent = ot.JointDistribution([largeHistogram, ot.Uniform(0.0, 1.0)])
+largeHistogramFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[0.0, 1.0], [0.0, 1.0]])
+)
+largeHistogramDistribution = otexp.PushForwardDistribution(
+    largeHistogramFunction, largeHistogramAntecedent
+)
+assert largeHistogramDistribution.computePDF([0.5, 0.5]) == math.inf
+
+# Boundary-only fibre contact carries no mass: the fibre lies on the shared
+# vertex of two uniform squares, where the PDF is positive but the fibre length
+# inside either support is zero
+boundaryMixture = ot.Mixture(
+    [
+        ot.JointDistribution([ot.Uniform(-1.0, 0.0), ot.Uniform(-1.0, 0.0)]),
+        ot.JointDistribution([ot.Uniform(0.0, 1.0), ot.Uniform(0.0, 1.0)]),
+    ]
+)
+boundaryFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[1.0, 1.0], [0.0, 0.0]])
+)
+boundaryDistribution = otexp.PushForwardDistribution(
+    boundaryFunction, boundaryMixture
+)
+assert boundaryDistribution.computePDF([0.0, 0.0]) == 0.0
+assert boundaryDistribution.computePDF([0.5, 0.0]) == math.inf
+
+# Narrow interior mixture component with vanishing densities at the support
+# breakpoints: the fibre carries mass even though fixed quadrature nodes miss it
+narrowMixture = ot.Mixture(
+    [
+        ot.Triangular(-1000.0, -999.5, -999.0),
+        ot.Uniform(0.3, 0.31),
+        ot.Triangular(999.0, 999.5, 1000.0),
+    ]
+)
+narrowFunction = ot.LinearFunction(
+    ot.Point(3), ot.Point(2), ot.Matrix([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+)
+narrowAntecedent = ot.JointDistribution(
+    [ot.Uniform(-1.0, 1.0), narrowMixture, ot.Uniform(-1.0, 1.0)]
+)
+narrowDistribution = otexp.PushForwardDistribution(
+    narrowFunction, narrowAntecedent
+)
+assert narrowDistribution.computePDF([0.5, 0.0]) == math.inf
+assert narrowDistribution.computePDF([1.5, 0.0]) == 0.0
+
+# Huge support ranges must not scale the strict-slack test of a constant
+# coordinate: the coordinate is strictly inside its uniform support
+wideUniformFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[1.0, 0.0], [0.0, 0.0]])
+)
+wideUniform = otexp.PushForwardDistribution(
+    wideUniformFunction,
+    ot.JointDistribution([ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0e12, 1.0e12)]),
+)
+assert wideUniform.computePDF([0.0, 0.0]) == math.inf
+
+# Near-zero-normal constraint on a huge range also has positive slack
+nearZeroNormalFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), ot.Matrix([[1.0, -1.0e-13], [1.0, -1.0e-13]])
+)
+nearZeroNormal = otexp.PushForwardDistribution(
+    nearZeroNormalFunction,
+    ot.JointDistribution([ot.Uniform(0.0, 1.0e13), ot.Uniform(-1.0, 1.0)]),
+)
+assert nearZeroNormal.computePDF([1.0e13 - 5.0, 1.0e13 - 5.0]) == math.inf
+
+# The generic support box of a Dirichlet antecedent contains points outside
+# the simplex: the fibre x0 + x1 = 1.5 carries no mass even though it meets the
+# open range box, while x0 + x1 = 0.5 crosses the simplex
+dirichletFunction = ot.LinearFunction(
+    ot.Point(3), ot.Point(2), ot.Matrix([[1.0, 1.0, 0.0], [0.0, 0.0, 0.0]])
+)
+dirichlet = otexp.PushForwardDistribution(
+    dirichletFunction, ot.Dirichlet([1.0, 1.0, 1.0, 1.0])
+)
+assert dirichlet.computePDF([1.5, 0.0]) == 0.0
+assert dirichlet.computePDF([0.5, 0.0]) == math.inf
+
+# Rank zero affine map in dimension one
+zeroAffineFunction = ot.LinearFunction(
+    ot.Point(1), ot.Point(1), ot.Matrix(1, 1, [0.0])
+)
+zeroAffineDistribution = otexp.PushForwardDistribution(
+    zeroAffineFunction, ot.Uniform(-1.0, 1.0)
+)
+assert zeroAffineDistribution.computePDF([0.0]) == math.inf
+assert zeroAffineDistribution.computePDF([1.0]) == 0.0
+
+# Rank zero affine map on a mixture with components far from the origin: the
+# initial quadrature nodes all fall in the gap, but the fibre still carries the
+# whole mass through its support endpoints and breakpoints
+farMixture = ot.Mixture([ot.Uniform(-1001.0, -1000.0), ot.Uniform(1000.0, 1001.0)])
+farZeroFunction = ot.LinearFunction(
+    ot.Point(1), ot.Point(1), ot.Matrix(1, 1, [0.0])
+)
+farZeroDistribution = otexp.PushForwardDistribution(farZeroFunction, farMixture)
+assert farZeroDistribution.computePDF([0.0]) == math.inf
+assert farZeroDistribution.computePDF([1.0]) == 0.0
+
+# Rank zero affine map in two dimensions on a mixture: the fibre is the whole
+# plane and positive-density witnesses are taken in the support box
+farZeroSurfaceFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(1), ot.Matrix(1, 2)
+)
+farZeroSurfaceDistribution = otexp.PushForwardDistribution(
+    farZeroSurfaceFunction,
+    ot.JointDistribution([farMixture, ot.Uniform(0.0, 1.0)]),
+)
+assert farZeroSurfaceDistribution.computePDF([0.0]) == math.inf
+assert farZeroSurfaceDistribution.computePDF([1.0]) == 0.0
+
+# A singular fibre at x1 = 10 lies outside the quantile-clipped search box of a
+# two dimensional normal antecedent, but the normal support is unbounded and
+# the fibre carries positive density
+normalProjectionMatrix = ot.Matrix(2, 2)
+normalProjectionMatrix[0, 0] = 1.0
+normalProjectionFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), normalProjectionMatrix
+)
+normalProjection = otexp.PushForwardDistribution(
+    normalProjectionFunction, ot.Normal(2)
+)
+assert normalProjection.computePDF([10.0, 0.0]) == math.inf
+assert normalProjection.computePDF([10.0, 1.0]) == 0.0
 
 # Accessors
 fPrime = ot.SymbolicFunction(["x"], ["3.0 * x"])
@@ -443,7 +716,7 @@ ott.assert_almost_equal(
 # the image, and vanishes outside of it
 degenerate = ot.SymbolicFunction(["x0", "x1", "x2"], ["x0", "0.0"])
 degenerateCoArea = otexp.PushForwardDistribution(degenerate, ot.Normal(3))
-assert math.isinf(degenerateCoArea.computePDF([0.5, 0.0]))
+assert degenerateCoArea.computePDF([0.5, 0.0]) == math.inf
 assert degenerateCoArea.computePDF([0.5, 1.0]) == 0.0
 
 # A rank-deficient affine map with a bounded antecedent: the algebraic image
@@ -451,7 +724,7 @@ assert degenerateCoArea.computePDF([0.5, 1.0]) == 0.0
 boundedDegenerate = otexp.PushForwardDistribution(
     degenerate, ot.JointDistribution([ot.Uniform(-1.0, 1.0)] * 3)
 )
-assert math.isinf(boundedDegenerate.computePDF([0.5, 0.0]))
+assert boundedDegenerate.computePDF([0.5, 0.0]) == math.inf
 assert boundedDegenerate.computePDF([100.0, 0.0]) == 0.0
 
 # The minimum-norm point of the fibre may lie outside the support while
@@ -462,7 +735,7 @@ shiftedDegenerate = otexp.PushForwardDistribution(
         [ot.Uniform(0.0, 10.0), ot.Uniform(0.0, 1.0), ot.Uniform(0.0, 1.0)]
     ),
 )
-assert math.isinf(shiftedDegenerate.computePDF([10.5, 0.0]))
+assert shiftedDegenerate.computePDF([10.5, 0.0]) == math.inf
 assert shiftedDegenerate.computePDF([12.0, 0.0]) == 0.0
 
 # Exception tests: methods that throw exceptions

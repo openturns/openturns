@@ -8,4 +8,5 @@ OTAutodoc(MarginalHessian)
 
 %copyctor OT::MarginalHessian;
 
+%include MarginalHessian_doc.i
 %include openturns/MarginalHessian.hxx
