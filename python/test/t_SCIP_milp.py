@@ -163,6 +163,64 @@ print("maximum calls", result.getStatusMessage())
 assert result.getStatus() == ot.OptimizationResult.MAXIMUMCALLS, "call limit status"
 assert "call limit" in result.getStatusMessage(), "call limit message"
 
+# A starting point that consumes the whole call budget stops before solve
+algo = otexp.SCIP(problem)
+algo.setCheckStatus(False)
+algo.setStartingPoint([0.0, 1.0])
+algo.setMaximumCallsNumber(1)
+algo.setMaximumIterationNumber(1000)
+algo.run()
+result = algo.getResult()
+print("maximum calls starting point", result.getStatusMessage())
+assert result.getStatus() == ot.OptimizationResult.MAXIMUMCALLS, "call limit status"
+assert result.getCallsNumber() == 1, "starting point evaluation recorded once"
+
+# Constraint evaluations are not charged to the call budget: a constraint-heavy
+# problem exceeds the budget through its constraints while objective evaluations
+# stay below it, and stops through the user callback instead of the call limit.
+constraintCalls = [0]
+
+
+def budgetObjective(x):
+    return [x[0] ** 2 + x[1] ** 2]
+
+
+def budgetObjectiveGradient(x):
+    return [[2.0 * x[0]], [2.0 * x[1]]]
+
+
+def budgetConstraint(x):
+    constraintCalls[0] += 1
+    return [1.0 - x[0] ** 2 - x[1] ** 2] * 5
+
+
+maximumCalls = 10
+
+
+def stopOnConstraintBudget():
+    return constraintCalls[0] > maximumCalls
+
+
+objective = ot.PythonFunction(2, 1, budgetObjective, gradient=budgetObjectiveGradient)
+inequality = ot.PythonFunction(2, 5, budgetConstraint)
+problem = ot.OptimizationProblem(objective)
+problem.setBounds(ot.Interval([-2.0] * 2, [2.0] * 2))
+problem.setInequalityConstraint(inequality)
+algo = otexp.SCIP(problem)
+algo.setCheckStatus(False)
+algo.setStartingPoint([0.0, 0.0])
+algo.setMaximumCallsNumber(maximumCalls)
+algo.setMaximumIterationNumber(1000)
+algo.setStopCallback(stopOnConstraintBudget)
+algo.run()
+result = algo.getResult()
+print("constraint-heavy calls", result.getStatusMessage())
+assert constraintCalls[0] > maximumCalls, "constraint budget not exercised"
+assert (
+    result.getStatus() != ot.OptimizationResult.MAXIMUMCALLS
+), "constraint calls charged to call budget"
+assert result.getInputSample().getSize() < maximumCalls, "objective budget exceeded"
+
 # The node budget maps to the native SCIP node limit
 algo = otexp.SCIP(problem)
 algo.setCheckStatus(False)

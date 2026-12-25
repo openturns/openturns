@@ -306,18 +306,11 @@ void OptimizationAlgorithmImplementation::setResultFromEvaluationHistory(
     throw InvalidArgumentException(HERE) << "OptimizationAlgorithmImplementation equality constraint history size does not match input size";
 
   const UnsignedInteger dimension = problem.getDimension();
-
-  Scalar absoluteError = -1.0;
-  Scalar relativeError = -1.0;
-  Scalar residualError = -1.0;
-  Scalar constraintError = -1.0;
-
+  Sample constraintErrorHistory(size, 1);
   for (UnsignedInteger i = 0; i < size; ++ i)
   {
     const Point inP(inputHistory[i]);
-    const Point outP(outputHistory[i]);
-
-    constraintError = 0.0;
+    Scalar constraintError = 0.0;
     if (problem.hasBounds())
     {
       const Interval bounds(problem.getBounds());
@@ -361,7 +354,30 @@ void OptimizationAlgorithmImplementation::setResultFromEvaluationHistory(
         }
       }
     }
+    constraintErrorHistory(i, 0) = constraintError;
+  }
+  setResultFromEvaluationHistoryFromConstraintErrors(inputHistory, outputHistory, constraintErrorHistory);
+}
 
+void OptimizationAlgorithmImplementation::setResultFromEvaluationHistoryFromConstraintErrors(
+  const Sample & inputHistory, const Sample & outputHistory,
+  const Sample & constraintErrorHistory)
+{
+  const UnsignedInteger size = inputHistory.getSize();
+  if (outputHistory.getSize() != size)
+    throw InvalidArgumentException(HERE) << "OptimizationAlgorithmImplementation output size does not match input size";
+  if (constraintErrorHistory.getSize() != size)
+    throw InvalidArgumentException(HERE) << "OptimizationAlgorithmImplementation constraint error history size does not match input size";
+
+  Scalar absoluteError = -1.0;
+  Scalar relativeError = -1.0;
+  Scalar residualError = -1.0;
+
+  for (UnsignedInteger i = 0; i < size; ++ i)
+  {
+    const Point inP(inputHistory[i]);
+    const Point outP(outputHistory[i]);
+    const Scalar constraintError(constraintErrorHistory(i, 0));
     if (i > 0)
     {
       const Point inPM(inputHistory[i - 1]);

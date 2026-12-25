@@ -114,6 +114,12 @@ public:
   Interval getLinearConstraintBounds() const;
 
   /**
+   * Constraint error of every evaluation of a structured linear problem,
+   * computed directly from the sparse matrix and the constraint bounds.
+   */
+  Sample computeConstraintErrorHistory(const Sample & inputHistory) const;
+
+  /**
    * Objective evaluation with history and budget. Returns false when the value
    * could not be computed, and also when a cooperative limit was reached right
    * after a successful evaluation: in the latter case value holds the recorded
@@ -259,11 +265,13 @@ public:
   UnsignedInteger getHessianCallsNumber() const;
 
   /** Normalized constraint view */
+  Bool isLinear() const;
   Bool hasEqualityConstraint() const;
   Bool hasInequalityConstraint() const;
   Function getEqualityConstraint() const;
   Function getInequalityConstraint() const;
   OptimizationProblem getNormalizedProblem() const;
+  Sample computeConstraintErrorHistory(const Sample & inputHistory) const;
 
   /** Termination diagnostics */
   Bool getTimeOut() const;
@@ -441,6 +449,11 @@ void SCIPProblemCore::initializeConstraints()
     throw InvalidDimensionException(HERE) << "The linear constraint matrix has "
         << nbRows << " rows but the constraint bounds have dimension "
         << bounds.getDimension();
+  // Interval returns its vectors by value: cache them once for the row loop.
+  const Point lowerBounds(bounds.getLowerBound());
+  const Point upperBounds(bounds.getUpperBound());
+  const Interval::BoolCollection finiteLowerBounds(bounds.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpperBounds(bounds.getFiniteUpperBound());
 
   // Count the normalized constraints: a row with equal finite bounds is an
   // equality, otherwise each finite bound gives one inequality h(x) >= 0
@@ -448,9 +461,9 @@ void SCIPProblemCore::initializeConstraints()
   UnsignedInteger inequalityDimension = 0;
   for (UnsignedInteger i = 0; i < nbRows; ++ i)
   {
-    const Bool finiteLower = bounds.getFiniteLowerBound()[i];
-    const Bool finiteUpper = bounds.getFiniteUpperBound()[i];
-    if (finiteLower && finiteUpper && (bounds.getLowerBound()[i] == bounds.getUpperBound()[i]))
+    const Bool finiteLower = finiteLowerBounds[i];
+    const Bool finiteUpper = finiteUpperBounds[i];
+    if (finiteLower && finiteUpper && (lowerBounds[i] == upperBounds[i]))
       ++ equalityDimension;
     else
     {
@@ -487,6 +500,10 @@ void SCIPProblemCore::buildNormalizedConstraints() const
   // structured fast path, like SCIP, never reaches this method.
   const Matrix coefficients(problem_.getLinearConstraintCoefficients());
   const Interval bounds(problem_.getLinearConstraintBounds());
+  const Point lowerBounds(bounds.getLowerBound());
+  const Point upperBounds(bounds.getUpperBound());
+  const Interval::BoolCollection finiteLowerBounds(bounds.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpperBounds(bounds.getFiniteUpperBound());
   const UnsignedInteger dimension = problem_.getDimension();
   const UnsignedInteger nbRows = coefficients.getNbRows();
 
@@ -497,11 +514,11 @@ void SCIPProblemCore::buildNormalizedConstraints() const
     UnsignedInteger row = 0;
     for (UnsignedInteger i = 0; i < nbRows; ++ i)
     {
-      const Bool finiteLower = bounds.getFiniteLowerBound()[i];
-      const Bool finiteUpper = bounds.getFiniteUpperBound()[i];
-      if (finiteLower && finiteUpper && (bounds.getLowerBound()[i] == bounds.getUpperBound()[i]))
+      const Bool finiteLower = finiteLowerBounds[i];
+      const Bool finiteUpper = finiteUpperBounds[i];
+      if (finiteLower && finiteUpper && (lowerBounds[i] == upperBounds[i]))
       {
-        constant[row] = -bounds.getLowerBound()[i];
+        constant[row] = -lowerBounds[i];
         for (UnsignedInteger j = 0; j < dimension; ++ j)
           linear(row, j) = coefficients(i, j);
         ++ row;
@@ -517,14 +534,14 @@ void SCIPProblemCore::buildNormalizedConstraints() const
     UnsignedInteger row = 0;
     for (UnsignedInteger i = 0; i < nbRows; ++ i)
     {
-      const Bool finiteLower = bounds.getFiniteLowerBound()[i];
-      const Bool finiteUpper = bounds.getFiniteUpperBound()[i];
-      if (finiteLower && finiteUpper && (bounds.getLowerBound()[i] == bounds.getUpperBound()[i]))
+      const Bool finiteLower = finiteLowerBounds[i];
+      const Bool finiteUpper = finiteUpperBounds[i];
+      if (finiteLower && finiteUpper && (lowerBounds[i] == upperBounds[i]))
         continue;
       if (finiteLower)
       {
         // A.x - L >= 0
-        constant[row] = -bounds.getLowerBound()[i];
+        constant[row] = -lowerBounds[i];
         for (UnsignedInteger j = 0; j < dimension; ++ j)
           linear(row, j) = coefficients(i, j);
         ++ row;
@@ -532,7 +549,7 @@ void SCIPProblemCore::buildNormalizedConstraints() const
       if (finiteUpper)
       {
         // U - A.x >= 0
-        constant[row] = bounds.getUpperBound()[i];
+        constant[row] = upperBounds[i];
         for (UnsignedInteger j = 0; j < dimension; ++ j)
           linear(row, j) = -coefficients(i, j);
         ++ row;
@@ -627,6 +644,102 @@ SparseMatrix SCIPProblemCore::getSparseLinearConstraintCoefficients() const
 Interval SCIPProblemCore::getLinearConstraintBounds() const
 {
   return problem_.getLinearConstraintBounds();
+}
+
+/* Constraint error of a structured linear problem evaluation history */
+Sample SCIPProblemCore::computeConstraintErrorHistory(const Sample & inputHistory) const
+{
+  if (!problem_.isLinear())
+    throw InvalidArgumentException(HERE) << "The sparse constraint error history is only available for a structured linear problem";
+
+  const UnsignedInteger size = inputHistory.getSize();
+  const UnsignedInteger dimension = problem_.getDimension();
+  Sample result(size, 1);
+
+  // Cache the variable domain once for the whole history.
+  const Bool hasBounds = problem_.hasBounds();
+  const Interval variableBounds(hasBounds ? problem_.getBounds() : Interval());
+  const Point variableLowerBound(variableBounds.getLowerBound());
+  const Point variableUpperBound(variableBounds.getUpperBound());
+  const Interval::BoolCollection variableFiniteLowerBound(variableBounds.getFiniteLowerBound());
+  const Interval::BoolCollection variableFiniteUpperBound(variableBounds.getFiniteUpperBound());
+  const Bool isContinuous = problem_.isContinuous();
+  const Indices variablesType(problem_.getVariablesType());
+
+  // Read the structured constraints in compressed sparse column form and
+  // cache their bounds once: result transfer must not densify the matrix.
+  const SparseMatrix coefficients(getSparseLinearConstraintCoefficients());
+  const Indices columnPointer(coefficients.getColumnPointer());
+  const Indices rowIndices(coefficients.getRowIndices());
+  const Point values(coefficients.getValues());
+  const UnsignedInteger nbColumns(coefficients.getNbColumns());
+  const UnsignedInteger nbRows(coefficients.getNbRows());
+  const Interval constraintBounds(getLinearConstraintBounds());
+  if (nbRows != constraintBounds.getDimension())
+    throw InvalidDimensionException(HERE) << "The linear constraint matrix has "
+        << nbRows << " rows but the constraint bounds have dimension "
+        << constraintBounds.getDimension();
+  const Point constraintLowerBound(constraintBounds.getLowerBound());
+  const Point constraintUpperBound(constraintBounds.getUpperBound());
+  const Interval::BoolCollection constraintFiniteLowerBound(constraintBounds.getFiniteLowerBound());
+  const Interval::BoolCollection constraintFiniteUpperBound(constraintBounds.getFiniteUpperBound());
+
+  for (UnsignedInteger i = 0; i < size; ++ i)
+  {
+    const Point inputPoint(inputHistory[i]);
+    Scalar constraintError = 0.0;
+    if (hasBounds)
+      for (UnsignedInteger j = 0; j < dimension; ++ j)
+      {
+        if (variableFiniteLowerBound[j])
+          constraintError = std::max(constraintError, variableLowerBound[j] - inputPoint[j]);
+        if (variableFiniteUpperBound[j])
+          constraintError = std::max(constraintError, inputPoint[j] - variableUpperBound[j]);
+      }
+
+    // Evaluate A.x with the sparse matrix, then compare each row with its bounds.
+    Point constraintValues(nbRows);
+    for (UnsignedInteger column = 0; column < nbColumns; ++ column)
+    {
+      const Scalar columnValue(inputPoint[column]);
+      for (UnsignedInteger entry = columnPointer[column]; entry < columnPointer[column + 1]; ++ entry)
+        constraintValues[rowIndices[entry]] += values[entry] * columnValue;
+    }
+    for (UnsignedInteger row = 0; row < nbRows; ++ row)
+    {
+      const Bool finiteLower = constraintFiniteLowerBound[row];
+      const Bool finiteUpper = constraintFiniteUpperBound[row];
+      if (finiteLower && finiteUpper && (constraintLowerBound[row] == constraintUpperBound[row]))
+        constraintError = std::max(constraintError, std::abs(constraintValues[row] - constraintLowerBound[row]));
+      else
+      {
+        if (finiteLower)
+          constraintError = std::max(constraintError, constraintLowerBound[row] - constraintValues[row]);
+        if (finiteUpper)
+          constraintError = std::max(constraintError, constraintValues[row] - constraintUpperBound[row]);
+      }
+    }
+
+    if (!isContinuous)
+    {
+      for (UnsignedInteger j = 0; j < dimension; ++ j)
+      {
+        switch (variablesType[j])
+        {
+          case OptimizationProblemImplementation::CONTINUOUS:
+            break;
+          case OptimizationProblemImplementation::BINARY:
+            constraintError = std::max(constraintError, std::abs(inputPoint[j] - SpecFunc::Clip01(std::round(inputPoint[j]))));
+            break;
+          case OptimizationProblemImplementation::INTEGER:
+            constraintError = std::max(constraintError, std::abs(inputPoint[j] - std::round(inputPoint[j])));
+            break;
+        }
+      }
+    }
+    result(i, 0) = constraintError;
+  }
+  return result;
 }
 
 /* Record an evaluation failure */
@@ -1020,7 +1133,7 @@ void SCIPProblem::run()
     // start the solve in that case: a linear solve does not call back into the
     // evaluation functions, so the stop callback and the budget would
     // otherwise be ignored.
-    if (core_.isStopped() || core_.isTimeOut() || core_.isCallLimitReached())
+    if (core_.isStopped() || core_.isTimeOut() || core_.isCallLimitReached() || !core_.checkBudget())
     {
       if (core_.isStopped())
       {
@@ -1235,6 +1348,8 @@ void SCIPProblem::createLinearConstraints()
     return;
 
   const Scalar infinity(SCIPinfinity(scip_));
+  const Point lowerBounds(bounds.getLowerBound());
+  const Point upperBounds(bounds.getUpperBound());
   const Interval::BoolCollection finiteLowerBounds(bounds.getFiniteLowerBound());
   const Interval::BoolCollection finiteUpperBounds(bounds.getFiniteUpperBound());
 
@@ -1256,8 +1371,8 @@ void SCIPProblem::createLinearConstraints()
   std::vector<SCIP_Real> rowCoefficients;
   for (UnsignedInteger row = 0; row < nbRows; ++ row)
   {
-    const Scalar lhs(finiteLowerBounds[row] ? bounds.getLowerBound()[row] : -infinity);
-    const Scalar rhs(finiteUpperBounds[row] ? bounds.getUpperBound()[row] : infinity);
+    const Scalar lhs(finiteLowerBounds[row] ? lowerBounds[row] : -infinity);
+    const Scalar rhs(finiteUpperBounds[row] ? upperBounds[row] : infinity);
     if ((lhs == -infinity) && (rhs == infinity))
       continue;
 
@@ -1379,7 +1494,7 @@ void SCIPProblem::injectStartingPoint()
   // appears in the evaluation history, even if SCIP rejects it.
   Scalar objectiveValue = 0.0;
   const Bool evaluated = core_.evaluateObjective(startingPoint_, objectiveValue);
-  if (!evaluated)
+  if (!evaluated || !core_.checkBudget())
   {
     // A false return means either a genuine failure in the user objective, or a
     // cooperative limit reached right after a successful evaluation. In the
@@ -1881,9 +1996,19 @@ UnsignedInteger SCIPProblem::getHessianCallsNumber() const
   return core_.getHessianCallsNumber();
 }
 
+Bool SCIPProblem::isLinear() const
+{
+  return core_.isLinear();
+}
+
 Bool SCIPProblem::hasEqualityConstraint() const
 {
   return core_.hasEqualityConstraint();
+}
+
+Sample SCIPProblem::computeConstraintErrorHistory(const Sample & inputHistory) const
+{
+  return core_.computeConstraintErrorHistory(inputHistory);
 }
 
 Bool SCIPProblem::hasInequalityConstraint() const
@@ -2064,10 +2189,16 @@ void SCIP::run()
   try
   {
     if (inputHistory.getSize() > 0)
-      setResultFromEvaluationHistory(inputHistory, scipProblem.getOutputHistory(),
-                                     scipProblem.hasInequalityConstraint() ? scipProblem.getInequalityConstraint()(inputHistory) : Sample(),
-                                     scipProblem.hasEqualityConstraint() ? scipProblem.getEqualityConstraint()(inputHistory) : Sample(),
-                                     scipProblem.getNormalizedProblem());
+    {
+      if (scipProblem.isLinear())
+        setResultFromEvaluationHistoryFromConstraintErrors(inputHistory, scipProblem.getOutputHistory(),
+                                                           scipProblem.computeConstraintErrorHistory(inputHistory));
+      else
+        setResultFromEvaluationHistory(inputHistory, scipProblem.getOutputHistory(),
+                                       scipProblem.hasInequalityConstraint() ? scipProblem.getInequalityConstraint()(inputHistory) : Sample(),
+                                       scipProblem.hasEqualityConstraint() ? scipProblem.getEqualityConstraint()(inputHistory) : Sample(),
+                                       scipProblem.getNormalizedProblem());
+    }
   }
   catch (const InvalidArgumentException &)
   {
