@@ -25,6 +25,7 @@
 #include "openturns/Sample.hxx"
 #include "openturns/Indices.hxx"
 #include "openturns/PersistentCollection.hxx"
+#include "openturns/Interval.hxx"
 #include "openturns/Mesh.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -51,6 +52,21 @@ public:
   /** Intersection of two full-dimensional convex meshes */
   static ConvexPolytope Intersect(const Mesh & first,
                                   const Mesh & second);
+
+  /** Intersection of a bounded box with half-spaces.
+      Row c of halfSpaces holds c_0, ..., c_{d-1}, c_d and defines
+      c_0 x_0 + ... + c_{d-1} x_{d-1} + c_d >= 0. */
+  static ConvexPolytope FromBox(const Interval & box,
+                                const Sample & halfSpaces = Sample());
+
+  /** Clip the polytope by additional half-spaces */
+  ConvexPolytope clip(const Sample & halfSpaces) const;
+
+  /** Convert the polytope to a conforming simplicial mesh */
+  Mesh toMesh() const;
+
+  /** Volume accessor */
+  Scalar getVolume() const;
 
   /** Virtual copy constructor */
   ConvexPolytope * clone() const override;

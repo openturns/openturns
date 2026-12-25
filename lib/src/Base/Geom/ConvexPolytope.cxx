@@ -81,6 +81,59 @@ ConvexPolytope ConvexPolytope::Intersect(const Mesh & first,
   return result;
 }
 
+/* Intersection of a bounded box with half-spaces */
+ConvexPolytope ConvexPolytope::FromBox(const Interval & box,
+                                       const Sample & halfSpaces)
+{
+  const ConvexIntersection::ConvexPolytope description =
+    ConvexIntersection::BoxPolytope(box, halfSpaces);
+  const UnsignedInteger dimension = description.dimension;
+  ConvexPolytope result(dimension);
+  result.vertices_ = description.vertices;
+  const UnsignedInteger halfSpaceCount = description.halfSpaces.getSize();
+  result.halfSpaces_ = Sample(halfSpaceCount, dimension + 1);
+  for (UnsignedInteger c = 0; c < halfSpaceCount; ++c)
+  {
+    const Collection<Scalar> & terms = description.halfSpaces[c];
+    for (UnsignedInteger k = 0; k <= dimension; ++k)
+      result.halfSpaces_(c, k) = terms[k];
+  }
+  result.activeHalfSpaces_ = description.activeHalfSpaces;
+  return result;
+}
+
+/* Clip the polytope by additional half-spaces */
+ConvexPolytope ConvexPolytope::clip(const Sample & halfSpaces) const
+{
+  const ConvexIntersection::ConvexPolytope description =
+    ConvexIntersection::ClipPolytope(*this, halfSpaces);
+  const UnsignedInteger dimension = description.dimension;
+  ConvexPolytope result(dimension);
+  result.vertices_ = description.vertices;
+  const UnsignedInteger halfSpaceCount = description.halfSpaces.getSize();
+  result.halfSpaces_ = Sample(halfSpaceCount, dimension + 1);
+  for (UnsignedInteger c = 0; c < halfSpaceCount; ++c)
+  {
+    const Collection<Scalar> & terms = description.halfSpaces[c];
+    for (UnsignedInteger k = 0; k <= dimension; ++k)
+      result.halfSpaces_(c, k) = terms[k];
+  }
+  result.activeHalfSpaces_ = description.activeHalfSpaces;
+  return result;
+}
+
+/* Convert the polytope to a conforming simplicial mesh */
+Mesh ConvexPolytope::toMesh() const
+{
+  return ConvexIntersection::TriangulatePolytope(*this);
+}
+
+/* Volume accessor */
+Scalar ConvexPolytope::getVolume() const
+{
+  return toMesh().getVolume();
+}
+
 /* Virtual copy constructor */
 ConvexPolytope * ConvexPolytope::clone() const
 {

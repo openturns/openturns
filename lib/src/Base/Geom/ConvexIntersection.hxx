@@ -30,10 +30,13 @@
 
 #include "openturns/Collection.hxx"
 #include "openturns/Indices.hxx"
+#include "openturns/Interval.hxx"
 #include "openturns/Mesh.hxx"
 #include "openturns/Sample.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
+
+class ConvexPolytope;
 
 namespace ConvexIntersection
 {
@@ -65,6 +68,24 @@ struct ConvexPolytope
  */
 ConvexPolytope IntersectPolytope(const Mesh & first,
                                  const Mesh & second);
+
+/** Intersection of a bounded axis-aligned box with explicit half-spaces.
+ *
+ *  Benefits from the same double-first incremental clipping kernel and
+ *  Boost-dependent exact-rational fallback as the mesh intersection.  The
+ *  returned polytope has vertices, unique supporting half-spaces and active
+ *  half-space indices; a zero-volume result is returned as an empty polytope
+ *  of the box dimension.
+ */
+ConvexPolytope BoxPolytope(const Interval & box,
+                           const Sample & halfSpaces);
+
+/** Clip an existing convex polytope by explicit half-spaces. */
+ConvexPolytope ClipPolytope(const OT::ConvexPolytope & polytope,
+                            const Sample & halfSpaces);
+
+/** Triangulate a convex polytope into a conforming simplicial mesh. */
+Mesh TriangulatePolytope(const OT::ConvexPolytope & polytope);
 
 /** Intersection of two full-dimensional convex meshes in arbitrary dimension.
  *

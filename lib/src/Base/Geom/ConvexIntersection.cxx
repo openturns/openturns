@@ -59,6 +59,7 @@
 #include <unordered_map>
 
 #include "ConvexIntersection.hxx"
+#include "openturns/ConvexPolytope.hxx"
 #include "openturns/Exception.hxx"
 #include "openturns/KDTree.hxx"
 #include "openturns/Log.hxx"
@@ -2754,6 +2755,7 @@ Bool BuildMeshFromPolytope(const ConvexPolytopeDescription<Field> & polytope,
       row[j] = compactMap[flatSimplices[offset + j]];
   }
   result = Mesh(outputVertices, outputSimplices);
+  result.fixOrientation();
   result.setIsConvex(true);
   return true;
 }
@@ -2807,6 +2809,309 @@ ConvexIntersection::ConvexPolytope ConvertToPublicPolytope(const ConvexPolytopeD
   }
   result.activeHalfSpaces = description.activeConstraints;
   return result;
+}
+
+void ValidatePublicPolytope(const OT::ConvexPolytope & polytope)
+{
+  const UnsignedInteger dimension = polytope.getDimension();
+  const Sample vertices = polytope.getVertices();
+  const Sample halfSpaces = polytope.getHalfSpaces();
+  const Collection<Indices> activeHalfSpaces = polytope.getActiveHalfSpaces();
+  if (vertices.getDimension() != dimension)
+    throw InvalidArgumentException(HERE) << "The vertices have dimension " << vertices.getDimension() << " instead of " << dimension;
+  if (halfSpaces.getDimension() != dimension + 1)
+    throw InvalidArgumentException(HERE) << "The half-spaces have " << halfSpaces.getDimension() << " coefficients instead of " << dimension + 1;
+  if (activeHalfSpaces.getSize() != vertices.getSize())
+    throw InvalidArgumentException(HERE) << "The active half-space sets have size " << activeHalfSpaces.getSize() << " instead of " << vertices.getSize();
+
+  const Scalar * vertexData = vertices.data();
+  for (UnsignedInteger i = 0; i < vertices.getSize() * dimension; ++i)
+    if (!std::isfinite(vertexData[i]))
+      throw InvalidArgumentException(HERE) << "Convex polytope vertices must have finite coordinates";
+
+  const Scalar * halfSpaceData = halfSpaces.data();
+  for (UnsignedInteger c = 0; c < halfSpaces.getSize(); ++c)
+  {
+    Bool hasNormal = false;
+    for (UnsignedInteger k = 0; k <= dimension; ++k)
+    {
+      const Scalar value = halfSpaceData[c * (dimension + 1) + k];
+      if (!std::isfinite(value))
+        throw InvalidArgumentException(HERE) << "Convex polytope half-space " << c << " has a non-finite coefficient";
+      if ((k < dimension) && (value != 0.0))
+        hasNormal = true;
+    }
+    if (!hasNormal)
+      throw InvalidArgumentException(HERE) << "Convex polytope half-space " << c << " has a zero normal vector";
+  }
+
+  for (UnsignedInteger v = 0; v < activeHalfSpaces.getSize(); ++v)
+  {
+    const Indices & active = activeHalfSpaces[v];
+    for (UnsignedInteger k = 0; k < active.getSize(); ++k)
+      if (active[k] >= halfSpaces.getSize())
+        throw InvalidArgumentException(HERE) << "Convex polytope vertex " << v << " references half-space " << active[k] << " but only " << halfSpaces.getSize() << " half-spaces are defined";
+  }
+}
+
+void ValidateInputHalfSpaces(const Sample & halfSpaces,
+                             const UnsignedInteger dimension,
+                             Collection<HalfSpace<Scalar>> & constraints,
+                             Bool & isImmediatelyEmpty)
+{
+  constraints = Collection<HalfSpace<Scalar>>();
+  isImmediatelyEmpty = false;
+  const UnsignedInteger count = halfSpaces.getSize();
+  const UnsignedInteger rowDimension = halfSpaces.getDimension();
+  if (count == 0)
+    return;
+  if (rowDimension != dimension + 1)
+    throw InvalidArgumentException(HERE) << "Half-spaces have " << rowDimension << " coefficients instead of " << dimension + 1;
+
+  const Scalar * data = halfSpaces.data();
+  for (UnsignedInteger i = 0; i < count; ++i)
+  {
+    Bool hasNormal = false;
+    for (UnsignedInteger k = 0; k < dimension; ++k)
+    {
+      const Scalar value = data[i * rowDimension + k];
+      if (!std::isfinite(value))
+        throw InvalidArgumentException(HERE) << "Half-space " << i << " has a non-finite coefficient at coordinate " << k;
+      if (value != 0.0)
+        hasNormal = true;
+    }
+    const Scalar constant = data[i * rowDimension + dimension];
+    if (!std::isfinite(constant))
+      throw InvalidArgumentException(HERE) << "Half-space " << i << " has a non-finite constant coefficient";
+    if (!hasNormal)
+    {
+      if (constant < 0.0)
+        isImmediatelyEmpty = true;
+      continue;
+    }
+    HalfSpace<Scalar> halfSpace;
+    halfSpace.terms = Collection<Scalar>(dimension + 1);
+    for (UnsignedInteger k = 0; k <= dimension; ++k)
+      halfSpace.terms[k] = data[i * rowDimension + k];
+    constraints.add(halfSpace);
+  }
+  if (isImmediatelyEmpty)
+    constraints = Collection<HalfSpace<Scalar>>();
+}
+
+Bool SameConstraintTerms(const Collection<Scalar> & left,
+                         const Collection<Scalar> & right)
+{
+  const UnsignedInteger size = left.getSize();
+  if (right.getSize() != size) return false;
+  Scalar leftScale = 0.0;
+  Scalar rightScale = 0.0;
+  for (UnsignedInteger k = 0; k < size; ++k)
+  {
+    leftScale = std::max(leftScale, std::abs(left[k]));
+    rightScale = std::max(rightScale, std::abs(right[k]));
+  }
+  if (!(leftScale > 0.0) || !(rightScale > 0.0)) return false;
+  const Scalar tolerance = 1024.0 * SpecFunc::ScalarEpsilon;
+  for (UnsignedInteger k = 0; k < size; ++k)
+    if (std::abs(left[k] / leftScale - right[k] / rightScale) > tolerance)
+      return false;
+  return true;
+}
+
+#ifdef OPENTURNS_HAVE_BOOST
+Bool SameConstraintTerms(const Collection<Rational> & left,
+                         const Collection<Rational> & right)
+{
+  const UnsignedInteger size = left.getSize();
+  if (right.getSize() != size) return false;
+  Rational leftScale = 0;
+  Rational rightScale = 0;
+  for (UnsignedInteger k = 0; k < size; ++k)
+  {
+    leftScale = std::max(leftScale, AbsValue(left[k]));
+    rightScale = std::max(rightScale, AbsValue(right[k]));
+  }
+  if (!(leftScale > Rational(0)) || !(rightScale > Rational(0))) return false;
+  for (UnsignedInteger k = 0; k < size; ++k)
+    if (left[k] * rightScale != right[k] * leftScale)
+      return false;
+  return true;
+}
+#endif
+
+template <typename Field>
+UnsignedInteger FindConstraint(const Collection<HalfSpace<Field>> & constraints,
+                               const HalfSpace<Field> & candidate)
+{
+  for (UnsignedInteger c = 0; c < constraints.getSize(); ++c)
+    if (SameConstraintTerms(constraints[c].terms, candidate.terms))
+      return c;
+  return NoIndex;
+}
+
+template <typename Field>
+Bool ClipPolytopeDescription(
+  const Collection<Collection<Field>> & initialVertices,
+  const Collection<Indices> & initialActiveConstraints,
+  const Collection<HalfSpace<Field>> & initialConstraints,
+  const Collection<HalfSpace<Field>> & addedConstraints,
+  const UnsignedInteger dimension,
+  ConvexPolytopeDescription<Field> & result)
+{
+  result = ConvexPolytopeDescription<Field>();
+  Collection<HalfSpace<Field>> constraints;
+  Collection<UnsignedInteger> initialToUnique(initialConstraints.getSize(), NoIndex);
+  for (UnsignedInteger c = 0; c < initialConstraints.getSize(); ++c)
+  {
+    const UnsignedInteger existing = FindConstraint(constraints, initialConstraints[c]);
+    if (existing != NoIndex)
+      initialToUnique[c] = existing;
+    else
+    {
+      initialToUnique[c] = constraints.getSize();
+      constraints.add(initialConstraints[c]);
+    }
+  }
+
+  Collection<Indices> activeConstraints(initialActiveConstraints.getSize());
+  for (UnsignedInteger v = 0; v < initialActiveConstraints.getSize(); ++v)
+  {
+    const Indices & oldActive = initialActiveConstraints[v];
+    Indices mappedActive(0);
+    for (UnsignedInteger k = 0; k < oldActive.getSize(); ++k)
+    {
+      if (oldActive[k] >= initialToUnique.getSize()) return false;
+      InsertSortedUnique(mappedActive, initialToUnique[oldActive[k]]);
+    }
+    activeConstraints[v] = mappedActive;
+  }
+
+  Collection<Collection<Field>> vertices = initialVertices;
+  if (vertices.getSize() == 0)
+  {
+    result.vertices = vertices;
+    result.activeConstraints = activeConstraints;
+    result.constraints = constraints;
+    return true;
+  }
+
+  Collection<Indices> neighbors(vertices.getSize());
+  {
+    Indices allVertices(vertices.getSize());
+    for (UnsignedInteger v = 0; v < vertices.getSize(); ++v)
+      allVertices[v] = v;
+    AppendFaceAdjacency(activeConstraints, dimension, allVertices, neighbors);
+  }
+
+  for (UnsignedInteger c = 0; c < addedConstraints.getSize(); ++c)
+  {
+    UnsignedInteger constraintIndex = FindConstraint(constraints, addedConstraints[c]);
+    if (constraintIndex == NoIndex)
+    {
+      constraintIndex = constraints.getSize();
+      constraints.add(addedConstraints[c]);
+    }
+    if (!ClipPolytopeState<Field>(constraints[constraintIndex],
+                                  constraintIndex,
+                                  dimension,
+                                  vertices,
+                                  activeConstraints,
+                                  neighbors))
+      return false;
+    if (vertices.getSize() == 0) break;
+  }
+
+  result.vertices = vertices;
+  result.activeConstraints = activeConstraints;
+  result.constraints = constraints;
+  if (vertices.getSize() == 0) return true;
+  return VerifyPolytopeState<Field>(vertices, activeConstraints, constraints, dimension);
+}
+
+template <typename Field>
+void LoadPolytopeDescription(const OT::ConvexPolytope & polytope,
+                             ConvexPolytopeDescription<Field> & description)
+{
+  const UnsignedInteger dimension = polytope.getDimension();
+  const Sample vertices = polytope.getVertices();
+  description.vertices = Collection<Collection<Field>>(vertices.getSize());
+  for (UnsignedInteger v = 0; v < vertices.getSize(); ++v)
+  {
+    description.vertices[v] = Collection<Field>(dimension);
+    for (UnsignedInteger k = 0; k < dimension; ++k)
+      description.vertices[v][k] = FieldConverter<Field>::Convert(vertices(v, k));
+  }
+  const Sample halfSpaces = polytope.getHalfSpaces();
+  description.constraints = Collection<HalfSpace<Field>>(halfSpaces.getSize());
+  for (UnsignedInteger c = 0; c < halfSpaces.getSize(); ++c)
+  {
+    description.constraints[c].terms = Collection<Field>(dimension + 1);
+    for (UnsignedInteger k = 0; k <= dimension; ++k)
+      description.constraints[c].terms[k] = FieldConverter<Field>::Convert(halfSpaces(c, k));
+  }
+  description.activeConstraints = polytope.getActiveHalfSpaces();
+}
+
+template <typename Field>
+Collection<HalfSpace<Field>> ConvertConstraints(
+  const Collection<HalfSpace<Scalar>> & constraints)
+{
+  Collection<HalfSpace<Field>> converted(constraints.getSize());
+  for (UnsignedInteger c = 0; c < constraints.getSize(); ++c)
+  {
+    const UnsignedInteger size = constraints[c].terms.getSize();
+    converted[c].terms = Collection<Field>(size);
+    for (UnsignedInteger k = 0; k < size; ++k)
+      converted[c].terms[k] = FieldConverter<Field>::Convert(constraints[c].terms[k]);
+  }
+  return converted;
+}
+
+template <typename Field>
+void BuildBoxDescription(const Point & lowerBound,
+                         const Point & upperBound,
+                         const UnsignedInteger dimension,
+                         Collection<Collection<Field>> & vertices,
+                         Collection<Indices> & activeConstraints,
+                         Collection<HalfSpace<Field>> & constraints)
+{
+  constraints = Collection<HalfSpace<Field>>(2 * dimension);
+  for (UnsignedInteger k = 0; k < dimension; ++k)
+  {
+    HalfSpace<Field> lower;
+    lower.terms = Collection<Field>(dimension + 1);
+    for (UnsignedInteger j = 0; j <= dimension; ++j)
+      lower.terms[j] = Field(0);
+    lower.terms[k] = Field(1);
+    lower.terms[dimension] = -FieldConverter<Field>::Convert(lowerBound[k]);
+    constraints[2 * k] = lower;
+
+    HalfSpace<Field> upper;
+    upper.terms = Collection<Field>(dimension + 1);
+    for (UnsignedInteger j = 0; j <= dimension; ++j)
+      upper.terms[j] = Field(0);
+    upper.terms[k] = Field(-1);
+    upper.terms[dimension] = FieldConverter<Field>::Convert(upperBound[k]);
+    constraints[2 * k + 1] = upper;
+  }
+
+  const UnsignedInteger vertexCount = UnsignedInteger(1) << dimension;
+  vertices = Collection<Collection<Field>>(vertexCount);
+  activeConstraints = Collection<Indices>(vertexCount);
+  for (UnsignedInteger mask = 0; mask < vertexCount; ++mask)
+  {
+    vertices[mask] = Collection<Field>(dimension);
+    Indices active(dimension);
+    for (UnsignedInteger k = 0; k < dimension; ++k)
+    {
+      const Bool useUpper = ((mask >> k) & 1) != 0;
+      const Scalar bound = useUpper ? upperBound[k] : lowerBound[k];
+      vertices[mask][k] = FieldConverter<Field>::Convert(bound);
+      active[k] = 2 * k + (useUpper ? 1 : 0);
+    }
+    activeConstraints[mask] = active;
+  }
 }
 
 Bool ValidateIntersectionInputs(const Mesh & first,
@@ -4797,6 +5102,172 @@ Mesh IntersectGeneral(const Mesh & first,
   // space, so the convex flag is only propagated for full-dimensional results.
   result.setIsConvex(!mixedDimension && first.isConvex() && second.isConvex());
   return result;
+}
+
+ConvexIntersection::ConvexPolytope BoxPolytope(const Interval & box,
+                                               const Sample & halfSpaces)
+{
+  const UnsignedInteger dimension = box.getDimension();
+  if (dimension == 0)
+    throw InvalidArgumentException(HERE) << "The box dimension must be positive";
+  if (dimension >= std::numeric_limits<UnsignedInteger>::digits)
+    throw NotYetImplementedException(HERE) << "Convex polytope box construction does not support dimension " << dimension;
+
+  const Point lowerBound = box.getLowerBound();
+  const Point upperBound = box.getUpperBound();
+  Bool emptyBox = false;
+  for (UnsignedInteger k = 0; k < dimension; ++k)
+  {
+    const Scalar lower = lowerBound[k];
+    const Scalar upper = upperBound[k];
+    if (!std::isfinite(lower))
+      throw InvalidArgumentException(HERE) << "The box lower bound at coordinate " << k << " is not finite";
+    if (!std::isfinite(upper))
+      throw InvalidArgumentException(HERE) << "The box upper bound at coordinate " << k << " is not finite";
+    if (!(lower < upper)) emptyBox = true;
+  }
+
+  Collection<HalfSpace<Scalar>> addedConstraints;
+  Bool emptyConstraints = false;
+  ValidateInputHalfSpaces(halfSpaces, dimension, addedConstraints, emptyConstraints);
+  if (emptyBox || emptyConstraints)
+    return MakeEmptyPolytope(dimension);
+
+  Collection<Collection<Scalar>> scalarVertices;
+  Collection<Indices> scalarActiveConstraints;
+  Collection<HalfSpace<Scalar>> scalarConstraints;
+  BuildBoxDescription<Scalar>(lowerBound, upperBound, dimension,
+                              scalarVertices, scalarActiveConstraints, scalarConstraints);
+  ConvexPolytopeDescription<Scalar> scalarDescription;
+  if (ClipPolytopeDescription<Scalar>(scalarVertices,
+                                      scalarActiveConstraints,
+                                      scalarConstraints,
+                                      addedConstraints,
+                                      dimension,
+                                      scalarDescription))
+  {
+    if (scalarDescription.vertices.getSize() == 0)
+      return MakeEmptyPolytope(dimension);
+    UnsignedInteger affineDimension = 0;
+    const MatrixStatus rankStatus = ComputePolytopeAffineDimension(scalarDescription, dimension, affineDimension);
+    if (rankStatus == MatrixStatus::Success)
+    {
+      if (affineDimension < dimension) return MakeEmptyPolytope(dimension);
+      return ConvertToPublicPolytope<Scalar>(scalarDescription, dimension);
+    }
+  }
+
+#ifdef OPENTURNS_HAVE_BOOST
+  Collection<Collection<Rational>> exactVertices;
+  Collection<Indices> exactActiveConstraints;
+  Collection<HalfSpace<Rational>> exactConstraints;
+  BuildBoxDescription<Rational>(lowerBound, upperBound, dimension,
+                                exactVertices, exactActiveConstraints, exactConstraints);
+  const Collection<HalfSpace<Rational>> exactAdded = ConvertConstraints<Rational>(addedConstraints);
+  ConvexPolytopeDescription<Rational> exactDescription;
+  if (ClipPolytopeDescription<Rational>(exactVertices,
+                                        exactActiveConstraints,
+                                        exactConstraints,
+                                        exactAdded,
+                                        dimension,
+                                        exactDescription))
+  {
+    if (exactDescription.vertices.getSize() == 0)
+      return MakeEmptyPolytope(dimension);
+    UnsignedInteger affineDimension = 0;
+    const MatrixStatus rankStatus = ComputePolytopeAffineDimension(exactDescription, dimension, affineDimension);
+    if (rankStatus != MatrixStatus::Success)
+      throw InternalException(HERE) << "Exact convex polytope affine rank computation failed for dimension " << dimension << " with " << addedConstraints.getSize() << " half-space constraint(s)";
+    if (affineDimension < dimension) return MakeEmptyPolytope(dimension);
+    return ConvertToPublicPolytope<Rational>(exactDescription, dimension);
+  }
+  throw InternalException(HERE) << "Exact convex polytope clipping failed to converge for dimension " << dimension << " with " << addedConstraints.getSize() << " half-space constraint(s)";
+#else
+  throw NotYetImplementedException(HERE) << "Exact convex polytope clipping requires Boost.Multiprecision for dimension " << dimension << " with " << addedConstraints.getSize() << " half-space constraint(s)";
+#endif
+}
+
+ConvexIntersection::ConvexPolytope ClipPolytope(const OT::ConvexPolytope & polytope,
+                                                const Sample & halfSpaces)
+{
+  ValidatePublicPolytope(polytope);
+  const UnsignedInteger dimension = polytope.getDimension();
+  Collection<HalfSpace<Scalar>> addedConstraints;
+  Bool emptyConstraints = false;
+  ValidateInputHalfSpaces(halfSpaces, dimension, addedConstraints, emptyConstraints);
+  if (emptyConstraints || polytope.isEmpty())
+    return MakeEmptyPolytope(dimension);
+
+  ConvexPolytopeDescription<Scalar> initialDescription;
+  LoadPolytopeDescription<Scalar>(polytope, initialDescription);
+  ConvexPolytopeDescription<Scalar> scalarDescription;
+  if (ClipPolytopeDescription<Scalar>(initialDescription.vertices,
+                                      initialDescription.activeConstraints,
+                                      initialDescription.constraints,
+                                      addedConstraints,
+                                      dimension,
+                                      scalarDescription))
+  {
+    if (scalarDescription.vertices.getSize() == 0)
+      return MakeEmptyPolytope(dimension);
+    UnsignedInteger affineDimension = 0;
+    const MatrixStatus rankStatus = ComputePolytopeAffineDimension(scalarDescription, dimension, affineDimension);
+    if (rankStatus == MatrixStatus::Success)
+    {
+      if (affineDimension < dimension) return MakeEmptyPolytope(dimension);
+      return ConvertToPublicPolytope<Scalar>(scalarDescription, dimension);
+    }
+  }
+
+#ifdef OPENTURNS_HAVE_BOOST
+  ConvexPolytopeDescription<Rational> exactInitial;
+  LoadPolytopeDescription<Rational>(polytope, exactInitial);
+  const Collection<HalfSpace<Rational>> exactAdded = ConvertConstraints<Rational>(addedConstraints);
+  ConvexPolytopeDescription<Rational> exactDescription;
+  if (ClipPolytopeDescription<Rational>(exactInitial.vertices,
+                                        exactInitial.activeConstraints,
+                                        exactInitial.constraints,
+                                        exactAdded,
+                                        dimension,
+                                        exactDescription))
+  {
+    if (exactDescription.vertices.getSize() == 0)
+      return MakeEmptyPolytope(dimension);
+    UnsignedInteger affineDimension = 0;
+    const MatrixStatus rankStatus = ComputePolytopeAffineDimension(exactDescription, dimension, affineDimension);
+    if (rankStatus != MatrixStatus::Success)
+      throw InternalException(HERE) << "Exact convex polytope affine rank computation failed for dimension " << dimension << " with " << addedConstraints.getSize() << " added half-space constraint(s)";
+    if (affineDimension < dimension) return MakeEmptyPolytope(dimension);
+    return ConvertToPublicPolytope<Rational>(exactDescription, dimension);
+  }
+  throw InternalException(HERE) << "Exact convex polytope clipping failed to converge for dimension " << dimension << " with " << addedConstraints.getSize() << " added half-space constraint(s)";
+#else
+  throw NotYetImplementedException(HERE) << "Exact convex polytope clipping requires Boost.Multiprecision for dimension " << dimension << " with " << addedConstraints.getSize() << " added half-space constraint(s)";
+#endif
+}
+
+Mesh TriangulatePolytope(const OT::ConvexPolytope & polytope)
+{
+  ValidatePublicPolytope(polytope);
+  const UnsignedInteger dimension = polytope.getDimension();
+  if (polytope.isEmpty())
+    return MakeEmptyMesh(dimension);
+
+  ConvexPolytopeDescription<Scalar> scalarDescription;
+  LoadPolytopeDescription<Scalar>(polytope, scalarDescription);
+  Mesh result;
+  if (BuildMeshFromPolytope<Scalar>(scalarDescription, dimension, result))
+    return result;
+
+#ifdef OPENTURNS_HAVE_BOOST
+  ConvexPolytopeDescription<Rational> exactDescription;
+  LoadPolytopeDescription<Rational>(polytope, exactDescription);
+  if (BuildMeshFromPolytope<Rational>(exactDescription, dimension, result))
+    return result;
+  throw InternalException(HERE) << "Exact convex polytope triangulation failed for dimension " << dimension << " with " << polytope.getVertices().getSize() << " vertices and " << polytope.getHalfSpaces().getSize() << " half-spaces";
+#else
+  throw NotYetImplementedException(HERE) << "Exact convex polytope triangulation requires Boost.Multiprecision for dimension " << dimension << " with " << polytope.getVertices().getSize() << " vertices and " << polytope.getHalfSpaces().getSize() << " half-spaces";
+#endif
 }
 
 } // namespace ConvexIntersection

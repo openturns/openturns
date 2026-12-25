@@ -1,5 +1,5 @@
 %feature("docstring") OT::ConvexPolytope
-R"RAW(Convex polytope resulting from the intersection of convex meshes.
+R"RAW(Convex polytope described by vertices and supporting half-spaces.
 
 .. warning::
     This class is experimental and likely to be modified in future releases.
@@ -17,9 +17,11 @@ dimension : int, optional
 
 Notes
 -----
-This class gives access to the polytope resulting from the intersection of
-two full-dimensional convex :class:`~openturns.Mesh` instances, without
-triangulating it. It is obtained with :meth:`Intersect`.
+This class gives access to a convex polytope without triangulating it. It is
+obtained either as the intersection of two full-dimensional convex
+:class:`~openturns.Mesh` instances with :meth:`Intersect`, or by clipping a
+bounded axis-aligned :class:`~openturns.Interval` box with explicit
+half-spaces using :meth:`FromBox` and :meth:`clip`.
 
 The polytope is described by its vertices, the supporting half-spaces and the
 active half-spaces at each vertex. A supporting half-space is stored as the
@@ -29,7 +31,7 @@ Entry :math:`v` of :meth:`getActiveHalfSpaces` lists the indices of the
 half-spaces which are active (tight) at vertex :math:`v`.
 
 An empty intersection, including a zero-volume intersection, is represented
-by an empty polytope with the dimension of the operands.
+by an empty polytope with the dimension of the operands or of the box.
 
 Examples
 --------
@@ -75,6 +77,126 @@ triangulated: use :meth:`~openturns.Mesh.intersect` to obtain a mesh.
 
 A zero-volume intersection is returned as an empty polytope with the
 dimension of the operands."
+
+// ---------------------------------------------------------------------------
+
+%feature("docstring") OT::ConvexPolytope::FromBox
+"Build the intersection of a bounded box with half-spaces.
+
+Parameters
+----------
+box : :class:`~openturns.Interval`
+    Bounded axis-aligned box of positive dimension.
+halfSpaces : 2-d sequence of float, optional
+    Half-spaces :math:`c_0 x_0 + \dots + c_{d-1} x_{d-1} + c_d \geq 0`,
+    one per row of length :math:`d + 1`. Default is empty.
+
+Returns
+-------
+polytope : :class:`~openturns.experimental.ConvexPolytope`
+    Clipped polytope of the box dimension.
+
+Raises
+------
+TypeError
+    If the box has zero dimension, a half-space row has the wrong length, a
+    coefficient is not finite, or a box bound is not finite.
+RuntimeError
+    If an ambiguous clipping requires the exact rational fallback and
+    OpenTURNS was built without Boost.Multiprecision. The message carries the
+    dimension and the number of added half-spaces.
+
+Notes
+-----
+The supporting half-spaces of the result include the box bounds followed by
+the supplied constraints. Proportional duplicates and coplanar constraints
+are merged; redundant constraints are retained in the supporting list but
+are not active. A zero-normal constraint is resolved as all-space when its
+constant coefficient is nonnegative and as empty otherwise. A zero-volume
+intersection, including a tangent plane, edge or point contact, is returned
+as an empty polytope of the box dimension.
+
+The clipping uses the same double-first incremental kernel and exact
+rational fallback as :meth:`~openturns.Mesh.intersect`. It consumes no
+function evaluations: it is pure geometry on the box and affine constraints."
+
+// ---------------------------------------------------------------------------
+
+%feature("docstring") OT::ConvexPolytope::clip
+"Clip the polytope by additional half-spaces.
+
+Parameters
+----------
+halfSpaces : 2-d sequence of float
+    Half-spaces :math:`c_0 x_0 + \dots + c_{d-1} x_{d-1} + c_d \geq 0`,
+    one per row of length :math:`d + 1`.
+
+Returns
+-------
+polytope : :class:`~openturns.experimental.ConvexPolytope`
+    Clipped polytope of the same ambient dimension.
+
+Raises
+------
+TypeError
+    If a half-space row has the wrong length, a coefficient is not finite, or
+    the polytope representation is inconsistent.
+RuntimeError
+    If an ambiguous clipping requires the exact rational fallback and
+    OpenTURNS was built without Boost.Multiprecision. The message carries the
+    dimension and the number of added half-spaces.
+
+Notes
+-----
+The supporting half-spaces of the result include the existing half-spaces
+followed by the new constraints, with proportional duplicates and coplanar
+constraints merged consistently. Redundant constraints are retained but are
+not active; a zero-normal constraint is resolved as all-space when its
+constant coefficient is nonnegative and as empty otherwise. A zero-volume
+result is returned as an empty polytope of the same ambient dimension. The
+ordering of vertices and active half-spaces is deterministic."
+
+// ---------------------------------------------------------------------------
+
+%feature("docstring") OT::ConvexPolytope::toMesh
+"Convert the polytope to a conforming simplicial mesh.
+
+Returns
+-------
+mesh : :class:`~openturns.Mesh`
+    A conforming triangulation of the polytope, flagged as convex.
+
+Raises
+------
+RuntimeError
+    If an ambiguous triangulation requires the exact rational fallback and
+    OpenTURNS was built without Boost.Multiprecision.
+
+Notes
+-----
+An empty polytope returns an empty mesh of the ambient dimension. A
+nonempty polytope is triangulated deterministically with positively oriented
+simplices according to the OpenTURNS mesh convention, using the same
+triangulation kernel as :meth:`~openturns.Mesh.intersect` for convex meshes.
+The result can be passed directly to :meth:`~openturns.Mesh.getVolume` and
+simplicial cubature."
+
+// ---------------------------------------------------------------------------
+
+%feature("docstring") OT::ConvexPolytope::getVolume
+"Volume accessor.
+
+Returns
+-------
+volume : float
+    Measure of the polytope, zero when empty.
+
+Notes
+-----
+This convenience accessor evaluates :meth:`toMesh` then
+:meth:`~openturns.Mesh.getVolume`. For large dimension, prefer keeping the
+untriangulated polytope and using :meth:`getVertices`,
+:meth:`getHalfSpaces` and :meth:`getActiveHalfSpaces` directly."
 
 // ---------------------------------------------------------------------------
 
