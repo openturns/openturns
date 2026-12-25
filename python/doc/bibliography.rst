@@ -7,8 +7,8 @@ Bibliography
     Norwegian Computing Center report nr. SAMBA/22/04, December 2004.
 .. [abate1992] Abate, J. and Whitt, W. (1992). *The Fourier-series method for
     inverting transforms of probability distributions*.
-    Queueing Systems 10, 5--88., 1992, formula 5.5.
-    `pdf <http://www.columbia.edu/~ww2040/Fourier-series.pdf>`__
+    Queueing Systems 10, 5--87.
+    https://doi.org/10.1007/BF01158520
 .. [AbdiMolinSalkind2007] Hervé Abdi, Paul Molin. Neil Salkind (Ed.)
     *Lilliefors/Van Soest’s test of normality.*. Encyclopedia of Measurement and Statistics, 2007.
 .. [AbdiMolin1998] Hervé Abdi, Paul Molin.
@@ -718,3 +718,5 @@ Bibliography
     SMAI Journal of Computational Mathematics, 8, 21.
     `pdf <https://doi.org/10.5802/smai-jcm.89>`__
 .. [hackbusch1999] Hackbusch, W. (1999). *A sparse matrix arithmetic based on H-matrices. Part I: Introduction to H-matrices.* Computing, 62(2), 89-108.
+.. [springer1979] M. D. Springer,
+    *The Algebra of Random Variables*, Wiley, 1979.
