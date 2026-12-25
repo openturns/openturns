@@ -26,10 +26,12 @@
 #include "openturns/Normal.hxx"
 #include "openturns/CovarianceMatrix.hxx"
 #include "openturns/Matrix.hxx"
+#include "openturns/Tuples.hxx"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <set>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -760,60 +762,75 @@ Scalar CumulativeDistributionNetwork::computeDiscretePartialLog(const Point & po
     factors.add(signFactor);
   }
 
-  // Variable elimination, choosing the variable with the smallest degree
+  // Variable elimination, choosing the variable with the smallest degree.
+  // The active factors and the variable-to-factor incidence lists are
+  // maintained incrementally so that the cost is driven by the table sizes
+  // and not by a repeated scan of all the factors at each elimination.
   Indices eliminated(dimension, 0);
+  Collection<Indices> variableFactors(dimension);
+  Indices factorActive(factors.getSize(), 1);
+  Indices degree(dimension, 0);
+  for (UnsignedInteger f = 0; f < factors.getSize(); ++f)
+  {
+    const Indices & scope = factors[f].scope;
+    for (UnsignedInteger j = 0; j < scope.getSize(); ++j)
+    {
+      const UnsignedInteger variable = scope[j];
+      variableFactors[variable].add(f);
+      ++degree[variable];
+    }
+  }
+  std::set<std::pair<UnsignedInteger, UnsignedInteger>> queue;
+  for (UnsignedInteger k = 0; k < derivativeSize; ++k)
+    queue.insert(std::pair<UnsignedInteger, UnsignedInteger>(degree[derivativeList[k]], derivativeList[k]));
   UnsignedInteger remaining = derivativeSize;
   while (remaining > 0)
   {
-    UnsignedInteger variable = dimension;
-    UnsignedInteger bestDegree = SpecFunc::MaxUnsignedInteger;
-    for (UnsignedInteger k = 0; k < derivativeSize; ++k)
+    // Drop the stale entries of the priority queue
+    while (!queue.empty())
     {
-      const UnsignedInteger candidate = derivativeList[k];
-      if (eliminated[candidate]) continue;
-      UnsignedInteger degree = 0;
-      for (UnsignedInteger f = 0; f < factors.getSize(); ++f)
+      const std::pair<UnsignedInteger, UnsignedInteger> top = *queue.begin();
+      if (eliminated[top.second] || (top.first != degree[top.second]))
       {
-        const Indices & scope = factors[f].scope;
-        for (UnsignedInteger j = 0; j < scope.getSize(); ++j)
-          if (scope[j] == candidate)
-          {
-            ++degree;
-            break;
-          }
+        queue.erase(queue.begin());
+        continue;
       }
-      if (degree < bestDegree)
-      {
-        bestDegree = degree;
-        variable = candidate;
-      }
+      break;
     }
-    if (variable == dimension) throw InternalException(HERE) << "Error: inconsistent discrete factor graph";
-    if (bestDegree == 0) return -SpecFunc::Infinity;
+    if (queue.empty()) throw InternalException(HERE) << "Error: inconsistent discrete factor graph";
+    const UnsignedInteger variable = queue.begin()->second;
+    queue.erase(queue.begin());
+    if (degree[variable] == 0) return -SpecFunc::Infinity;
 
-    // Gather the factors containing the variable
-    Collection<LocalFactor> bucket(0);
-    Collection<LocalFactor> kept(0);
-    for (UnsignedInteger f = 0; f < factors.getSize(); ++f)
+    // Gather the active factors containing the variable
+    Indices bucketIds(0);
+    for (UnsignedInteger k = 0; k < variableFactors[variable].getSize(); ++k)
     {
-      const Indices & scope = factors[f].scope;
-      Bool found = false;
-      for (UnsignedInteger j = 0; j < scope.getSize(); ++j)
-        if (scope[j] == variable)
-        {
-          found = true;
-          break;
-        }
-      if (found) bucket.add(factors[f]);
-      else kept.add(factors[f]);
+      const UnsignedInteger f = variableFactors[variable][k];
+      if (factorActive[f]) bucketIds.add(f);
     }
-    factors = kept;
+    if (bucketIds.isEmpty()) return -SpecFunc::Infinity;
+
+    // Deactivate the factors of the bucket and update the variable degrees
+    for (UnsignedInteger k = 0; k < bucketIds.getSize(); ++k)
+    {
+      const UnsignedInteger f = bucketIds[k];
+      factorActive[f] = 0;
+      const Indices & scope = factors[f].scope;
+      for (UnsignedInteger j = 0; j < scope.getSize(); ++j)
+      {
+        const UnsignedInteger scopedVariable = scope[j];
+        --degree[scopedVariable];
+        if (!eliminated[scopedVariable])
+          queue.insert(std::pair<UnsignedInteger, UnsignedInteger>(degree[scopedVariable], scopedVariable));
+      }
+    }
 
     // Union of the scopes
     Indices unionScope(0);
-    for (UnsignedInteger f = 0; f < bucket.getSize(); ++f)
+    for (UnsignedInteger k = 0; k < bucketIds.getSize(); ++k)
     {
-      const Indices & scope = bucket[f].scope;
+      const Indices & scope = factors[bucketIds[k]].scope;
       for (UnsignedInteger j = 0; j < scope.getSize(); ++j)
       {
         Bool found = false;
@@ -832,9 +849,9 @@ Scalar CumulativeDistributionNetwork::computeDiscretePartialLog(const Point & po
       throw NotYetImplementedException(HERE) << "Error: the discrete variable elimination requires more than CumulativeDistributionNetwork-MaximumTerms=" << maximumTerms << " table entries";
     const UnsignedInteger unionSizeTable = UnsignedInteger(1) << unionSize;
     Collection<SignedLog> product(unionSizeTable, SignedLog(1.0, 0.0));
-    for (UnsignedInteger f = 0; f < bucket.getSize(); ++f)
+    for (UnsignedInteger k = 0; k < bucketIds.getSize(); ++k)
     {
-      const Indices & scope = bucket[f].scope;
+      const Indices & scope = factors[bucketIds[k]].scope;
       Indices mapping(scope.getSize());
       for (UnsignedInteger j = 0; j < scope.getSize(); ++j)
       {
@@ -853,9 +870,15 @@ Scalar CumulativeDistributionNetwork::computeDiscretePartialLog(const Point & po
         for (UnsignedInteger j = 0; j < scope.getSize(); ++j)
           if (mask & (UnsignedInteger(1) << mapping[j]))
             localMask |= UnsignedInteger(1) << j;
-        product[mask] = product[mask].multiply(bucket[f].values[localMask]);
+        product[mask] = product[mask].multiply(factors[bucketIds[k]].values[localMask]);
       }
     }
+    // The bucket tables have been multiplied into the product and the factors
+    // are deactivated: release their storage so that the memory is driven by
+    // the tables of the current frontier and not by the complete elimination
+    // history, which grows as the sum of every reduced table for a long chain
+    for (UnsignedInteger k = 0; k < bucketIds.getSize(); ++k)
+      Collection<SignedLog>().swap(factors[bucketIds[k]].values);
 
     // Sum over the eliminated variable
     UnsignedInteger position = 0;
@@ -879,12 +902,24 @@ Scalar CumulativeDistributionNetwork::computeDiscretePartialLog(const Point & po
       LocalFactor reducedFactor;
       reducedFactor.scope = reducedScope;
       reducedFactor.values = reduced;
+      const UnsignedInteger newFactor = factors.getSize();
       factors.add(reducedFactor);
+      factorActive.add(1);
+      for (UnsignedInteger u = 0; u < reducedSize; ++u)
+      {
+        const UnsignedInteger scopedVariable = reducedScope[u];
+        variableFactors[scopedVariable].add(newFactor);
+        ++degree[scopedVariable];
+        if (!eliminated[scopedVariable])
+          queue.insert(std::pair<UnsignedInteger, UnsignedInteger>(degree[scopedVariable], scopedVariable));
+      }
     }
     eliminated[variable] = 1;
     --remaining;
   }
-  if (!factors.isEmpty()) throw InternalException(HERE) << "Error: discrete variable elimination left uneliminated factors";
+  // All the factors have been consumed when the graph is consistent
+  for (UnsignedInteger f = 0; f < factors.getSize(); ++f)
+    if (factorActive[f]) throw InternalException(HERE) << "Error: discrete variable elimination left uneliminated factors";
   if (constant.sign <= 0.0) return -SpecFunc::Infinity;
   return constant.logAbs;
 }
@@ -1013,14 +1048,28 @@ Scalar CumulativeDistributionNetwork::computePartialDerivativeLog(const Point & 
   for (UnsignedInteger c = 0; c < factorCount; ++c)
     if (active[c]) groups[findRoot(c)].add(c);
   // Connected components of the factor graph are independent: their
-  // derivatives multiply, hence their logarithms add.
+  // derivatives multiply, hence their logarithms add. The per-component
+  // workspaces are allocated once and their entries are marked with the
+  // component index, so that n independent components cost O(n) and not O(n^2).
   Scalar totalLog = 0.0;
+  Indices inGroupVariable(dimension, 0);
+  Indices factorParentVariable(factorCount, dimension);
+  Indices variableParentFactor(dimension, factorCount);
+  Indices factorLevel(factorCount);
+  Indices variableLevel(dimension);
+  Indices factorVisited(factorCount, 0);
+  Indices variableVisited(dimension, 0);
+  Point logFactorOut(factorCount, 0.0);
+  Point logFactorIn(factorCount, 0.0);
+  Point logVariableOut(dimension, 0.0);
+  Point logVariableIn(dimension, 0.0);
+  Indices masks(factorCount, 0);
   for (UnsignedInteger groupIndex = 0; groupIndex < factorCount; ++groupIndex)
   {
     const Indices & group = groups[groupIndex];
     if (group.isEmpty()) continue;
+    const UnsignedInteger stamp = groupIndex + 1;
     // Variables of the induced component
-    Indices inGroupVariable(dimension, 0);
     Indices groupVariables(0);
     UnsignedInteger edges = 0;
     for (UnsignedInteger g = 0; g < group.getSize(); ++g)
@@ -1029,9 +1078,9 @@ Scalar CumulativeDistributionNetwork::computePartialDerivativeLog(const Point & 
       for (UnsignedInteger j = 0; j < variables.getSize(); ++j)
       {
         const UnsignedInteger variable = variables[j];
-        if (derivative[variable] && !inGroupVariable[variable])
+        if (derivative[variable] && (inGroupVariable[variable] != stamp))
         {
-          inGroupVariable[variable] = 1;
+          inGroupVariable[variable] = stamp;
           groupVariables.add(variable);
           edges += variableMultiplicity_[variable];
         }
@@ -1044,12 +1093,6 @@ Scalar CumulativeDistributionNetwork::computePartialDerivativeLog(const Point & 
       // Root the tree at the first factor and compute bottom-up messages.
       // Parent indices use the dimension (resp. the factor count) as the
       // "no parent" sentinel; levels are read only for visited nodes.
-      Indices factorParentVariable(factorCount, dimension);
-      Indices variableParentFactor(dimension, factorCount);
-      Indices factorLevel(factorCount);
-      Indices variableLevel(dimension);
-      Indices factorVisited(factorCount, 0);
-      Indices variableVisited(dimension, 0);
       struct TraversalNode
       {
         TraversalNode()
@@ -1066,7 +1109,8 @@ Scalar CumulativeDistributionNetwork::computePartialDerivativeLog(const Point & 
       Collection<TraversalNode> order;
       Indices factorQueue(0);
       const UnsignedInteger rootFactor = group[0];
-      factorVisited[rootFactor] = 1;
+      factorVisited[rootFactor] = stamp;
+      factorParentVariable[rootFactor] = dimension;
       factorLevel[rootFactor] = 0;
       order.add(TraversalNode(false, rootFactor));
       factorQueue.add(rootFactor);
@@ -1077,8 +1121,8 @@ Scalar CumulativeDistributionNetwork::computePartialDerivativeLog(const Point & 
         for (UnsignedInteger j = 0; j < variables.getSize(); ++j)
         {
           const UnsignedInteger variable = variables[j];
-          if (!derivative[variable] || variableVisited[variable]) continue;
-          variableVisited[variable] = 1;
+          if (!derivative[variable] || (variableVisited[variable] == stamp)) continue;
+          variableVisited[variable] = stamp;
           variableLevel[variable] = factorLevel[c] + 1;
           variableParentFactor[variable] = c;
           order.add(TraversalNode(true, variable));
@@ -1086,8 +1130,8 @@ Scalar CumulativeDistributionNetwork::computePartialDerivativeLog(const Point & 
           for (UnsignedInteger incidence = 0; incidence < factors.getSize(); ++incidence)
           {
             const UnsignedInteger other = factors[incidence];
-            if ((other == c) || factorVisited[other]) continue;
-            factorVisited[other] = 1;
+            if ((other == c) || (factorVisited[other] == stamp)) continue;
+            factorVisited[other] = stamp;
             factorLevel[other] = variableLevel[variable] + 1;
             factorParentVariable[other] = variable;
             order.add(TraversalNode(false, other));
@@ -1095,10 +1139,6 @@ Scalar CumulativeDistributionNetwork::computePartialDerivativeLog(const Point & 
           }
         }
       }
-      Point logFactorOut(factorCount, 0.0);
-      Point logFactorIn(factorCount, 0.0);
-      Point logVariableOut(dimension, 0.0);
-      Point logVariableIn(dimension, 0.0);
       for (Collection<TraversalNode>::const_reverse_iterator it = order.rbegin(); it != order.rend(); ++it)
       {
         if (it->isVariable_)
@@ -1240,7 +1280,6 @@ Scalar CumulativeDistributionNetwork::computePartialDerivativeLog(const Point & 
         }
       }
       Indices counter(freeVariables.getSize(), 0);
-      Indices masks(factorCount, 0);
       if (freeVariables.isEmpty())
       {
         Scalar term = 0.0;
@@ -1452,6 +1491,82 @@ Scalar CumulativeDistributionNetwork::computeScalarQuantile(const Scalar prob,
     else upper = middle;
   }
   return 0.5 * (lower + upper);
+}
+
+/* Get the support of the distribution that intersects a given interval */
+Sample CumulativeDistributionNetwork::getSupport(const Interval & interval) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (interval.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given interval has dimension=" << interval.getDimension() << ", expected dimension=" << dimension;
+  if (!isDiscrete()) throw NotDefinedException(HERE) << "Error: the support is defined only for discrete distributions.";
+  if (!isIntegral()) throw NotYetImplementedException(HERE) << "Error: the support is implemented only for integral networks.";
+
+  // Collect the candidate atoms of each variable as the union of the
+  // projections of the factor supports on the variable. The support of a
+  // product of CDFs is not the intersection of the factor supports: for
+  // instance F1(x)F2(x) for two Dirac factors at 0 and 1 concentrates at 1,
+  // so the union is kept as a superset before filtering by the joint mass.
+  // The factor supports are not restricted by the queried interval: a factor
+  // owns several coordinates, and an atom of the query may be reached only
+  // through a bound of another coordinate which lies outside the query, as
+  // for the product of a Dirac factor at (0, 0) and a Dirac factor at 1
+  // queried at the single point (0, 1). Each candidate set is restricted by
+  // the interval of its own coordinate instead.
+  Collection<std::set<Scalar>> variableCandidates(dimension);
+  const UnsignedInteger factorCount = distributionCollection_.getSize();
+  for (UnsignedInteger c = 0; c < factorCount; ++c)
+  {
+    const Indices & variables = factorVariables_[c];
+    const UnsignedInteger localDimension = variables.getSize();
+    const Sample localSupport(distributionCollection_[c].getSupport());
+    for (UnsignedInteger i = 0; i < localSupport.getSize(); ++i)
+      for (UnsignedInteger j = 0; j < localDimension; ++j)
+        variableCandidates[variables[j]].insert(localSupport(i, j));
+  }
+  Collection<Point> variableAtoms(dimension);
+  Indices candidateSizes(dimension);
+  const Point lowerBound(interval.getLowerBound());
+  const Point upperBound(interval.getUpperBound());
+  // An unbounded side does not bound anything: the numeric placeholder it
+  // stores must not be compared with the atoms
+  const Interval::BoolCollection finiteLowerBound(interval.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpperBound(interval.getFiniteUpperBound());
+  for (UnsignedInteger j = 0; j < dimension; ++j)
+  {
+    Point atoms(0);
+    for (const Scalar candidate : variableCandidates[j])
+      if ((!finiteLowerBound[j] || (candidate >= lowerBound[j] - supportEpsilon_))
+          && (!finiteUpperBound[j] || (candidate <= upperBound[j] + supportEpsilon_)))
+        atoms.add(candidate);
+    if (atoms.getSize() == 0) return Sample(0, dimension);
+    variableAtoms[j] = atoms;
+    candidateSizes[j] = atoms.getSize();
+  }
+
+  // Enumerate the Cartesian product of the candidate atoms and keep the
+  // points of the interval with a non-zero joint mass, evaluated in log
+  // domain so that underflowing atoms are not discarded.
+  Tuples generator(candidateSizes);
+  const UnsignedInteger tuplesSize = generator.getSize();
+  Sample support(0, dimension);
+  for (UnsignedInteger i = 0; i < tuplesSize; ++i)
+  {
+    const Indices tuple(generator.generateNext());
+    Point point(dimension);
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      point[j] = variableAtoms[j][tuple[j]];
+    Bool isInside = true;
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      if ((finiteLowerBound[j] && (point[j] < lowerBound[j] - supportEpsilon_))
+          || (finiteUpperBound[j] && (point[j] > upperBound[j] + supportEpsilon_)))
+      {
+        isInside = false;
+        break;
+      }
+    if (isInside && (computeLogPDF(point) > -SpecFunc::Infinity))
+      support.add(point);
+  }
+  return support;
 }
 
 /* Get the quantile of Xi | X1, ..., Xi-1 */

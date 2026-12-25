@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -442,3 +444,390 @@ with ott.assert_raises(TypeError):
     )
 with ott.assert_raises(TypeError):
     jd2.setParametersCollection(ot.PointCollection([[0.0, 1.0], [0.0, 1.0]]))
+
+# Fix #3494: the closed box contains the atom at the lower bound of a discrete
+# coordinate, so F(a-) must be used instead of F(a) on that coordinate
+mixed = ot.JointDistribution(
+    [ot.Normal(), ot.Bernoulli(0.5)], ot.FarlieGumbelMorgensternCopula(0.7)
+)
+box = ot.Interval([-1.0, 0.0], [1.0, 1.0])
+# Y is in {0, 1}, so both atoms belong to [0, 1] and the Y constraint is
+# vacuous: the probability is P(-1 <= X <= 1).
+ott.assert_almost_equal(
+    mixed.computeProbability(box), 2.0 * ot.Normal().computeCDF(1.0) - 1.0
+)
+# The same with an infinite upper bound contains both atoms
+infiniteBox = ot.Interval(
+    [-ot.SpecFunc.Infinity, 0.0], [ot.SpecFunc.Infinity, ot.SpecFunc.Infinity]
+)
+ott.assert_almost_equal(mixed.computeProbability(infiniteBox), 1.0)
+
+# A fully discrete joint distribution has an atom at each support point: its
+# PMF is the core probability of the box delimited by the marginal left limits,
+# not the core density (which vanishes on the boundary of the unit cube) times
+# the marginal masses.
+discrete = ot.JointDistribution(
+    [ot.Bernoulli(0.5)] * 2, ot.FarlieGumbelMorgensternCopula(0.7)
+)
+atomicPoint = ot.Point(2, 0.0)
+ott.assert_almost_equal(discrete.computePDF(atomicPoint), 0.29375)
+ott.assert_almost_equal(
+    discrete.computeLogPDF(atomicPoint), math.log(0.29375)
+)
+for i in range(2):
+    for j in range(2):
+        point = ot.Point([1.0 * i, 1.0 * j])
+        mass = discrete.computePDF(point)
+        assert mass > 0.0
+        ott.assert_almost_equal(
+            mass, discrete.computeProbability(ot.Interval(point, point))
+        )
+ott.assert_almost_equal(sum(discrete.getProbabilities()), 1.0)
+ott.assert_almost_equal(
+    discrete.computeProbability(ot.Interval([0.0, 0.0], [1.0, 1.0])), 1.0
+)
+assert discrete.getSupport(ot.Interval([0.0, 0.0], [1.0, 1.0])).getSize() == 4
+
+# Independent dimensions keep their marginal product and log-PMF shortcuts
+tiny = ot.JointDistribution([ot.Bernoulli(1e-20)])
+ott.assert_almost_equal(tiny.computePDF([1.0]), 1e-20, 1e-12, 1e-30)
+ott.assert_almost_equal(tiny.computeLogPDF([1.0]), math.log(1e-20), 1e-12)
+wide = ot.JointDistribution([ot.Bernoulli(0.5)] * 1100)
+ott.assert_almost_equal(
+    wide.computeLogPDF([1.0] * 1100), 1100.0 * math.log(0.5), 1e-12
+)
+
+# A discontinuous core keeps the open lower core boundary required by a
+# marginal jump: the core atom at 0.5 maps to X=0, not X=1
+diracCore = ot.JointDistribution([ot.Bernoulli(0.5)], ot.Dirac(0.5))
+ott.assert_almost_equal(diracCore.computeProbability(ot.Interval([1.0], [1.0])), 0.0)
+ott.assert_almost_equal(diracCore.computeProbability(ot.Interval([0.0], [0.0])), 1.0)
+
+# The left limit of a discrete CDF subtracts the atom only when the CDF
+# includes it (Poisson identifies x=1-5e-15 with the atom at 1 in its PDF)
+poisson = ot.JointDistribution([ot.Poisson(1.0)])
+nearOne = 1.0 - 5e-15
+ott.assert_almost_equal(
+    poisson.computeProbability(ot.Interval([nearOne], [1.0])),
+    math.exp(-1.0),
+    1e-12,
+)
+ott.assert_almost_equal(
+    poisson.computeProbability(ot.Interval([1.0], [1.0])),
+    math.exp(-1.0),
+    1e-12,
+)
+
+# An independent non-copula core keeps its box mass in the log domain: the
+# product of 1100 marginal core probabilities underflows, the log-PMF does not
+independentCore = ot.JointDistribution([ot.Uniform(0.0, 0.5)] * 1100)
+wideWithCore = ot.JointDistribution([ot.Bernoulli(0.75)] * 1100, independentCore)
+ott.assert_almost_equal(
+    wideWithCore.computeLogPDF([0.0] * 1100),
+    1100.0 * math.log(0.5),
+    1e-12,
+)
+
+# A continuous transform marginal maps the closed box directly to the core:
+# the atom at U=0.5 corresponds to X=5e-21, not to any point above it
+nested = ot.JointDistribution([ot.Uniform(0.0, 1e-20)], ot.Dirac(0.5))
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([5e-21], [5e-21])), 1.0
+)
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([7.5e-21], [7.5e-21])), 0.0
+)
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([5e-21], [1e-20])), 1.0
+)
+
+# A high-dimensional discrete core is evaluated through its sparse support
+# before any exponential corner expansion
+atomCore30 = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 30, ot.Dirac([0.5] * 30))
+ott.assert_almost_equal(
+    atomCore30.computeProbability(ot.Interval([0.0] * 30, [1.0] * 30)), 1.0
+)
+ott.assert_almost_equal(
+    atomCore30.computeProbability(ot.Interval([0.6] * 30, [0.7] * 30)), 0.0
+)
+atomCore3 = ot.JointDistribution([ot.Bernoulli(0.5)] * 3, ot.Dirac([0.5] * 3))
+ott.assert_almost_equal(
+    atomCore3.computeProbability(ot.Interval([0.0] * 3, [0.0] * 3)), 1.0
+)
+ott.assert_almost_equal(
+    atomCore3.computeProbability(ot.Interval([1.0] * 3, [1.0] * 3)), 0.0
+)
+
+# The support-aware left limit does not cross the atom at 1 when x is outside
+# the Poisson support tolerance
+aboveOne = 1.0 + 1.5e-14
+assert ot.Poisson(1.0).computePDF([aboveOne]) == 0.0
+ott.assert_almost_equal(
+    poisson.computeProbability(ot.Interval([aboveOne], [aboveOne])), 0.0
+)
+
+# A continuous marginal with a support gap maps a closed box inside the gap to
+# core values starting strictly after F(a): the atom at U=0.5 maps to X=1,
+# not to any point of [1.2, 1.8]
+gapped = ot.JointDistribution(
+    [ot.Mixture([ot.Uniform(0.0, 1.0), ot.Uniform(2.0, 3.0)], [0.5, 0.5])],
+    ot.Dirac(0.5),
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([1.2], [1.8])), 0.0
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([1.0], [1.0])), 1.0
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([1.0], [1.8])), 1.0
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([2.0], [2.5])), 0.0
+)
+ott.assert_almost_equal(
+    gapped.computeProbability(ot.Interval([1.0 + 1e-15], [1.8])), 0.0
+)
+narrowGapped = ot.JointDistribution(
+    [ot.Mixture([ot.Uniform(0.0, 1e-20), ot.Uniform(2e-20, 3e-20)], [0.5, 0.5])],
+    ot.Dirac(0.5),
+)
+ott.assert_almost_equal(
+    narrowGapped.computeProbability(ot.Interval([1.2e-20], [1.8e-20])), 0.0
+)
+ott.assert_almost_equal(
+    narrowGapped.computeProbability(ot.Interval([1e-20], [1e-20])), 1.0
+)
+
+# A nested discrete distribution reports the core box measure as its PMF, so
+# a discrete-core support enumeration accumulates the same atom mass as its CDF
+nestedInner = ot.JointDistribution([ot.Bernoulli(0.5)], ot.Dirac(1.0))
+nestedOuter = ot.JointDistribution([ot.Bernoulli(0.5)], nestedInner)
+ott.assert_almost_equal(nestedInner.computePDF([1.0]), 1.0)
+ott.assert_almost_equal(
+    nestedOuter.computeProbability(ot.Interval([1.0], [1.0])), 1.0
+)
+ott.assert_almost_equal(nestedOuter.computeLogPDF([1.0]), 0.0)
+
+# Independent core coordinates are factored before inclusion-exclusion, so a
+# mixed 30-dimensional core does not enumerate 2^30 corners
+mixedCore = ot.JointDistribution([ot.Bernoulli(0.5)] + [ot.Uniform(0.0, 1.0)] * 29)
+mixedOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 30, mixedCore)
+mixedInterval = ot.Interval([0.75] + [-1.0] * 29, [1.0] * 30)
+ott.assert_almost_equal(mixedOuter.computeProbability(mixedInterval), 0.5)
+ott.assert_almost_equal(mixedOuter.computePDF([1.0] * 30), 0.5**30, 1e-12, 0.0)
+ott.assert_almost_equal(
+    mixedOuter.computeLogPDF([1.0] * 30), 30.0 * math.log(0.5), 1e-12
+)
+
+# A discrete core with a zero-boundary atom keeps its closed face: the core
+# value 0 maps back to the included support point 0
+zeroCore = ot.JointDistribution([ot.Bernoulli(0.5)], ot.Dirac(0.0))
+ott.assert_almost_equal(zeroCore.computeProbability(ot.Interval([0.0], [0.0])), 1.0)
+ott.assert_almost_equal(zeroCore.computeProbability(ot.Interval([-1.0], [0.0])), 1.0)
+ott.assert_almost_equal(zeroCore.computeProbability(ot.Interval([1.0], [1.0])), 0.0)
+ott.assert_almost_equal(zeroCore.computePDF([0.0]), 1.0)
+ott.assert_almost_equal(zeroCore.computeLogPDF([0.0]), 0.0)
+ott.assert_almost_equal(zeroCore.computePDF([-1.0]), 0.0)
+ott.assert_almost_equal(zeroCore.computePDF([1.0]), 0.0)
+
+# Independent blocks of a high-dimensional core are summed in the log domain:
+# without factorization the product of 1,098 mass factors underflows
+fgmBlock = ot.JointDistribution(
+    [ot.Uniform(0.0, 1.0)] * 2, ot.FarlieGumbelMorgensternCopula(0.5)
+)
+blockCore = ot.BlockIndependentDistribution(
+    [fgmBlock] + [ot.Uniform(0.0, 1.0)] * 1098
+)
+blockOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 1100, blockCore)
+expectedBlockLogPDF = math.log(0.28125) + 1098.0 * math.log(0.5)
+ott.assert_almost_equal(
+    blockOuter.computeLogPDF([0.0] * 1100), expectedBlockLogPDF, 1e-12
+)
+
+# A tiny discrete core atom is summed directly instead of subtracting two
+# rounded CDF values, preserving the finite log-PMF
+tinyCore = ot.JointDistribution([ot.Bernoulli(1e-20)])
+tinyOuter = ot.JointDistribution([ot.Bernoulli(0.5)], tinyCore)
+ott.assert_almost_equal(
+    tinyOuter.computeProbability(ot.Interval([0.5], [1.0])), 1e-20, 1e-12, 1e-30
+)
+ott.assert_almost_equal(tinyOuter.computePDF([1.0]), 1e-20, 1e-12, 1e-30)
+ott.assert_almost_equal(
+    tinyOuter.computeLogPDF([1.0]), math.log(1e-20), 1e-12
+)
+
+# A mixed marginal uses its exact left limit F(x-), not a fixed support shift
+# that would discard its sub-epsilon continuous component
+mixedMarginal = ot.Mixture(
+    [ot.Uniform(0.0, 1e-20), ot.Dirac(7.5e-21)], [0.5, 0.5]
+)
+mixedJoint = ot.JointDistribution([mixedMarginal])
+ott.assert_almost_equal(
+    mixedJoint.computeProbability(ot.Interval([6e-21], [6e-21])), 0.0
+)
+ott.assert_almost_equal(
+    mixedJoint.computeProbability(ot.Interval([7.5e-21], [7.5e-21])), 0.5
+)
+
+# The endpoint tolerance is one support epsilon: a point outside the support
+# identification radius is not an atom and its singleton mass is zero
+outsideTiny = -2.0**-46
+ott.assert_almost_equal(
+    zeroCore.computeProbability(ot.Interval([outsideTiny], [outsideTiny])), 0.0, 1e-12, 0.0
+)
+ott.assert_almost_equal(zeroCore.computePDF([outsideTiny]), 0.0, 1e-12, 0.0)
+outsideBernoulli = 1.5e-14
+ott.assert_almost_equal(
+    zeroCore.computeProbability(ot.Interval([outsideBernoulli], [outsideBernoulli])), 0.0, 1e-12, 0.0
+)
+ott.assert_almost_equal(zeroCore.computePDF([outsideBernoulli]), 0.0, 1e-12, 0.0)
+
+# A continuous core marginal evaluates its interval mass with its native
+# probability to keep relative accuracy near the upper bound
+upperEdgeCore = ot.JointDistribution(
+    [ot.Uniform(0.0, 1.0)], ot.Uniform(0.0, 0.75)
+)
+edgeMass = 2.0**-53 / 0.75
+ott.assert_almost_equal(
+    upperEdgeCore.computeProbability(
+        ot.Interval([0.75 - 2.0**-53], [0.75])
+    ),
+    edgeMass,
+    1e-12,
+    0.0,
+)
+
+# A mixture core is evaluated component by component so its continuous and
+# atomic parts each keep their exact box measure
+mixtureCore = ot.Mixture(
+    [
+        ot.JointDistribution([ot.Uniform(0.0, 1e-20), ot.Uniform(0.0, 1.0)]),
+        ot.Dirac([7.5e-21, 0.75]),
+    ],
+    [0.5, 0.5],
+)
+mixtureJoint = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 2, mixtureCore)
+ott.assert_almost_equal(
+    mixtureJoint.computeProbability(ot.Interval([6e-21, 0.5], [6e-21, 1.0])),
+    0.0,
+    1e-12,
+    0.0,
+)
+
+# An all-closed box of a mixed core is delegated before corner expansion, so a
+# 30-dimensional cube mixture does not allocate 2^30 corners
+cubeCore = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 30)
+cubeMixture = ot.Mixture([cubeCore, ot.Dirac([0.5] * 30)], [0.5, 0.5])
+cubeJoint = ot.JointDistribution([ot.Uniform(0.0, 1.0)] * 30, cubeMixture)
+ott.assert_almost_equal(
+    cubeJoint.computeProbability(ot.Interval([0.0] * 30, [1.0] * 30)),
+    1.0,
+    1e-12,
+    0.0,
+)
+
+# A scalar joint wrapping a mixed marginal delegates its left limit to the
+# transform marginal instead of shifting the evaluation point
+wrappedMixed = ot.JointDistribution([ot.JointDistribution([mixedMarginal])])
+ott.assert_almost_equal(
+    wrappedMixed.computeProbability(ot.Interval([6e-21], [6e-21])),
+    0.0,
+    1e-12,
+    0.0,
+)
+
+# Continuous marginal bounds outside a bounded support map to an empty
+# core image on the excluded side
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([2e-20], [3e-20])), 0.0
+)
+ott.assert_almost_equal(
+    nested.computeProbability(ot.Interval([-2e-20], [-1e-20])), 0.0
+)
+
+# An independent mixed marginal in the core uses its algebraic probability
+mixedInner = ot.JointDistribution([mixedMarginal])
+mixedCoreJoint = ot.JointDistribution([ot.Uniform(0.0, 1.0)], mixedInner)
+ott.assert_almost_equal(
+    mixedCoreJoint.computeProbability(ot.Interval([0.0], [0.5])), 1.0
+)
+gapMarginal = ot.Mixture(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(2.0, 3.0)], [0.5, 0.5]
+)
+gapMixedJoint = ot.JointDistribution([gapMarginal], mixedInner)
+ott.assert_almost_equal(
+    gapMixedJoint.computeProbability(ot.Interval([1.2], [2.5])), 0.0
+)
+
+# Independent blocks of the core evaluate box probabilities block by block
+ott.assert_almost_equal(
+    blockOuter.computeProbability(ot.Interval([0.0] * 1100, [1.0] * 1100)), 1.0
+)
+
+# A correlated discrete core enumerates its support to evaluate the box
+discCore = ot.JointDistribution(
+    [ot.Bernoulli(0.5)] * 2, ot.FarlieGumbelMorgensternCopula(0.7)
+)
+discOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 2, discCore)
+discMass = discOuter.computePDF([1.0, 1.0])
+assert discMass > 0.0
+ott.assert_almost_equal(
+    discOuter.computeProbability(ot.Interval([1.0, 1.0], [1.0, 1.0])), discMass
+)
+ott.assert_almost_equal(discOuter.computeLogPDF([1.0, 1.0]), math.log(discMass))
+
+# A mixed core with open faces evaluates the inclusion-exclusion over the
+# corners of its box
+mixedCore = ot.JointDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Bernoulli(0.5)],
+    ot.FarlieGumbelMorgensternCopula(0.7),
+)
+gappedMixedOuter = ot.JointDistribution(
+    [gapMarginal, ot.Uniform(0.0, 1.0)], mixedCore
+)
+gappedMixedProb = gappedMixedOuter.computeProbability(
+    ot.Interval([1.2, 0.0], [2.5, 0.4])
+)
+assert 0.0 <= gappedMixedProb <= 1.0
+
+# The log-PMF path of a mixed core delegates to its box probability
+mixedLogOuter = ot.JointDistribution([ot.Bernoulli(0.5)] * 2, mixedCore)
+mixedLogPdf = mixedLogOuter.computePDF([0.0, 0.0])
+assert mixedLogPdf > 0.0
+ott.assert_almost_equal(
+    mixedLogOuter.computeLogPDF([0.0, 0.0]), math.log(mixedLogPdf)
+)
+
+# A mixture core accumulates the component log-probabilities, skipping
+# components whose box mass vanishes
+mixtureLogCore = ot.Mixture(
+    [
+        ot.JointDistribution([ot.Uniform(0.0, 1e-20), ot.Uniform(0.0, 1.0)]),
+        ot.Dirac([7.5e-21, 0.75]),
+    ],
+    [0.5, 0.5],
+)
+mixtureLogOuter = ot.JointDistribution(
+    [ot.Bernoulli(0.5)] * 2, mixtureLogCore
+)
+mixtureLogPdf = mixtureLogOuter.computePDF([0.0, 0.0])
+ott.assert_almost_equal(
+    mixtureLogOuter.computeLogPDF([0.0, 0.0]), math.log(mixtureLogPdf), 1e-12
+)
+
+# A mixed core beyond the inclusion-exclusion shift capacity is rejected
+# before allocating the corner expansion
+wideCorr = ot.CorrelationMatrix(64)
+wideCorr[0, 1] = 0.1
+wideMixedCore = ot.JointDistribution(
+    [ot.Uniform(0.0, 1.0)] + [ot.Bernoulli(0.5)] * 63,
+    ot.NormalCopula(wideCorr),
+)
+wideMixedOuter = ot.JointDistribution(
+    [gapMarginal] + [ot.Uniform(0.0, 1.0)] * 63, wideMixedCore
+)
+with ott.assert_raises(RuntimeError):
+    wideMixedOuter.computeProbability(
+        ot.Interval([1.2] + [0.0] * 63, [2.5] + [0.5] * 63)
+    )

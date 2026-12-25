@@ -22,3 +22,11 @@ print(ul5)
 
 del ul5[6]
 print(ul5)
+
+# Swapping exchanges the contents without copying them, which is the idiom used
+# to release the storage of a collection which is no longer needed
+values = ot.Point([1.0, 2.0, 3.0])
+released = ot.Point()
+values.swap(released)
+assert values.getSize() == 0, values
+assert released == ot.Point([1.0, 2.0, 3.0]), released
