@@ -210,6 +210,12 @@ void MultiStart::run()
         result_.setOptimalValue(y);
       }
     }
+    catch (const InterruptionException &)
+    {
+      // An interruption thrown by the local search must propagate to the
+      // caller instead of being reported as a failed restart.
+      throw;
+    }
     catch (const Exception & ex)
     {
       LOGINFO(OSS() << "Local search " << i << "/" << size << " failed with " << ex);

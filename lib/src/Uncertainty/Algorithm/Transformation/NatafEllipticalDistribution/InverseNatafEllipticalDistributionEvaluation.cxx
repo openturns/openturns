@@ -72,9 +72,9 @@ InverseNatafEllipticalDistributionEvaluation * InverseNatafEllipticalDistributio
   return new InverseNatafEllipticalDistributionEvaluation(*this);
 }
 /* Comparison operator */
-Bool InverseNatafEllipticalDistributionEvaluation::operator ==(const InverseNatafEllipticalDistributionEvaluation &) const
+Bool InverseNatafEllipticalDistributionEvaluation::operator ==(const InverseNatafEllipticalDistributionEvaluation & other) const
 {
-  return true;
+  return LinearEvaluation::operator ==(other);
 }
 Bool InverseNatafEllipticalDistributionEvaluation::equals(const EvaluationImplementation & other) const
 {

@@ -87,6 +87,10 @@ public:
   /** Accessor for the linear term */
   Matrix getLinear() const;
 
+  /** Get the evaluation corresponding to indices components */
+  using EvaluationImplementation::getMarginal;
+  Evaluation getMarginal(const Indices & indices) const override;
+
   /** Linearity accessors */
   Bool isLinear() const override;
   Bool isLinearlyDependent(const UnsignedInteger index) const override;
