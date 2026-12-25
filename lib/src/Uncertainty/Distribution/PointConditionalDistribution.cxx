@@ -28,8 +28,8 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/RandomGenerator.hxx"
+#include "openturns/CuhreIntegration.hxx"
 #include "openturns/SimplicialCubature.hxx"
-#include "openturns/CubaIntegration.hxx"
 #include "openturns/Tuples.hxx"
 #include "openturns/ArchimedeanCopula.hxx"
 #include "openturns/Beta.hxx"
@@ -43,7 +43,6 @@
 #include "openturns/NormalCopula.hxx"
 #include "openturns/Student.hxx"
 #include "openturns/DomainEvent.hxx"
-#include "openturns/PlatformInfo.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/DistFunc.hxx"
 #include "openturns/SobolSequence.hxx"
@@ -141,18 +140,27 @@ PointConditionalDistribution::PointConditionalDistribution(const Distribution & 
 
   if (fullDimension == conditioningIndices.getSize() + 1)
   {
-    // avoid Cuba in dimension 1
+    // avoid cubature in dimension 1
     integrationAlgorithm_ = GaussKronrod();
   }
   else
   {
-    if (PlatformInfo::HasFeature("cuba"))
+    const UnsignedInteger unconditionedDimension = fullDimension - conditioningIndices.getSize();
+    if (unconditionedDimension <= 19)
     {
-      const String algo(ResourceMap::GetAsString("PointConditionalDistribution-CubaAlgorithm"));
-      integrationAlgorithm_ = CubaIntegration(algo);
+      // The native Cuhre cubature is always available and replaces the
+      // Cuba cuhre routine. Dimension 19 is the largest dimension whose
+      // degree-9 rule (1 + 8d + 6d(d-1) + 4d(d-1)(d-2)/3 + 2^d points, i.e.
+      // 534245 points) fits a single subregion within the default budget
+      // of 1000000 calls: at dimension 20 the rule already needs
+      // 1060137 points.
+      integrationAlgorithm_ = CuhreIntegration();
     }
     else
     {
+      // High-dimensional fallback, as before when Cuba was unavailable:
+      // the degree-9 Cuhre rule would systematically exceed the default
+      // evaluation budget in a single subregion
       integrationAlgorithm_ = SimplicialCubature();
     }
   }

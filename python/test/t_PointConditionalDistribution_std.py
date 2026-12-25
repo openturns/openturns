@@ -378,3 +378,13 @@ jbern_cov = ot.JointDistribution(
 pbern_cov = ot.PointConditionalDistribution(jbern_cov, [1], [0.0])
 assert pbern_cov.getDimension() == 1
 assert pbern_cov.computeProbability(ot.Interval([-10.0], [10.0])) >= 0.0
+
+# High-dimensional conditional CDF (22 dimensions, 21 unconditioned):
+# the degree-9 Cuhre rule exceeds the default evaluation budget in a
+# single subregion, so the default integration algorithm falls back to
+# SimplicialCubature instead of throwing on the first computeCDF call.
+ot.ResourceMap.SetAsBool("PointConditionalDistribution-UseSimplifiedVersion", False)
+high = ot.PointConditionalDistribution(ot.IndependentCopula(22), [21], [0.3])
+assert "SimplicialCubature" in str(high.getIntegrationAlgorithm())
+ott.assert_almost_equal(high.computeCDF([1.0] * 21), 1.0, 0.0, 0.0)
+ot.ResourceMap.SetAsBool("PointConditionalDistribution-UseSimplifiedVersion", True)
