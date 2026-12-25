@@ -18,21 +18,21 @@ sample.setDescription(["u1", "u2"])
 # %%
 # Write a CSV file.
 # Warning: the default separator is ';'.
-sample.exportToCSVFile("sample.csv", ",")
+sample.exportToCSVFile("plot_import_export_sample_csv.csv", ",")
 
 # %%
 # Print the content of the written file.
-with open("sample.csv", "r") as f:
+with open("plot_import_export_sample_csv.csv", "r") as f:
     for line in f.readlines():
         print(line, end="")
 
 # %%
 # Read the previous CSV file.
-sample = ot.Sample.ImportFromCSVFile("sample.csv", ",")
+sample = ot.Sample.ImportFromCSVFile("plot_import_export_sample_csv.csv", ",")
 print(sample)
 
 # %%
 # ImportFromTextFile can also be used for the same purpose
 # although it allows more permissive formats with whitespace separator, comments, etc.
-sample = ot.Sample.ImportFromTextFile("sample.csv", ",")
+sample = ot.Sample.ImportFromTextFile("plot_import_export_sample_csv.csv", ",")
 print(sample)
