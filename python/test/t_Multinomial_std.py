@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import struct
 import math
 
 import openturns as ot
@@ -205,6 +206,12 @@ ott.assert_almost_equal(cond_degen.computeConditionalCDF(2.0, [2.0]), 0.0)
 pdf_neg = ot.Multinomial(2, [0.5, 0.5])
 ott.assert_almost_equal(pdf_neg.computePDF([-1.0, 2.0]), 0.0)
 ott.assert_almost_equal(pdf_neg.computePDF([0.5, 1.5]), 0.0)
+# Out-of-range, infinite and NaN coordinates must not be converted to unsigned
+# integers before the support check
+ott.assert_almost_equal(ot.Multinomial(2, [0.5, 0.5]).computePDF([3.0, 1e100]), 0.0)
+ott.assert_almost_equal(ot.Multinomial(2, [0.5, 0.5]).computePDF([0.0, ot.SpecFunc.Infinity]), 0.0)
+assert ot.Multinomial(2, [0.5, 0.5]).computePDF([math.nan, 0.0]) == 0.0
+assert math.isnan(ot.Multinomial(5, [0.5]).computeCDF([math.nan]))
 ott.assert_almost_equal(cond_degen.computeConditionalPDF(-2.0, [1.0]), 0.0)
 
 # Exhaustive coverage against brute force
@@ -350,5 +357,80 @@ ott.assert_almost_equal(
 # Medium-size regression (n=40): cap 11 < mode 12 for cat-0, sum>40
 dist_reg2 = ot.Multinomial(40, [0.3, 0.3, 0.4])
 ott.assert_almost_equal(dist_reg2.computeCDF([11.0, 30.0, 30.0]), 0.4406, 1e-4, 1e-4)
+
+# Regression: eta = 0 turns the error control off, it must not turn the CDF
+# off. The spectral normalization used to be built from eta and stayed at
+# zero when the damping was disabled, so the CDF was identically zero.
+ot.ResourceMap.SetAsScalar("Multinomial-eta", 0.0)
+dist_eta0 = ot.Multinomial(100, [0.2, 0.3, 0.5])
+ot.ResourceMap.SetAsScalar("Multinomial-eta", 1.0e-9)
+dist_eta = ot.Multinomial(100, [0.2, 0.3, 0.5])
+for x, _ in [(a, pdf_formula(100, [0.2, 0.3, 0.5], a)) for a in iter_atoms(100, 3, False)][:40]:
+    ott.assert_almost_equal(dist_eta0.computeCDF(x), dist_eta.computeCDF(x), 1e-11, 1e-11)
+ott.assert_almost_equal(
+    dist_eta0.computeCDF([20.0, 31.0, 100.0]), 0.3040963588265413, 1e-12, 1e-12
+)
+
+# Regression: when the probabilities sum to one every atom satisfies
+# sum(x) = n, so a point whose coordinates sum to less than n contains no atom
+# and the CDF is exactly zero, not a rounding residue of the inversion.
+assert ot.Multinomial(2000, [0.2, 0.3, 0.5]).computeCDF([400.0, 600.0, 990.0]) == 0.0
+# The defective case keeps the spectral route: the remaining mass sits on the
+# rest category, and such a point then has a positive probability.
+assert ot.Multinomial(10, [0.2, 0.3]).computeCDF([2.0, 3.0]) > 0.0
+# The simplex classification is stored in sumP_, not measured against the
+# coordinate rounding tolerance: a defective multinomial keeps a positive CDF
+# whatever SupportEpsilon, and the value is the exact sum of its atoms up to
+# the accuracy of the inversion algorithm
+dist_defective = ot.Multinomial(2, [0.4, 0.5])
+dist_defective.setSupportEpsilon(0.2)
+ott.assert_almost_equal(
+    dist_defective.computeCDF([0.0, 1.0]), 0.1**2 + 2.0 * 0.5 * 0.1, 1e-9, 0.0
+)
+# Regression: the coordinates may sum beyond the largest UnsignedInteger, the
+# clamp bounds them by n and the sum must not wrap around to zero. UnsignedInteger
+# is a C unsigned long, four bytes on the Windows targets.
+if struct.calcsize("L") == 8:
+    hugeN = 2**63
+    dist_huge = ot.Multinomial(hugeN, [0.5, 0.5])
+    assert dist_huge.computeCDF([1.0 * hugeN, 1.0 * hugeN]) == 1.0
+    # n may exceed the integers exactly representable as a Scalar: the clamp
+    # must keep n exact instead of rounding it through a Scalar
+    exactN = 2**53 + 1
+    dist_exact = ot.Multinomial(exactN, [1.0, 0.0, 0.0])
+    assert dist_exact.computeCDF([2.0**54, 0.0, 0.0]) == 1.0
+    assert math.isnan(dist_exact.computeCDF([math.nan, 0.0, 0.0]))
+    # The first beta parameter subtracts the coordinate in integer space before
+    # converting to Scalar: rounding n and k separately made both operands
+    # 2**53 and returned 1.0 instead of 1 - exp(-1).
+    previous_cdf_epsilon = ot.ResourceMap.GetAsScalar(
+        "Distribution-DefaultCDFEpsilon"
+    )
+    try:
+        ot.ResourceMap.SetAsScalar("Distribution-DefaultCDFEpsilon", 1e-18)
+        dist_rounded = ot.Multinomial(2**53 + 1, [1.0 - 2.0**-53])
+        rounded_reference = 1.0 - math.exp(
+            (2**53 + 1) * math.log1p(-2.0**-53)
+        )
+        ott.assert_almost_equal(
+            dist_rounded.computeCDF([2.0**53]), rounded_reference, 1e-12, 0.0
+        )
+    finally:
+        ot.ResourceMap.SetAsScalar(
+            "Distribution-DefaultCDFEpsilon", previous_cdf_epsilon
+        )
+
+# Regression: a coordinate at or above the support carries no mass beyond it
+# and must be clamped before the conversion to an integer, not truncated.
+infinity = ot.SpecFunc.Infinity
+dist_inf = ot.Multinomial(10, [0.2, 0.3, 0.5])
+assert dist_inf.computeCDF([10.0, infinity, infinity]) == 1.0
+ott.assert_almost_equal(
+    dist_inf.computeCDF([10.0, 0.0, infinity]), 0.7**10, 1e-14, 1e-14
+)
+ott.assert_almost_equal(
+    dist_inf.computeCDF([9.0, 1.0, infinity]),
+    dist_inf.computeCDF([9.0, 1.0, 1.0e6]),
+)
 
 print("OK")

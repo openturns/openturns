@@ -321,7 +321,7 @@ Complex MultivariateHypergeometric::computeLocalPhi(const Complex & z,
 
 /* Get the CDF of the distribution
    Algorithm described in:
-   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, submitted (2011).
+   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8.
 */
 Scalar MultivariateHypergeometric::computeCDF(const Point & point) const
 {
@@ -403,7 +403,8 @@ Scalar MultivariateHypergeometric::computeCDF(const Point & point) const
   n_, r_, normalizationCDF_, getClassName());
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval using the spectral algorithm of:
+   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8. */
 Scalar MultivariateHypergeometric::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -481,14 +482,9 @@ Scalar MultivariateHypergeometric::computeProbability(const Interval & interval)
   if (sigmaB == n_) return computePDF(bP);
   // Here we know that 0 <= a[j] < b[j] <= min(c[j], n)
   const UnsignedInteger nA = n_ - sigmaA;
-  Scalar r = 1.0;
-  Scalar logCoefNorm = 0.0;
   // Here r is not necessarily equal to r_ as nA can allow for a reduction
-  if (eta_ > 0.0)
-  {
-    r = std::pow(eta_, 1.0 / (2.0 * nA));
-    logCoefNorm = nA * std::log(r);
-  }
+  const Scalar r = PoissonFormula::dampingRadius(eta_, nA);
+  const Scalar logCoefNorm = (1.0 * nA) * std::log(r);
   // Diametral term
   const Scalar logBinomPDF = DistFunc::logdBinomial(total_, t_, n_);
   return PoissonFormula::computeProbability([&](const Complex & z)
@@ -880,11 +876,8 @@ void MultivariateHypergeometric::updateSpectral()
   if ((n_ > 0) && (total_ > 0))
   {
     t_ = 1.0 * n_ / total_;
-    if (eta_ > 0.0)
-    {
-      r_ = std::pow(eta_, 1.0 / (2.0 * n_));
-      normalizationCDF_ = std::exp(-(1.0 * n_) * std::log(r_) - std::log(2.0 * n_) - DistFunc::logdBinomial(total_, t_, n_));
-    }
+    r_ = PoissonFormula::dampingRadius(eta_, n_);
+    normalizationCDF_ = PoissonFormula::cdfNormalization(r_, n_, DistFunc::logdBinomial(total_, t_, n_));
   }
 }
 
