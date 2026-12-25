@@ -6,6 +6,7 @@ import functools
 import numpy as np
 import os
 import pickle
+import threading
 
 ot.TESTPREAMBLE()
 
@@ -877,6 +878,29 @@ assert (
 assert (
     cachedPropertyFunc1.getMarginal(0).getEvaluation()
     != cachedPropertyFunc3.getMarginal(0).getEvaluation()
+)
+
+
+class LockedCallable:
+    def __init__(self, scale):
+        self.lock = threading.RLock()
+        self.scale = scale
+
+    def __call__(self, x):
+        with self.lock:
+            return [self.scale * x[0]]
+
+
+lockedFunc1 = ot.PythonFunction(1, 1, LockedCallable(2.0))
+lockedFunc2 = ot.PythonFunction(1, 1, LockedCallable(2.0))
+lockedFunc3 = ot.PythonFunction(1, 1, LockedCallable(3.0))
+assert (
+    lockedFunc1.getMarginal(0).getEvaluation()
+    == lockedFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    lockedFunc1.getMarginal(0).getEvaluation()
+    != lockedFunc3.getMarginal(0).getEvaluation()
 )
 
 # Finite-difference marginal equality includes the evaluation and the step

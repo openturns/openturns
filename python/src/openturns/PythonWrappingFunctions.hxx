@@ -2255,6 +2255,33 @@ Bool pythonUnicodeToString(PyObject * text, String & output)
   return true;
 }
 
+// Thread synchronization primitives carry no callback behavior.  Python
+// versions before 3.12 store an RLock inside functools.cached_property, so
+// ignoring it keeps identical cached-property descriptors equal.
+inline
+Bool pythonIsThreadSynchronizationPrimitive(PyObject * value)
+{
+  ScopedPyObjectPointer threadModule(PyImport_ImportModule("_thread"));
+  if (threadModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const char * const lockTypeNames[] = {"LockType", "RLock"};
+  for (UnsignedInteger i = 0; i < 2; ++i)
+  {
+    ScopedPyObjectPointer lockType(PyObject_GetAttrString(threadModule.get(), lockTypeNames[i]));
+    if (lockType.isNull())
+    {
+      pythonClearComparisonError();
+      continue;
+    }
+    if (reinterpret_cast<PyObject *>(Py_TYPE(value)) == lockType.get())
+      return true;
+  }
+  return false;
+}
+
 inline
 Bool pythonIsGlobalOpcode(const String & opName)
 {
@@ -3059,8 +3086,14 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
       return false;
   }
   const int comparison = PyObject_RichCompareBool(first, second, Py_EQ);
-  if (comparison >= 0)
-    return comparison == 1;
+  if (comparison == 1)
+    return true;
+  if (comparison == 0)
+  {
+    const Bool firstIsSynchronizationPrimitive = pythonIsThreadSynchronizationPrimitive(first);
+    const Bool secondIsSynchronizationPrimitive = pythonIsThreadSynchronizationPrimitive(second);
+    return firstIsSynchronizationPrimitive && secondIsSynchronizationPrimitive;
+  }
   if (!PyErr_ExceptionMatches(PyExc_ValueError))
   {
     pythonClearComparisonError();
