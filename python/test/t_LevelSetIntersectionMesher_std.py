@@ -323,17 +323,22 @@ assert min(
 ) <= 1e-12 * underflowHeight, "underflowing determinant normalization must reject the snap"
 
 # A long feature segment must project onto its interior without overflowing the
-# squared edge length.
+# squared edge length. A second tetrahedron carries the vertex near the segment
+# and lets the outward snap satisfy the orientation guard.
 longScale = 6e154
 longOffset = 1e-3
 longMesh = ot.Mesh(
     [
-        [0.0, -1.0, -1.0],
-        [longScale, 0.0, 0.0],
-        [longScale, 1.0, 1.0],
+        [0.0, 1.0, 0.5],
+        [0.0, -1.0, -0.5],
+        [longScale, 1.0, -1.0],
+        [longScale, -1.0, 1.0],
         [0.55 * longScale, -longOffset, -longOffset],
+        [0.50 * longScale, -1.0, -1.0],
+        [0.60 * longScale, -1.0, -2.0],
+        [0.55 * longScale, -2.0, -1.0],
     ],
-    [[0, 1, 2, 3]],
+    [[0, 1, 2, 3], [4, 5, 6, 7]],
 )
 longY = ot.LinearFunction(
     [0.0, 0.0, 0.0], [0.0], ot.Matrix([[0.0, 1.0, 0.0]])
@@ -345,7 +350,7 @@ longLevelSets = [
     ot.LevelSet(longY, ot.LessOrEqual(), 0.0),
     ot.LevelSet(longZ, ot.LessOrEqual(), 0.0),
 ]
-longValues = ot.Sample(4, 2)
+longValues = ot.Sample(8, 2)
 for i, vertex in enumerate(longMesh.getVertices()):
     longValues[i, 0] = longY(vertex)[0]
     longValues[i, 1] = longZ(vertex)[0]
@@ -353,9 +358,17 @@ longField = ot.Field(longMesh, longValues)
 longMesher = ot.LevelSetIntersectionMesher([1] * 3)
 longResult = longMesher.build(longLevelSets, longField, True)
 longProjection = [0.55 * longScale, 0.0, 0.0]
-assert min(
-    (vertex - longProjection).norm() for vertex in longResult.getVertices()
-) <= 1e-6 * longScale, "long feature segment must project to its nearest point"
+longTransverseTolerance = 1e-6 * longOffset
+longProjectedVertices = [
+    vertex
+    for vertex in longResult.getVertices()
+    if abs(vertex[1]) <= longTransverseTolerance
+    and abs(vertex[2]) <= longTransverseTolerance
+]
+assert any(
+    abs(vertex[0] - longProjection[0]) <= 1e-6 * longScale
+    for vertex in longProjectedVertices
+), "long feature segment must project its interior vertex onto the line"
 
 # A feature point outside the original bounding box, even within the Newton
 # solver margin, must not be committed by point or segment snapping.
@@ -381,6 +394,41 @@ assert min(
     (vertex - outsideFeature).norm() for vertex in outsideResult.getVertices()
 ) > 1e-4, "feature point outside the original box must not be committed"
 ott.assert_almost_equal(outsideResult.getVolume(), 5e5, 1e-9, 1e-6)
+
+# An anisotropic box must use a rounding margin per coordinate axis: a feature
+# point just outside the narrow axis but within the old norm-scaled margin must
+# not be committed by feature snapping.
+anisoWide = 1e10
+anisoHeight = 1e-6
+anisoOffset = 6e-5
+anisoSlope = anisoOffset / anisoWide
+anisoFirst = ot.LinearFunction(
+    [0.0, -anisoOffset], [0.0], ot.Matrix([[-anisoSlope, 1.0]])
+)
+anisoSecond = ot.LinearFunction(
+    [0.0, 0.0], [0.0], ot.Matrix([[-1.0, 0.0]])
+)
+anisoMesh = ot.Mesh(
+    [[0.0, 0.0], [anisoWide, 0.0], [0.0, anisoHeight]], [[0, 1, 2]]
+)
+anisoLevelSets = [
+    ot.LevelSet(anisoFirst, ot.GreaterOrEqual(), 0.0),
+    ot.LevelSet(anisoSecond, ot.LessOrEqual(), 0.0),
+]
+anisoValues = ot.Sample(3, 2)
+for i, vertex in enumerate(anisoMesh.getVertices()):
+    anisoValues[i, 0] = anisoFirst(vertex)[0]
+    anisoValues[i, 1] = anisoSecond(vertex)[0]
+anisoField = ot.Field(anisoMesh, anisoValues)
+anisoMesher = ot.LevelSetIntersectionMesher([1] * 2)
+anisoResult = anisoMesher.build(anisoLevelSets, anisoField, True)
+anisoFeature = [0.0, -anisoOffset]
+assert min(
+    (vertex - anisoFeature).norm() for vertex in anisoResult.getVertices()
+) > 0.5 * anisoOffset, "feature point outside the narrow box axis must not be committed"
+ott.assert_almost_equal(
+    anisoResult.getVolume(), 0.5 * anisoWide * anisoHeight, 1e-9, 1e-9
+)
 
 # project=false must keep the delegate's linear placement and skip feature snapping
 boxMesher2D.setUseFeatureGraph(True)

@@ -204,6 +204,18 @@ Bool InBoundingBox(const Point & point,
   return true;
 }
 
+Bool InBoundingBox(const Point & point,
+                   const Interval & boundingBox,
+                   const Point & margins)
+{
+  const Point lower(boundingBox.getLowerBound());
+  const Point upper(boundingBox.getUpperBound());
+  for (UnsignedInteger i = 0; i < point.getSize(); ++i)
+    if ((point[i] < lower[i] - margins[i]) || (point[i] > upper[i] + margins[i]))
+      return false;
+  return true;
+}
+
 Bool SolveSquareSystem(const ConstraintSystem & system,
                        const Indices & constraints,
                        const Point & initial,
@@ -831,8 +843,12 @@ Mesh SnapMeshVertices(const Mesh & mesh,
   const UnsignedInteger numVertices = vertices.getSize();
   const Scalar insideTolerance = 10.0 * system.residualTolerance;
   const Scalar coordinateScale = 1.0 + boundingBox.getLowerBound().norm() + boundingBox.getUpperBound().norm();
-  const Scalar boxRoundingMargin = 32.0 * SpecFunc::ScalarEpsilon * coordinateScale;
   const Scalar tieTolerance = 1.0e-12 * coordinateScale;
+  const Point lowerBound(boundingBox.getLowerBound());
+  const Point upperBound(boundingBox.getUpperBound());
+  Point boxRoundingMargins(dimension, 0.0);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    boxRoundingMargins[i] = 32.0 * SpecFunc::ScalarEpsilon * (1.0 + std::abs(lowerBound[i]) + std::abs(upperBound[i]));
   const Scalar meshOrientation = ComputeMeshOrientation(vertices, simplices, dimension);
   Indices assigned(numVertices, 0);
 
@@ -893,7 +909,7 @@ Mesh SnapMeshVertices(const Mesh & mesh,
     if (assigned[candidate.vertexIndex])
       continue;
     const Point & point = featurePoints[candidate.pointIndex];
-    if (!InBoundingBox(point, boundingBox, boxRoundingMargin))
+    if (!InBoundingBox(point, boundingBox, boxRoundingMargins))
       continue;
     if (!IsPointInside(system, point, insideTolerance))
       continue;
@@ -932,7 +948,7 @@ Mesh SnapMeshVertices(const Mesh & mesh,
     const FeatureSegment & segment = featureSegments[bestSegment];
     if (!ProjectOntoPair(system, segment.firstConstraint, segment.secondConstraint, candidate, boundingBox))
       continue;
-    if (!InBoundingBox(candidate, boundingBox, boxRoundingMargin))
+    if (!InBoundingBox(candidate, boundingBox, boxRoundingMargins))
       continue;
     if (!IsPointInside(system, candidate, insideTolerance))
       continue;
