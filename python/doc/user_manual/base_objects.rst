@@ -35,6 +35,9 @@ Domains
     LevelSetMesher
 
     :template: class.rst_t
+    LevelSetIntersectionMesher
+
+    :template: class.rst_t
     RegularGrid
 
     :template: class.rst_t
@@ -56,6 +59,12 @@ Domains
 
     Mesh
     BoundaryMesher
+
+.. autosummary::
+    :toctree: _generated/
+    :template: class.rst_t
+
+    experimental.ConvexPolytope
 
 Manifolds
 =========

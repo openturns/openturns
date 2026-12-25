@@ -782,11 +782,57 @@ The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``Mesh-GridThreshold`` (``UnsignedInteger``, default: ``1024``): when the
   product of the numbers of simplices of the two meshes exceeds this value,
-  the candidate pairs are filtered through a uniform bounding-box grid before
-  the exact overlap test, instead of an exhaustive scan.
+  candidate simplex pairs are filtered through a bounding-box tree before the
+  exact overlap test, instead of an exhaustive scan.
 - ``Mesh-WeldEpsilon`` (``Scalar``, default: ``1.0e-12``): relative tolerance
-  used to weld coincident vertices of the intersection, applied to the vertex
-  range plus the largest vertex coordinate magnitude."
+  used to weld coincident vertices of the 2D triangle-overlay fallback, applied
+  to the vertex range plus the largest vertex coordinate magnitude.
+
+In every ambient dimension the dimension-agnostic kernel is used.  Both meshes
+may be full-dimensional, or one operand may have a lower intrinsic dimension
+than the ambient dimension.  The supported mixed-dimension case is one
+full-dimensional operand and one pure lower-dimensional mesh embedded in the
+same ambient space; the result is a lower-dimensional mesh with the intrinsic
+dimension of the lower-dimensional operand.  Lower-dimensional contacts
+(isolated points, tangencies and coincident boundaries) have zero intrinsic
+measure and are discarded, so the result is the intersection under the
+intrinsic-measure contract rather than point-set equality.  Intersection of
+two lower-dimensional meshes and intersection with a zero-dimensional mesh
+are not implemented.
+
+When both meshes have full intrinsic dimension and are flagged as convex, the
+intersection of their convex hulls is computed: a double-precision incremental
+clipping is used first, and ambiguous geometric decisions trigger an exact
+rational fallback when OpenTURNS is built with Boost.Multiprecision.  Without
+Boost, an ambiguous full-dimensional 2D intersection falls back to the
+historical triangle overlay, while higher-dimensional or lower-dimensional
+ambiguous intersections throw ``NotYetImplementedException``.  In dimension 1,
+two conforming convex meshes are instead intersected directly on their
+intervals: the result is the segment delimited by the largest lower endpoint
+and the smallest upper endpoint, with the endpoints copied verbatim from the
+input coordinates and the two vertices ordered increasingly.
+
+Otherwise, the meshes are intersected simplex pair by simplex pair with the
+same double-first clipping kernel and the same Boost-dependent exact rational
+fallback, and the resulting convex pieces are assembled into one conforming
+simplicial mesh.
+
+Non-convex assembly identifies overlay vertices by their exact canonical
+provenance (the minimal face of each input simplex containing the vertex),
+never by geometric-proximity welding.  Shared faces are triangulated by a
+pulling rule with one global vertex order, so adjacent pieces agree on their
+common boundary.  This requires face-to-face simplicial input meshes; this
+condition is not validated, and overlapping or non-conforming inputs must be
+preprocessed.  Candidate simplex pairs are evaluated in parallel through the
+OpenTURNS TBB layer when several threads are enabled; the assembled vertex and
+simplex order is deterministic and does not depend on the thread count.  A
+zero-volume intersection is returned as an empty mesh.
+
+The intersection result is flagged as convex when both input meshes are
+flagged as convex, including when the result is empty.  The returned mesh is a
+triangulation of the intersection in every dimension.  Its number of simplices
+grows combinatorially with the dimension and can be much larger than the input
+meshes even when the intersection has few facets."
 
 // ---------------------------------------------------------------------
 

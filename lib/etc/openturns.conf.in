@@ -126,6 +126,12 @@
   <LevelSetMesher-UseQEF value_bool="false" />
   <LevelSetMesher-MaxRefinementLevels value_int="0" />
 
+  <!-- OT::LevelSetIntersectionMesher parameters -->
+  <LevelSetIntersectionMesher-UseQEF value_bool="true" />
+  <LevelSetIntersectionMesher-UseFeatureGraph value_bool="true" />
+  <LevelSetIntersectionMesher-FeatureTolerance value_float="1.0e-8" />
+  <LevelSetIntersectionMesher-FeatureSnapFactor value_float="0.75" />
+
   <!-- OT::PointToPointEvaluation parameters -->
   <PointToPointEvaluation-BlockSize value_int="256" />
 
