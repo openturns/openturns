@@ -112,6 +112,8 @@ void CrossEntropyImportanceSampling::resetAuxiliaryDistribution()
 // Main function that computes the failure probability
 void CrossEntropyImportanceSampling::run()
 {
+  warnUnusedPrecisionTargets();
+
   // First, initialize some parameters
   inputSample_.clear();
   outputSample_.clear();
