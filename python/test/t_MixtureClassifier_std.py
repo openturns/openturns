@@ -59,3 +59,13 @@ classifier.setMixture(serial_mixture)
 assert not classifier.isParallel()
 classifier.setMixture(parallel_mixture)
 assert classifier.isParallel()
+
+# Point outside the support of every atom belongs to no class
+bounded = ot.MixtureClassifier(
+    ot.Mixture([ot.Uniform(0.0, 1.0), ot.Uniform(2.0, 3.0)])
+)
+z = ot.Point([1.5])
+assert bounded.classify(z) == bounded.getNumberOfClasses()
+assert list(bounded.classify(ot.Sample([z]))) == [bounded.getNumberOfClasses()]
+for k in range(bounded.getNumberOfClasses()):
+    assert bounded.grade(z, k) == ot.SpecFunc.LowestScalar

@@ -1,32 +1,60 @@
 %feature("docstring") OT::MixtureClassifier
 R"RAW(Particular classifier based on a mixture distribution.
 
+A mixture classifier is a particular :class:`~openturns.Classifier` based on
+a :class:`~openturns.Mixture` distribution :math:`\vect{Z}` of dimension :math:`d_z` which is continuous or discrete.
+
+Thus:
+
+- either all the atoms :math:`\vect{Z}_k` are continuous: if we denote by :math:`(p_k, w_k)` the probability density
+  function and the weight of the atom :math:`k`, then the probability density function of the mixture is defined by:
+
+.. math::
+
+    p(\vect{z} ) = \sum_{k=0}^{n_c-1} w_k p_k (\vect{z})
+
+- or all the atoms :math:`\vect{Z}_k` are discrete, then the probability mass function of the mixture is defined
+  by:
+
+.. math::
+
+    \Prob{\vect{Z} = \vect{z}} = \sum_{k=0}^{n_c-1} w_k \Prob{\vect{Z}_k = \vect{z}}
+
+Such a classifier classifies a point :math:`\vect{z} \in \Rset^{d_z}` within
+:math:`n_c` classes. The grade of :math:`\vect{z}` in the class :math:`k` is computed
+by the method :meth:`grade` as follows:
+
+.. math::
+   :label: gradeFormula
+
+    \text{grade}(\vect{z}, k) =
+    \begin{cases}
+      \log w_k p_k (\vect{z}) & \textrm{if the mixture is continuous},\\
+      \log w_k \Prob{\vect{Z}_k = \vect{z}} & \textrm{if the mixture is discrete}.
+    \end{cases}
+
+Then the method :meth:`classify` assigns the point :math:`\vect{z}` to the class
+:math:`k(\vect{z})` defined by:
+
+.. math::
+    :label: choiceClassMixture
+
+    k(\vect{z}) = \argmax_{k = 0, \ldots, n_c-1} \text{grade}(\vect{z},k).
+
+In case of a tie, the lowest class index is kept. If the point :math:`\vect{z}`
+belongs to no class (i.e. all its grades are equal to :math:`-\infty`),
+:meth:`classify` returns the no-class index :math:`n_c`.
+
 Parameters
 ----------
 mixtDist : :class:`~openturns.Mixture`
-    A mixture distribution.
+    A mixture distribution of dimension :math:`d_z` which is continuous or discrete.
 
 See also
 --------
 Classifier, ExpertMixture
 
-Notes
------
-This implements a mixture classifier which is a particular classifier based on
-a mixture distribution:
-
-.. math::
-
-    p( \vect{x} ) = \sum_{i=1}^N w_i p_i ( \vect{x} )
-
-The classifier proposes :math:`N` classes. The rule to assign a point 
-:math:`\vect{x}` to a class :math:`i` is defined as follows: 
-
-.. math::
-    
-    i = \argmax_k \log w_k p_k( \vect{x} )
-
-See useful methods :meth:`classify` and :meth:`grade`.)RAW"
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -44,23 +72,19 @@ Parameters
 inputPoint : sequence of float
     A point to classify.
 inputSample : 2-d a sequence of float
-    A set of point to classify.
+    A set of points to classify.
+
+Returns
+-------
+cls : int or :class:`~openturns.Indices`
+    The class index of the input point, or indices of the classes of each point.
+    The class index lies between :math:`0` and :math:`n_c - 1`, or is equal to
+    :math:`n_c` if the point belongs to no class.
 
 Notes
 -----
-The classifier proposes :math:`N` classes where :math:`N` is the dimension of
-the mixture distribution *mixtDist*. The rule to assign a point :math:`\vect{x}`
-to a class :math:`i` is defined as follows: 
-
-.. math::
-    
-    i = \argmax_k \log w_k p_k( \vect{x} )
-
-In the first usage, it returns an integer which corresponds to the class where
-*inputPoint* has been assigned.
-
-In the second usage, it returns an :class:`~openturns.Indices` that collects the
-class of each point of *inputSample*.)RAW"
+The class is chosen according to :eq:`choiceClassMixture`.
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -78,19 +102,25 @@ Parameters
 inputPoint : sequence of float
     A point to grade.
 inputSample : 2-d a sequence of float
-    A set of point to grade.
+    A set of points to grade.
 k : int
     The class number.
 classList : sequence of integer
-    The list of class number.
+    The list of class numbers.
+
+Returns
+-------
+grade : float or :class:`~openturns.Point`
+    The grade of the input point, or the list of grades of each input point
+    with respect to its associated class.
 
 Notes
 -----
-The grade of :math:`\vect{x}` with respect to the class *k* is
-:math:`log w_k p_k ( \vect{x} )`.
+The grade of the point :math:`\vect{z}` with respect to the class :math:`k` is
+defined in :eq:`gradeFormula`.
 
 In the first usage, it returns a real value that grades *inputPoint* with respect to
-the class *k*. The larger, the better.
+the class *k*.
 
 In the second usage, it returns a :class:`~openturns.Point` that collects the
 grades of the :math:`i^{th}` element of *inputSample* with respect to the
@@ -114,4 +144,4 @@ mixtDist : :class:`~openturns.Mixture`
 Parameters
 ----------
 mixtDist : :class:`~openturns.Mixture`
-    The mixture distribution."
+    A mixture distribution of dimension :math:`d_z` which is continuous or discrete."

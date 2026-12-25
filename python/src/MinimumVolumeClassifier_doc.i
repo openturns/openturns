@@ -1,12 +1,88 @@
 %feature("docstring") OT::MinimumVolumeClassifier
-R"RAW(Classifier define by a minimum volume level set.
+R"RAW(Classifier defined by a minimum volume level set.
+
+A minimum volume classifier is a particular :class:`~openturns.Classifier` based on
+the computation of the minimum volume level set of a distribution :math:`\vect{Z}` of dimension
+:math:`d_z` which is continuous.
+
+See :meth:`~openturns.Distribution.computeMinimumVolumeLevelSetWithThreshold` to define the minimum volume
+confidence domain :math:`A^*_{\alpha}` as the set of minimum volume and which measure is at least
+:math:`\alpha` with respect to the probability density function of :math:`\vect{Z}`, denoted by
+:math:`p`. Under some general conditions on :math:`p` (for example, no flat regions), it is defined by:
+
+.. math::
+
+    A^*_{\alpha} = \{ \vect{z} \in \Rset^{d_z} \, | \, p(\vect{z}) \geq p_{\alpha} \}
+
+where :math:`p_{\alpha}` is a certain constant, computed from :math:`p` and :math:`\alpha`.
+
+The classifier considers :math:`n_\ell` confidence levels :math:`(\alpha_i)_{0 \leq i < n_\ell}` in :math:`[0,1]`, with:
+
+.. math::
+   :label: increasing_alphai
+
+   \alpha_0 < \alpha_1 < \ldots < \alpha_{n_\ell-1}
+
+Note that :eq:`increasing_alphai` implies that:
+
+.. math::
+   :label: decreasing_palphai
+
+   p_{\alpha_0} \geq p_{\alpha_1} \geq \ldots \geq p_{\alpha_{n_\ell-1}}
+
+Under the same conditions on :math:`p`, :eq:`decreasing_palphai` is strict.
+
+Such a classifier defines :math:`n_c = n_\ell + 1` classes, numbered from
+:math:`0` to :math:`n_\ell`. Method :meth:`classify` assigns the point :math:`\vect{z}` to the class
+:math:`k(\vect{z})` defined by:
+
+.. math::
+   :label: choiceClassMVC
+
+   k(\vect{z}) =
+   \begin{cases}
+       \min \{ k \in \{0, \ldots, n_\ell-1\} \, | \, \log p(\vect{z}) > \log p_{\alpha_k} \} &  \textrm{if } \log p(\vect{z}) > \log p_{\alpha_{n_\ell-1}}, \\
+       n_\ell & \textrm{if } 0 < p(\vect{z}) \leq p_{\alpha_{n_\ell-1}}, \\
+       n_c & \textrm{if } p(\vect{z}) = 0.
+   \end{cases}
+
+The grade of :math:`\vect{z}` in the class :math:`k`, for :math:`0 \leq k < n_c`, is computed
+by the method :meth:`grade` as follows:
+
+.. math::
+   :label: gradeFormulaMVC
+
+    \textrm{grade}(\vect{z}, k) =
+    \begin{cases}
+      \log p(\vect{z}) & \textrm{if } p(\vect{z}) > 0 \textrm{ and } k = k(\vect{z}),\\
+      -\textrm{MaxScalar} & \textrm{if } p(\vect{z}) > 0 \textrm{ and } k \neq k(\vect{z}),\\
+      -\infty & \textrm{if } p(\vect{z}) = 0.
+    \end{cases}
+
+Here :math:`\textrm{MaxScalar}` is the largest finite floating-point number that can be
+represented by a computer, so the second branch is implemented as ``-SpecFunc::MaxScalar``.
+The :math:`-\infty` of the third branch is the actual value ``SpecFunc::LowestScalar``.
+When :math:`p(\vect{z}) = 0`, :math:`\log p(\vect{z}) = -\infty` and all the grades are
+equal to :math:`-\infty`; the maximum-grade rule is then degenerate and :meth:`classify`
+returns the no-class index :math:`n_c`. Consequently, when this classifier is used by an
+:class:`~openturns.ExpertMixture`, the expert mixture is defined on the positive-density
+region of :math:`\vect{Z}`: evaluating it at a zero-density point raises an
+``InvalidArgumentException`` because no grade is strictly greater than :math:`-\infty`.
+For a point with positive density, the non-selected classes receive the opposite of the
+largest representable finite floating-point number in place of :math:`-\infty` in
+:eq:`gradeFormulaMVC`. Equation :eq:`gradeFormulaMVC` then leads to:
+
+.. math::
+
+    k(\vect{z}) = \argmax_{k = 0,\ldots, n_c-1} \textrm{grade}(\vect{z},k).
+
 
 Parameters
 ----------
-mixtDist : :class:`~openturns.Distribution`
+distribution : :class:`~openturns.Distribution`
     A distribution.
 alpha : sequence of float, unique and sorted
-    Confidence levels
+    Confidence levels :math:`(\alpha_i)_{0 \leq i < n_\ell}`.
 
 See also
 --------
@@ -14,28 +90,6 @@ Classifier
 
 Notes
 -----
-This implements a mixture classifier which is a particular classifier based on
-a minimum volume confidence domain.
-
-The minimum volume confidence domain :math:`A^*_{\alpha_i}` is the set of minimum volume and which measure is at least :math:`\alpha_i`. It is defined by:
-
-.. math::
-
-    A^*_{\alpha_i} = \argmin_{A \in \Rset^d\, | \, \mu(A) \geq \alpha_i} \lambda(A)
-
-
-where :math:`\lambda` is the Lebesgue measure on :math:`\Rset^d`. Under some general conditions on :math:`\mu` (for example, no flat regions), the set  :math:`A^*_{\alpha_i}` is unique and realises the minimum: :math:`\mu(A^*_{\alpha_i}) = \alpha`. We show that :math:`A^*_{\alpha_i}` writes:
-
-.. math::
-
-    A^*_{\alpha_i} = \{ \vect{x} \in \Rset^d \, | \, p(\vect{x}) \geq p_{\alpha_i} \}
-
-The classifier proposes 2 classes. The rule to assign a point :math:`\vect{x}`
-to a class *k* is defined as follows: :math:`k = \argmin_i \text{with} p(\vect{x}) > p_{\alpha_i}`
-
-The grade of :math:`\vect{x}` with respect to the class *k* is :math:`log p(\vect{x})`
-if :math:`\vect{x}` belongs to class *k* else :math:`- log p(\vect{x})`.
-
 
 Examples
 --------
@@ -57,12 +111,13 @@ Examples
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::MinimumVolumeClassifier::getDistribution
-"Accessor to the distribution.
+R"RAW(Accessor to the distribution.
 
 Returns
 -------
 dist : :class:`~openturns.Distribution`
-    The distribution."
+    The distribution of :math:`\vect{Z}`.
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -72,7 +127,84 @@ R"RAW(Accessor to the threshold.
 Returns
 -------
 threshold : :class:`~openturns.Point`
-    The values :math:`p_{\alpha_i}` of the density function defining the frontier of the domain.)RAW"
+    The values :math:`(p_{\alpha_i})_{0 \leq i < n_\ell}`.
+
+Notes
+-----
+The thresholds :math:`(p_{\alpha_i})_{0 \leq i < n_\ell}` are computed as detailed in
+:meth:`~openturns.Distribution.computeMinimumVolumeLevelSetWithThreshold`.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MinimumVolumeClassifier::classify
+R"RAW(Classify points according to the classifier.
+
+**Available usages**:
+
+    classify(*inputPoint*)
+
+    classify(*inputSample*)
+
+Parameters
+----------
+inputPoint : sequence of float
+    A point to classify.
+inputSample : 2-d a sequence of float
+    A set of points to classify.
+
+Returns
+-------
+cls : int or :class:`~openturns.Indices`
+    The class index of the input point, or indices of the classes of each point.
+    The class index lies between :math:`0` and :math:`n_c - 1`, or is equal to
+    :math:`n_c` if the point has zero density and thus belongs to no class.
+
+Notes
+-----
+The class is chosen according to :eq:`choiceClassMVC`.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::MinimumVolumeClassifier::grade
+R"RAW(Grade points according to the classifier.
+
+**Available usages**:
+
+    grade(*inputPoint, k*)
+
+    grade(*inputSample, classList*)
+
+Parameters
+----------
+inputPoint : sequence of float
+    A point to grade.
+inputSample : 2-d sequence of float
+    A set of points to grade.
+k : int
+    The class number.
+classList : sequence of integer
+    The list of class numbers.
+
+Returns
+-------
+grade : float or :class:`~openturns.Point`
+    The grade of the input point, or the list of grades of each input point
+    with respect to its associated class.
+
+Notes
+-----
+The grade of the point :math:`\vect{z}` with respect to the class :math:`k` is
+defined in :eq:`gradeFormulaMVC`.
+
+In the first usage, it returns a real value that grades *inputPoint* with respect to
+the class *k*.
+
+In the second usage, it returns a :class:`~openturns.Point` that collects the
+grades of the :math:`i^{th}` element of *inputSample* with respect to the
+:math:`i^{th}` class of *classList*.
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -86,8 +218,8 @@ alpha : sequence of float
 
 Returns
 -------
-graph : :class:`~openturns.Graph`
-    The value of the density function defining the frontier of the domain."
+graph : :class:`~openturns.GridLayout`
+    Grid layout with density contours."
 
 // ---------------------------------------------------------------------
 
@@ -103,32 +235,44 @@ classes : sequence of int
 
 Returns
 -------
-graph : :class:`~openturns.Graph`
-    The value of the density function defining the frontier of the domain."
+graph : :class:`~openturns.GridLayout`
+    Grid layout with classified sample."
 
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::MinimumVolumeClassifier::drawContourAndSample
-"Draw distribution contour and classified sample.
+R"RAW(Draw distribution contour and classified sample.
 
 Parameters
 ----------
 alpha : sequence of float
-    Confidence levels
+    Confidence levels :math:`(\beta_j)_{0 \leq j < N}` with :math:`\beta_j \in [0,1]`.
 sample : :class:`~openturns.Sample`
     A sample to classify.
 classes : sequence of int
-    Classes to select
+    Classes that are plotted.
 
 Returns
 -------
-graph : :class:`~openturns.Graph`
-    The value of the density function defining the frontier of the domain."
+graph : :class:`~openturns.GridLayout`
+    Grid layout with density contours and classified sample.
+
+Notes
+-----
+The graph draws the density contours associated to the levels
+:math:`(\beta_j)_{0 \leq j < N}`. It also includes all the points
+of the sample that are assigned to one of the classes which index
+has been selected in *classes*. The points that
+are classified in other classes are not plotted.
+
+It is advised to use :math:`\beta_j = \alpha_j` where the levels :math:`\alpha_j` are
+those defining the Minimum Volume Classifier.
+)RAW"
 
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::MinimumVolumeClassifier::getLevelSet
-"LevelSet accessor.
+R"RAW(LevelSet accessor.
 
 Parameters
 ----------
@@ -138,4 +282,10 @@ i : int
 Returns
 -------
 levelset : :class:`~openturns.LevelSet`
-    The levelset defining the domain."
+    The levelset defining the domain.
+
+Notes
+-----
+The level sets are computed as detailed in
+:meth:`~openturns.Distribution.computeMinimumVolumeLevelSetWithThreshold`.
+)RAW"
