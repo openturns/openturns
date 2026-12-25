@@ -120,9 +120,38 @@ for p1 in p1_values:
         standard_error = math.sqrt(variance / len(sample))
         assert abs(sum(sample) / len(sample) - expected_mean) < 6.0 * standard_error
 
+# Quantiles below the smallest normal float must not fail at root finders
+tiny = ot.SpecFunc.MinScalar
+assert 0.0 <= ot.DistFunc.qBeta(0.5, 2.5, tiny) < tiny
+assert 0.0 < ot.DistFunc.qBeta(2.5, 0.5, tiny) < 1.0
+assert ot.DistFunc.qBeta(2.5, 0.5, tiny, True) == 1.0
+
 # qBeta rejects out-of-range and nan levels instead of clamping/leaking
 for bad_p in [-0.5, 1.5, float("nan")]:
     with ott.assert_raises(Exception):
         ot.DistFunc.qBeta(2.0, 3.0, bad_p)
     with ott.assert_raises(Exception):
         ot.DistFunc.qBeta(2.0, 3.0, bad_p, True)
+
+# Tiny shapes amplify the normalization error in the small-root expansion
+tiny_shape = 1.0e-17
+level = 0.999999999999996
+ott.assert_almost_equal(
+    ot.DistFunc.qBeta(tiny_shape, 1.0, level),
+    math.exp(math.log(level) / tiny_shape),
+    1e-12,
+    0.0,
+)
+level = 0.9999999999999928
+ott.assert_almost_equal(
+    ot.DistFunc.qBeta(tiny_shape, 1.0, level),
+    math.exp(math.log(level) / tiny_shape),
+    1e-8,
+    0.0,
+)
+
+# Equal tiny shapes keep the normalization at the median
+ott.assert_almost_equal(ot.DistFunc.qBeta(1.0e-300, 1.0e-300, 0.5), 0.5, 0.0, 1e-12)
+ott.assert_almost_equal(
+    ot.DistFunc.qBeta(1.0e-300, 1.0e-300, 0.5, True), 0.5, 0.0, 1e-12
+)

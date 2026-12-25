@@ -159,6 +159,49 @@ Scalar RegularizedIncompleteBetaSlatec(const Scalar a,
   return (tail == isSwapped ? value : 0.5 + (0.5 - value));
 }
 
+namespace
+{
+
+// Compute log(a * B(a, b)) = logGamma(a + 1) + logGamma(b) - logGamma(a + b).
+// For small a, shifting both gamma arguments by an integer avoids the
+// cancellation between logGamma(b) and logGamma(a + b).
+Scalar ComputeLogBetaNormalization(const Scalar a,
+                                   const Scalar b)
+{
+  // Above this threshold, log(a) + LogBeta(a, b) keeps enough accuracy left
+  // after the division by a.
+  if (a > 1.0e-2) return std::log(a) + SpecFunc::LogBeta(a, b);
+  // Keep z >= 8 for the asymptotic polygamma expansion and a / z <= 1e-4 so
+  // that the cubic Taylor remainder is below 1e-15 in the log root.
+  const Scalar target = std::max(8.0, 1.0e4 * a);
+  UnsignedInteger shift = 0;
+  if (b < target) shift = static_cast<UnsignedInteger>(std::ceil(target - b));
+  const Scalar z = b + 1.0 * shift;
+  const Scalar inverseZ = 1.0 / z;
+  const Scalar inverseZ2 = inverseZ * inverseZ;
+  // psi''(z) = -1/z^2 - 1/z^3 - 1/(2 z^4) + 1/(6 z^6) - 1/(6 z^8) + O(1/z^10)
+  const Scalar inverseZ4 = inverseZ2 * inverseZ2;
+  const Scalar secondDerivative = -inverseZ2 * (1.0 + inverseZ + 0.5 * inverseZ2 - inverseZ4 / 6.0 + (inverseZ4 * inverseZ2) / 6.0);
+  const Scalar logGammaShift = a * SpecFunc::DiGamma(z) + 0.5 * a * a * SpecFunc::TriGamma(z) + (a * a * a / 6.0) * secondDerivative;
+  Scalar shiftSum = 0.0;
+  Scalar compensation = 0.0;
+  for (UnsignedInteger k = 0; k < shift; ++k)
+  {
+    const Scalar base = b + 1.0 * k;
+    const Scalar ratio = a / base;
+    // log1p is accurate for finite ratios; the difference of logarithms
+    // remains the overflow-safe fallback when a / base overflows.
+    const Scalar term = std::isfinite(ratio) ? std::log1p(ratio) : std::log(base + a) - std::log(base);
+    const Scalar corrected = term - compensation;
+    const Scalar updated = shiftSum + corrected;
+    compensation = (updated - shiftSum) - corrected;
+    shiftSum = updated;
+  }
+  return SpecFunc::LogGamma1p(a) - logGammaShift + shiftSum;
+}
+
+} // anonymous namespace
+
 Scalar RegularizedIncompleteBetaInverse(const Scalar a,
                                         const Scalar b,
                                         const Scalar x,
@@ -168,6 +211,27 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
   if (!(b > 0.0)) throw InvalidArgumentException(HERE) << "Error: b must be positive, here b=" << b;
   if (x <= 0.0) return (tail ? 1.0 : 0.0);
   if (x >= 1.0) return (tail ? 0.0 : 1.0);
+  if (!tail && (x > 0.0) && ((a < 1.0) || (x <= SpecFunc::MinScalar)))
+  {
+    // For a small root, the small-x expansion
+    // I_x(a, b) = x^a / (a B(a, b)) * (1 + O((b - 1) x)) is exact to double precision
+    const Scalar logRoot = (std::log(x) + ComputeLogBetaNormalization(a, b)) / a;
+    if (logRoot <= 0.0)
+    {
+      const Scalar root = std::exp(logRoot);
+      if (std::abs(b - 1.0) * root <= SpecFunc::ScalarEpsilon) return root;
+    }
+  }
+  if (tail && (x > 0.0) && ((b < 1.0) || (x <= SpecFunc::MinScalar)))
+  {
+    // Same expansion for the complementary root y = 1 - x, with I_y(b, a)
+    const Scalar logTail = (std::log(x) + ComputeLogBetaNormalization(b, a)) / b;
+    if (logTail <= 0.0)
+    {
+      const Scalar complement = std::exp(logTail);
+      if (std::abs(a - 1.0) * complement <= SpecFunc::ScalarEpsilon) return 1.0 - complement;
+    }
+  }
 #ifdef OPENTURNS_HAVE_BOOST
   return (tail ? boost::math::ibetac_inv(a, b, x) : boost::math::ibeta_inv(a, b, x));
 #else
@@ -218,8 +282,10 @@ Scalar RegularizedIncompleteBetaQ(const Scalar a,
   return RegularizedIncompleteBetaContinuedFraction(b, a, 1.0 - x) * exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log1p(-x)) / b;
 }
 
-// Based on [8.17(v)] of the NIST Digital Library of Mathematical Functions
-// Implementation using the modified Lentz method as in Boost and the Numerical Recipes Ed.3
+// Based on DLMF 8.17(v) (https://dlmf.nist.gov/8.17), equations 8.17.22--8.17.23.
+// Implementation using the modified Lentz method as in Boost.Math and in
+// W. H. Press et al., Numerical Recipes: The Art of Scientific Computing,
+// 3rd ed., Cambridge University Press, 2007.
 Scalar RegularizedIncompleteBetaContinuedFraction(const Scalar a,
     const Scalar b,
     const Scalar x)
