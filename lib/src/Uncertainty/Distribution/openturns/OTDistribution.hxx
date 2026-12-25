@@ -127,6 +127,7 @@
 #include "openturns/LogUniform.hxx"
 #include "openturns/LogUniformFactory.hxx"
 #include "openturns/OrderStatisticsMarginalChecker.hxx"
+#include "openturns/OrderStatisticsMarginalDistribution.hxx"
 #include "openturns/OrdinalSumCopula.hxx"
 #include "openturns/MarshallOlkinCopula.hxx"
 #include "openturns/MarginalDistribution.hxx"

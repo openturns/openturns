@@ -77,14 +77,11 @@ skewness = distribution.getSkewness()
 print("skewness=", repr(skewness))
 kurtosis = distribution.getKurtosis()
 print("kurtosis=", repr(kurtosis))
-ot.ResourceMap.SetAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 20)
-ot.ResourceMap.SetAsScalar("GaussKronrod-MaximumError", 1.0e-4)
-covariance = distribution.getCovariance()
-print("covariance=", repr(covariance))
-correlation = distribution.getCorrelation()
-print("correlation=", repr(correlation))
-spearman = distribution.getSpearmanCorrelation()
-print("spearman=", repr(spearman))
+# The covariance, correlation, Spearman and Kendall accessors are exercised on
+# the two-dimensional instance built at the end of this file. The density of a
+# marginal taken on non-consecutive indices is an integral over the removed
+# coordinates, and these accessors integrate such densities over a two
+# dimensional box, so they are not affordable in this dimension.
 ot.ResourceMap.SetAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 100)
 ot.ResourceMap.SetAsScalar("GaussKronrod-MaximumError", 1.0e-12)
 parameters = distribution.getParametersCollection()
@@ -179,3 +176,223 @@ m2 = ot.MaximumEntropyOrderStatisticsDistribution(coll, False)
 m3 = ot.MaximumEntropyOrderStatisticsDistribution(coll, True)
 assert m1 == m2
 assert m1 != m3
+
+# Fix #3499: a non-consecutive marginal must be the true marginal of the
+# parent, not another maximum entropy distribution with the same marginals.
+uniformDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Uniform(1.0, 2.0)]
+)
+uniformMarginal = uniformDist.getMarginal([0, 2])
+# The marginal is an internal implementation class, not a wrapped one, so it is
+# identified by its behaviour: its CDF is the parent CDF once the removed
+# coordinates are pushed to their upper bound, whereas the maximum entropy
+# reconstruction of the two selected marginals gives another distribution
+assert uniformMarginal.getDimension() == 2
+ott.assert_almost_equal(
+    uniformMarginal.getRange().getLowerBound(), [0.0, 1.0], 0.0, 0.0
+)
+ott.assert_almost_equal(
+    uniformMarginal.getRange().getUpperBound(), [1.0, 2.0], 0.0, 0.0
+)
+ott.assert_almost_equal(
+    uniformMarginal.computeCDF([0.2, 1.2]),
+    uniformDist.computeCDF([0.2, 1.2, 1.2]),
+    1e-12,
+    0.0,
+)
+# The density is the integral over the removed coordinate of the joint density,
+# computed with the tolerance of MarginalDistribution-MaximumError (1.0e-7) by
+# default. A high order quadrature with a 1.0e-13 tolerance gives 1.0900111186.
+ott.assert_almost_equal(
+    uniformMarginal.computePDF([0.2, 1.2]), 1.0900111186, 1e-6, 0.0
+)
+assert not uniformMarginal.hasIndependentCopula()
+# The constrained density must stay positive in the narrow window where the two
+# selected coordinates are almost equal, which is where the joint density
+# concentrates: sampling the whole box returned zero there
+ott.assert_almost_equal(
+    uniformMarginal.computePDF([0.9996, 1.0004]), 3.1961623883e-3, 1e-6, 0.0
+)
+ott.assert_almost_equal(
+    uniformMarginal.computeCDF([0.9996, 1.0004]),
+    uniformDist.computeCDF([0.9996, 1.0004, 1.0004]),
+    1e-12,
+    0.0,
+)
+# A marginal of a marginal composes the indices: the ordered integration of the
+# removed coordinate must survive the selection, as the plain marginal of the
+# parent integrates it over its whole range and gives a zero density in the same
+# narrow window
+composedMarginal = uniformMarginal.getMarginal([0, 1])
+assert composedMarginal.getDimension() == 2
+ott.assert_almost_equal(
+    composedMarginal.computePDF([0.9996, 1.0004]),
+    uniformMarginal.computePDF([0.9996, 1.0004]),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    composedMarginal.computeCDF([0.9996, 1.0004]),
+    uniformDist.computeCDF([0.9996, 1.0004, 1.0004]),
+    1e-12,
+    0.0,
+)
+# A permutation of the kept coordinates selects the same pair in another order
+permutedMarginal = uniformMarginal.getMarginal([1, 0])
+ott.assert_almost_equal(
+    permutedMarginal.computePDF([1.0004, 0.9996]),
+    uniformMarginal.computePDF([0.9996, 1.0004]),
+    1e-9,
+    0.0,
+)
+# An identity selection is a clone: it preserves the description of the current
+# marginal, including through the scalar overload, and also for a one-dimensional
+# marginal
+uniformMarginal.setDescription(["first", "last"])
+identityMarginal = uniformMarginal.getMarginal([0, 1])
+assert list(identityMarginal.getDescription()) == ["first", "last"]
+singleMarginal = uniformMarginal.getMarginal([0])
+singleMarginal.setDescription(["custom"])
+assert list(singleMarginal.getMarginal([0]).getDescription()) == ["custom"]
+assert list(singleMarginal.getMarginal(0).getDescription()) == ["custom"]
+
+# A parameter update of the parent refreshes the marginal bounds, range and
+# cached moments while preserving the marginal description
+translatedParent = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Uniform(1.0, 2.0)]
+)
+translatedMarginal = translatedParent.getMarginal([0, 2])
+translatedMarginal.setDescription(["first", "last"])
+translatedMarginal.getMean()
+translatedMarginal.setParameter([v + 10.0 for v in translatedMarginal.getParameter()])
+assert list(translatedMarginal.getDescription()) == ["first", "last"]
+ott.assert_almost_equal(
+    translatedMarginal.getRange().getLowerBound(), [10.0, 11.0], 0.0, 0.0
+)
+ott.assert_almost_equal(
+    translatedMarginal.getRange().getUpperBound(), [11.0, 12.0], 0.0, 0.0
+)
+ott.assert_almost_equal(translatedMarginal.computeCDF([11.0, 12.0]), 1.0, 0.0, 0.0)
+ott.assert_almost_equal(translatedMarginal.getMean(), [10.5, 11.5], 1e-12, 0.0)
+
+# Infinite bound flags of a marginal box must be expanded together with the
+# points: the removed coordinate uses the parent range flags and the kept ones
+# the interval flags. The box covers the support of the [0, 2] marginal here.
+infiniteParent = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Exponential(1.0, 1.0)]
+)
+infiniteMarginal = infiniteParent.getMarginal([0, 2])
+ott.assert_almost_equal(
+    infiniteMarginal.computeProbability(
+        ot.Interval([0.0, 1.0], [1.0, 1.0], [True, True], [True, False])
+    ),
+    1.0,
+    1e-12,
+    0.0,
+)
+
+normalDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0), ot.Normal(2.0, 1.0)]
+)
+normalMarginal = normalDist.getMarginal([0, 2])
+ott.assert_almost_equal(
+    normalMarginal.computeCDF([0.0, 2.0]),
+    normalDist.computeCDF([0.0, 2.0, 2.0]),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    normalMarginal.computePDF([0.0, 2.0]), 0.1646602824, 1e-6, 0.0
+)
+
+# A consecutive block remains a maximum entropy order statistics distribution
+consecutiveMarginal = normalDist.getMarginal([0, 1])
+assert (
+    consecutiveMarginal.getImplementation().getClassName()
+    == "MaximumEntropyOrderStatisticsDistribution"
+)
+
+# A selection that only crosses independent blocks keeps the exact and cheap
+# reconstruction: the marginal factorises over the blocks
+blocksDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(0.5, 1.5), ot.Uniform(10.0, 14.0)]
+)
+blocksMarginal = blocksDist.getMarginal([0, 2])
+assert (
+    blocksMarginal.getImplementation().getClassName()
+    == "MaximumEntropyOrderStatisticsDistribution"
+)
+ott.assert_almost_equal(blocksMarginal.computeCDF([0.3, 12.0]), 0.15, 1e-12, 0.0)
+ott.assert_almost_equal(blocksMarginal.computePDF([0.3, 12.0]), 0.25, 1e-12, 0.0)
+
+# The covariance of the parent integrates the densities of its bivariate
+# marginals. With a gap, that density is itself an integral over the removed
+# coordinate: the quadrature settings are tightened down from the defaults so
+# that the three-dimensional case stays far below the test timeout.
+ot.ResourceMap.SetAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 20)
+ot.ResourceMap.SetAsScalar("GaussKronrod-MaximumError", 1.0e-4)
+uniformCovariance = uniformDist.getCovariance()
+# The variances are the ones of the collection
+for i in range(3):
+    ott.assert_almost_equal(uniformCovariance[i, i], 1.0 / 12.0, 1e-12, 0.0)
+ott.assert_almost_equal(uniformCovariance[0, 1], 3.0170344559e-2, 1e-4, 0.0)
+# The joint distribution only depends on the marginals through their CDFs, which
+# are translated copies of each other for the two last components, so both pairs
+# have the same covariance
+ott.assert_almost_equal(
+    uniformCovariance[0, 1], uniformCovariance[1, 2], 1e-6, 0.0
+)
+# The maximum entropy reconstruction used to return 0 here, its selected
+# marginals having disjoint ranges, whereas the parent couples the first and the
+# last component through the middle one. Monte Carlo on the parent, 10**6
+# draws, gives 8.518e-3.
+ott.assert_almost_equal(uniformCovariance[0, 2], 8.4584554001e-3, 1e-4, 0.0)
+ott.assert_almost_equal(
+    uniformDist.getCorrelation()[0, 2], 1.0150146480e-1, 1e-4, 0.0
+)
+
+# The covariance, correlation, Spearman and Kendall accessors integrate the
+# densities of the marginals, so they are exercised on a two-dimensional
+# instance, where the only pair is consecutive. Monte Carlo, 10**6 draws, gives
+# a covariance of 1.4437e-2, a Pearson correlation of 0.24495, a Spearman
+# correlation of 0.24485 and a Kendall tau of 0.16719. The tolerance covers the
+# differences between the parallel and the sequential quadrature.
+ot.ResourceMap.SetAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 100)
+ot.ResourceMap.SetAsScalar("GaussKronrod-MaximumError", 1.0e-12)
+smallDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Uniform(0.0, 1.0), ot.Triangular(0.5, 1.0, 1.5)]
+)
+smallCovariance = smallDist.getCovariance()
+ott.assert_almost_equal(smallCovariance[0, 0], 1.0 / 12.0, 1e-12, 0.0)
+ott.assert_almost_equal(smallCovariance[1, 1], 1.0 / 24.0, 1e-12, 0.0)
+ott.assert_almost_equal(smallCovariance[0, 1], 1.4391175846e-2, 1e-4, 0.0)
+ott.assert_almost_equal(
+    smallDist.getCorrelation()[0, 1], 2.4422635272e-1, 1e-4, 0.0
+)
+ott.assert_almost_equal(
+    smallDist.getSpearmanCorrelation()[0, 1], 2.4402818707e-1, 1e-4, 0.0
+)
+ott.assert_almost_equal(smallDist.getKendallTau()[0, 1], 1.6629117670e-1, 1e-4, 0.0)
+
+# Fix #3498: box probabilities must use the CDF inclusion-exclusion, not the
+# generic integration of the density which is discontinuous on the diagonal.
+normalDist = ot.MaximumEntropyOrderStatisticsDistribution(
+    [ot.Normal(0.0, 1.0), ot.Normal(1.0, 1.0)], False
+)
+for lower, upper in (
+    ([-1.0, 0.0], [0.5, 1.5]),
+    ([-0.5, 0.5], [1.0, 2.5]),
+    ([0.0, 0.0], [0.5, 1.5]),
+):
+    expected = (
+        normalDist.computeCDF(upper)
+        - normalDist.computeCDF([lower[0], upper[1]])
+        - normalDist.computeCDF([upper[0], lower[1]])
+        + normalDist.computeCDF(lower)
+    )
+    ott.assert_almost_equal(
+        normalDist.computeProbability(ot.Interval(lower, upper)),
+        expected,
+        1e-12,
+        0.0,
+    )
