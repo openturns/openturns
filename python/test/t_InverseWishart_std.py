@@ -199,8 +199,8 @@ interval, threshold = distribution.computeMinimumVolumeIntervalWithMarginalProba
 print("Minimum volume interval=", interval)
 print("threshold=", ot.Point(1, threshold))
 levelSet, beta = distribution.computeMinimumVolumeLevelSetWithThreshold(0.95)
-print("Minimum volume level set=", levelSet)
-print("beta=", ot.Point(1, beta))
+ott.assert_almost_equal(levelSet.getLevel(), -0.393690, 1e-5, 0.0)
+ott.assert_almost_equal(beta, 1.48244, 1e-5, 0.0)
 interval, beta = distribution.computeBilateralConfidenceIntervalWithMarginalProbability(
     0.95
 )

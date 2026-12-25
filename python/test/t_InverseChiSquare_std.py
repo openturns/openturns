@@ -7,6 +7,8 @@ import openturns.testing as ott
 ot.TESTPREAMBLE()
 
 allDistributions = [ot.InverseChiSquare(10.5), ot.InverseChiSquare(15.0)]
+expectedMVLevels = [0.337633, -0.393690]
+expectedMVThresholds = [0.713457, 1.48244]
 for n in range(len(allDistributions)):
     distribution = allDistributions[n]
     print("Distribution ", distribution)
@@ -66,8 +68,8 @@ for n in range(len(allDistributions)):
     print("Minimum volume interval=", interval)
     print("threshold=", ot.Point(1, threshold))
     levelSet, beta = distribution.computeMinimumVolumeLevelSetWithThreshold(0.95)
-    print("Minimum volume level set=", levelSet)
-    print("beta=", ot.Point(1, beta))
+    ott.assert_almost_equal(levelSet.getLevel(), expectedMVLevels[n], 1e-5, 0.0)
+    ott.assert_almost_equal(beta, expectedMVThresholds[n], 1e-5, 0.0)
     (
         interval,
         beta,

@@ -587,8 +587,11 @@
   <ChristoffelSubsampleExperiment-MaxProjectionAttempts value_int="1000000" />
 
   <!-- OT::CompositeDistribution parameters -->
-  <CompositeDistribution-SolverEpsilon value_float="1.0e-14"       />
-  <CompositeDistribution-StepNumber    value_int="256" />
+  <CompositeDistribution-MonotonicityEpsilon value_float="1.0e-12"       />
+  <CompositeDistribution-Paranoid            value_bool="true"          />
+  <CompositeDistribution-ParanoidDelta       value_float="1.0e-14"       />
+  <CompositeDistribution-SolverEpsilon       value_float="1.0e-14"       />
+  <CompositeDistribution-StepNumber          value_int="256" />
 
   <!-- OT::Dirichlet parameters -->
   <Dirichlet-DefaultIntegrationSize        value_int="50" />
