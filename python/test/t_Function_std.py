@@ -903,6 +903,60 @@ assert (
     != lockedFunc3.getMarginal(0).getEvaluation()
 )
 
+
+class LockStateCallable:
+    def __init__(self, locked):
+        self.lock = threading.Lock()
+        if locked:
+            self.lock.acquire()
+
+    def __call__(self, x):
+        return [float(self.lock.locked()) * x[0]]
+
+
+lockStateFunc1 = ot.PythonFunction(1, 1, LockStateCallable(False))
+lockStateFunc2 = ot.PythonFunction(1, 1, LockStateCallable(False))
+lockStateFunc3 = ot.PythonFunction(1, 1, LockStateCallable(True))
+assert (
+    lockStateFunc1.getMarginal(0).getEvaluation()
+    == lockStateFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    lockStateFunc1.getMarginal(0).getEvaluation()
+    != lockStateFunc3.getMarginal(0).getEvaluation()
+)
+
+
+class SlotBase:
+    __slots__ = ("a", "b")
+
+
+def makeSlotDescriptorCallable(slot):
+    class SlotDescriptorCallable(SlotBase):
+        attr = SlotBase.__dict__[slot]
+
+        def __init__(self):
+            self.a = 2.0
+            self.b = 3.0
+
+        def __call__(self, x):
+            return [self.attr * x[0]]
+
+    return SlotDescriptorCallable()
+
+
+slotDescriptorFunc1 = ot.PythonFunction(1, 1, makeSlotDescriptorCallable("a"))
+slotDescriptorFunc2 = ot.PythonFunction(1, 1, makeSlotDescriptorCallable("a"))
+slotDescriptorFunc3 = ot.PythonFunction(1, 1, makeSlotDescriptorCallable("b"))
+assert (
+    slotDescriptorFunc1.getMarginal(0).getEvaluation()
+    == slotDescriptorFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    slotDescriptorFunc1.getMarginal(0).getEvaluation()
+    != slotDescriptorFunc3.getMarginal(0).getEvaluation()
+)
+
 # Finite-difference marginal equality includes the evaluation and the step
 constantStep = ot.ConstantStep(ot.Point([0.25]))
 unitFunction = ot.SymbolicFunction(["x"], ["x"])

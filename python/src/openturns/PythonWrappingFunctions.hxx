@@ -2257,7 +2257,8 @@ Bool pythonUnicodeToString(PyObject * text, String & output)
 
 // Thread synchronization primitives carry no callback behavior.  Python
 // versions before 3.12 store an RLock inside functools.cached_property, so
-// ignoring it keeps identical cached-property descriptors equal.
+// comparing their observable state keeps identical cached-property descriptors
+// equal while distinguishing meaningfully different lock states.
 inline
 Bool pythonIsThreadSynchronizationPrimitive(PyObject * value)
 {
@@ -2280,6 +2281,44 @@ Bool pythonIsThreadSynchronizationPrimitive(PyObject * value)
       return true;
   }
   return false;
+}
+
+inline
+Bool pythonThreadSynchronizationPrimitiveStateEqual(PyObject * first, PyObject * second)
+{
+  // Compare the observable state of a lock: locked() for Lock objects, and
+  // ownership/recursion depth for RLock objects when available.
+  static const char * const stateMethods[] = {"locked", "_is_owned", "_recursion_count"};
+  for (UnsignedInteger i = 0; i < 3; ++i)
+  {
+    const Bool firstHasMethod = pythonHasAttribute(first, stateMethods[i]);
+    const Bool secondHasMethod = pythonHasAttribute(second, stateMethods[i]);
+    if (firstHasMethod != secondHasMethod)
+      return false;
+    if (!firstHasMethod)
+      continue;
+    ScopedPyObjectPointer firstState(PyObject_CallMethod(first, const_cast<char *>(stateMethods[i]), nullptr));
+    if (firstState.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    ScopedPyObjectPointer secondState(PyObject_CallMethod(second, const_cast<char *>(stateMethods[i]), nullptr));
+    if (secondState.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    const int stateComparison = PyObject_RichCompareBool(firstState.get(), secondState.get(), Py_EQ);
+    if (stateComparison < 0)
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (stateComparison != 1)
+      return false;
+  }
+  return true;
 }
 
 inline
@@ -2719,7 +2758,12 @@ Bool pythonTypeEntryEqual(PyObject * firstValue,
   const Bool firstIsSlotDescriptor = pythonIsSlotDescriptor(firstValue);
   const Bool secondIsSlotDescriptor = pythonIsSlotDescriptor(secondValue);
   if (firstIsSlotDescriptor || secondIsSlotDescriptor)
-    return firstIsSlotDescriptor && secondIsSlotDescriptor;
+  {
+    if (!firstIsSlotDescriptor || !secondIsSlotDescriptor)
+      return false;
+    static const char * const slotDescriptorAttributes[] = {"__name__"};
+    return pythonStateAttributesEqual(firstValue, secondValue, slotDescriptorAttributes, 1, comparisonCache);
+  }
   const Bool firstHasDescriptorGet = pythonHasAttribute(firstValue, "__get__");
   const Bool secondHasDescriptorGet = pythonHasAttribute(secondValue, "__get__");
   if (firstHasDescriptorGet != secondHasDescriptorGet)
@@ -3092,7 +3136,9 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
   {
     const Bool firstIsSynchronizationPrimitive = pythonIsThreadSynchronizationPrimitive(first);
     const Bool secondIsSynchronizationPrimitive = pythonIsThreadSynchronizationPrimitive(second);
-    return firstIsSynchronizationPrimitive && secondIsSynchronizationPrimitive;
+    if (!firstIsSynchronizationPrimitive || !secondIsSynchronizationPrimitive)
+      return false;
+    return pythonThreadSynchronizationPrimitiveStateEqual(first, second);
   }
   if (!PyErr_ExceptionMatches(PyExc_ValueError))
   {
