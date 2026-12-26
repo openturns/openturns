@@ -241,6 +241,68 @@ _ = ev.parameterGradient(x)
 _ = ev.getMarginal([])
 assert ev == ot.ComposedEvaluation(f2.getEvaluation(), h1.getEvaluation())
 assert not (ev != ot.ComposedEvaluation(f2.getEvaluation(), h1.getEvaluation()))
+
+# Composed implementations compare their constituent functions and derivatives
+otherLeft = ot.SymbolicFunction(["x1", "x2"], ["5 * x1 - x2^2"])
+otherRight = ot.SymbolicFunction(["x1", "x2"], ["2 * x1 - x2", "x1 + 2 * x2"])
+assert ev != ot.ComposedEvaluation(otherLeft.getEvaluation(), h1.getEvaluation())
+assert ev != ot.ComposedEvaluation(f2.getEvaluation(), otherRight.getEvaluation())
+assert cg != ot.ComposedGradient(
+    otherLeft.getGradient(), h1.getEvaluation(), h1.getGradient()
+)
+assert cg != ot.ComposedGradient(
+    f2.getGradient(), otherRight.getEvaluation(), otherRight.getGradient()
+)
+assert ch != ot.ComposedHessian(
+    otherLeft.getGradient(),
+    otherLeft.getHessian(),
+    h1.getEvaluation(),
+    h1.getGradient(),
+    h1.getHessian(),
+)
+assert ch != ot.ComposedHessian(
+    f2.getGradient(),
+    f2.getHessian(),
+    otherRight.getEvaluation(),
+    otherRight.getGradient(),
+    otherRight.getHessian(),
+)
+assert cg == ot.ComposedGradient(f2.getGradient(), h1.getEvaluation(), h1.getGradient())
+assert ch == ot.ComposedHessian(
+    f2.getGradient(), f2.getHessian(), h1.getEvaluation(), h1.getGradient(), h1.getHessian()
+)
+identity2 = ot.SymbolicFunction(["x1", "x2"], ["x1", "x2"])
+squareRight = ot.SymbolicFunction(["x"], ["x", "x^2"])
+cubeRight = ot.SymbolicFunction(["x"], ["x", "x^3"])
+squareEvaluation = ot.ComposedEvaluation(
+    identity2.getEvaluation(), squareRight.getEvaluation()
+)
+cubeEvaluation = ot.ComposedEvaluation(
+    identity2.getEvaluation(), cubeRight.getEvaluation()
+)
+assert squareEvaluation != cubeEvaluation
+squareMarginal = ot.MarginalEvaluation(squareEvaluation, [1])
+cubeMarginal = ot.MarginalEvaluation(cubeEvaluation, [1])
+assert squareMarginal != cubeMarginal
+assert squareMarginal == ot.MarginalEvaluation(
+    ot.ComposedEvaluation(identity2.getEvaluation(), squareRight.getEvaluation()), [1]
+)
+
+
+# Equal left-nested compositions of depth 30 must be compared in linear time
+def makeDeepComposition(depth):
+    chain = ot.SymbolicFunction(["x"], ["x"])
+    identity = ot.SymbolicFunction(["x"], ["x"])
+    for _ in range(depth):
+        chain = ot.ComposedFunction(chain, identity)
+    return chain
+
+
+deepLeft = makeDeepComposition(30)
+deepRight = makeDeepComposition(30)
+assert deepLeft.getEvaluation() == deepRight.getEvaluation()
+assert deepLeft.getGradient() == deepRight.getGradient()
+assert deepLeft.getHessian() == deepRight.getHessian()
 with ott.assert_raises(Exception):
     ev.getMarginal([0, 0])
 with ott.assert_raises(Exception):

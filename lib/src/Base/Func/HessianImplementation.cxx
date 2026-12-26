@@ -18,12 +18,52 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <map>
+#include <utility>
 #include "openturns/HessianImplementation.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/MarginalHessian.hxx"
 #include "openturns/ComposedHessian.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
+
+namespace
+{
+using HessianEqualityPair = std::pair<const HessianImplementation *, const HessianImplementation *>;
+
+struct HessianEqualityComparisonCache
+{
+  std::map<HessianEqualityPair, Bool> results;
+  UnsignedInteger depth = 0;
+};
+
+thread_local HessianEqualityComparisonCache hessianEqualityComparisonCache;
+
+class HessianEqualityDepthGuard
+{
+public:
+  explicit HessianEqualityDepthGuard(HessianEqualityComparisonCache & cache)
+    : cache_(cache)
+  {
+    ++cache_.depth;
+    if (cache_.depth == 1)
+      cache_.results.clear();
+  }
+
+  ~HessianEqualityDepthGuard()
+  {
+    --cache_.depth;
+    if (cache_.depth == 0)
+      cache_.results.clear();
+  }
+
+  HessianEqualityDepthGuard(const HessianEqualityDepthGuard &) = delete;
+  HessianEqualityDepthGuard & operator=(const HessianEqualityDepthGuard &) = delete;
+
+private:
+  HessianEqualityComparisonCache & cache_;
+};
+} // namespace
 
 CLASSNAMEINIT(HessianImplementation)
 
@@ -47,7 +87,32 @@ HessianImplementation * HessianImplementation::clone() const
 Bool HessianImplementation::operator ==(const HessianImplementation & other) const
 {
   if (this == &other) return true;
-  return equals(other) && other.equals(*this);
+  HessianEqualityComparisonCache & cache = hessianEqualityComparisonCache;
+  HessianEqualityDepthGuard depthGuard(cache);
+  const HessianEqualityPair key(this, &other);
+  const auto existing = cache.results.find(key);
+  if (existing != cache.results.end())
+    return existing->second;
+  const HessianEqualityPair reverseKey(&other, this);
+  // Record both directions while the constituents are compared so that the
+  // symmetric dynamic-type check and the recursive constituents share one
+  // traversal instead of repeating exponentially on deep compositions
+  cache.results[key] = true;
+  cache.results[reverseKey] = true;
+  Bool equal = false;
+  try
+  {
+    equal = equals(other) && other.equals(*this);
+  }
+  catch (...)
+  {
+    cache.results.erase(key);
+    cache.results.erase(reverseKey);
+    throw;
+  }
+  cache.results[key] = equal;
+  cache.results[reverseKey] = equal;
+  return equal;
 }
 
 Bool HessianImplementation::equals(const HessianImplementation & ) const

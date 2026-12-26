@@ -72,9 +72,9 @@ NatafEllipticalDistributionEvaluation * NatafEllipticalDistributionEvaluation::c
   return new NatafEllipticalDistributionEvaluation(*this);
 }
 /* Comparison operator */
-Bool NatafEllipticalDistributionEvaluation::operator ==(const NatafEllipticalDistributionEvaluation &) const
+Bool NatafEllipticalDistributionEvaluation::operator ==(const NatafEllipticalDistributionEvaluation & other) const
 {
-  return true;
+  return LinearEvaluation::operator ==(other);
 }
 Bool NatafEllipticalDistributionEvaluation::equals(const EvaluationImplementation & other) const
 {

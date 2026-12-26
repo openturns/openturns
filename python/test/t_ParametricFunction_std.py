@@ -259,6 +259,52 @@ assert evalHess.getParameterDimension() == 1
 ott.assert_almost_equal(evalHess.hessian([1.0, 2.0])[0, 0, 0], 6.0)
 with ott.assert_raises(Exception):
     evalHess.hessian([1.0])
+# Direct parametric children start with an empty base parameter and expose
+# their parameter through the wrapped evaluation; comparing the effective
+# parameter keeps them equal after a setParameter(getParameter()) round trip
+paramEvaluation = hessParam.getEvaluation().getImplementation()
+paramGradient = ot.ParametricGradient(paramEvaluation)
+restoredGradient = ot.ParametricGradient(paramEvaluation)
+restoredGradient.setParameter(restoredGradient.getParameter())
+assert ot.Gradient(paramGradient) == ot.Gradient(restoredGradient)
+paramHessian = ot.ParametricHessian(paramEvaluation)
+restoredHessian = ot.ParametricHessian(paramEvaluation)
+restoredHessian.setParameter(restoredHessian.getParameter())
+assert ot.Hessian(paramHessian) == ot.Hessian(restoredHessian)
+identityParam = ot.SymbolicFunction(["x0", "x1"], ["x0", "x1"])
+composedGradient = ot.ComposedGradient(
+    ot.Gradient(paramGradient),
+    identityParam.getEvaluation(),
+    identityParam.getGradient(),
+)
+restoredComposedGradient = ot.ComposedGradient(
+    ot.Gradient(restoredGradient),
+    identityParam.getEvaluation(),
+    identityParam.getGradient(),
+)
+assert composedGradient == restoredComposedGradient
+composedHessian = ot.ComposedHessian(
+    ot.Gradient(paramGradient),
+    ot.Hessian(paramHessian),
+    identityParam.getEvaluation(),
+    identityParam.getGradient(),
+    identityParam.getHessian(),
+)
+restoredComposedHessian = ot.ComposedHessian(
+    ot.Gradient(restoredGradient),
+    ot.Hessian(restoredHessian),
+    identityParam.getEvaluation(),
+    identityParam.getGradient(),
+    identityParam.getHessian(),
+)
+assert composedHessian == restoredComposedHessian
+otherParamEvaluation = ot.ParametricFunction(hessFunc, [2], [4.0]).getEvaluation().getImplementation()
+assert ot.Gradient(paramGradient) != ot.Gradient(
+    ot.ParametricGradient(otherParamEvaluation)
+)
+assert ot.Hessian(paramHessian) != ot.Hessian(
+    ot.ParametricHessian(otherParamEvaluation)
+)
 hessSame = ot.ParametricFunction(hessFunc, [2], [3.0]).getHessian()
 hessOther = ot.ParametricFunction(hessFunc, [2], [4.0]).getHessian()
 assert hess == hessSame

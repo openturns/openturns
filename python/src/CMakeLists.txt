@@ -763,7 +763,7 @@ ot_add_python_module(func2 func2_module.i
                       DualLinearCombinationHessian.i DualLinearCombinationHessian_doc.i
                       LinearCombinationHessian.i
                       LinearGradient.i LinearGradient_doc.i
-                      MarginalHessian.i
+                      MarginalHessian.i MarginalHessian_doc.i
                       NoHessian.i
                       NullHessian.i
                       ParametricHessian.i ParametricHessian_doc.i

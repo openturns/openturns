@@ -69,9 +69,14 @@ assert myFunction.getCallsNumber() == callsBefore + 1
 assert myFunction.getParameterDimension() == 0
 assert myFunction.getParameter().getDimension() == 0
 myFunction.setParameter([0.5])
+myFunction.setParameterDescription(ot.Description(["theta"]))
 assert myFunction.getParameter() == ot.Point([0.5])
+marginalParameter = myFunction.getMarginal(0)
+assert marginalParameter.getParameter() == ot.Point([0.5])
+assert list(marginalParameter.getParameterDescription()) == ["theta"]
 _ = myFunction.parameterGradient(inPoint)
 myFunction.setParameter(ot.Point())
+myFunction.setParameterDescription(ot.Description())
 marginal0 = myFunction.getMarginal(0)
 assert marginal0.getOutputDimension() == 1
 ott.assert_almost_equal(marginal0(inPoint), [outPoint[0]])

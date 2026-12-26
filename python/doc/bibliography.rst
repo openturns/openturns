@@ -316,6 +316,9 @@ Bibliography
 .. [jansen1999] Jansen, M.J.W. *Analysis of variance designs for model output*,
     Computer Physics Communication, 1999, 117, 35-43.
     `pdf <https://openturns.github.io/openturns/papers/jansen1999.pdf>`__
+.. [jaulin2001] Jaulin, L., Kieffer, M., Didrit, O. and Walter, E.
+    *Applied Interval Analysis*,
+    Springer-Verlag, London, 2001.
 .. [jin2005] R. Jin, W. Chen, and A. Sudjianto. *An efficient algorithm for
     constructing optimal design of computer experiments.*
     Journal of Statistical Planning and Inference, 134 :268-287, 2005.
@@ -611,6 +614,10 @@ Bibliography
     *The design and analysis of computer experiments*. New York: Springer.
 .. [saporta1990] Saporta, G. (1990). *Probabilités, Analyse de données et
     Statistique*, Technip
+.. [saye2015] Saye, M. *High-order quadrature methods for implicitly defined
+    surfaces and volumes in hyperrectangles.*
+    SIAM Journal on Scientific Computing, 37(2):A993-A1019, 2015.
+    DOI: 10.1137/130935964
 .. [scott1992] Scott, D. W. (1992). *Multivariate density estimation*,
     John Wiley & Sons, Inc.
 .. [scott2015] Scott, D. W. (2015).

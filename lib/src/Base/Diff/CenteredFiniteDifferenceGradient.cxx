@@ -68,9 +68,9 @@ CenteredFiniteDifferenceGradient * CenteredFiniteDifferenceGradient::clone() con
 
 
 /* Comparison operator */
-Bool CenteredFiniteDifferenceGradient::operator ==(const CenteredFiniteDifferenceGradient & ) const
+Bool CenteredFiniteDifferenceGradient::operator ==(const CenteredFiniteDifferenceGradient & other) const
 {
-  return true;
+  return FiniteDifferenceGradient::operator ==(other);
 }
 
 Bool CenteredFiniteDifferenceGradient::equals(const GradientImplementation & other) const

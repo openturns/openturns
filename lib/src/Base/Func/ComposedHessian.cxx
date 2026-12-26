@@ -60,7 +60,8 @@ ComposedHessian * ComposedHessian::clone() const
 /* Comparison operator */
 Bool ComposedHessian::operator ==(const ComposedHessian & other) const
 {
-  return hasEqualBase(other) && true;
+  if (this == &other) return true;
+  return (getParameter() == other.getParameter()) && (leftGradient_ == other.leftGradient_) && (leftHessian_ == other.leftHessian_) && (rightFunction_ == other.rightFunction_) && (rightGradient_ == other.rightGradient_) && (rightHessian_ == other.rightHessian_);
 }
 
 /* String converter */

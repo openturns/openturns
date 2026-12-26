@@ -31,7 +31,21 @@ the Lebesgue measure of the tangent space:
     f_{\outputRV}(\outputReal) = \frac{f_{\inputRV}(\inputReal)}{\sqrt{\det(J_f(\inputReal)^T J_f(\inputReal))}},
     \quad \outputReal = f(\inputReal)
 
-In the square case :math:`\outputDim = \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
+For an affine function, indicated by :meth:`~openturns.Function.isLinear`,
+the Jacobian matrix is constant and, when :math:`\outputDim \geq \inputDim`,
+the preimages are obtained directly by a full SVD of this matrix instead of
+the numerical searches described below. In the square case with an invertible
+Jacobian the preimage is unique; in the intrinsic case the minimum-norm
+solution is retained and a relative image residual above
+``Distribution-DefaultCDFEpsilon`` rejects a point outside the image. When the
+Jacobian is rank deficient, membership of the image and of the support of the
+antecedent are tested through the same SVD and affine fibre as in the co-area
+case: a point on the image whose fibre carries positive antecedent density on a
+set of positive fibre measure has the singular density `+inf`, and all other
+points have density zero. A fibre that only meets the support, for instance at
+a boundary point, carries no mass and yields a zero density.
+
+For a nonlinear function, in the square case :math:`\outputDim = \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
 are sought numerically by a damped Newton solver with step control, which
 finds all of them: it attempts to be comprehensive in dimension one through a
 decomposition of the support of :math:`\inputRV` into sign-change intervals of the
@@ -44,7 +58,7 @@ functions are supported:
 
     f_{\outputRV}(\outputReal) = \sum_{\inputReal : f(\inputReal) = \outputReal} \frac{f_{\inputRV}(\inputReal)}{|\det J_f(\inputReal)|}
 
-In the intrinsic case :math:`\outputDim > \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
+For a nonlinear function, in the intrinsic case :math:`\outputDim > \inputDim`, the preimages :math:`\inputReal = f^{-1}(\outputReal)`
 are sought numerically with a multi-start least squares solver over the
 finite search box plus the mean of :math:`\inputRV`, deduplicated by
 distance, and their contributions are summed.
@@ -167,9 +181,10 @@ the full SVD in the output directions that the Jacobian does not reach: a
 relative residual above the CDF epsilon of the distribution (by default
 ``Distribution-DefaultCDFEpsilon``) is treated as outside the image and yields
 a zero density, whereas a point on the image yields the singular density,
-provided that the affine fibre meets the support of the antecedent. When the
-fibre misses that support, the density is zero even though the point belongs
-to the algebraic image.
+provided that the antecedent density is positive on a set of positive fibre
+measure. When the fibre misses that support, or only meets it on a set of zero
+fibre measure, the density is zero even though the point belongs to the
+algebraic image.
 
 The mean and the covariance are available in closed form for an affine
 function:
@@ -181,8 +196,83 @@ quadrature rule when its input dimension does not exceed
 iterated quadrature becomes too expensive and the moments are estimated from a
 ``PushForwardDistribution-SampleSize`` sample instead. This includes nonlinear
 maps with :math:`\outputDim < \inputDim`: their moments are available,
-including the cases whose density is not implemented. The range is still
-estimated from a sample, as it has no closed form in general.
+including the cases whose density is not implemented.
+
+For a scalar or vector map, the CDF and the interval probability are
+evaluated in the antecedent space. In the univariate scalar case
+:math:`\inputDim = \outputDim = 1`, the monotone partition of :math:`f` is
+used, with clipping at probability ``Distribution-DefaultQuantileEpsilon``
+without renormalizing the clipped measure. In the two-dimensional case
+:math:`\inputDim = 2` with any positive output dimension :math:`\outputDim`, the
+joint CDF and rectangle probability are estimated by adaptive antecedent-space
+subdivision from vector pointwise values and, only when the
+:class:`~openturns.Function` actually exposes them, its gradient and Hessian;
+default finite-difference wrappers are treated as absent. The target event is
+represented as a list of scalar output constraints: one upper constraint per
+component for a joint CDF and the finite lower and upper constraints for an
+interval probability. Boxes are classified component-wise with tightened and
+relaxed component residuals, and in two dimensions the affine boundary
+contribution integrates the intersection of the box with all affine
+constraints, whose second-coordinate section is a single interval; the cost
+grows linearly with :math:`\outputDim` rather than exponentially. Rectangle
+probabilities are classified directly against their constraints instead of
+combining CDF corner values, which avoids inclusion-exclusion and cancellation
+in a far tail. Marginal supports are clipped at probability
+``PushForwardDistribution-CDFTailQuantileEpsilon``, and the clipped tail mass
+enters the internal uncertainty indicator. The returned value is a
+deterministic heuristic estimate, not a certified bracket; a value-only map
+uses the constant model and needs a looser tolerance or a larger evaluation
+budget for a curved interface. Refinement fails explicitly when a cell,
+evaluation or depth budget is exhausted. In the other dimensions,
+``computeCDF()`` and ``computeProbability()`` still integrate the pushed density
+over the numerical range. Refer to :any:`pushforward_distribution_function` for
+the derivation, local models, boundary quadrature, budgets, measured accuracy
+and limits.
+
+The numerical range is computed in one of three modes selected by
+:meth:`~openturns.experimental.PushForwardDistribution.setRangeMode` and read
+by :meth:`~openturns.experimental.PushForwardDistribution.getRangeMode`:
+
+- ``PushForwardDistribution.OPTIMIZATION`` (the default): the lower and upper
+  extremum of each output marginal is sought by a multi-start optimization
+  algorithm over the finite search box of the antecedent. The box is the
+  support of the antecedent when all its bounds are finite, and is clipped at
+  the marginal quantiles at ``Distribution-DefaultQuantileEpsilon`` otherwise.
+  The starting sample contains exactly
+  ``PushForwardDistribution-MaximumMultiStart`` points: a Sobol sequence whose
+  last two points are replaced by the two opposite corners of the box when at
+  least two starts are requested. The Sobol sequence supports dimensions up to
+  ``SobolSequence.MaximumDimension``; above this limit a Halton sequence
+  provides the interior starting points. The local solver is
+  ``PushForwardDistribution-OptimizationAlgorithm`` applied to coordinates
+  rescaled to the unit box. No margin is added. A bound is flagged as
+  non-finite when the extremum is reached on a face of the box clipped beyond
+  the support of the antecedent, within
+  ``PushForwardDistribution-RangeBoundaryTolerance`` in normalized
+  coordinates, or when a non-finite value of the function is encountered; the
+  numerical bound is then the best finite value found.
+  This check is a numerical indication, not a proof: a local solver can miss
+  the global extremum, so a bound flagged as finite may still belong to an
+  unbounded support. Increasing ``PushForwardDistribution-MaximumMultiStart``
+  reduces this risk at the cost of more function evaluations.
+- ``PushForwardDistribution.SAMPLING``: the range is estimated from a
+  ``PushForwardDistribution-SampleSize`` sample of the antecedent, with a
+  relative margin ``PushForwardDistribution-RangeMargin`` added to each
+  marginal span, and both bounds are flagged as finite. It requires a single
+  vectorized sample of fixed size and does not call an optimizer, but the
+  margin can extend the range beyond the true support and the finite flags do
+  not account for unsampled tails.
+- ``PushForwardDistribution.USER``: the range is the interval supplied by
+  :meth:`~openturns.experimental.PushForwardDistribution.setRange`, which also
+  switches to this mode. Switching to ``USER`` before calling ``setRange``
+  raises an exception. This mode gives full control over the integration
+  bounds, in particular when the support is known analytically or has a
+  singular boundary.
+
+In ``OPTIMIZATION`` mode the cost grows with the number of output marginals,
+the dimension of the antecedent and the number of starting points, so
+``SAMPLING`` or ``USER`` can be preferable for costly functions or repeated
+constructions with a known range.
 
 Parameters
 ----------
@@ -214,7 +304,7 @@ The following :class:`~openturns.ResourceMap` keys are used:
    * - ``PushForwardDistribution-SampleSize``
      - ``UnsignedInteger``
      - ``10000``
-     - Number of Monte-Carlo realizations used to estimate the range and the moments of nonlinear maps above ``PushForwardDistribution-MomentsMaximumDimension``.
+     - Number of Monte-Carlo realizations used to estimate the range in ``SAMPLING`` mode and the moments of nonlinear maps above ``PushForwardDistribution-MomentsMaximumDimension``.
    * - ``PushForwardDistribution-MomentsMaximumDimension``
      - ``UnsignedInteger``
      - ``4``
@@ -231,6 +321,30 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - ``Scalar``
      - ``0.5``
      - Reduction factor applied to the step when it fails to decrease the residual norm.
+   * - ``PushForwardDistribution-CDFTolerance``
+     - ``Scalar``
+     - ``1.0e-5``
+     - Target absolute tolerance on the heuristic residual uncertainty indicator of the generic adaptive CDF in two-dimensional antecedent spaces.
+   * - ``PushForwardDistribution-CDFTailQuantileEpsilon``
+     - ``Scalar``
+     - ``1.0e-12``
+     - Probability used to clip each marginal support of the two-dimensional antecedent; the clipped tail mass enters the CDF uncertainty indicator.
+   * - ``PushForwardDistribution-CDFMaximumCells``
+     - ``UnsignedInteger``
+     - ``100000``
+     - Maximum number of boxes created by the adaptive two-dimensional CDF before it fails explicitly.
+   * - ``PushForwardDistribution-CDFMaximumEvaluations``
+     - ``UnsignedInteger``
+     - ``200000``
+     - Maximum total number of point, gradient and Hessian evaluations allowed by the adaptive two-dimensional CDF before it fails explicitly.
+   * - ``PushForwardDistribution-CDFMaximumDepth``
+     - ``UnsignedInteger``
+     - ``50``
+     - Maximum subdivision depth of a box in the adaptive two-dimensional CDF.
+   * - ``PushForwardDistribution-CDFBoundaryQuadratureNodes``
+     - ``UnsignedInteger``
+     - ``16``
+     - Number of Gauss-Legendre nodes used to integrate the affine boundary contribution of a box over one coordinate.
    * - ``PushForwardDistribution-MaximumBisections``
      - ``UnsignedInteger``
      - ``64``
@@ -282,7 +396,19 @@ The following :class:`~openturns.ResourceMap` keys are used:
    * - ``PushForwardDistribution-RangeMargin``
      - ``Scalar``
      - ``0.025``
-     - Relative margin added to each marginal span when the numerical range is estimated from a sample.
+     - Relative margin added to each marginal span when the numerical range is estimated from a sample in ``SAMPLING`` mode.
+   * - ``PushForwardDistribution-OptimizationAlgorithm``
+     - ``String``
+     - ``Cobyla``
+     - Optimization algorithm used for each local search of the range optimization in ``OPTIMIZATION`` mode.
+   * - ``PushForwardDistribution-MaximumMultiStart``
+     - ``UnsignedInteger``
+     - ``16``
+     - Number of starting points used by the multi-start range optimization in ``OPTIMIZATION`` mode: a Sobol sequence, or a Halton sequence above ``SobolSequence.MaximumDimension``, whose last two points are replaced by the two opposite corners of the box when at least two starts are requested.
+   * - ``PushForwardDistribution-RangeBoundaryTolerance``
+     - ``Scalar``
+     - ``1.0e-7``
+     - Tolerance on the normalized search box coordinates below which an optimized extremum is considered to lie on a clipped face of the box.
    * - ``PushForwardDistribution-DegenerateSearchIntervalHalfWidth``
      - ``Scalar``
      - ``1.0``
@@ -356,6 +482,28 @@ f : :class:`~openturns.Function`, :math:`\Rset^\inputDim \rightarrow \Rset^\outp
 
 // ---------------------------------------------------------------------
 
+%feature("docstring") OT::PushForwardDistribution::getMarginal
+R"RAW(Accessor to marginal distributions.
+
+The marginal distribution of a subset of output components is the
+push-forward of the same antecedent by the restriction of the function to
+those components. It is returned as a
+:class:`~openturns.experimental.PushForwardDistribution` instead of a
+:class:`~openturns.MarginalDistribution`, avoiding the numerical integration
+of the discarded output components.
+
+Parameters
+----------
+i : int or list of ints, :math:`0 \leq i < \outputDim`
+    Component(s) indice(s).
+
+Returns
+-------
+distribution : :class:`~openturns.Distribution`
+    The marginal distribution of the selected component(s).)RAW"
+
+// ---------------------------------------------------------------------
+
 %feature("docstring") OT::PushForwardDistribution::setFunction
 R"RAW(Accessor to the function.
 
@@ -407,4 +555,51 @@ Parameters
 ----------
 solver : :class:`~openturns.Solver`
     The solver used to invert the function in PDF computations.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::PushForwardDistribution::getRangeMode
+R"RAW(Range computation mode accessor.
+
+Returns
+-------
+rangeMode : int
+    The range computation mode: ``PushForwardDistribution.OPTIMIZATION``
+    (default), ``PushForwardDistribution.SAMPLING`` or
+    ``PushForwardDistribution.USER``.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::PushForwardDistribution::setRangeMode
+R"RAW(Range computation mode accessor.
+
+Parameters
+----------
+rangeMode : int
+    The range computation mode:
+
+    - ``PushForwardDistribution.OPTIMIZATION`` (default): multi-start
+      optimization of each marginal extremum over the finite search box.
+    - ``PushForwardDistribution.SAMPLING``: minimum and maximum of a sample
+      with a relative margin.
+    - ``PushForwardDistribution.USER``: the interval supplied by
+      :meth:`~openturns.experimental.PushForwardDistribution.setRange`.
+
+    Switching to ``USER`` before a range has been supplied raises an exception.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::PushForwardDistribution::setRange
+R"RAW(Set the numerical range of the distribution.
+
+This switches the range mode to ``PushForwardDistribution.USER``.
+
+Parameters
+----------
+range : :class:`~openturns.Interval`
+    The numerical range of the distribution; its dimension must match the
+    output dimension of the function.
 )RAW"
