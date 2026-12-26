@@ -18,12 +18,52 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <map>
+#include <utility>
 #include "openturns/GradientImplementation.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/ComposedGradient.hxx"
 #include "openturns/MarginalGradient.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
+
+namespace
+{
+using GradientEqualityPair = std::pair<const GradientImplementation *, const GradientImplementation *>;
+
+struct GradientEqualityComparisonCache
+{
+  std::map<GradientEqualityPair, Bool> results;
+  UnsignedInteger depth = 0;
+};
+
+thread_local GradientEqualityComparisonCache gradientEqualityComparisonCache;
+
+class GradientEqualityDepthGuard
+{
+public:
+  explicit GradientEqualityDepthGuard(GradientEqualityComparisonCache & cache)
+    : cache_(cache)
+  {
+    ++cache_.depth;
+    if (cache_.depth == 1)
+      cache_.results.clear();
+  }
+
+  ~GradientEqualityDepthGuard()
+  {
+    --cache_.depth;
+    if (cache_.depth == 0)
+      cache_.results.clear();
+  }
+
+  GradientEqualityDepthGuard(const GradientEqualityDepthGuard &) = delete;
+  GradientEqualityDepthGuard & operator=(const GradientEqualityDepthGuard &) = delete;
+
+private:
+  GradientEqualityComparisonCache & cache_;
+};
+} // namespace
 
 CLASSNAMEINIT(GradientImplementation)
 
@@ -48,7 +88,22 @@ GradientImplementation * GradientImplementation::clone() const
 Bool GradientImplementation::operator ==(const GradientImplementation & other) const
 {
   if (this == &other) return true;
-  return equals(other) && other.equals(*this);
+  GradientEqualityComparisonCache & cache = gradientEqualityComparisonCache;
+  GradientEqualityDepthGuard depthGuard(cache);
+  const GradientEqualityPair key(this, &other);
+  const auto existing = cache.results.find(key);
+  if (existing != cache.results.end())
+    return existing->second;
+  const GradientEqualityPair reverseKey(&other, this);
+  // Record both directions while the constituents are compared so that the
+  // symmetric dynamic-type check and the recursive constituents share one
+  // traversal instead of repeating exponentially on deep compositions
+  cache.results[key] = true;
+  cache.results[reverseKey] = true;
+  const Bool equal = equals(other) && other.equals(*this);
+  cache.results[key] = equal;
+  cache.results[reverseKey] = equal;
+  return equal;
 }
 
 Bool GradientImplementation::equals(const GradientImplementation & ) const

@@ -287,6 +287,22 @@ assert squareMarginal != cubeMarginal
 assert squareMarginal == ot.MarginalEvaluation(
     ot.ComposedEvaluation(identity2.getEvaluation(), squareRight.getEvaluation()), [1]
 )
+
+
+# Equal left-nested compositions of depth 30 must be compared in linear time
+def makeDeepComposition(depth):
+    chain = ot.SymbolicFunction(["x"], ["x"])
+    identity = ot.SymbolicFunction(["x"], ["x"])
+    for _ in range(depth):
+        chain = ot.ComposedFunction(chain, identity)
+    return chain
+
+
+deepLeft = makeDeepComposition(30)
+deepRight = makeDeepComposition(30)
+assert deepLeft.getEvaluation() == deepRight.getEvaluation()
+assert deepLeft.getGradient() == deepRight.getGradient()
+assert deepLeft.getHessian() == deepRight.getHessian()
 with ott.assert_raises(Exception):
     ev.getMarginal([0, 0])
 with ott.assert_raises(Exception):

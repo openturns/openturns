@@ -631,6 +631,76 @@ sharedStateFunc2 = ot.PythonFunction(1, 1, makeSharedStateCallback())
 assert sharedStateFunc1.getMarginal(0).getEvaluation() == sharedStateFunc2.getMarginal(0).getEvaluation()
 
 
+class SharedReferenceState:
+    def __init__(self, shared):
+        self.first = [2.0]
+        self.second = self.first if shared else [2.0]
+
+
+class SharedReferenceEvaluation(SharedReferenceState):
+    def __call__(self, x):
+        return [(2.0 if self.first is self.second else 3.0) * x[0]]
+
+
+class SharedReferenceGradient(SharedReferenceState):
+    def __call__(self, x):
+        return [[2.0 if self.first is self.second else 3.0]]
+
+
+class SharedReferenceHessian(SharedReferenceState):
+    def __call__(self, x):
+        return [[[2.0 if self.first is self.second else 3.0]]]
+
+
+sharedReferenceFunc1 = ot.PythonFunction(
+    1,
+    1,
+    SharedReferenceEvaluation(True),
+    gradient=SharedReferenceGradient(True),
+    hessian=SharedReferenceHessian(True),
+)
+sharedReferenceFunc2 = ot.PythonFunction(
+    1,
+    1,
+    SharedReferenceEvaluation(True),
+    gradient=SharedReferenceGradient(True),
+    hessian=SharedReferenceHessian(True),
+)
+unsharedReferenceFunc = ot.PythonFunction(
+    1,
+    1,
+    SharedReferenceEvaluation(False),
+    gradient=SharedReferenceGradient(False),
+    hessian=SharedReferenceHessian(False),
+)
+assert sharedReferenceFunc1([1.0]) == [2.0]
+assert unsharedReferenceFunc([1.0]) == [3.0]
+assert (
+    sharedReferenceFunc1.getMarginal(0).getEvaluation()
+    == sharedReferenceFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    sharedReferenceFunc1.getMarginal(0).getEvaluation()
+    != unsharedReferenceFunc.getMarginal(0).getEvaluation()
+)
+assert (
+    sharedReferenceFunc1.getMarginal(0).getGradient()
+    == sharedReferenceFunc2.getMarginal(0).getGradient()
+)
+assert (
+    sharedReferenceFunc1.getMarginal(0).getGradient()
+    != unsharedReferenceFunc.getMarginal(0).getGradient()
+)
+assert (
+    sharedReferenceFunc1.getMarginal(0).getHessian()
+    == sharedReferenceFunc2.getMarginal(0).getHessian()
+)
+assert (
+    sharedReferenceFunc1.getMarginal(0).getHessian()
+    != unsharedReferenceFunc.getMarginal(0).getHessian()
+)
+
+
 class DictSlottedBase:
     pass
 
@@ -1104,14 +1174,24 @@ builtinsCallback1 = builtinsNamespace["evaluate"]
 builtinsNamespace["__builtins__"] = {"__name__": "builtins", "value": 3}
 exec("def evaluate(x):\n    return [value * x[0]]\n", builtinsNamespace)
 builtinsCallback2 = builtinsNamespace["evaluate"]
-assert builtinsCallback1([1.0]) == [2.0]
-assert builtinsCallback2([1.0]) == [3.0]
 builtinsFunc1 = ot.PythonFunction(1, 1, builtinsCallback1)
 builtinsFunc2 = ot.PythonFunction(1, 1, builtinsCallback2)
 if hasattr(builtinsCallback1, "__builtins__"):
+    # Python >= 3.10 gives each function its own builtins mapping
+    assert builtinsCallback1([1.0]) == [2.0]
+    assert builtinsCallback2([1.0]) == [3.0]
     assert (
         builtinsFunc1.getMarginal(0).getEvaluation()
         != builtinsFunc2.getMarginal(0).getEvaluation()
+    )
+else:
+    # Older Python resolves builtins through the shared mutable globals dict:
+    # both callbacks see the last mapping stored in that namespace
+    assert builtinsCallback1([1.0]) == [3.0]
+    assert builtinsCallback2([1.0]) == [3.0]
+    assert (
+        builtinsFunc1.getMarginal(0).getEvaluation()
+        == builtinsFunc2.getMarginal(0).getEvaluation()
     )
 
 # Positional-only argument counts are part of the compiled code state

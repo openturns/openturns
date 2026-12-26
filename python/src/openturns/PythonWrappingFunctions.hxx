@@ -25,6 +25,7 @@
 #include <Python.h>
 #include <csignal>
 #include <cstring>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include "openturns/ComplexTensor.hxx"
@@ -2100,12 +2101,40 @@ Bool pythonHasAttribute(PyObject * object, const char * name)
   return false;
 }
 
+// Immutable scalar atoms and immutable container values have no mutable
+// aliasing semantics to preserve across callback state graphs; exact scalar
+// and tuple/frozenset values are excluded so structurally equal code metadata
+// constants reconstructed separately by dill are not reported as inconsistent
+// sharing.  All other objects are mapped consistently so that a shared
+// reference on one side corresponds to a shared reference on the other.
+inline
+Bool pythonTracksObjectIdentity(PyObject * value)
+{
+  return !(PyUnicode_CheckExact(value)
+           || PyBytes_CheckExact(value)
+           || PyLong_CheckExact(value)
+           || PyFloat_CheckExact(value)
+           || PyComplex_CheckExact(value)
+           || PyBool_Check(value)
+           || PyTuple_CheckExact(value)
+           || PyFrozenSet_CheckExact(value));
+}
+
 // Comparison-local cache of checked Python object pairs.  It owns references
 // to both members of every cached pair so shared subgraphs are traversed once
-// while addresses cannot be recycled during the comparison.
+// while addresses cannot be recycled during the comparison.  A consistent
+// bidirectional identity map rejects comparisons where a shared mutable
+// object on one side corresponds to two distinct objects on the other.
 class PythonStateComparisonCache
 {
 public:
+  enum class PairStatus
+  {
+    New,
+    Visited,
+    Conflict
+  };
+
   PythonStateComparisonCache() = default;
   PythonStateComparisonCache(const PythonStateComparisonCache &) = delete;
   PythonStateComparisonCache & operator=(const PythonStateComparisonCache &) = delete;
@@ -2119,9 +2148,22 @@ public:
     }
   }
 
-  Bool contains(PyObject * first, PyObject * second) const
+  PairStatus status(PyObject * first, PyObject * second) const
   {
-    return checkedPairs_.find(std::make_pair(first, second)) != checkedPairs_.end();
+    const auto firstMapping = firstToSecond_.find(first);
+    if (firstMapping != firstToSecond_.end())
+    {
+      if (firstMapping->second != second)
+        return PairStatus::Conflict;
+      if (checkedPairs_.find(std::make_pair(first, second)) != checkedPairs_.end())
+        return PairStatus::Visited;
+    }
+    const auto secondMapping = secondToFirst_.find(second);
+    if ((secondMapping != secondToFirst_.end()) && (secondMapping->second != first))
+      return PairStatus::Conflict;
+    if (checkedPairs_.find(std::make_pair(first, second)) != checkedPairs_.end())
+      return PairStatus::Visited;
+    return PairStatus::New;
   }
 
   void add(PyObject * first, PyObject * second)
@@ -2129,6 +2171,11 @@ public:
     checkedPairs_.insert(std::make_pair(first, second));
     Py_INCREF(first);
     Py_INCREF(second);
+    if (pythonTracksObjectIdentity(first) && pythonTracksObjectIdentity(second))
+    {
+      firstToSecond_[first] = second;
+      secondToFirst_[second] = first;
+    }
   }
 
 private:
@@ -2144,6 +2191,8 @@ private:
   };
 
   std::unordered_set<std::pair<PyObject *, PyObject *>, PairHash> checkedPairs_;
+  std::unordered_map<PyObject *, PyObject *> firstToSecond_;
+  std::unordered_map<PyObject *, PyObject *> secondToFirst_;
 };
 
 // Compare Python type objects, accepting distinct class objects with the same
@@ -2868,7 +2917,7 @@ Bool pythonTypeEntryEqual(PyObject * firstValue,
                           PythonStateComparisonCache & comparisonCache)
 {
   if (firstValue == secondValue)
-    return true;
+    return pythonStateObjectsEqual(firstValue, secondValue, comparisonCache);
   const Bool firstHasFunc = pythonHasAttribute(firstValue, "__func__");
   const Bool secondHasFunc = pythonHasAttribute(secondValue, "__func__");
   if (firstHasFunc || secondHasFunc)
@@ -3350,19 +3399,22 @@ Bool pythonStateObjectsEqual(PyObject * first,
                              PyObject * second,
                              PythonStateComparisonCache & comparisonCache)
 {
-  if (first == second)
-    return true;
   if ((first == nullptr) || (second == nullptr))
     return false;
   Py_INCREF(first);
   Py_INCREF(second);
   ScopedPyObjectPointer firstRef(first);
   ScopedPyObjectPointer secondRef(second);
-  if (!pythonTypesEqual(first, second))
+  const PythonStateComparisonCache::PairStatus pairStatus = comparisonCache.status(first, second);
+  if (pairStatus == PythonStateComparisonCache::PairStatus::Conflict)
     return false;
-  if (comparisonCache.contains(first, second))
+  if (pairStatus == PythonStateComparisonCache::PairStatus::Visited)
     return true;
+  if ((first != second) && !pythonTypesEqual(first, second))
+    return false;
   comparisonCache.add(first, second);
+  if (first == second)
+    return true;
   return pythonStateObjectsEqualImpl(first, second, comparisonCache);
 }
 

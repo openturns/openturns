@@ -20,6 +20,8 @@
  */
 #include <algorithm>
 #include <iterator>
+#include <map>
+#include <utility>
 
 #include "openturns/EvaluationImplementation.hxx"
 #include "openturns/Evaluation.hxx"
@@ -34,6 +36,44 @@
 #include "openturns/PointWithDescription.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
+
+namespace
+{
+using EvaluationEqualityPair = std::pair<const EvaluationImplementation *, const EvaluationImplementation *>;
+
+struct EvaluationEqualityComparisonCache
+{
+  std::map<EvaluationEqualityPair, Bool> results;
+  UnsignedInteger depth = 0;
+};
+
+thread_local EvaluationEqualityComparisonCache evaluationEqualityComparisonCache;
+
+class EvaluationEqualityDepthGuard
+{
+public:
+  explicit EvaluationEqualityDepthGuard(EvaluationEqualityComparisonCache & cache)
+    : cache_(cache)
+  {
+    ++cache_.depth;
+    if (cache_.depth == 1)
+      cache_.results.clear();
+  }
+
+  ~EvaluationEqualityDepthGuard()
+  {
+    --cache_.depth;
+    if (cache_.depth == 0)
+      cache_.results.clear();
+  }
+
+  EvaluationEqualityDepthGuard(const EvaluationEqualityDepthGuard &) = delete;
+  EvaluationEqualityDepthGuard & operator=(const EvaluationEqualityDepthGuard &) = delete;
+
+private:
+  EvaluationEqualityComparisonCache & cache_;
+};
+} // namespace
 
 CLASSNAMEINIT(EvaluationImplementation)
 
@@ -62,7 +102,22 @@ EvaluationImplementation * EvaluationImplementation::clone() const
 Bool EvaluationImplementation::operator ==(const EvaluationImplementation & other) const
 {
   if (this == &other) return true;
-  return equals(other) && other.equals(*this);
+  EvaluationEqualityComparisonCache & cache = evaluationEqualityComparisonCache;
+  EvaluationEqualityDepthGuard depthGuard(cache);
+  const EvaluationEqualityPair key(this, &other);
+  const auto existing = cache.results.find(key);
+  if (existing != cache.results.end())
+    return existing->second;
+  const EvaluationEqualityPair reverseKey(&other, this);
+  // Record both directions while the constituents are compared so that the
+  // symmetric dynamic-type check and the recursive constituents share one
+  // traversal instead of repeating exponentially on deep compositions
+  cache.results[key] = true;
+  cache.results[reverseKey] = true;
+  const Bool equal = equals(other) && other.equals(*this);
+  cache.results[key] = equal;
+  cache.results[reverseKey] = equal;
+  return equal;
 }
 
 Bool EvaluationImplementation::equals(const EvaluationImplementation & ) const
