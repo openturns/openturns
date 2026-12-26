@@ -779,6 +779,27 @@ CoAreaIntervalCollection collectCoAreaSupportIntervals(const Distribution & marg
       intervals.add(Interval(Point(1, first + startWidth), Point(1, first + cumulativeWidth)));
     return intervals;
   }
+  const TruncatedDistribution * truncated = dynamic_cast<const TruncatedDistribution *>(implementation);
+  if ((truncated != nullptr) && (marginal.getDimension() == 1))
+  {
+    // Truncating a distribution whose support has internal gaps keeps those
+    // gaps inside the truncated range, so intersect the support intervals of
+    // the wrapped distribution with the truncation range instead of using the
+    // range itself.
+    const CoAreaIntervalCollection wrappedIntervals(collectCoAreaSupportIntervals(truncated->getDistribution()));
+    const Interval clipRange(marginal.getRange());
+    for (UnsignedInteger i = 0; i < wrappedIntervals.getSize(); ++i)
+    {
+      const Interval clipped(wrappedIntervals[i].intersect(clipRange));
+      const Interval::BoolCollection finiteLowerBound(clipped.getFiniteLowerBound());
+      const Interval::BoolCollection finiteUpperBound(clipped.getFiniteUpperBound());
+      if (finiteLowerBound[0] && finiteUpperBound[0]
+          && !(clipped.getLowerBound()[0] < clipped.getUpperBound()[0]))
+        continue;
+      intervals.add(clipped);
+    }
+    return intervals;
+  }
   intervals.add(Interval(marginal.getRange()));
   return intervals;
 }
@@ -2960,6 +2981,26 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
   const Point lowerBound(searchInterval.getLowerBound());
   const Point upperBound(searchInterval.getUpperBound());
   const Point meanImage(function_(mean));
+  // Equilibrate the output coordinates (the columns of the gradient matrix and
+  // of the Jacobian) before the rank detection: scaling column j by its
+  // largest magnitude divides the singular values by that scale and multiplies
+  // the p-dimensional Jacobian by the same scale, so a genuinely nonzero
+  // coordinate scaling is not mistaken for an exact rank deficiency. Column
+  // scaling preserves the column space and therefore the kernel of J.
+  Point columnScaling(outputDimension, 1.0);
+  Matrix scaledMatrix(gradientMatrix);
+  for (UnsignedInteger j = 0; j < outputDimension; ++j)
+  {
+    Scalar columnMaximum = 0.0;
+    for (UnsignedInteger i = 0; i < inputDimension; ++i)
+      columnMaximum = std::max(columnMaximum, std::abs(scaledMatrix(i, j)));
+    if (columnMaximum > 0.0)
+    {
+      columnScaling[j] = columnMaximum;
+      for (UnsignedInteger i = 0; i < inputDimension; ++i)
+        scaledMatrix(i, j) /= columnMaximum;
+    }
+  }
   // Full SVD of the n x p Jacobian matrix J of the function: its p singular
   // values give the p-dimensional Jacobian |J_p f| = prod sigma_i, i.e. the
   // factor relating the p-dimensional Hausdorff measure on the image to the
@@ -2974,27 +3015,33 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
   // co-area formula needs all of these
   Matrix leftFactor;
   Matrix rightFactorTransposed;
-  const Point singularValues(gradientMatrix.computeSVD(leftFactor, rightFactorTransposed, true));
+  const Point singularValues(scaledMatrix.computeSVD(leftFactor, rightFactorTransposed, true));
   // A singular value below this threshold is numerically zero, so that the
   // corresponding direction of the output space is not reached at all
   const Scalar rankTolerance = inputDimension * SpecFunc::ScalarEpsilon * singularValues[0];
   UnsignedInteger rank = 0;
-  Scalar jacobian = 1.0;
+  Scalar singularProduct = 1.0;
   for (UnsignedInteger index = 0; index < outputDimension; ++index)
   {
     if (singularValues[index] > rankTolerance)
     {
-      jacobian *= singularValues[index];
+      singularProduct *= singularValues[index];
       ++rank;
     }
   }
   const Bool rankDeficient = rank < outputDimension;
+  Scalar jacobian = singularProduct;
+  for (UnsignedInteger j = 0; j < outputDimension; ++j)
+    jacobian *= columnScaling[j];
   // Solve J * delta = point - f(mean) in the least squares sense, keeping the
   // minimum norm solution, so that origin = mean + delta is the point of the
   // fibre closest to the mean of the antecedent. Writing the residual in the
   // directions of the output space that J cannot reach tells whether the
   // point belongs to the image of the function at all
   const Point target(point - meanImage);
+  Point scaledTarget(target);
+  for (UnsignedInteger j = 0; j < outputDimension; ++j)
+    scaledTarget[j] = target[j] / columnScaling[j];
   Point delta(inputDimension, 0.0);
   Scalar imageResidual = 0.0;
   for (UnsignedInteger index = 0; index < outputDimension; ++index)
@@ -3004,7 +3051,7 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
       leftVector[i] = leftFactor(i, index);
     Scalar projection = 0.0;
     for (UnsignedInteger i = 0; i < outputDimension; ++i)
-      projection += rightFactorTransposed(index, i) * target[i];
+      projection += rightFactorTransposed(index, i) * scaledTarget[i];
     // Minimum norm solution of J * delta = target
     if (singularValues[index] > rankTolerance)
       delta += (projection / singularValues[index]) * leftVector;
@@ -3016,7 +3063,7 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
   // and a zero density, while a point exactly on it carries a singular
   // density. The threshold is the CDF epsilon of the distribution, which is
   // the natural relative tolerance for a measure zero test
-  if (std::sqrt(imageResidual) > cdfEpsilon_ * std::max(1.0, target.norm()))
+  if (std::sqrt(imageResidual) > cdfEpsilon_ * std::max(1.0, scaledTarget.norm()))
     // The point is not in the image of the function: its fibre is empty
     return 0.0;
   const Point origin(mean + delta);
@@ -3105,11 +3152,49 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
     const Scalar negligibleIntegrand = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaTailEpsilon") * densityScale;
     if (densityScale > 0.0)
     {
+      // A finite support bound is a hard stop: the integrand is zero beyond it
+      // and extending the interval to a jump discontinuity would only make the
+      // adaptive quadrature miss the mass along the fibre
+      const Interval antecedentRange(antecedent_.getRange());
+      const Interval::BoolCollection finiteLowerBound(antecedentRange.getFiniteLowerBound());
+      const Interval::BoolCollection finiteUpperBound(antecedentRange.getFiniteUpperBound());
       const UnsignedInteger maximumExtensions = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-CoAreaMaximumExtensions");
-      for (UnsignedInteger extension = 0; (extension < maximumExtensions) && (antecedent_.computePDF(origin + tMax * direction) > negligibleIntegrand * jacobian); ++extension)
-        tMax += tMax - tMin;
-      for (UnsignedInteger extension = 0; (extension < maximumExtensions) && (antecedent_.computePDF(origin + tMin * direction) > negligibleIntegrand * jacobian); ++extension)
-        tMin -= tMax - tMin;
+      for (UnsignedInteger extension = 0; extension < maximumExtensions; ++extension)
+      {
+        if (!(antecedent_.computePDF(origin + tMax * direction) > negligibleIntegrand * jacobian))
+          break;
+        Scalar candidateTMax = tMax + (tMax - tMin);
+        for (UnsignedInteger i = 0; i < inputDimension; ++i)
+        {
+          if (std::abs(direction[i]) <= directionTolerance)
+            continue;
+          if ((direction[i] > 0.0) && finiteUpperBound[i])
+            candidateTMax = std::min(candidateTMax, (upperBound[i] - origin[i]) / direction[i]);
+          if ((direction[i] < 0.0) && finiteLowerBound[i])
+            candidateTMax = std::min(candidateTMax, (lowerBound[i] - origin[i]) / direction[i]);
+        }
+        if (!(candidateTMax > tMax))
+          break;
+        tMax = candidateTMax;
+      }
+      for (UnsignedInteger extension = 0; extension < maximumExtensions; ++extension)
+      {
+        if (!(antecedent_.computePDF(origin + tMin * direction) > negligibleIntegrand * jacobian))
+          break;
+        Scalar candidateTMin = tMin - (tMax - tMin);
+        for (UnsignedInteger i = 0; i < inputDimension; ++i)
+        {
+          if (std::abs(direction[i]) <= directionTolerance)
+            continue;
+          if ((direction[i] > 0.0) && finiteLowerBound[i])
+            candidateTMin = std::max(candidateTMin, (lowerBound[i] - origin[i]) / direction[i]);
+          if ((direction[i] < 0.0) && finiteUpperBound[i])
+            candidateTMin = std::max(candidateTMin, (upperBound[i] - origin[i]) / direction[i]);
+        }
+        if (!(candidateTMin < tMin))
+          break;
+        tMin = candidateTMin;
+      }
     }
     const Matrix kernel(inputDimension, 1, direction);
     const PushForwardDistributionFunctions::CoAreaIntegrand integrand(origin, kernel, antecedent_, jacobian);
@@ -3243,6 +3328,44 @@ Scalar PushForwardDistribution::computePDFByLinearPreimage(const Point & point) 
   if ((gradientMatrix.getNbRows() != inputDimension) || (gradientMatrix.getNbColumns() != outputDimension))
     throw InternalException(HERE) << "Error: the given function has no actual gradient. Consider using finite differences.";
   const Point meanImage(function_(mean));
+  // Normalize the input coordinates (the rows of the gradient matrix) before
+  // the rank detection: scaling row i by its largest magnitude divides the
+  // singular values by that scale and multiplies the Jacobian by the same
+  // scale. In the square case the output coordinates (the columns) are
+  // normalized as well, with the same multiplicative effect on the Jacobian.
+  // This makes the rank test independent of a nonzero coordinate scaling and
+  // preserves the exact rank-deficiency detection.
+  Point rowScaling(inputDimension, 1.0);
+  Matrix scaledMatrix(gradientMatrix);
+  for (UnsignedInteger i = 0; i < inputDimension; ++i)
+  {
+    Scalar rowMaximum = 0.0;
+    for (UnsignedInteger j = 0; j < outputDimension; ++j)
+      rowMaximum = std::max(rowMaximum, std::abs(scaledMatrix(i, j)));
+    if (rowMaximum > 0.0)
+    {
+      rowScaling[i] = rowMaximum;
+      for (UnsignedInteger j = 0; j < outputDimension; ++j)
+        scaledMatrix(i, j) /= rowMaximum;
+    }
+  }
+  const Bool scaleOutput = (inputDimension == outputDimension);
+  Point columnScaling(outputDimension, 1.0);
+  if (scaleOutput)
+  {
+    for (UnsignedInteger j = 0; j < outputDimension; ++j)
+    {
+      Scalar columnMaximum = 0.0;
+      for (UnsignedInteger i = 0; i < inputDimension; ++i)
+        columnMaximum = std::max(columnMaximum, std::abs(scaledMatrix(i, j)));
+      if (columnMaximum > 0.0)
+      {
+        columnScaling[j] = columnMaximum;
+        for (UnsignedInteger i = 0; i < inputDimension; ++i)
+          scaledMatrix(i, j) /= columnMaximum;
+      }
+    }
+  }
   // Full SVD of the inputDimension x outputDimension gradient matrix
   // G = J^T = U Sigma V^T. The outputDimension x inputDimension Jacobian is
   // J = V Sigma^T U^T: its right singular vectors spanning the image of J are
@@ -3251,63 +3374,117 @@ Scalar PushForwardDistribution::computePDFByLinearPreimage(const Point & point) 
   // columns of U span the kernel of J when the Jacobian is rank deficient.
   Matrix leftFactor;
   Matrix rightFactorTransposed;
-  const Point singularValues(gradientMatrix.computeSVD(leftFactor, rightFactorTransposed, true));
+  const Point singularValues(scaledMatrix.computeSVD(leftFactor, rightFactorTransposed, true));
   // A singular value below this threshold is numerically zero, as in the
   // affine co-area path
   const Scalar rankTolerance = inputDimension * SpecFunc::ScalarEpsilon * singularValues[0];
   UnsignedInteger rank = 0;
-  Scalar jacobian = 1.0;
+  Scalar singularProduct = 1.0;
   for (UnsignedInteger singularIndex = 0; singularIndex < inputDimension; ++singularIndex)
   {
     if (singularValues[singularIndex] > rankTolerance)
     {
-      jacobian *= singularValues[singularIndex];
+      singularProduct *= singularValues[singularIndex];
       ++rank;
     }
   }
+  // Recover the Jacobian in the original coordinates from the scaling factors
+  Scalar jacobian = singularProduct;
+  for (UnsignedInteger i = 0; i < inputDimension; ++i)
+    jacobian *= rowScaling[i];
+  if (scaleOutput)
+    for (UnsignedInteger j = 0; j < outputDimension; ++j)
+      jacobian *= columnScaling[j];
   // Solve J * delta = point - f(mean) in the least squares sense, keeping the
   // minimum norm solution, so that origin = mean + delta is the point of the
   // fibre closest to the mean of the antecedent. The residual in the output
   // directions not spanned by the columns of J tells whether the point
   // belongs to the image of the affine map.
   const Point target(point - meanImage);
-  Point delta(inputDimension, 0.0);
+  Point scaledTarget(target);
+  if (scaleOutput)
+    for (UnsignedInteger j = 0; j < outputDimension; ++j)
+      scaledTarget[j] = target[j] / columnScaling[j];
+  Point scaledDelta(inputDimension, 0.0);
   Scalar imageResidual = 0.0;
   for (UnsignedInteger outputIndex = 0; outputIndex < outputDimension; ++outputIndex)
   {
     Scalar projection = 0.0;
     for (UnsignedInteger i = 0; i < outputDimension; ++i)
-      projection += rightFactorTransposed(outputIndex, i) * target[i];
+      projection += rightFactorTransposed(outputIndex, i) * scaledTarget[i];
     if ((outputIndex < inputDimension) && (singularValues[outputIndex] > rankTolerance))
     {
       const Scalar scaledProjection = projection / singularValues[outputIndex];
       for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
-        delta[inputIndex] += scaledProjection * leftFactor(inputIndex, outputIndex);
+        scaledDelta[inputIndex] += scaledProjection * leftFactor(inputIndex, outputIndex);
     }
     else
       imageResidual += projection * projection;
   }
   // As in the affine co-area path, membership of a lower dimensional image is
   // a measure zero condition tested with the CDF epsilon of the distribution
-  if (std::sqrt(imageResidual) > cdfEpsilon_ * std::max(1.0, target.norm()))
+  if (std::sqrt(imageResidual) > cdfEpsilon_ * std::max(1.0, scaledTarget.norm()))
     return 0.0;
-  const Point origin(mean + delta);
+  Point delta(inputDimension, 0.0);
+  for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+    delta[inputIndex] = scaledDelta[inputIndex] / rowScaling[inputIndex];
+  Matrix kernel;
   if (rank < inputDimension)
   {
     // The image of the affine map is a lower dimensional affine subspace: the
     // density is singular on it, provided that the fibre meets the support of
     // the antecedent. The last inputDimension - rank columns of U form an
-    // orthonormal basis of the kernel of J, and the support test is the same
-    // as for a rank deficient affine co-area map.
-    Matrix kernel(inputDimension, inputDimension - rank);
+    // orthonormal basis of the kernel of J in the scaled input coordinates;
+    // undo the row scaling and orthonormalize the resulting basis.
+    kernel = Matrix(inputDimension, inputDimension - rank);
     UnsignedInteger kernelIndex = 0;
     for (UnsignedInteger singularIndex = 0; singularIndex < inputDimension; ++singularIndex)
       if (singularValues[singularIndex] <= rankTolerance)
       {
+        Point candidate(inputDimension);
+        Scalar candidateMaximum = 0.0;
         for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
-          kernel(inputIndex, kernelIndex) = leftFactor(inputIndex, singularIndex);
+        {
+          candidate[inputIndex] = leftFactor(inputIndex, singularIndex) / rowScaling[inputIndex];
+          candidateMaximum = std::max(candidateMaximum, std::abs(candidate[inputIndex]));
+        }
+        if (candidateMaximum > 0.0)
+          for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+            candidate[inputIndex] /= candidateMaximum;
+        // Two passes of modified Gram-Schmidt keep the basis orthonormal for
+        // the support and fibre-mass checks that follow
+        for (UnsignedInteger pass = 0; pass < 2; ++pass)
+          for (UnsignedInteger previous = 0; previous < kernelIndex; ++previous)
+          {
+            Scalar projection = 0.0;
+            for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+              projection += candidate[inputIndex] * kernel(inputIndex, previous);
+            for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+              candidate[inputIndex] -= projection * kernel(inputIndex, previous);
+          }
+        const Scalar candidateNorm = candidate.norm();
+        if (candidateNorm > 0.0)
+          for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+            candidate[inputIndex] /= candidateNorm;
+        for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+          kernel(inputIndex, kernelIndex) = candidate[inputIndex];
         ++kernelIndex;
       }
+    // The scaled solve minimizes the scaled norm, not the original one:
+    // removing the component along the kernel restores the point of the fibre
+    // closest to the mean in the original coordinates
+    for (UnsignedInteger kernelColumn = 0; kernelColumn < kernel.getNbColumns(); ++kernelColumn)
+    {
+      Scalar projection = 0.0;
+      for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+        projection += delta[inputIndex] * kernel(inputIndex, kernelColumn);
+      for (UnsignedInteger inputIndex = 0; inputIndex < inputDimension; ++inputIndex)
+        delta[inputIndex] -= projection * kernel(inputIndex, kernelColumn);
+    }
+  }
+  const Point origin(mean + delta);
+  if (rank < inputDimension)
+  {
     const Scalar constraintTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-CoAreaConstraintTolerance");
     if (!PushForwardDistributionFunctions::hasCoAreaFibreMass(antecedent_,
         origin,
@@ -4747,7 +4924,17 @@ Scalar PushForwardDistribution::computeProbability(const Interval & interval) co
 {
   if ((antecedent_.getDimension() == 1) && (function_.getOutputDimension() == 1))
   {
+    if (interval.getDimension() != 1)
+      throw InvalidArgumentException(HERE) << "Error: expected an interval of dimension=1, got dimension=" << interval.getDimension();
     const Distribution composite(getUnivariateCDFDistribution());
+    const Bool finiteLower = interval.getFiniteLowerBound()[0];
+    const Bool finiteUpper = interval.getFiniteUpperBound()[0];
+    if (!finiteLower && !finiteUpper)
+      return univariateCDFAntecedentMass_;
+    if (!finiteLower)
+      return univariateCDFAntecedentMass_ * SpecFunc::Clip01(composite.computeCDF(Point(1, interval.getUpperBound()[0])));
+    if (!finiteUpper)
+      return univariateCDFAntecedentMass_ * SpecFunc::Clip01(1.0 - composite.computeCDF(Point(1, interval.getLowerBound()[0])));
     return univariateCDFAntecedentMass_ * composite.computeProbability(interval);
   }
   if ((antecedent_.getDimension() == 2) && (function_.getOutputDimension() == 1))

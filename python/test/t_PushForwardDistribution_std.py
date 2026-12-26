@@ -263,6 +263,49 @@ assert singularIntrinsicDistribution.computePDF([0.5, 0.5, 0.0]) == math.inf
 assert singularIntrinsicDistribution.computePDF([0.5, 0.5, 0.1]) == 0.0
 assert singularIntrinsicDistribution.computePDF([2.0, 2.0, 0.0]) == 0.0
 
+# The rank detection equilibrates the Jacobian coordinates so a nonzero
+# coordinate scaling is not mistaken for an exact rank deficiency
+unitSquareAntecedent = ot.JointDistribution(
+    [ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)]
+)
+# LinearFunction carries an exact Jacobian: SymbolicFunction finite
+# differences would round both 1e-20 entries down to zero.
+scaledSquareMatrix = ot.Matrix([[1.0, 0.0], [0.0, 1e-20]])
+scaledSquareFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), scaledSquareMatrix
+)
+scaledSquareDistribution = otexp.PushForwardDistribution(
+    scaledSquareFunction, unitSquareAntecedent
+)
+ott.assert_almost_equal(
+    scaledSquareDistribution.computePDF([0.0, 0.0]), 2.5e19, 1e-10, 0.0
+)
+scaledCoupledSquareMatrix = ot.Matrix([[1.0, 0.0], [1.0, 1e-20]])
+scaledCoupledSquareFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), scaledCoupledSquareMatrix
+)
+scaledCoupledSquareDistribution = otexp.PushForwardDistribution(
+    scaledCoupledSquareFunction, unitSquareAntecedent
+)
+ott.assert_almost_equal(
+    scaledCoupledSquareDistribution.computePDF([0.0, 0.0]), 2.5e19, 1e-10, 0.0
+)
+scaledCoAreaMatrix = ot.Matrix(2, 3)
+scaledCoAreaMatrix[0, 0] = 1.0
+scaledCoAreaMatrix[1, 1] = 1e-20
+scaledCoAreaFunction = ot.LinearFunction(
+    ot.Point(3), ot.Point(2), scaledCoAreaMatrix
+)
+scaledCoAreaDistribution = otexp.PushForwardDistribution(
+    scaledCoAreaFunction,
+    ot.JointDistribution(
+        [ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)]
+    ),
+)
+ott.assert_almost_equal(
+    scaledCoAreaDistribution.computePDF([0.0, 0.0]), 2.5e19, 1e-8, 0.0
+)
+
 # Rank deficient map whose fibre crosses a gap between two mixture components
 # carries no antecedent mass there, while a fibre crossing a component does
 mixtureX = ot.Mixture([ot.Uniform(-2.0, -1.0), ot.Uniform(1.0, 2.0)])
@@ -275,6 +318,17 @@ mixtureProjection = otexp.PushForwardDistribution(
 )
 assert mixtureProjection.computePDF([0.0, 0.0]) == 0.0
 assert mixtureProjection.computePDF([1.5, 0.0]) == math.inf
+
+# A truncated mixture keeps its internal gap inside the truncated range
+truncatedMixtureX = ot.TruncatedDistribution(mixtureX, ot.Interval([-2.0], [2.0]))
+truncatedMixtureAntecedent = ot.JointDistribution(
+    [truncatedMixtureX, ot.Uniform(-1.0, 1.0)]
+)
+truncatedMixtureProjection = otexp.PushForwardDistribution(
+    projectionFunction, truncatedMixtureAntecedent
+)
+assert truncatedMixtureProjection.computePDF([0.0, 0.0]) == 0.0
+assert truncatedMixtureProjection.computePDF([1.5, 0.0]) == math.inf
 
 # Rank deficient intrinsic map on a three dimensional antecedent: the fibre is
 # a two dimensional plane, and a hole along it also gives a zero density

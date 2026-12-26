@@ -25,6 +25,29 @@ for lower, upper in [(-1.0, 1.0), (-3.0, -2.5), (-0.5, 0.5), (2.2, 3.0)]:
         1e-12,
     )
 
+# Unbounded interval sides are handled through the cached CDF
+identity = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(-1.0, 1.0)
+)
+ott.assert_almost_equal(
+    identity.computeProbability(ot.Interval([-0.5], [0.0], [True], [False])),
+    0.75,
+    1e-10,
+    1e-12,
+)
+ott.assert_almost_equal(
+    identity.computeProbability(ot.Interval([0.0], [0.5], [False], [True])),
+    0.75,
+    1e-10,
+    1e-12,
+)
+ott.assert_almost_equal(
+    identity.computeProbability(ot.Interval([0.0], [0.0], [False], [False])),
+    1.0,
+    1e-10,
+    1e-12,
+)
+
 # Decreasing monotone map: Y = -X with X ~ U(0, 1) is U(-1, 0).
 decreasing = otexp.PushForwardDistribution(
     ot.SymbolicFunction(["x"], ["-x"]), ot.Uniform(0.0, 1.0)
