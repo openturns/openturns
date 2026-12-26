@@ -1639,11 +1639,21 @@ OptimizationResult::Status SCIPProblem::computeStatus(const SCIP_STATUS scipStat
   if (core_.isStopped() || (scipStatus == SCIP_STATUS_USERINTERRUPT) || (scipStatus == SCIP_STATUS_TERMINATE))
     return OptimizationResult::INTERRUPTION;
 
-  // The OpenTURNS status enum has no dedicated iteration/node limit: follow
-  // the HiGHS precedent and report a search limit as MAXIMUMCALLS, even when
-  // no incumbent was found before the limit was reached.
+  // Without an incumbent there is nothing to report. The infeasible-problem
+  // contract of t_OptimizationAlgorithm_std.py expects FAILURE even when a
+  // native node limit stopped the search before finding a feasible point: a
+  // node limit does not prove infeasibility, and the status message already
+  // reports the limit.
+  if (!hasSolution_)
+    return OptimizationResult::FAILURE;
+
   switch (scipStatus)
   {
+    case SCIP_STATUS_OPTIMAL:
+    case SCIP_STATUS_GAPLIMIT:
+      return OptimizationResult::SUCCESS;
+    // The OpenTURNS status enum has no dedicated iteration/node limit: follow
+    // the HiGHS precedent and report a search limit as MAXIMUMCALLS.
     case SCIP_STATUS_NODELIMIT:
     case SCIP_STATUS_TOTALNODELIMIT:
     case SCIP_STATUS_STALLNODELIMIT:
@@ -1653,19 +1663,6 @@ OptimizationResult::Status SCIPProblem::computeStatus(const SCIP_STATUS scipStat
     // version required by the build, so it is always defined.
     case SCIP_STATUS_PRIMALLIMIT:
       return OptimizationResult::MAXIMUMCALLS;
-    default:
-      break;
-  }
-
-  // Without an incumbent there is nothing to report
-  if (!hasSolution_)
-    return OptimizationResult::FAILURE;
-
-  switch (scipStatus)
-  {
-    case SCIP_STATUS_OPTIMAL:
-    case SCIP_STATUS_GAPLIMIT:
-      return OptimizationResult::SUCCESS;
     default:
       return OptimizationResult::FAILURE;
   }
