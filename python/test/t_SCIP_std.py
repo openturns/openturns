@@ -204,7 +204,7 @@ for options in [{}, {"SCIP-nlp/disable": True}] + [
 
 # repr/str and ResourceMap forwarding
 print(algo)
-ot.ResourceMap.AddAsScalar("SCIP-limits/gap", 1e-6)
+ot.ResourceMap.AddAsScalar("SCIP-limits/gap", 1.234567890123456e-7)
 ot.ResourceMap.AddAsUnsignedInteger("SCIP-limits/solutions", 100)
 ot.ResourceMap.AddAsBool("SCIP-misc/catchctrlc", False)
 print(algo)
@@ -219,6 +219,30 @@ try:
         algo.run()
 finally:
     ot.ResourceMap.RemoveKey("SCIP-no/such/parameter")
+
+# A mismatched option type or an out-of-range integer is rejected
+ot.ResourceMap.AddAsScalar("SCIP-limits/solutions", 1.0)
+try:
+    with ott.assert_raises(Exception):
+        algo.run()
+finally:
+    ot.ResourceMap.RemoveKey("SCIP-limits/solutions")
+ot.ResourceMap.AddAsUnsignedInteger("SCIP-limits/solutions", 2**31)
+try:
+    with ott.assert_raises(Exception):
+        algo.run()
+finally:
+    ot.ResourceMap.RemoveKey("SCIP-limits/solutions")
+
+# A zero iteration limit is forwarded to SCIP, not treated as unlimited
+boundedProblem = ot.OptimizationProblem(ot.SymbolicFunction(["x"], ["x"]))
+boundedProblem.setBounds(ot.Interval([0.0], [1.0]))
+zeroNodeAlgo = otexp.SCIP(boundedProblem)
+zeroNodeAlgo.setStartingPoint([0.5])
+zeroNodeAlgo.setMaximumIterationNumber(0)
+zeroNodeAlgo.setCheckStatus(False)
+zeroNodeAlgo.run()
+assert zeroNodeAlgo.getResult().getStatus() == ot.OptimizationResult.MAXIMUMCALLS
 
 # checkProblem branches: multi-objective and least squares problems are rejected
 multi = ot.OptimizationProblem(ot.SymbolicFunction(["x"], ["x", "2*x"]))

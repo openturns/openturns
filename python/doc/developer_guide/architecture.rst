@@ -231,7 +231,7 @@ The tools chosen for the development of the platform are:
      - 2.12.0
    * - Optimization (optional)
      - `SCIP <https://scipopt.org/>`_
-     - 9.0
+     - 10.0
    * - Integration (optional)
      - `Cuba <https://feynarts.de/cuba/>`_
      - 4.2.2

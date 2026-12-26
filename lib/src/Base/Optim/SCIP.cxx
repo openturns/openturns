@@ -1195,15 +1195,14 @@ void SCIPProblem::setParameters()
 {
   if (maximumTimeDuration_ > 0.0)
     OT_SCIP_CALL(SCIPsetRealParam(scip_, "limits/time", maximumTimeDuration_));
-  if (maximumIterationNumber_ > 0)
-  {
-    // limits/nodes is a longint parameter, while UnsignedInteger is only
-    // 32-bit on some platforms such as Windows: cap through a 64-bit type
-    const Unsigned64BitsInteger maximumSCIPNodes = static_cast<Unsigned64BitsInteger>(std::numeric_limits<SCIP_Longint>::max());
-    const Unsigned64BitsInteger requestedNodes = maximumIterationNumber_;
-    const Unsigned64BitsInteger nodesNumber = std::min(requestedNodes, maximumSCIPNodes);
-    OT_SCIP_CALL(SCIPsetLongintParam(scip_, "limits/nodes", static_cast<SCIP_Longint>(nodesNumber)));
-  }
+  // limits/nodes is a longint parameter, while UnsignedInteger is only
+  // 32-bit on some platforms such as Windows: cap through a 64-bit type.
+  // A zero node limit is forwarded as is, consistent with the other solvers
+  // where only a negative time duration means no limit.
+  const Unsigned64BitsInteger maximumSCIPNodes = static_cast<Unsigned64BitsInteger>(std::numeric_limits<SCIP_Longint>::max());
+  const Unsigned64BitsInteger requestedNodes = maximumIterationNumber_;
+  const Unsigned64BitsInteger nodesNumber = std::min(requestedNodes, maximumSCIPNodes);
+  OT_SCIP_CALL(SCIPsetLongintParam(scip_, "limits/nodes", static_cast<SCIP_Longint>(nodesNumber)));
   if (maximumConstraintError_ > 0.0)
     OT_SCIP_CALL(SCIPsetRealParam(scip_, "numerics/feastol", maximumConstraintError_));
 
@@ -1233,30 +1232,84 @@ void SCIPProblem::setParameters()
       if (name.substr(0, 8) == "display/")
         userVerbosity = true;
       const String type(ResourceMap::GetType(key));
-      // Let SCIP parse the textual value according to the actual parameter
-      // type (int, longint, real, bool, char or string).
-      String value;
-      if (type == "str")
-        value = ResourceMap::GetAsString(key);
-      else if (type == "float")
-        value = OSS() << ResourceMap::GetAsScalar(key);
-      else if (type == "int")
-        value = OSS() << ResourceMap::GetAsUnsignedInteger(key);
-      else if (type == "bool")
-        value = ResourceMap::GetAsBool(key) ? "TRUE" : "FALSE";
-      else
-        throw InvalidArgumentException(HERE) << "Unsupported type " << type << " for SCIP option " << name;
       SCIP_PARAM * parameter = SCIPgetParam(scip_, name.c_str());
       if (parameter == nullptr)
-        throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
-      // SCIP expects the double quotes around string values, but the ResourceMap
-      // only has unsigned integers: a numeric string may target an integer
-      // parameter (e.g. SCIP-heuristics/mpec/freq = "-1"), so only quote the
-      // values that actually target a string parameter.
-      if ((type == "str") && (SCIPparamGetType(parameter) == SCIP_PARAMTYPE_STRING))
-        value = "\"" + value + "\"";
-      if (SCIPsetParam(scip_, name.c_str(), value.c_str()) != SCIP_OKAY)
-        throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+        throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name;
+      const SCIP_PARAMTYPE parameterType = SCIPparamGetType(parameter);
+      // Use the dedicated setters instead of formatting the value as a
+      // string, which would lose precision for real parameters. A string
+      // value may still target a non-string parameter, as the ResourceMap
+      // only stores unsigned integers and some SCIP integer parameters accept
+      // negative values (e.g. SCIP-heuristics/mpec/freq = "-1").
+      if (type == "str")
+      {
+        const String value(ResourceMap::GetAsString(key));
+        if (parameterType == SCIP_PARAMTYPE_STRING)
+        {
+          if (!SCIPisStringParamValid(scip_, parameter, value.c_str()))
+            throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+          OT_SCIP_CALL(SCIPsetStringParam(scip_, name.c_str(), value.c_str()));
+        }
+        else if (parameterType == SCIP_PARAMTYPE_CHAR)
+        {
+          if (value.size() != 1)
+            throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+          // SCIPsetCharParam takes a char, as required by the SCIP C API
+          const char charValue = value[0];
+          if (!SCIPisCharParamValid(scip_, parameter, charValue))
+            throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+          OT_SCIP_CALL(SCIPsetCharParam(scip_, name.c_str(), charValue));
+        }
+        else if (SCIPsetParam(scip_, name.c_str(), value.c_str()) != SCIP_OKAY)
+          throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+      }
+      else if (type == "float")
+      {
+        const Scalar value = ResourceMap::GetAsScalar(key);
+        if (parameterType != SCIP_PARAMTYPE_REAL)
+          throw InvalidArgumentException(HERE) << "Invalid type float for SCIP parameter " << name;
+        if (!SCIPisRealParamValid(scip_, parameter, value))
+          throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+        OT_SCIP_CALL(SCIPsetRealParam(scip_, name.c_str(), value));
+      }
+      else if (type == "int")
+      {
+        const UnsignedInteger value = ResourceMap::GetAsUnsignedInteger(key);
+        const Unsigned64BitsInteger requestedValue = value;
+        if (parameterType == SCIP_PARAMTYPE_INT)
+        {
+          const Unsigned64BitsInteger maxInt = static_cast<Unsigned64BitsInteger>(std::numeric_limits<int>::max());
+          if (requestedValue > maxInt)
+            throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+          const int intValue = static_cast<int>(requestedValue);
+          if (!SCIPisIntParamValid(scip_, parameter, intValue))
+            throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+          OT_SCIP_CALL(SCIPsetIntParam(scip_, name.c_str(), intValue));
+        }
+        else if (parameterType == SCIP_PARAMTYPE_LONGINT)
+        {
+          const Unsigned64BitsInteger maxLongint = static_cast<Unsigned64BitsInteger>(std::numeric_limits<SCIP_Longint>::max());
+          if (requestedValue > maxLongint)
+            throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+          const SCIP_Longint longintValue = static_cast<SCIP_Longint>(requestedValue);
+          if (!SCIPisLongintParamValid(scip_, parameter, longintValue))
+            throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+          OT_SCIP_CALL(SCIPsetLongintParam(scip_, name.c_str(), longintValue));
+        }
+        else
+          throw InvalidArgumentException(HERE) << "Invalid type int for SCIP parameter " << name;
+      }
+      else if (type == "bool")
+      {
+        const Bool value = ResourceMap::GetAsBool(key);
+        if (parameterType != SCIP_PARAMTYPE_BOOL)
+          throw InvalidArgumentException(HERE) << "Invalid type bool for SCIP parameter " << name;
+        if (!SCIPisBoolParamValid(scip_, parameter, value))
+          throw InvalidArgumentException(HERE) << "Invalid SCIP parameter " << name << " (value=" << value << ")";
+        OT_SCIP_CALL(SCIPsetBoolParam(scip_, name.c_str(), value));
+      }
+      else
+        throw InvalidArgumentException(HERE) << "Unsupported type " << type << " for SCIP option " << name;
     }
 
   // Keep the solver quiet unless debug logging is enabled or the user asked
@@ -1586,17 +1639,11 @@ OptimizationResult::Status SCIPProblem::computeStatus(const SCIP_STATUS scipStat
   if (core_.isStopped() || (scipStatus == SCIP_STATUS_USERINTERRUPT) || (scipStatus == SCIP_STATUS_TERMINATE))
     return OptimizationResult::INTERRUPTION;
 
-  // Without an incumbent there is nothing to report
-  if (!hasSolution_)
-    return OptimizationResult::FAILURE;
-
+  // The OpenTURNS status enum has no dedicated iteration/node limit: follow
+  // the HiGHS precedent and report a search limit as MAXIMUMCALLS, even when
+  // no incumbent was found before the limit was reached.
   switch (scipStatus)
   {
-    case SCIP_STATUS_OPTIMAL:
-    case SCIP_STATUS_GAPLIMIT:
-      return OptimizationResult::SUCCESS;
-    // The OpenTURNS status enum has no dedicated iteration/node limit: follow
-    // the HiGHS precedent and report a search limit as MAXIMUMCALLS.
     case SCIP_STATUS_NODELIMIT:
     case SCIP_STATUS_TOTALNODELIMIT:
     case SCIP_STATUS_STALLNODELIMIT:
@@ -1606,6 +1653,19 @@ OptimizationResult::Status SCIPProblem::computeStatus(const SCIP_STATUS scipStat
     // version required by the build, so it is always defined.
     case SCIP_STATUS_PRIMALLIMIT:
       return OptimizationResult::MAXIMUMCALLS;
+    default:
+      break;
+  }
+
+  // Without an incumbent there is nothing to report
+  if (!hasSolution_)
+    return OptimizationResult::FAILURE;
+
+  switch (scipStatus)
+  {
+    case SCIP_STATUS_OPTIMAL:
+    case SCIP_STATUS_GAPLIMIT:
+      return OptimizationResult::SUCCESS;
     default:
       return OptimizationResult::FAILURE;
   }
