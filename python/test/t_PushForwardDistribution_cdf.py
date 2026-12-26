@@ -48,6 +48,30 @@ ott.assert_almost_equal(
     1e-12,
 )
 
+# A constant map concentrates all the mass at zero: an unbounded interval
+# whose finite endpoint is the atom must include it
+constant = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["0.0 * x"]), ot.Uniform(-1.0, 1.0)
+)
+ott.assert_almost_equal(
+    constant.computeProbability(ot.Interval([0.0], [0.0], [True], [False])),
+    1.0,
+    1e-10,
+    1e-12,
+)
+ott.assert_almost_equal(
+    constant.computeProbability(ot.Interval([0.0], [0.0], [False], [True])),
+    1.0,
+    1e-10,
+    1e-12,
+)
+ott.assert_almost_equal(
+    constant.computeProbability(ot.Interval([1.0], [1.0], [True], [False])),
+    0.0,
+    1e-12,
+    1e-12,
+)
+
 # Decreasing monotone map: Y = -X with X ~ U(0, 1) is U(-1, 0).
 decreasing = otexp.PushForwardDistribution(
     ot.SymbolicFunction(["x"], ["-x"]), ot.Uniform(0.0, 1.0)

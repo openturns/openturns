@@ -3020,19 +3020,22 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
   // corresponding direction of the output space is not reached at all
   const Scalar rankTolerance = inputDimension * SpecFunc::ScalarEpsilon * singularValues[0];
   UnsignedInteger rank = 0;
-  Scalar singularProduct = 1.0;
+  // Accumulate the Jacobian factors in log space: the intermediate product of
+  // the row and column scales may overflow while the compensated determinant
+  // is finite
+  Scalar jacobianLog = 0.0;
   for (UnsignedInteger index = 0; index < outputDimension; ++index)
   {
     if (singularValues[index] > rankTolerance)
     {
-      singularProduct *= singularValues[index];
+      jacobianLog += std::log(singularValues[index]);
       ++rank;
     }
   }
   const Bool rankDeficient = rank < outputDimension;
-  Scalar jacobian = singularProduct;
   for (UnsignedInteger j = 0; j < outputDimension; ++j)
-    jacobian *= columnScaling[j];
+    jacobianLog += std::log(columnScaling[j]);
+  const Scalar jacobian = std::exp(jacobianLog);
   // Solve J * delta = point - f(mean) in the least squares sense, keeping the
   // minimum norm solution, so that origin = mean + delta is the point of the
   // fibre closest to the mean of the antecedent. Writing the residual in the
@@ -3379,22 +3382,24 @@ Scalar PushForwardDistribution::computePDFByLinearPreimage(const Point & point) 
   // affine co-area path
   const Scalar rankTolerance = inputDimension * SpecFunc::ScalarEpsilon * singularValues[0];
   UnsignedInteger rank = 0;
-  Scalar singularProduct = 1.0;
+  // Recover the Jacobian in the original coordinates from the scaling factors,
+  // accumulating in log space so an intermediate product of row scales cannot
+  // overflow before the compensating output-column scale is applied
+  Scalar jacobianLog = 0.0;
   for (UnsignedInteger singularIndex = 0; singularIndex < inputDimension; ++singularIndex)
   {
     if (singularValues[singularIndex] > rankTolerance)
     {
-      singularProduct *= singularValues[singularIndex];
+      jacobianLog += std::log(singularValues[singularIndex]);
       ++rank;
     }
   }
-  // Recover the Jacobian in the original coordinates from the scaling factors
-  Scalar jacobian = singularProduct;
   for (UnsignedInteger i = 0; i < inputDimension; ++i)
-    jacobian *= rowScaling[i];
+    jacobianLog += std::log(rowScaling[i]);
   if (scaleOutput)
     for (UnsignedInteger j = 0; j < outputDimension; ++j)
-      jacobian *= columnScaling[j];
+      jacobianLog += std::log(columnScaling[j]);
+  const Scalar jacobian = std::exp(jacobianLog);
   // Solve J * delta = point - f(mean) in the least squares sense, keeping the
   // minimum norm solution, so that origin = mean + delta is the point of the
   // fibre closest to the mean of the antecedent. The residual in the output
@@ -4931,11 +4936,13 @@ Scalar PushForwardDistribution::computeProbability(const Interval & interval) co
     const Bool finiteUpper = interval.getFiniteUpperBound()[0];
     if (!finiteLower && !finiteUpper)
       return univariateCDFAntecedentMass_;
-    if (!finiteLower)
-      return univariateCDFAntecedentMass_ * SpecFunc::Clip01(composite.computeCDF(Point(1, interval.getUpperBound()[0])));
-    if (!finiteUpper)
-      return univariateCDFAntecedentMass_ * SpecFunc::Clip01(1.0 - composite.computeCDF(Point(1, interval.getLowerBound()[0])));
-    return univariateCDFAntecedentMass_ * composite.computeProbability(interval);
+    // Normalize an unbounded side to an actual infinite bound so that the
+    // delegate still handles atoms at the finite endpoint inclusively
+    const Scalar infinity = std::numeric_limits<Scalar>::infinity();
+    const Point lowerBound(1, finiteLower ? interval.getLowerBound()[0] : -infinity);
+    const Point upperBound(1, finiteUpper ? interval.getUpperBound()[0] : infinity);
+    const Interval normalizedInterval(lowerBound, upperBound);
+    return univariateCDFAntecedentMass_ * SpecFunc::Clip01(composite.computeProbability(normalizedInterval));
   }
   if ((antecedent_.getDimension() == 2) && (function_.getOutputDimension() == 1))
   {

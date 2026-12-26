@@ -306,6 +306,19 @@ ott.assert_almost_equal(
     scaledCoAreaDistribution.computePDF([0.0, 0.0]), 2.5e19, 1e-8, 0.0
 )
 
+# Coordinate scales whose row product overflows Scalar while the compensated
+# determinant 2e306 remains finite must still yield the finite density
+extremeMatrix = ot.Matrix([[1.0e160, 1.0e160], [1.0e146, -1.0e146]])
+extremeFunction = ot.LinearFunction(
+    ot.Point(2), ot.Point(2), extremeMatrix
+)
+extremeDistribution = otexp.PushForwardDistribution(
+    extremeFunction, unitSquareAntecedent
+)
+ott.assert_almost_equal(
+    extremeDistribution.computePDF([0.0, 0.0]), 1.25e-307, 1e-10, 0.0
+)
+
 # Rank deficient map whose fibre crosses a gap between two mixture components
 # carries no antecedent mass there, while a fibre crossing a component does
 mixtureX = ot.Mixture([ot.Uniform(-2.0, -1.0), ot.Uniform(1.0, 2.0)])
