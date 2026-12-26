@@ -98,7 +98,7 @@ FiniteDifferenceHessian * FiniteDifferenceHessian::clone() const
 Bool FiniteDifferenceHessian::operator ==(const FiniteDifferenceHessian & other) const
 {
   if (this == &other) return true;
-  return hasEqualBase(other) && (evaluation_ == other.evaluation_) && (finiteDifferenceStep_ == other.finiteDifferenceStep_);
+  return (getParameter() == other.getParameter()) && (evaluation_ == other.evaluation_) && (finiteDifferenceStep_ == other.finiteDifferenceStep_);
 }
 
 Bool FiniteDifferenceHessian::equals(const HessianImplementation & other) const

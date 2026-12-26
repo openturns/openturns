@@ -207,6 +207,8 @@ Evaluation LinearEvaluation::getMarginal(const Indices & indices) const
   LinearEvaluation * marginal = new LinearEvaluation(center_, constant_.select(indices), linear);
   marginal->setInputDescription(getInputDescription());
   marginal->setOutputDescription(getOutputDescription().select(indices));
+  marginal->setParameter(getParameter());
+  marginal->setParameterDescription(getParameterDescription());
   marginal->setCheckOutput(getCheckOutput());
   return marginal;
 }

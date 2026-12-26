@@ -1006,3 +1006,214 @@ assert ot.MarginalHessian(centeredHessian1, [0]) != ot.MarginalHessian(
 assert ot.MarginalHessian(centeredHessian1, [0]) != ot.MarginalHessian(
     centeredHessian2, [0]
 )
+
+# Finite-difference derivatives compare the forwarded parameter state: the
+# base parameter storage starts empty and is only filled by setParameter
+parametricEvaluation = ot.ParametricEvaluation(
+    ot.SymbolicFunction(["y", "a"], ["a * y * y"]), [1], [2.0]
+)
+parametricGradient = ot.CenteredFiniteDifferenceGradient(1e-5, parametricEvaluation)
+parametricGradientCopy = ot.CenteredFiniteDifferenceGradient(parametricGradient)
+parametricGradientCopy.setParameter(parametricGradientCopy.getParameter())
+assert parametricGradient == parametricGradientCopy
+parametricGradientOther = ot.CenteredFiniteDifferenceGradient(parametricGradient)
+parametricGradientOther.setParameter([3.0])
+assert parametricGradient != parametricGradientOther
+parametricHessian = ot.CenteredFiniteDifferenceHessian(1e-5, parametricEvaluation)
+parametricHessianCopy = ot.CenteredFiniteDifferenceHessian(parametricHessian)
+parametricHessianCopy.setParameter(parametricHessianCopy.getParameter())
+assert parametricHessian == parametricHessianCopy
+parametricHessianOther = ot.CenteredFiniteDifferenceHessian(parametricHessian)
+parametricHessianOther.setParameter([3.0])
+assert parametricHessian != parametricHessianOther
+nonCenteredParametricGradient = ot.NonCenteredFiniteDifferenceGradient(
+    1e-5, parametricEvaluation
+)
+nonCenteredParametricCopy = ot.NonCenteredFiniteDifferenceGradient(
+    nonCenteredParametricGradient
+)
+nonCenteredParametricCopy.setParameter(nonCenteredParametricCopy.getParameter())
+assert nonCenteredParametricGradient == nonCenteredParametricCopy
+
+
+# An unlocked RLock and an RLock held by another thread must not compare equal,
+# even when the locked() method is unavailable. Recursion depths owned by the
+# current thread are compared when the primitive exposes them.
+
+
+class RLockHolderCallback:
+    def __init__(self, lock, scale):
+        self.lock = lock
+        self.scale = scale
+
+    def __call__(self, x):
+        return [self.scale * x[0]]
+
+
+heldLock = threading.RLock()
+heldReady = threading.Event()
+heldRelease = threading.Event()
+
+
+def holdRLock():
+    with heldLock:
+        heldReady.set()
+        heldRelease.wait()
+
+
+holderThread = threading.Thread(target=holdRLock)
+holderThread.start()
+heldReady.wait()
+try:
+    lockedHolderFunc = ot.PythonFunction(1, 1, RLockHolderCallback(heldLock, 2.0))
+    unlockedHolderFunc = ot.PythonFunction(
+        1, 1, RLockHolderCallback(threading.RLock(), 2.0)
+    )
+    assert (
+        lockedHolderFunc.getMarginal(0).getEvaluation()
+        != unlockedHolderFunc.getMarginal(0).getEvaluation()
+    )
+finally:
+    heldRelease.set()
+    holderThread.join()
+
+if hasattr(threading.RLock(), "_recursion_count"):
+    nestedRLock = threading.RLock()
+    nestedRLock.acquire()
+    nestedRLock.acquire()
+    singleRLock = threading.RLock()
+    singleRLock.acquire()
+    try:
+        nestedFunc = ot.PythonFunction(1, 1, RLockHolderCallback(nestedRLock, 2.0))
+        singleFunc = ot.PythonFunction(1, 1, RLockHolderCallback(singleRLock, 2.0))
+        assert (
+            nestedFunc.getMarginal(0).getEvaluation()
+            != singleFunc.getMarginal(0).getEvaluation()
+        )
+    finally:
+        nestedRLock.release()
+        nestedRLock.release()
+        singleRLock.release()
+
+# Functions retain their effective builtins mapping: replacing the globals
+# __builtins__ entry after creating a function does not change its bindings
+builtinsNamespace = {"__name__": "builtins_scope"}
+builtinsNamespace["__builtins__"] = {"__name__": "builtins", "value": 2}
+exec("def evaluate(x):\n    return [value * x[0]]\n", builtinsNamespace)
+builtinsCallback1 = builtinsNamespace["evaluate"]
+builtinsNamespace["__builtins__"] = {"__name__": "builtins", "value": 3}
+exec("def evaluate(x):\n    return [value * x[0]]\n", builtinsNamespace)
+builtinsCallback2 = builtinsNamespace["evaluate"]
+assert builtinsCallback1([1.0]) == [2.0]
+assert builtinsCallback2([1.0]) == [3.0]
+builtinsFunc1 = ot.PythonFunction(1, 1, builtinsCallback1)
+builtinsFunc2 = ot.PythonFunction(1, 1, builtinsCallback2)
+if hasattr(builtinsCallback1, "__builtins__"):
+    assert (
+        builtinsFunc1.getMarginal(0).getEvaluation()
+        != builtinsFunc2.getMarginal(0).getEvaluation()
+    )
+
+# Positional-only argument counts are part of the compiled code state
+
+
+def makePosonlyCallback(positional_only):
+    helperSource = "def helper(x%s):\n    return x\n" % (", /" if positional_only else "")
+    callbackSource = (
+        "def evaluate(x):\n"
+        "    try:\n"
+        "        return [helper(x=x[0])]\n"
+        "    except TypeError:\n"
+        "        return [2.0 * x[0]]\n"
+    )
+    namespace = {"__name__": "posonly_scope"}
+    exec(compile(helperSource, "posonly_callback.py", "exec"), namespace)
+    exec(compile(callbackSource, "posonly_callback.py", "exec"), namespace)
+    return namespace["evaluate"]
+
+
+posonlyFunc = ot.PythonFunction(1, 1, makePosonlyCallback(True))
+regularArgFunc = ot.PythonFunction(1, 1, makePosonlyCallback(False))
+ott.assert_almost_equal(posonlyFunc([1.0]), [2.0], 1e-15, 1e-15)
+ott.assert_almost_equal(regularArgFunc([1.0]), [1.0], 1e-15, 1e-15)
+assert (
+    posonlyFunc.getMarginal(0).getEvaluation()
+    != regularArgFunc.getMarginal(0).getEvaluation()
+)
+
+# ndarray subclasses have a native value comparison even with an empty __dict__
+
+
+class ArraySubclass(np.ndarray):
+    pass
+
+
+class ArraySubclassEvaluation:
+    def __init__(self, scale):
+        self.value = np.array([scale]).view(ArraySubclass)
+
+    def __call__(self, x):
+        return [float(self.value[0] * x[0])]
+
+
+class ArraySubclassGradient:
+    def __init__(self, scale):
+        self.value = np.array([scale]).view(ArraySubclass)
+
+    def __call__(self, x):
+        return [[float(self.value[0])]]
+
+
+class ArraySubclassHessian:
+    def __init__(self, scale):
+        self.value = np.array([scale]).view(ArraySubclass)
+
+    def __call__(self, x):
+        return [[[float(self.value[0])]]]
+
+
+arraySubclassFunc1 = ot.PythonFunction(
+    1,
+    1,
+    ArraySubclassEvaluation(2.0),
+    gradient=ArraySubclassGradient(2.0),
+    hessian=ArraySubclassHessian(2.0),
+)
+arraySubclassFunc2 = ot.PythonFunction(
+    1,
+    1,
+    ArraySubclassEvaluation(2.0),
+    gradient=ArraySubclassGradient(2.0),
+    hessian=ArraySubclassHessian(2.0),
+)
+arraySubclassFunc3 = ot.PythonFunction(
+    1,
+    1,
+    ArraySubclassEvaluation(3.0),
+    gradient=ArraySubclassGradient(3.0),
+    hessian=ArraySubclassHessian(3.0),
+)
+assert (
+    arraySubclassFunc1.getMarginal(0).getEvaluation()
+    == arraySubclassFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    arraySubclassFunc1.getMarginal(0).getGradient()
+    == arraySubclassFunc2.getMarginal(0).getGradient()
+)
+assert (
+    arraySubclassFunc1.getMarginal(0).getHessian()
+    == arraySubclassFunc2.getMarginal(0).getHessian()
+)
+assert (
+    arraySubclassFunc1.getMarginal(0).getEvaluation()
+    != arraySubclassFunc3.getMarginal(0).getEvaluation()
+)
+assert (
+    arraySubclassFunc1.getMarginal(0).getGradient()
+    != arraySubclassFunc3.getMarginal(0).getGradient()
+)
+assert (
+    arraySubclassFunc1.getMarginal(0).getHessian()
+    != arraySubclassFunc3.getMarginal(0).getHessian()
+)
