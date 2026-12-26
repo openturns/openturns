@@ -806,6 +806,88 @@ with ott.assert_raises(KeyboardInterrupt):
     interruptingTypeFunc1.getEvaluation() == interruptingTypeFunc2.getEvaluation()
 
 
+class InterruptingGradientCallback(InterruptingCallback):
+    def __call__(self, x):
+        return [[1.0]]
+
+
+class InterruptingHessianCallback(InterruptingCallback):
+    def __call__(self, x):
+        return [[[0.0]]]
+
+
+class IdentityCallback:
+    def __call__(self, x):
+        return [x[0]]
+
+
+def makeRetryComparisonPair(selector, kind):
+    class RetryEqualityState:
+        def __eq__(self, other):
+            left, right = selector()
+            try:
+                left == right
+            except KeyboardInterrupt:
+                try:
+                    left == right
+                except KeyboardInterrupt:
+                    return True
+                return False
+            return False
+
+    class RetryEqualityCallback:
+        def __init__(self):
+            self.kind = kind
+            self.state = RetryEqualityState()
+
+        def __call__(self, x):
+            if self.kind == "gradient":
+                return [[1.0]]
+            if self.kind == "hessian":
+                return [[[0.0]]]
+            return [x[0]]
+
+    return RetryEqualityCallback(), RetryEqualityCallback()
+
+
+# A failed recursive comparison must not leave provisional equality entries
+# that a nested retry could observe while the outer comparison is still active
+innerEvalLeft = ot.PythonFunction(1, 1, InterruptingCallback()).getEvaluation()
+innerEvalRight = ot.PythonFunction(1, 1, InterruptingCallback()).getEvaluation()
+outerEvalCallback1, outerEvalCallback2 = makeRetryComparisonPair(
+    lambda: (innerEvalLeft, innerEvalRight), "evaluation"
+)
+outerEvalFunc1 = ot.PythonFunction(1, 1, outerEvalCallback1)
+outerEvalFunc2 = ot.PythonFunction(1, 1, outerEvalCallback2)
+assert outerEvalFunc1.getEvaluation() == outerEvalFunc2.getEvaluation()
+
+innerGradLeft = ot.PythonFunction(
+    1, 1, IdentityCallback(), gradient=InterruptingGradientCallback()
+).getGradient()
+innerGradRight = ot.PythonFunction(
+    1, 1, IdentityCallback(), gradient=InterruptingGradientCallback()
+).getGradient()
+outerGradCallback1, outerGradCallback2 = makeRetryComparisonPair(
+    lambda: (innerGradLeft, innerGradRight), "gradient"
+)
+outerGradFunc1 = ot.PythonFunction(1, 1, IdentityCallback(), gradient=outerGradCallback1)
+outerGradFunc2 = ot.PythonFunction(1, 1, IdentityCallback(), gradient=outerGradCallback2)
+assert outerGradFunc1.getGradient() == outerGradFunc2.getGradient()
+
+innerHessLeft = ot.PythonFunction(
+    1, 1, IdentityCallback(), hessian=InterruptingHessianCallback()
+).getHessian()
+innerHessRight = ot.PythonFunction(
+    1, 1, IdentityCallback(), hessian=InterruptingHessianCallback()
+).getHessian()
+outerHessCallback1, outerHessCallback2 = makeRetryComparisonPair(
+    lambda: (innerHessLeft, innerHessRight), "hessian"
+)
+outerHessFunc1 = ot.PythonFunction(1, 1, IdentityCallback(), hessian=outerHessCallback1)
+outerHessFunc2 = ot.PythonFunction(1, 1, IdentityCallback(), hessian=outerHessCallback2)
+assert outerHessFunc1.getHessian() == outerHessFunc2.getHessian()
+
+
 def makeFactoryCallable(scale):
     class FactoryCallable:
         def __call__(self, x):

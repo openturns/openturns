@@ -99,7 +99,17 @@ Bool HessianImplementation::operator ==(const HessianImplementation & other) con
   // traversal instead of repeating exponentially on deep compositions
   cache.results[key] = true;
   cache.results[reverseKey] = true;
-  const Bool equal = equals(other) && other.equals(*this);
+  Bool equal = false;
+  try
+  {
+    equal = equals(other) && other.equals(*this);
+  }
+  catch (...)
+  {
+    cache.results.erase(key);
+    cache.results.erase(reverseKey);
+    throw;
+  }
   cache.results[key] = equal;
   cache.results[reverseKey] = equal;
   return equal;
