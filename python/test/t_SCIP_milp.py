@@ -216,6 +216,7 @@ algo.run()
 result = algo.getResult()
 print("constraint-heavy calls", result.getStatusMessage())
 assert constraintCalls[0] > maximumCalls, "constraint budget not exercised"
+assert result.getStatus() == ot.OptimizationResult.INTERRUPTION, "callback stop status"
 assert (
     result.getStatus() != ot.OptimizationResult.MAXIMUMCALLS
 ), "constraint calls charged to call budget"
