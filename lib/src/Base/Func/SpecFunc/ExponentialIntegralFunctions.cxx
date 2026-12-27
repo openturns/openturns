@@ -45,6 +45,16 @@ inline Scalar sign(const Scalar x)
   return (x > 0.0) - (x < 0.0);
 }
 
+Scalar componentFromLogMagnitude(const Scalar direction,
+                                 const Scalar logMagnitude)
+{
+  if (direction == 0.0) return 0.0;
+  const Scalar logComponent = logMagnitude + std::log(std::abs(direction));
+  if (logComponent > SpecFunc::LogMaxScalar) return std::copysign(SpecFunc::Infinity, direction);
+  if (logComponent < SpecFunc::LogMinScalar) return std::copysign(0.0, direction);
+  return std::copysign(std::exp(logComponent), direction);
+}
+
 Complex Ei(const Complex & z)
 {
   if (!std::isfinite(std::real(z)) || !std::isfinite(std::imag(z)))
@@ -71,21 +81,28 @@ Complex Ei(const Complex & z)
         const Scalar high = realPart - logRatio;
         const Scalar roundedHigh = high - realPart;
         const Scalar low = (realPart - (high - roundedHigh)) + (-logRatio - roundedHigh);
+        if ((high > SpecFunc::LogMaxScalar) || (high + low > SpecFunc::LogMaxScalar))
+          return Complex(SpecFunc::Infinity, std::copysign(SpecFunc::Infinity, imaginaryPart));
         const Scalar imaginaryMagnitude = std::exp(high) * (1.0 + low);
         return Complex(SpecFunc::Infinity, std::copysign(imaginaryMagnitude, imaginaryPart));
       }
-      // Otherwise the leading term has infinite magnitude in both components.
-      // Recover its quadrant from the unit phase instead of multiplying an
-      // overflowed scaled term by the infinite rescaling factor, which could
-      // produce 0 * infinity = NaN.
-      const Complex unitDirection = std::exp(Complex(0.0, imaginaryPart)) / z;
-      const Scalar realDirection = std::real(unitDirection);
-      const Scalar imaginaryDirection = std::imag(unitDirection);
-      const Scalar infiniteReal = (realDirection > 0.0) ? SpecFunc::Infinity
-                                : ((realDirection < 0.0) ? -SpecFunc::Infinity : 0.0);
-      const Scalar infiniteImaginary = (imaginaryDirection > 0.0) ? SpecFunc::Infinity
-                                     : ((imaginaryDirection < 0.0) ? -SpecFunc::Infinity : 0.0);
-      return Complex(infiniteReal, infiniteImaginary) + Complex(0.0, sign(imaginaryPart) * M_PI);
+      // Reconstruct each leading-term component from its own logarithmic
+      // magnitude so that a tiny direction component stays finite when the
+      // other component overflows, without forming an overflowed scaled term
+      // multiplied by an infinite rescaling factor.
+      const Scalar scale = std::max(std::abs(realPart), std::abs(imaginaryPart));
+      const Scalar scaledReal = realPart / scale;
+      const Scalar scaledImaginary = imaginaryPart / scale;
+      const Scalar scaledNorm = std::sqrt(scaledReal * scaledReal + scaledImaginary * scaledImaginary);
+      const Scalar cosY = std::cos(imaginaryPart);
+      const Scalar sinY = std::sin(imaginaryPart);
+      const Scalar realDirection = (scaledReal * cosY + scaledImaginary * sinY) / scaledNorm;
+      const Scalar imaginaryDirection = (scaledReal * sinY - scaledImaginary * cosY) / scaledNorm;
+      const Scalar ratio = std::min(std::abs(realPart), std::abs(imaginaryPart)) / scale;
+      const Scalar logMagnitude = realPart - std::log(scale) - 0.5 * std::log1p(ratio * ratio);
+      const Scalar realComponent = componentFromLogMagnitude(realDirection, logMagnitude);
+      const Scalar imaginaryComponent = componentFromLogMagnitude(imaginaryDirection, logMagnitude);
+      return Complex(realComponent, imaginaryComponent) + Complex(0.0, sign(imaginaryPart) * M_PI);
     }
     Complex scaledTerm(scaledLeadingTerm);
     Complex scaledSeries(0.0);
