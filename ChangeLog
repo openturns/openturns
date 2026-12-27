@@ -8,6 +8,7 @@
 
  * ConvexPolytope (openturns.experimental)
  * LevelSetIntersectionMesher
+ * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
 
@@ -34,6 +35,7 @@
  * Added KPermutationsDistribution.getRealizationAsIndices
 
  * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
+ * Support vector-valued Gaussian processes in the Gibbs sampler
 
 
 == 1.28 release (2026-11-18) == #release-1.28
