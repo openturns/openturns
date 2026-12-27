@@ -41,6 +41,7 @@ Refer to :ref:`optimization_algorithm`.
     Pagmo
     experimental.ProbabilityImprovement
     experimental.PythonEfficientGlobalOptimizationCriterion
+    experimental.SCIP
     SQP
     TNC
     experimental.WatsonBarnesCriterion
