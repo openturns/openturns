@@ -53,8 +53,28 @@ Complex Ei(const Complex & z)
   // pure imaginary argument must keep the full asymptotic expansion.
   if (std::abs(std::real(z)) >= SpecFunc::LogMaxScalar)
   {
+    // Evaluate the asymptotic series in a scaled form so that exp(z)/z never
+    // overflows or underflows before the correction terms are summed.
     const Scalar halfReal = 0.5 * std::real(z);
-    return (std::exp(z - halfReal) / z) * std::exp(halfReal) + Complex(0.0, sign(std::imag(z)) * M_PI);
+    Complex scaledTerm(std::exp(z - halfReal) / z);
+    Complex scaledSeries(0.0);
+    const Scalar absZ = std::abs(z);
+    const Scalar termBound = (std::isfinite(absZ) ? std::floor(absZ) + 1.0
+                                                  : 1.0 * SpecFunc::MaximumIteration);
+    for (UnsignedInteger k = 1; (k <= SpecFunc::MaximumIteration) && (1.0 * k <= termBound); ++k)
+    {
+      if (!std::isfinite(std::real(scaledTerm)) || !std::isfinite(std::imag(scaledTerm))) break;
+      const Complex old(scaledSeries);
+      scaledSeries += scaledTerm;
+      if (!std::isfinite(std::real(scaledSeries)) || !std::isfinite(std::imag(scaledSeries)))
+      {
+        scaledSeries = old;
+        break;
+      }
+      if (hasConverged(scaledSeries, old)) break;
+      scaledTerm *= (1.0 * k) / z;
+    }
+    return scaledSeries * std::exp(halfReal) + Complex(0.0, sign(std::imag(z)) * M_PI);
   }
   const Scalar absZ = std::abs(z);
   if (absZ > 2.0 - 1.035 * std::log(SpecFunc::Precision)) return EiAsymptoticSeries(z);

@@ -310,7 +310,7 @@ static Scalar SmallArgumentBesselJ(const Scalar nu,
 {
   const Scalar gammaArgument = nu + 1.0;
   const Scalar gammaSign = GammaArgumentSign(gammaArgument);
-  const Scalar logHalfX = std::log(0.5 * x);
+  const Scalar logHalfX = std::log(x) - M_LN2;
   const DoubleDouble initialTerm(gammaSign * std::exp(nu * logHalfX - SpecFunc::LogGamma(gammaArgument)));
   DoubleDouble term = initialTerm;
   DoubleDouble sum = term;
@@ -373,7 +373,7 @@ static Scalar LargeArgumentBesselJAsymptotic(const Scalar nu,
     if (magnitude == 0.0)
       break;
   }
-  return std::sqrt(2.0 / (M_PI * x)) * (cosOmega * evenSum - sinOmega * oddSum);
+  return (std::sqrt(2.0 / M_PI) / std::sqrt(x)) * (cosOmega * evenSum - sinOmega * oddSum);
 }
 
 static const UnsignedInteger MaximumNonBoostBesselOrder = 1000000;
@@ -409,7 +409,6 @@ static Scalar DownwardBesselJ(const Scalar nu,
     throw InternalException(HERE) << "Error: BesselJ order nu=" << nu << " exceeds the recurrence range";
   const SignedInteger targetOrder = static_cast<SignedInteger>(floorOrder);
   const Scalar orderFraction = nu - floorOrder;
-  const Scalar baseValue = LargeArgumentBesselJAsymptotic(orderFraction, x);
   const Scalar maxOrder = std::max(std::abs(1.0 * targetOrder), x);
   const Scalar required = std::ceil(maxOrder)
                           + std::ceil(std::sqrt(40.0 * (maxOrder + x))) + 20.0;
@@ -422,10 +421,13 @@ static Scalar DownwardBesselJ(const Scalar nu,
   Scalar logScale = 0.0;
   Scalar targetValue = 0.0;
   Scalar targetLogScale = 0.0;
-  Scalar originValue = 0.0;
-  Scalar originLogScale = 0.0;
+  Scalar originValue0 = 0.0;
+  Scalar originLogScale0 = 0.0;
+  Scalar originValue1 = 0.0;
+  Scalar originLogScale1 = 0.0;
   Bool targetFound = false;
-  Bool originFound = false;
+  Bool originFound0 = false;
+  Bool originFound1 = false;
   for (SignedInteger k = initialOrder; ; --k)
   {
     if (k == targetOrder)
@@ -436,9 +438,15 @@ static Scalar DownwardBesselJ(const Scalar nu,
     }
     if (k == 0)
     {
-      originValue = currentValue;
-      originLogScale = logScale;
-      originFound = true;
+      originValue0 = currentValue;
+      originLogScale0 = logScale;
+      originFound0 = true;
+    }
+    if (k == 1)
+    {
+      originValue1 = currentValue;
+      originLogScale1 = logScale;
+      originFound1 = true;
     }
     if (k == stopOrder)
       break;
@@ -456,7 +464,19 @@ static Scalar DownwardBesselJ(const Scalar nu,
       logScale += std::log(magnitude);
     }
   }
-  if (!targetFound || !originFound || (originValue == 0.0))
+  if (!targetFound || !originFound0 || !originFound1)
+    throw InternalException(HERE) << "Error: BesselJ recurrence failed for nu=" << nu << ", x=" << x;
+  // Two adjacent orders provide the normalization reference: near a zero of
+  // one of them, the other one remains well conditioned.  The recurrence
+  // values are homogeneous, so normalizing with either order yields the same
+  // result when the reference is accurate.
+  const Scalar baseValue0 = LargeArgumentBesselJAsymptotic(orderFraction, x);
+  const Scalar baseValue1 = LargeArgumentBesselJAsymptotic(orderFraction + 1.0, x);
+  const Bool useSecondOrigin = std::abs(baseValue1) > std::abs(baseValue0);
+  const Scalar baseValue = useSecondOrigin ? baseValue1 : baseValue0;
+  const Scalar originValue = useSecondOrigin ? originValue1 : originValue0;
+  const Scalar originLogScale = useSecondOrigin ? originLogScale1 : originLogScale0;
+  if (originValue == 0.0)
     throw InternalException(HERE) << "Error: BesselJ recurrence failed for nu=" << nu << ", x=" << x;
   return baseValue * (targetValue / originValue) * std::exp(targetLogScale - originLogScale);
 }

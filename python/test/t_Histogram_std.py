@@ -249,6 +249,23 @@ ott.assert_almost_equal(
 )
 ott.assert_almost_equal(cmath.exp(wideLogCF), wideCF, 1e-12, 1e-12)
 
+# A nonzero subnormal CF keeps its unrotated log-magnitude when centering.
+subnormalHistogram = ot.Histogram(-5e307, [1e308], [1e-308])
+subnormalCF = subnormalHistogram.computeCharacteristicFunction(1.1e15)
+ott.assert_almost_equal(
+    subnormalCF,
+    complex(4.9406564584124654e-324, 0.0),
+    0.0,
+    0.0,
+)
+subnormalLogCF = subnormalHistogram.computeLogCharacteristicFunction(1.1e15)
+ott.assert_almost_equal(
+    subnormalLogCF,
+    complex(-744.4400719213813, 0.0),
+    1e-12,
+    1e-12,
+)
+
 # A finite CF with an overflowing mean phase keeps its principal logarithm
 overflowMeanHistogram = ot.Histogram(1e308, [4e307], [1.0 / 4e307])
 overflowCF = overflowMeanHistogram.computeCharacteristicFunction(1.5)

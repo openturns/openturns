@@ -183,6 +183,20 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     ot.SpecFunc.BesselJ(0.0, 40.0), 0.00736689058423729, 1e-12, 0.0
 )
+# A subnormal argument keeps its logarithmic prefactor and a huge argument
+# avoids overflowing the asymptotic prefactor.
+ott.assert_almost_equal(ot.SpecFunc.BesselJ(0.0, 5e-324), 1.0, 1e-14, 0.0)
+ott.assert_almost_equal(
+    ot.SpecFunc.BesselJ(0.0, 1e308), -2.4706564120790085e-155, 1e-12, 0.0
+)
+# The backward recurrence selects among two adjacent normalization orders so
+# that a zero of one asymptotic reference does not amplify its error.
+ott.assert_almost_equal(
+    ot.SpecFunc.BesselJ(20.5, 5.0 * math.pi), 0.009170559038377218, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.BesselJ(20.5, 15.5), 0.007621837503460902, 1e-12, 0.0
+)
 
 # Non-finite inputs must throw instead of hanging in boost
 for bad_nu, bad_x in [
@@ -376,6 +390,15 @@ ott.assert_almost_equal(
     1e-12,
     1e-12,
 )
+# Near the real axis, keep the bounded angular correction separate from the
+# exact multiple-of-pi rotation so that a large order does not amplify it.
+nearRealLogHyper = ot.SpecFunc.LogHyperGeom_1_1(
+    1e20, 2e20, complex(-1e100, 1e-10)
+)
+ott.assert_almost_equal(
+    nearRealLogHyper.real, -1.838205130784038e22, 1e-12, 0.0
+)
+ott.assert_almost_equal(nearRealLogHyper.imag, 0.0, 0.0, 1e-12)
 # The real negative-argument fallback keeps the exponential factor in the
 # log domain, including terminating and vanishing polynomials.
 ott.assert_almost_equal(
@@ -781,12 +804,12 @@ for nonFiniteEi in [complex(0.0, math.inf), complex(math.inf, 0.0), complex(math
 # finite instead of overflowing the exponential.
 largeEi = ot.SpecFunc.Ei(712.0)
 assert math.isfinite(largeEi)
-ott.assert_almost_equal(largeEi, 2.3184146982986436e306, 1e-12, 0.0)
+ott.assert_almost_equal(largeEi, 2.3216800841052108e306, 1e-12, 0.0)
 largeComplexEi = ot.SpecFunc.Ei(complex(712.0, 1000.0))
 assert math.isfinite(largeComplexEi.real) and math.isfinite(largeComplexEi.imag)
 ott.assert_almost_equal(
     largeComplexEi,
-    complex(1.3443811527211767e306, 2.8873904198036146e304),
+    complex(1.3450349539489776e306, 2.799372247297798e304),
     1e-12,
     1e-12,
 )

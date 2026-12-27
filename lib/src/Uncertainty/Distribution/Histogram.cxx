@@ -316,7 +316,9 @@ Complex Histogram::computeLogCharacteristicFunction(const Scalar x) const
     if (std::abs(std::exp(Complex(0.0, phase)) - targetDirection) > 1.0e-8)
       phase = std::atan2(targetDirection.imag(), targetDirection.real());
   }
-  return Complex(logCentered.real(), phase);
+  // Take the log-magnitude from the unrotated value: rotating a subnormal
+  // total value to center its phase can round its components again.
+  return Complex(std::log(totalValue).real(), phase);
 }
 /* Get the PDFGradient of the distribution */
 Point Histogram::computePDFGradient(const Point & point) const

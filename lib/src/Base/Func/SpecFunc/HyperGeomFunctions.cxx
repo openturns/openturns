@@ -204,12 +204,23 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
     else
     {
       // Keep the exact multiple-of-pi rotation and a bounded angular
-      // correction near the imaginary axis so that the two asymptotic
-      // terms remain accurately phase-aligned.
+      // correction near each axis so that the two asymptotic terms remain
+      // accurately phase-aligned without multiplying a rounded pi/2.
       const Scalar imaginarySign = (argument.imag() > 0.0) ? 1.0 : -1.0;
-      const Scalar angularCorrection = imaginarySign * std::atan2(argument.real(), std::abs(argument.imag()));
-      firstPhase = complexExpPiMultiple(firstParameter * imaginarySign / 2.0)
-                   * std::exp(Complex(0.0, firstParameter * angularCorrection));
+      if (std::abs(argument.real()) >= std::abs(argument.imag()))
+      {
+        if (argument.real() > 0.0)
+          firstPhase = complexExpPiMultiple(firstParameter * imaginarySign)
+                       * std::exp(Complex(0.0, -firstParameter * std::atan2(argument.imag(), argument.real())));
+        else
+          firstPhase = std::exp(Complex(0.0, firstParameter * std::atan2(argument.imag(), std::abs(argument.real()))));
+      }
+      else
+      {
+        const Scalar angularCorrection = imaginarySign * std::atan2(argument.real(), std::abs(argument.imag()));
+        firstPhase = complexExpPiMultiple(firstParameter * imaginarySign / 2.0)
+                     * std::exp(Complex(0.0, firstParameter * angularCorrection));
+      }
     }
     terms.first.logMagnitude = logMagnitude;
     terms.first.unit = (sign * firstSeries.sum / firstModulus) * firstPhase;
@@ -241,9 +252,20 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
     else
     {
       const Scalar imaginarySign = (argument.imag() > 0.0) ? 1.0 : -1.0;
-      const Scalar angularCorrection = imaginarySign * std::atan2(argument.real(), std::abs(argument.imag()));
-      orderPhase = complexExpPiMultiple(parameterDifference * imaginarySign / 2.0)
-                   * std::exp(Complex(0.0, -parameterDifference * angularCorrection));
+      if (std::abs(argument.real()) >= std::abs(argument.imag()))
+      {
+        if (argument.real() > 0.0)
+          orderPhase = std::exp(Complex(0.0, parameterDifference * std::atan2(argument.imag(), argument.real())));
+        else
+          orderPhase = complexExpPiMultiple(parameterDifference * imaginarySign)
+                       * std::exp(Complex(0.0, -parameterDifference * std::atan2(argument.imag(), std::abs(argument.real()))));
+      }
+      else
+      {
+        const Scalar angularCorrection = imaginarySign * std::atan2(argument.real(), std::abs(argument.imag()));
+        orderPhase = complexExpPiMultiple(parameterDifference * imaginarySign / 2.0)
+                     * std::exp(Complex(0.0, -parameterDifference * angularCorrection));
+      }
     }
     const Complex imaginaryArgumentPhase = (argument.imag() == 0.0)
                                            ? Complex(1.0, 0.0)
