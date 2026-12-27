@@ -255,6 +255,33 @@ for t in [0.5, 1.0, 10.0, 50.0, 1.0e6]:
     ott.assert_almost_equal(log_cf.imag, 0.0, 0.0, 1e-12)
     ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12 * reference)
 
+# A shifted narrow Gaussian peak sits between sample points; its bracket must
+# straddle the peak.  For X ~ N(mu, sigma) and Y ~ N(0, 1), the exact CF is
+# (1 + t^2 sigma^2)^-1/2 exp(-t^2 mu^2 / (2 (1 + t^2 sigma^2))).
+shifted_normal_product = ot.ProductDistribution(ot.Normal(0.65, 1.0), ot.Normal())
+t = 1000.0
+denominator = 1.0 + (t * 1.0) ** 2
+reference = denominator**-0.5 * math.exp(-0.5 * (t * 0.65) ** 2 / denominator)
+cf = shifted_normal_product.computeCharacteristicFunction(t)
+ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12 * reference)
+ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14)
+
+# A narrow bimodal factor creates one narrow peak per component; every
+# significant peak must be resolved, not only the dominant one.
+narrow_mixture = ot.Mixture(
+    [ot.Normal(-1.0, 0.001), ot.Normal(1.0, 0.001)], [0.6, 0.4]
+)
+mixture_product = ot.ProductDistribution(narrow_mixture, ot.Normal())
+t = 1.0
+denominator = 1.0 + (t * 0.001) ** 2
+reference = denominator**-0.5 * math.exp(-0.5 * (t * 1.0) ** 2 / denominator)
+cf = mixture_product.computeCharacteristicFunction(t)
+ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12 * reference)
+ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14)
+log_cf = mixture_product.computeLogCharacteristicFunction(t)
+ott.assert_almost_equal(log_cf.real, math.log(reference), 1e-12, 1e-12)
+ott.assert_almost_equal(log_cf.imag, 0.0, 0.0, 1e-12)
+
 # A one-sided unbounded factor exercises the double-exponential lower-bound
 # branch.  The independent reference for Exp(1) x N(0, 1) is
 # int_0^inf exp(-u - t^2 u^2 / 2) du.

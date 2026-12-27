@@ -454,98 +454,110 @@ struct ProductLogPeak
   Scalar parameter;
 };
 
-// Estimate the logarithmic magnitude of the integrand and locate its peak.
-// The samples provide a lower bound of the maximum, so the scaled integrand
-// can only become larger than order one; a golden-section refinement close to
-// the best sample keeps this growth moderate and supplies the peak location.
-ProductLogPeak findProductLogPeak(const Pointer<DistributionImplementation> & p_left,
-                                  const Pointer<DistributionImplementation> & p_right,
-                                  const Scalar x,
-                                  const DistributionArithmeticTools::UnboundedMapping & mapping,
-                                  const Collection<Scalar> & breakpoints,
-                                  Collection<Scalar> & sampledParameters,
-                                  Collection<Scalar> & sampledMagnitudes)
+ProductLogPeak refineProductLogPeak(const Pointer<DistributionImplementation> & p_left,
+                                    const Pointer<DistributionImplementation> & p_right,
+                                    const Scalar x,
+                                    const DistributionArithmeticTools::UnboundedMapping & mapping,
+                                    const Scalar bracketLower,
+                                    const Scalar bracketUpper,
+                                    const ProductLogPeak & sampledPeak)
+{
+  ProductLogPeak peak(sampledPeak);
+  if (!(bracketUpper > bracketLower)) return peak;
+  const Scalar goldenRatio = 0.5 * (std::sqrt(5.0) - 1.0);
+  Scalar lowerParameter = bracketLower;
+  Scalar upperParameter = bracketUpper;
+  Scalar leftProbeParameter = upperParameter - goldenRatio * (upperParameter - lowerParameter);
+  Scalar rightProbeParameter = lowerParameter + goldenRatio * (upperParameter - lowerParameter);
+  Scalar leftProbeMagnitude = productLogMagnitude(p_left, p_right, x, mapping, leftProbeParameter);
+  Scalar rightProbeMagnitude = productLogMagnitude(p_left, p_right, x, mapping, rightProbeParameter);
+  if (leftProbeMagnitude > peak.magnitude)
+  {
+    peak.magnitude = leftProbeMagnitude;
+    peak.parameter = leftProbeParameter;
+  }
+  if (rightProbeMagnitude > peak.magnitude)
+  {
+    peak.magnitude = rightProbeMagnitude;
+    peak.parameter = rightProbeParameter;
+  }
+  for (UnsignedInteger iteration = 0; iteration < 32; ++iteration)
+  {
+    if (leftProbeMagnitude < rightProbeMagnitude)
+    {
+      lowerParameter = leftProbeParameter;
+      leftProbeParameter = rightProbeParameter;
+      leftProbeMagnitude = rightProbeMagnitude;
+      rightProbeParameter = lowerParameter + goldenRatio * (upperParameter - lowerParameter);
+      rightProbeMagnitude = productLogMagnitude(p_left, p_right, x, mapping, rightProbeParameter);
+      if (rightProbeMagnitude > peak.magnitude)
+      {
+        peak.magnitude = rightProbeMagnitude;
+        peak.parameter = rightProbeParameter;
+      }
+    }
+    else
+    {
+      upperParameter = rightProbeParameter;
+      rightProbeParameter = leftProbeParameter;
+      rightProbeMagnitude = leftProbeMagnitude;
+      leftProbeParameter = upperParameter - goldenRatio * (upperParameter - lowerParameter);
+      leftProbeMagnitude = productLogMagnitude(p_left, p_right, x, mapping, leftProbeParameter);
+      if (leftProbeMagnitude > peak.magnitude)
+      {
+        peak.magnitude = leftProbeMagnitude;
+        peak.parameter = leftProbeParameter;
+      }
+    }
+  }
+  return peak;
+}
+
+// Estimate the logarithmic magnitude of the integrand and refine every local
+// maximum of the sample grid.  Each shared panel endpoint is sampled once, so
+// a peak sitting on a breakpoint is bracketed by its actual neighbours.
+Collection<ProductLogPeak> findProductLogPeaks(const Pointer<DistributionImplementation> & p_left,
+                                               const Pointer<DistributionImplementation> & p_right,
+                                               const Scalar x,
+                                               const DistributionArithmeticTools::UnboundedMapping & mapping,
+                                               const Collection<Scalar> & breakpoints,
+                                               Collection<Scalar> & sampledParameters,
+                                               Collection<Scalar> & sampledMagnitudes)
 {
   const UnsignedInteger panelCount = breakpoints.getSize() - 1;
-  Scalar maximumMagnitude = -SpecFunc::Infinity;
-  Scalar peakParameter = breakpoints[0];
   for (UnsignedInteger i = 0; i < panelCount; ++i)
   {
     const Scalar lower = breakpoints[i];
     const Scalar upper = breakpoints[i + 1];
-    for (UnsignedInteger j = 0; j <= 4; ++j)
+    const UnsignedInteger firstSample = (i > 0) ? 1 : 0;
+    for (UnsignedInteger j = firstSample; j <= 4; ++j)
     {
       const Scalar parameter = lower + (upper - lower) * (1.0 * j) / 4.0;
       const Scalar magnitude = productLogMagnitude(p_left, p_right, x, mapping, parameter);
       sampledParameters.add(parameter);
       sampledMagnitudes.add(magnitude);
-      if (magnitude > maximumMagnitude)
-      {
-        maximumMagnitude = magnitude;
-        peakParameter = parameter;
-      }
     }
   }
-  ProductLogPeak peak;
-  peak.magnitude = maximumMagnitude;
-  peak.parameter = peakParameter;
-  if (!std::isfinite(maximumMagnitude)) return peak;
-  UnsignedInteger bestIndex = 0;
-  for (UnsignedInteger i = 1; i < sampledMagnitudes.getSize(); ++i)
-    if (sampledMagnitudes[i] > sampledMagnitudes[bestIndex]) bestIndex = i;
-  const Scalar bracketLower = (bestIndex > 0) ? sampledParameters[bestIndex - 1] : sampledParameters[bestIndex];
-  const Scalar bracketUpper = (bestIndex + 1 < sampledParameters.getSize()) ? sampledParameters[bestIndex + 1] : sampledParameters[bestIndex];
-  if (bracketUpper > bracketLower)
+  Collection<ProductLogPeak> peaks;
+  const UnsignedInteger sampleCount = sampledParameters.getSize();
+  for (UnsignedInteger i = 0; i < sampleCount; ++i)
   {
-    const Scalar goldenRatio = 0.5 * (std::sqrt(5.0) - 1.0);
-    Scalar a = bracketLower;
-    Scalar b = bracketUpper;
-    Scalar c = b - goldenRatio * (b - a);
-    Scalar d = a + goldenRatio * (b - a);
-    Scalar fc = productLogMagnitude(p_left, p_right, x, mapping, c);
-    Scalar fd = productLogMagnitude(p_left, p_right, x, mapping, d);
-    if (fc > maximumMagnitude)
-    {
-      maximumMagnitude = fc;
-      peak.parameter = c;
-    }
-    if (fd > maximumMagnitude)
-    {
-      maximumMagnitude = fd;
-      peak.parameter = d;
-    }
-    for (UnsignedInteger iteration = 0; iteration < 20; ++iteration)
-    {
-      if (fc < fd)
-      {
-        a = c;
-        c = d;
-        fc = fd;
-        d = a + goldenRatio * (b - a);
-        fd = productLogMagnitude(p_left, p_right, x, mapping, d);
-        if (fd > maximumMagnitude)
-        {
-          maximumMagnitude = fd;
-          peak.parameter = d;
-        }
-      }
-      else
-      {
-        b = d;
-        d = c;
-        fd = fc;
-        c = b - goldenRatio * (b - a);
-        fc = productLogMagnitude(p_left, p_right, x, mapping, c);
-        if (fc > maximumMagnitude)
-        {
-          maximumMagnitude = fc;
-          peak.parameter = c;
-        }
-      }
-    }
+    const Scalar magnitude = sampledMagnitudes[i];
+    if (!std::isfinite(magnitude)) continue;
+    const Bool greaterOrEqualLeft = (i == 0) || (magnitude >= sampledMagnitudes[i - 1]);
+    const Bool greaterOrEqualRight = (i + 1 == sampleCount) || (magnitude >= sampledMagnitudes[i + 1]);
+    const Bool strictlyGreater = (i == 0) || (magnitude > sampledMagnitudes[i - 1])
+      || (i + 1 == sampleCount) || (magnitude > sampledMagnitudes[i + 1]);
+    if (!(greaterOrEqualLeft && greaterOrEqualRight && strictlyGreater)) continue;
+    const Scalar bracketLower = (i > 0) ? sampledParameters[i - 1] : sampledParameters[i];
+    const Scalar bracketUpper = (i + 1 < sampleCount) ? sampledParameters[i + 1] : sampledParameters[i];
+    ProductLogPeak sampledPeak;
+    sampledPeak.magnitude = magnitude;
+    sampledPeak.parameter = sampledParameters[i];
+    peaks.add(refineProductLogPeak(p_left, p_right, x, mapping,
+                                   bracketLower, bracketUpper, sampledPeak));
   }
-  peak.magnitude = maximumMagnitude;
-  return peak;
+  return peaks;
 }
 
 // Add panels around a narrow peak of the scaled integrand.  Large
@@ -646,12 +658,21 @@ Complex computeUnboundedProductLogCharacteristicFunction(const Pointer<Distribut
     return Complex(-SpecFunc::Infinity, 0.0);
   Collection<Scalar> sampledParameters;
   Collection<Scalar> sampledMagnitudes;
-  const ProductLogPeak peak = findProductLogPeak(p_left, p_right, x, mapping, breakpoints,
-                                                 sampledParameters, sampledMagnitudes);
-  const Scalar logScale = peak.magnitude;
+  const Collection<ProductLogPeak> peaks = findProductLogPeaks(p_left, p_right, x, mapping,
+                                                               breakpoints, sampledParameters,
+                                                               sampledMagnitudes);
+  Scalar logScale = -SpecFunc::Infinity;
+  for (UnsignedInteger i = 0; i < peaks.getSize(); ++i)
+    if (peaks[i].magnitude > logScale) logScale = peaks[i].magnitude;
   if (!std::isfinite(logScale)) return Complex(-SpecFunc::Infinity, 0.0);
-  appendPeakBreakpoints(p_left, p_right, x, mapping, peak,
-                        sampledParameters, sampledMagnitudes, breakpoints);
+  for (UnsignedInteger i = 0; i < peaks.getSize(); ++i)
+  {
+    // Peaks more than 50 logarithmic units below the dominant one contribute
+    // less than 2e-22 of the scaled integral and need no local panels.
+    if (peaks[i].magnitude >= logScale - 50.0)
+      appendPeakBreakpoints(p_left, p_right, x, mapping, peaks[i],
+                            sampledParameters, sampledMagnitudes, breakpoints);
+  }
   const ScaledCFKernelProductDistribution realKernel(p_left, p_right, x, mapping, logScale, false);
   const ScaledCFKernelProductDistribution imaginaryKernel(p_left, p_right, x, mapping, logScale, true);
   const UnsignedInteger panelCount = breakpoints.getSize() - 1;
