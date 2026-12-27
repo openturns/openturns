@@ -28,6 +28,7 @@
 #include "openturns/SpecFunc.hxx"
 #include "openturns/Distribution.hxx"
 #include "openturns/Uniform.hxx"
+#include "ProductPhase.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -233,23 +234,26 @@ Complex Histogram::computeCharacteristicFunction(const Scalar x) const
     const Scalar right = left + binWidth;
     const Scalar halfWidth = 0.5 * binWidth;
     const Scalar reducedArgument = halfWidth * x;
+    const Complex halfWidthPhase = ProductPhase::Evaluate(halfWidth, x);
     Scalar sinc;
     if (std::abs(reducedArgument) < 1.0e-4)
     {
       const Scalar square = reducedArgument * reducedArgument;
       sinc = 1.0 - square / 6.0 + square * square / 120.0;
     }
-    else sinc = std::sin(reducedArgument) / reducedArgument;
+    else if (std::isfinite(reducedArgument))
+      sinc = halfWidthPhase.imag() / reducedArgument;
+    else
+      sinc = (halfWidthPhase.imag() / x) / halfWidth;
     // Keep the bin-start and local half-width phases separate instead of
-    // forming the rounded midpoint first.
-    const Complex binPhase = std::exp(Complex(0.0, left * x))
-                             * std::exp(Complex(0.0, halfWidth * x));
+    // forming the rounded midpoint first, and keep each product residual.
+    const Complex binPhase = ProductPhase::Evaluate(left, x) * halfWidthPhase;
     localValue += height_[k] * binWidth * sinc * binPhase;
     left = right;
   }
   // Restore the location phase separately so that a large first bin keeps
   // its phase instead of losing it in an unwrapped logarithm.
-  return localValue * std::exp(Complex(0.0, first_ * x));
+  return localValue * ProductPhase::Evaluate(first_, x);
 }
 
 /* Get the logarithm of the characteristic function of the distribution */
@@ -265,15 +269,20 @@ Complex Histogram::computeLogCharacteristicFunction(const Scalar x) const
     const Scalar right = left + binWidth;
     const Scalar halfWidth = 0.5 * binWidth;
     const Scalar reducedArgument = halfWidth * x;
+    const Complex halfWidthPhase = ProductPhase::Evaluate(halfWidth, x);
     Scalar sinc;
     if (std::abs(reducedArgument) < 1.0e-4)
     {
       const Scalar square = reducedArgument * reducedArgument;
       sinc = 1.0 - square / 6.0 + square * square / 120.0;
     }
-    else sinc = std::sin(reducedArgument) / reducedArgument;
-    const Complex binPhase = std::exp(Complex(0.0, left * x))
-                             * std::exp(Complex(0.0, halfWidth * x));
+    else if (std::isfinite(reducedArgument))
+      sinc = halfWidthPhase.imag() / reducedArgument;
+    else
+      sinc = (halfWidthPhase.imag() / x) / halfWidth;
+    // Keep the bin-start and local half-width phases separate instead of
+    // forming the rounded midpoint first, and keep each product residual.
+    const Complex binPhase = ProductPhase::Evaluate(left, x) * halfWidthPhase;
     localValue += height_[k] * binWidth * sinc * binPhase;
     left = right;
   }
@@ -281,7 +290,7 @@ Complex Histogram::computeLogCharacteristicFunction(const Scalar x) const
   // by the local expansion around first_.  Keep the first-bin and mean
   // phases separate so that their difference keeps the local offsets.
   const Scalar mean = getMean()[0];
-  const Complex totalValue = localValue * std::exp(Complex(0.0, first_ * x));
+  const Complex totalValue = localValue * ProductPhase::Evaluate(first_, x);
   const Scalar meanPhase = mean * x;
   if (!std::isfinite(meanPhase))
   {
@@ -291,12 +300,13 @@ Complex Histogram::computeLogCharacteristicFunction(const Scalar x) const
       return Complex(std::log(-totalValue.real()), (x < 0.0 ? -M_PI : M_PI));
     return std::log(totalValue);
   }
-  const Complex centeredValue = totalValue * std::exp(Complex(0.0, -meanPhase));
+  const Scalar meanPhaseError = std::fma(mean, x, -meanPhase);
+  const Complex centeredValue = totalValue * std::conj(ProductPhase::Evaluate(mean, x));
   Complex logCentered;
   if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
     logCentered = Complex(std::log(-centeredValue.real()), (x < 0.0 ? -M_PI : M_PI));
   else logCentered = std::log(centeredValue);
-  Scalar phase = meanPhase + logCentered.imag();
+  Scalar phase = meanPhase + (meanPhaseError + logCentered.imag());
   // When the unwrapped phase is too large to retain the fractional radian,
   // return the principal representative so that exp(logCF) keeps the phase.
   const Scalar modulus = std::abs(totalValue);

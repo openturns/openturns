@@ -20,7 +20,6 @@
  */
 
 #include <cmath>
-#include "openturns/OTconfig.hxx"
 #include "openturns/Exception.hxx"
 #include "openturns/MixedHistogramFiniteDiscreteDistribution.hxx"
 #include "openturns/JointDistribution.hxx"
@@ -33,10 +32,7 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/RandomGenerator.hxx"
-#ifdef OPENTURNS_HAVE_BOOST
-#include <boost/math/constants/constants.hpp>
-#include <boost/multiprecision/cpp_dec_float.hpp>
-#endif
+#include "ProductPhase.hxx"
 
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -47,49 +43,6 @@ static const Factory<MixedHistogramFiniteDiscreteDistribution> Factory_MixedHist
 
 namespace
 {
-// Evaluate exp(i * coordinate * frequency) with the exact product rounding
-// residual as a separate small phase, so nearby products keep their relative
-// phase even when the rounded product loses it.
-Complex computeProductPhase(const Scalar coordinate, const Scalar frequency)
-{
-  const Scalar product = coordinate * frequency;
-  if (std::isfinite(product))
-  {
-    const Scalar productError = std::fma(coordinate, frequency, -product);
-    if (productError == 0.0) return std::exp(Complex(0.0, product));
-    return std::exp(Complex(0.0, product)) * std::exp(Complex(0.0, productError));
-  }
-  // The product of two finite doubles can overflow double while its phase
-  // still has to be reduced modulo 2*pi.  A 700-digit decimal type covers the
-  // full double product range and keeps enough digits for the remainder.
-#ifdef OPENTURNS_HAVE_BOOST
-  using ProductPhaseFloat = boost::multiprecision::number<boost::multiprecision::cpp_dec_float<700>>;
-  const ProductPhaseFloat exactProduct = ProductPhaseFloat(coordinate) * ProductPhaseFloat(frequency);
-  const ProductPhaseFloat twoPi = 2.0 * boost::math::constants::pi<ProductPhaseFloat>();
-  const ProductPhaseFloat remainder = exactProduct
-                                      - boost::multiprecision::floor(exactProduct / twoPi) * twoPi;
-  const Scalar phase = remainder.convert_to<Scalar>();
-  return Complex(std::cos(phase), std::sin(phase));
-#else
-  // Without Boost, reconstruct the product as the sum of its rounded
-  // wide-precision product and the fma residual.  The split recovers about
-  // twice the long double precision, and the two phases are added through
-  // their trigonometric components without forming the sum.
-  const long double wideCoordinate = coordinate;
-  const long double wideFrequency = frequency;
-  const long double wideProduct = wideCoordinate * wideFrequency;
-  if (!std::isfinite(wideProduct))
-    throw NotYetImplementedException(HERE)
-        << "Error: cannot evaluate a product phase beyond the wide floating-point range without Boost multiprecision";
-  const long double productResidual = std::fma(wideCoordinate, wideFrequency, -wideProduct);
-  const long double wideReal = std::cos(wideProduct) * std::cos(productResidual)
-                               - std::sin(wideProduct) * std::sin(productResidual);
-  const long double wideImaginary = std::sin(wideProduct) * std::cos(productResidual)
-                                    + std::cos(wideProduct) * std::sin(productResidual);
-  return Complex(wideReal, wideImaginary);
-#endif
-}
-
 // Half width (upper - lower) / 2 computed from separately halved endpoints so
 // that their difference cannot overflow, together with the exact subtraction
 // residual: exact halfWidth = halfWidth + halfWidthError.
@@ -118,8 +71,8 @@ Complex computeContinuousBinContribution(const Scalar lower,
   Scalar halfWidthError = 0.0;
   computeHalfWidth(lower, upper, halfWidth, halfWidthError);
   const Scalar reducedArgument = halfWidth * frequency;
-  const Complex halfWidthPhase = computeProductPhase(halfWidth, frequency)
-                                 * computeProductPhase(halfWidthError, frequency);
+  const Complex halfWidthPhase = ProductPhase::Evaluate(halfWidth, frequency)
+                                 * ProductPhase::Evaluate(halfWidthError, frequency);
   Scalar sinc = 0.0;
   if (std::abs(reducedArgument) < 1.0e-4)
   {
@@ -134,7 +87,7 @@ Complex computeContinuousBinContribution(const Scalar lower,
     // the frequency and the half-width separately to retain subnormal values.
     sinc = (halfWidthPhase.imag() / frequency) / halfWidth;
   }
-  const Complex binPhase = computeProductPhase(lower, frequency) * halfWidthPhase;
+  const Complex binPhase = ProductPhase::Evaluate(lower, frequency) * halfWidthPhase;
   return sinc * binPhase;
 }
 } // anonymous namespace
@@ -457,7 +410,7 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeCharacteristicFunction(
     // Account for the product rounding error so close large ticks keep their
     // relative phase without subtracting a reference.
     for (UnsignedInteger i = 0; i < size; ++i)
-      localValue += normalizedProbabilityTable_[i] * computeProductPhase(ticks[i], x);
+      localValue += normalizedProbabilityTable_[i] * ProductPhase::Evaluate(ticks[i], x);
   }
   else
   {
@@ -480,7 +433,7 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFuncti
   if (kind_[0] == DISCRETE)
   {
     for (UnsignedInteger i = 0; i < size; ++i)
-      localValue += normalizedProbabilityTable_[i] * computeProductPhase(ticks[i], x);
+      localValue += normalizedProbabilityTable_[i] * ProductPhase::Evaluate(ticks[i], x);
   }
   else
   {
@@ -501,7 +454,7 @@ Complex MixedHistogramFiniteDiscreteDistribution::computeLogCharacteristicFuncti
     return std::log(localValue);
   }
   const Scalar meanPhaseError = std::fma(mean, x, -meanPhase);
-  const Complex centeredValue = localValue * std::conj(computeProductPhase(mean, x));
+  const Complex centeredValue = localValue * std::conj(ProductPhase::Evaluate(mean, x));
   Complex logCentered;
   if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
     logCentered = Complex(std::log(-centeredValue.real()), (x < 0.0 ? -M_PI : M_PI));

@@ -195,6 +195,28 @@ largePhaseHistogram = ot.Histogram(1e16, [4.0], [0.25]).computeCharacteristicFun
 ott.assert_almost_equal(largePhaseHistogram.real, 0.11312156364903121, 1e-12, 0.0)
 ott.assert_almost_equal(largePhaseHistogram.imag, -0.15165878772467276, 1e-12, 0.0)
 
+# A large one-bin location with a non-integer frequency product must keep the
+# fractional phase: at 2**52 + 1 the rounded product loses half a radian while
+# the split location phase recovers it.
+largeLocationHistogram = ot.Histogram(2**52 + 1, [2.0], [0.5])
+largeLocationCF = largeLocationHistogram.computeCharacteristicFunction(1.5)
+ott.assert_almost_equal(
+    largeLocationCF,
+    complex(0.6557971911157514, -0.1102297551697801),
+    1e-12,
+    0.0,
+)
+largeLocationLogCF = largeLocationHistogram.computeLogCharacteristicFunction(1.5)
+ott.assert_almost_equal(
+    largeLocationLogCF,
+    complex(math.log(math.sin(1.5) / 1.5), 6755399441055747.0),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(
+    cmath.exp(largeLocationLogCF), largeLocationCF, 1e-12, 0.0
+)
+
 # Large-offset and overflowing-width bins keep local phases separate.
 largeOffsetHistogram = ot.Histogram(-1e16, [1e16, 2.0], [0.0, 0.5])
 largeOffsetCF = largeOffsetHistogram.computeCharacteristicFunction(1.0)
@@ -232,10 +254,15 @@ overflowMeanHistogram = ot.Histogram(1e308, [4e307], [1.0 / 4e307])
 overflowCF = overflowMeanHistogram.computeCharacteristicFunction(1.5)
 ott.assert_almost_equal(
     overflowCF,
-    complex(-2.9227826869151286e-308, 1.2833288882965774e-308),
+    complex(-1.065316934211504e-308, -5.730987879126907e-309),
     1e-12,
     0.0,
 )
 overflowLogCF = overflowMeanHistogram.computeLogCharacteristicFunction(1.5)
-ott.assert_almost_equal(overflowLogCF, cmath.log(overflowCF), 1e-12, 1e-12)
+ott.assert_almost_equal(
+    overflowLogCF,
+    complex(-709.005847078083, -2.648039525495942),
+    1e-12,
+    1e-12,
+)
 ott.assert_almost_equal(cmath.exp(overflowLogCF), overflowCF, 1e-12, 1e-12)
