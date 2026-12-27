@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import cmath
+import math
 
 import openturns as ot
 import openturns.testing as ott
@@ -238,15 +239,21 @@ for nu, references in student_normal_references.items():
         )
 
 # Normal x Normal has the exact CF 1 / sqrt(1 + t^2); a large argument checks
-# that the unbounded transform does not truncate the Gaussian tail.
+# that the unbounded transform does not truncate the Gaussian tail and still
+# resolves the peak of width O(1 / t) around u = 0.
 normal_product = ot.ProductDistribution(ot.Normal(), ot.Normal())
 assert not normal_product.getRange().getFiniteLowerBound()[0]
 assert not normal_product.getRange().getFiniteUpperBound()[0]
-for t in [0.5, 1.0, 10.0, 50.0]:
+for t in [0.5, 1.0, 10.0, 50.0, 1.0e6]:
     cf = normal_product.computeCharacteristicFunction(t)
-    reference = (1.0 + t * t) ** -0.5
-    ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12)
+    reference = 1.0 / math.hypot(1.0, t)
+    log_reference = -math.log(math.hypot(1.0, t))
+    ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12 * reference)
     ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14)
+    log_cf = normal_product.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(log_cf.real, log_reference, 1e-12, 1e-12)
+    ott.assert_almost_equal(log_cf.imag, 0.0, 0.0, 1e-12)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12 * reference)
 
 # A one-sided unbounded factor exercises the double-exponential lower-bound
 # branch.  The independent reference for Exp(1) x N(0, 1) is
