@@ -818,6 +818,13 @@ assert ot.SpecFunc.Ei(1419.0) == math.inf
 assert ot.SpecFunc.Ei(1420.0) == math.inf
 complexOverflowEi = ot.SpecFunc.Ei(complex(1420.0, 0.0))
 assert math.isinf(complexOverflowEi.real) and math.isfinite(complexOverflowEi.imag)
+complexOverflowEi = ot.SpecFunc.Ei(complex(1420.0, 1e-320))
+assert math.isinf(complexOverflowEi.real)
+ott.assert_almost_equal(
+    complexOverflowEi.imag, 3.5145613058615736e293, 1e-12, 0.0
+)
+complexOverflowEi = ot.SpecFunc.Ei(complex(1420.0, 1.0))
+assert math.isinf(complexOverflowEi.real) and math.isinf(complexOverflowEi.imag)
 negativeLargeEi = ot.SpecFunc.Ei(-712.0)
 assert math.isfinite(negativeLargeEi) and negativeLargeEi < 0.0
 assert abs(negativeLargeEi) > 0.0
@@ -1109,6 +1116,12 @@ else:
     for largeOrderArgument in [0.5 + 0.5j, 2.0 + 2.0j]:
         with ott.assert_raises(Exception):
             ot.SpecFunc.LogBesselK(1e20, largeOrderArgument)
+    ott.assert_almost_equal(
+        ot.SpecFunc.LogBesselK(5000.0, complex(2.0, 2.0)),
+        complex(35849.06521710491, -0.0004000800160031989),
+        1e-12,
+        1e-12,
+    )
 ott.assert_almost_equal(
     ot.SpecFunc.LogBesselK(1e20, -0.5 + 1e-30j).imag,
     2e-10,

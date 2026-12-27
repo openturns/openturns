@@ -1306,7 +1306,10 @@ Complex recurLogBesselK(const Scalar dnu, const Complex & logK0, const Complex &
   for (UnsignedInteger k = 1; k < order; ++k)
   {
     const Scalar mu = dnu + 1.0 * k;
-    const Complex next = logAddExpComplex(previous, computeLogPositiveOverZ(2.0 * mu, z) + current);
+    // Keep the accumulated phase in the principal branch so adding the
+    // bounded phase increment does not lose low bits into a large imaginary
+    // part over thousands of recurrence steps.
+    const Complex next = normalizeComplexLog(logAddExpComplex(previous, computeLogPositiveOverZ(2.0 * mu, z) + current));
     previous = current;
     current = next;
   }

@@ -59,18 +59,33 @@ Complex Ei(const Complex & z)
     const Complex scaledLeadingTerm(std::exp(z - halfReal) / z);
     if (!std::isfinite(std::real(scaledLeadingTerm)) || !std::isfinite(std::imag(scaledLeadingTerm)))
     {
-      // exp(z/2) overflowed, so the leading asymptotic term has infinite
-      // magnitude.  Recover its quadrant from the unit phase instead of
-      // multiplying an overflowed scaled term by the infinite rescaling
-      // factor, which could produce 0 * infinity = NaN.
-      const Complex unitDirection = std::exp(Complex(0.0, std::imag(z))) / z;
+      const Scalar realPart = std::real(z);
+      const Scalar imaginaryPart = std::imag(z);
+      // Close to the positive real axis, Ei(x+iy)=Ei(x)+i*y*exp(x)/x+O(y^2):
+      // the real part overflows but a tiny imaginary part can remain finite
+      // when y cancels exp(x).  Reconstruct it from log(exp(x)|y|/x).
+      if ((realPart > 0.0) && (std::abs(imaginaryPart) < 1.0e-8))
+      {
+        if (imaginaryPart == 0.0) return Complex(SpecFunc::Infinity, 0.0);
+        const Scalar logRatio = std::log(realPart) - std::log(std::abs(imaginaryPart));
+        const Scalar high = realPart - logRatio;
+        const Scalar roundedHigh = high - realPart;
+        const Scalar low = (realPart - (high - roundedHigh)) + (-logRatio - roundedHigh);
+        const Scalar imaginaryMagnitude = std::exp(high) * (1.0 + low);
+        return Complex(SpecFunc::Infinity, std::copysign(imaginaryMagnitude, imaginaryPart));
+      }
+      // Otherwise the leading term has infinite magnitude in both components.
+      // Recover its quadrant from the unit phase instead of multiplying an
+      // overflowed scaled term by the infinite rescaling factor, which could
+      // produce 0 * infinity = NaN.
+      const Complex unitDirection = std::exp(Complex(0.0, imaginaryPart)) / z;
       const Scalar realDirection = std::real(unitDirection);
       const Scalar imaginaryDirection = std::imag(unitDirection);
       const Scalar infiniteReal = (realDirection > 0.0) ? SpecFunc::Infinity
                                 : ((realDirection < 0.0) ? -SpecFunc::Infinity : 0.0);
       const Scalar infiniteImaginary = (imaginaryDirection > 0.0) ? SpecFunc::Infinity
                                      : ((imaginaryDirection < 0.0) ? -SpecFunc::Infinity : 0.0);
-      return Complex(infiniteReal, infiniteImaginary) + Complex(0.0, sign(std::imag(z)) * M_PI);
+      return Complex(infiniteReal, infiniteImaginary) + Complex(0.0, sign(imaginaryPart) * M_PI);
     }
     Complex scaledTerm(scaledLeadingTerm);
     Complex scaledSeries(0.0);
