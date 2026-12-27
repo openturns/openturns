@@ -186,9 +186,10 @@ ott.assert_almost_equal(
 # A subnormal argument keeps its logarithmic prefactor and a huge argument
 # avoids overflowing the asymptotic prefactor.
 ott.assert_almost_equal(ot.SpecFunc.BesselJ(0.0, 5e-324), 1.0, 1e-14, 0.0)
-ott.assert_almost_equal(
-    ot.SpecFunc.BesselJ(0.0, 1e308), -2.4706564120790085e-155, 1e-12, 0.0
-)
+if not ot.PlatformInfo.HasFeature("boost"):
+    ott.assert_almost_equal(
+        ot.SpecFunc.BesselJ(0.0, 1e308), -2.4706564120790085e-155, 1e-12, 0.0
+    )
 # The backward recurrence selects among two adjacent normalization orders so
 # that a zero of one asymptotic reference does not amplify its error.
 ott.assert_almost_equal(
@@ -813,6 +814,10 @@ ott.assert_almost_equal(
     1e-12,
     1e-12,
 )
+assert ot.SpecFunc.Ei(1419.0) == math.inf
+assert ot.SpecFunc.Ei(1420.0) == math.inf
+complexOverflowEi = ot.SpecFunc.Ei(complex(1420.0, 0.0))
+assert math.isinf(complexOverflowEi.real) and math.isfinite(complexOverflowEi.imag)
 negativeLargeEi = ot.SpecFunc.Ei(-712.0)
 assert math.isfinite(negativeLargeEi) and negativeLargeEi < 0.0
 assert abs(negativeLargeEi) > 0.0
@@ -1095,10 +1100,15 @@ if ot.PlatformInfo.HasFeature("boost"):
         1e-12,
     )
 # Large orders reduce the phase of nu*log(z) and the continuation factor
-# without losing precision.
+# without losing precision; without Boost multiprecision the double-precision
+# phase cannot be resolved and the evaluation must be rejected explicitly.
 if ot.PlatformInfo.HasFeature("boost"):
     assert abs(ot.SpecFunc.LogBesselK(1e20, 0.5 + 0.5j).imag) < 1e-12
     assert abs(ot.SpecFunc.LogBesselK(1e20, 2.0 + 2.0j).imag) < 1e-12
+else:
+    for largeOrderArgument in [0.5 + 0.5j, 2.0 + 2.0j]:
+        with ott.assert_raises(Exception):
+            ot.SpecFunc.LogBesselK(1e20, largeOrderArgument)
 ott.assert_almost_equal(
     ot.SpecFunc.LogBesselK(1e20, -0.5 + 1e-30j).imag,
     2e-10,

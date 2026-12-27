@@ -56,7 +56,23 @@ Complex Ei(const Complex & z)
     // Evaluate the asymptotic series in a scaled form so that exp(z)/z never
     // overflows or underflows before the correction terms are summed.
     const Scalar halfReal = 0.5 * std::real(z);
-    Complex scaledTerm(std::exp(z - halfReal) / z);
+    const Complex scaledLeadingTerm(std::exp(z - halfReal) / z);
+    if (!std::isfinite(std::real(scaledLeadingTerm)) || !std::isfinite(std::imag(scaledLeadingTerm)))
+    {
+      // exp(z/2) overflowed, so the leading asymptotic term has infinite
+      // magnitude.  Recover its quadrant from the unit phase instead of
+      // multiplying an overflowed scaled term by the infinite rescaling
+      // factor, which could produce 0 * infinity = NaN.
+      const Complex unitDirection = std::exp(Complex(0.0, std::imag(z))) / z;
+      const Scalar realDirection = std::real(unitDirection);
+      const Scalar imaginaryDirection = std::imag(unitDirection);
+      const Scalar infiniteReal = (realDirection > 0.0) ? SpecFunc::Infinity
+                                : ((realDirection < 0.0) ? -SpecFunc::Infinity : 0.0);
+      const Scalar infiniteImaginary = (imaginaryDirection > 0.0) ? SpecFunc::Infinity
+                                     : ((imaginaryDirection < 0.0) ? -SpecFunc::Infinity : 0.0);
+      return Complex(infiniteReal, infiniteImaginary) + Complex(0.0, sign(std::imag(z)) * M_PI);
+    }
+    Complex scaledTerm(scaledLeadingTerm);
     Complex scaledSeries(0.0);
     const Scalar absZ = std::abs(z);
     const Scalar termBound = (std::isfinite(absZ) ? std::floor(absZ) + 1.0

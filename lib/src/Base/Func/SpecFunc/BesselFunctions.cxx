@@ -1356,6 +1356,17 @@ Bool computeHankelLogBesselK(const Scalar nu, const Complex & z, Complex & logK)
   return isFiniteComplex(logK);
 }
 
+#ifndef OPENTURNS_HAVE_BOOST
+// Without Boost.Multiprecision a leading phase is computed in double precision
+// before being multiplied by the order.  A phase rounding error above 1e-12
+// cannot support the accuracy expected from the double-precision API, so
+// reject those orders instead of returning a silently inaccurate result.
+Bool doublePhaseIsAccurate(const Scalar order, const Scalar phaseScale)
+{
+  return order * SpecFunc::ScalarEpsilon * std::abs(phaseScale) <= 1.0e-12;
+}
+#endif
+
 // Small-argument expansion for nu >= 10 and |z| <= 1, keeping only the
 // dominant branch K_nu(z) ~ Gamma(nu)/2 (z/2)^{-nu} sum_k (z^2/4)^k/(k!(1-nu)_k).
 Bool computeSmallArgumentLogBesselK(const Scalar nu, const Complex & z, Complex & logK)
@@ -1423,9 +1434,11 @@ Bool computeSmallArgumentLogBesselK(const Scalar nu, const Complex & z, Complex 
   const Scalar phaseSine = boost::multiprecision::sin(phase).convert_to<Scalar>();
   prefactorPhase = std::atan2(phaseSine, phaseCosine);
 #else
-  // Without Boost.Multiprecision only double precision is available; the
-  // phase is accurate for moderate orders but loses precision for huge nu.
-  const Scalar phase = -nu * std::atan2(z.imag(), z.real());
+  // Without Boost.Multiprecision only double precision is available; reject
+  // orders whose phase error would exceed the targeted accuracy.
+  const Scalar argumentPhase = std::atan2(z.imag(), z.real());
+  if (!doublePhaseIsAccurate(nu, argumentPhase)) return false;
+  const Scalar phase = -nu * argumentPhase;
   prefactorPhase = std::atan2(std::sin(phase), std::cos(phase));
 #endif
   const Complex logSeries = std::log(seriesSum);
@@ -1480,6 +1493,12 @@ Bool computeUniformBesselTerms(const Scalar nu, const Complex & z, const Bool fi
 #ifdef OPENTURNS_HAVE_BOOST
   leadingLog = computeUniformLeadingLog(nu, z, firstKind);
 #else
+  // eta is formed in double precision before multiplication by nu.  Reject
+  // orders whose rounding error would exceed the targeted phase accuracy.
+  const Scalar phaseScale = std::abs(eta.imag()) + std::abs(root.imag())
+                            + std::abs(std::arg(scaledArgument))
+                            + std::abs(std::arg(Complex(1.0) + root));
+  if (!doublePhaseIsAccurate(nu, phaseScale)) return false;
   if (firstKind)
     leadingLog = eta * nu + Complex(-0.5 * std::log(nu) - 0.5 * std::log(2.0 * M_PI)) - 0.25 * std::log(turningFactor);
   else
