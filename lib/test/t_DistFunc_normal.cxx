@@ -194,6 +194,42 @@ int main(int, char *[])
       assert_almost_equal(p, 1.0, 1.0, 1e-10);
     }
     {
+      const UnsignedInteger dim = 2;
+      TriangularMatrix L(dim);
+      L(0, 0) = 1.0;
+      L(1, 0) = 0.5;
+      L(1, 1) = std::sqrt(0.75);
+      const Point a = {38.47, -std::numeric_limits<Scalar>::infinity()};
+      const Point b = {38.48, std::numeric_limits<Scalar>::infinity()};
+      const Point mu(dim, 0.0);
+      const GenzMoments moments = DistFunc::NormalMomentsND(a, b, mu, L, 4096);
+      if (!(moments.mean[0] >= 38.47 && moments.mean[0] <= 38.48))
+        throw TestFailed(OSS() << "Tail conditional mean out of bounds: " << moments.mean[0]);
+      if (!(std::isfinite(moments.mean[0]) && std::isfinite(moments.mean[1])))
+        throw TestFailed(OSS() << "Non-finite tail conditional mean: " << moments.mean);
+      if (!(moments.covariance(0, 0) > 0.0))
+        throw TestFailed(OSS() << "Non-positive tail conditional variance: " << moments.covariance(0, 0));
+    }
+    {
+      const UnsignedInteger dim = 2;
+      TriangularMatrix L(dim);
+      L(0, 0) = 1.0;
+      L(1, 0) = -0.5;
+      L(1, 1) = std::sqrt(0.75);
+      const Point a = {20.0, 20.0};
+      const Point b = {21.0, 21.0};
+      const Point mu(dim, 0.0);
+      const GenzMoments moments = DistFunc::NormalMomentsND(a, b, mu, L, 1000);
+      if (!(moments.mean[0] >= 20.0 && moments.mean[0] <= 21.0))
+        throw TestFailed(OSS() << "Underflowing box mean out of bounds: " << moments.mean[0]);
+      if (!(moments.mean[1] >= 20.0 && moments.mean[1] <= 21.0))
+        throw TestFailed(OSS() << "Underflowing box mean out of bounds: " << moments.mean[1]);
+      if (!(std::isfinite(moments.mean[0]) && std::isfinite(moments.mean[1])))
+        throw TestFailed(OSS() << "Non-finite underflowing box mean: " << moments.mean);
+      if (!(moments.covariance(0, 0) > 0.0))
+        throw TestFailed(OSS() << "Non-positive underflowing box variance: " << moments.covariance(0, 0));
+    }
+    {
       fullprint << "MVN d=3 independent" << std::endl;
       const UnsignedInteger dim = 3;
       TriangularMatrix L(dim);
