@@ -3103,6 +3103,52 @@ Bool pythonUsesDefaultObjectEquality(PyObject * value)
   return typeEquality.get() == objectEquality.get();
 }
 
+// Check whether a value is a NumPy masked array (or a subclass) without
+// importing NumPy: its type hierarchy contains numpy.ma.MaskedArray.
+inline
+Bool pythonIsMaskedArray(PyObject * value)
+{
+  ScopedPyObjectPointer mro(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(value)), "__mro__"));
+  if (mro.isNull() || !PyTuple_Check(mro.get()))
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const Py_ssize_t classCount = PySequence_Size(mro.get());
+  if (classCount < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  for (Py_ssize_t i = 0; i < classCount; ++i)
+  {
+    ScopedPyObjectPointer baseClass(PySequence_GetItem(mro.get(), i));
+    if (baseClass.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    ScopedPyObjectPointer className(PyObject_GetAttrString(baseClass.get(), "__name__"));
+    ScopedPyObjectPointer moduleName(PyObject_GetAttrString(baseClass.get(), "__module__"));
+    if (className.isNull() || moduleName.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (!PyUnicode_Check(className.get()) || !PyUnicode_Check(moduleName.get()))
+      continue;
+    String classNameText;
+    String moduleNameText;
+    if (!pythonUnicodeToString(className.get(), classNameText)
+        || !pythonUnicodeToString(moduleName.get(), moduleNameText))
+      return false;
+    if ((classNameText == "MaskedArray")
+        && (moduleNameText == "numpy.ma"))
+      return true;
+  }
+  return false;
+}
+
 // Recursively compare two Python callback-state values.  Bound methods compare
 // their function and receiver; functions compare by bytecode, constants,
 // defaults, closure and relevant global bindings; code objects by their code
@@ -3164,18 +3210,44 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
   {
     if (PyDict_Size(first) != PyDict_Size(second))
       return false;
-    PyObject * key = nullptr;
-    PyObject * value = nullptr;
-    Py_ssize_t position = 0;
-    while (PyDict_Next(first, &position, &key, &value))
+    // Snapshot entries with strong references before lookup can invoke key
+    // hash/equality hooks that mutate or clear the first dictionary.
+    ScopedPyObjectPointer items(PyDict_Items(first));
+    if (items.isNull())
     {
+      pythonClearComparisonError();
+      return false;
+    }
+    const Py_ssize_t itemCount = PyList_Size(items.get());
+    if (itemCount < 0)
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    for (Py_ssize_t i = 0; i < itemCount; ++i)
+    {
+      PyObject * item = PyList_GetItem(items.get(), i);
+      if ((item == nullptr) || !PyTuple_Check(item) || (PyTuple_Size(item) != 2))
+      {
+        pythonClearComparisonError();
+        return false;
+      }
+      PyObject * key = PyTuple_GetItem(item, 0);
+      PyObject * value = PyTuple_GetItem(item, 1);
+      if ((key == nullptr) || (value == nullptr))
+      {
+        pythonClearComparisonError();
+        return false;
+      }
       PyObject * otherValue = PyDict_GetItemWithError(second, key);
       if (otherValue == nullptr)
       {
         pythonClearComparisonError();
         return false;
       }
-      if (!pythonStateObjectsEqual(value, otherValue, comparisonCache))
+      Py_INCREF(otherValue);
+      ScopedPyObjectPointer otherValueRef(otherValue);
+      if (!pythonStateObjectsEqual(value, otherValueRef.get(), comparisonCache))
         return false;
     }
     return true;
@@ -3272,6 +3344,30 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     }
     if (shapeComparison != 1)
       return false;
+  }
+  const Bool firstIsMaskedArray = pythonIsMaskedArray(first);
+  const Bool secondIsMaskedArray = pythonIsMaskedArray(second);
+  if (firstIsMaskedArray || secondIsMaskedArray)
+  {
+    if (!firstIsMaskedArray || !secondIsMaskedArray)
+      return false;
+    ScopedPyObjectPointer firstMask(PyObject_GetAttrString(first, "mask"));
+    ScopedPyObjectPointer secondMask(PyObject_GetAttrString(second, "mask"));
+    if (firstMask.isNull() || secondMask.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (!pythonStateObjectsEqual(firstMask.get(), secondMask.get(), comparisonCache))
+      return false;
+    ScopedPyObjectPointer firstData(PyObject_GetAttrString(first, "data"));
+    ScopedPyObjectPointer secondData(PyObject_GetAttrString(second, "data"));
+    if (firstData.isNull() || secondData.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    return pythonStateObjectsEqual(firstData.get(), secondData.get(), comparisonCache);
   }
   const int comparison = PyObject_RichCompareBool(first, second, Py_EQ);
   if (comparison == 1)

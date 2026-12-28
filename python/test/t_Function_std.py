@@ -2,6 +2,7 @@
 
 import openturns as ot
 import openturns.testing as ott
+import copy
 import functools
 try:
     import numpy as np
@@ -649,6 +650,79 @@ if np is not None:
         maskedFunc1.getMarginal(0).getEvaluation()
         != maskedFunc3.getMarginal(0).getEvaluation()
     )
+
+    class AllMaskedArrayStateCallback:
+        def __init__(self, values):
+            self.values = np.ma.array(values, mask=[True, True])
+
+        def __call__(self, x):
+            return [x[0]]
+
+    allMaskedState = AllMaskedArrayStateCallback([1.0, 2.0])
+    allMaskedFunc1 = ot.PythonFunction(1, 1, allMaskedState)
+    allMaskedFunc2 = ot.PythonFunction(1, 1, copy.deepcopy(allMaskedState))
+    allMaskedFunc3 = ot.PythonFunction(1, 1, AllMaskedArrayStateCallback([2.0, 2.0]))
+    assert (
+        allMaskedFunc1.getMarginal(0).getEvaluation()
+        == allMaskedFunc2.getMarginal(0).getEvaluation()
+    )
+    assert (
+        allMaskedFunc1.getMarginal(0).getEvaluation()
+        != allMaskedFunc3.getMarginal(0).getEvaluation()
+    )
+
+
+class ClearingKey:
+    def __init__(self, state):
+        self.state = state
+        self.has_cleared = False
+
+    def __hash__(self):
+        if (not self.has_cleared) and (self.state is not None):
+            self.has_cleared = True
+            self.state.clear()
+        return 42
+
+
+class RestoringValue:
+    def __init__(self, state, key):
+        self.state = state
+        self.key = key
+
+    def __eq__(self, other):
+        # Restore the state cleared by the key hook so that the reverse
+        # comparison sees an unchanged dictionary.
+        if not self.state:
+            self.state[self.key] = self
+        return isinstance(other, RestoringValue)
+
+    def __hash__(self):
+        return 43
+
+
+class DictMutationCallback:
+    def __init__(self, state):
+        self.state = state
+
+    def __call__(self, x):
+        return [x[0]]
+
+
+mutationKey = ClearingKey(None)
+mutationState1 = {}
+mutationState2 = {}
+mutationState1[mutationKey] = RestoringValue(mutationState1, mutationKey)
+mutationState2[mutationKey] = RestoringValue(mutationState2, mutationKey)
+mutationKey.state = mutationState1
+# The key hook clears its source dictionary during the lookup; the comparison
+# must retain the value independently of the dictionary storage.
+mutationFunc1 = ot.PythonFunction(1, 1, DictMutationCallback(mutationState1))
+mutationFunc2 = ot.PythonFunction(1, 1, DictMutationCallback(mutationState2))
+assert (
+    mutationFunc1.getMarginal(0).getEvaluation()
+    == mutationFunc2.getMarginal(0).getEvaluation()
+)
+assert len(mutationState1) == 1
 
 
 def makeAttributeNameCallbacks(extra):
