@@ -552,11 +552,21 @@ def makeRetainedBuiltinsCallback():
 retainedFunction1, retainedFunction2 = makeRetainedBuiltinsCallback()
 retainedFunc1 = ot.PythonFunction(1, 1, retainedFunction1)
 retainedFunc2 = ot.PythonFunction(1, 1, retainedFunction2)
-assert (
-    retainedFunc1.getMarginal(0).getEvaluation()
-    == retainedFunc2.getMarginal(0).getEvaluation()
-)
-assert retainedFunc1([1.0]) == retainedFunc2([1.0])
+if hasattr(retainedFunction1, "__builtins__"):
+    assert (
+        retainedFunc1.getMarginal(0).getEvaluation()
+        == retainedFunc2.getMarginal(0).getEvaluation()
+    )
+    assert retainedFunc1([1.0]) == retainedFunc2([1.0])
+else:
+    # Python before 3.10 does not expose the builtins mapping retained by a
+    # function, so the comparison falls back to its current globals.
+    assert (
+        retainedFunc1.getMarginal(0).getEvaluation()
+        != retainedFunc2.getMarginal(0).getEvaluation()
+    )
+    assert retainedFunc1([1.0]) == [3.0]
+    assert retainedFunc2([1.0]) == [4.0]
 
 
 # Deeply nested acyclic callback state is rejected at the recursion bound
