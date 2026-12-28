@@ -101,6 +101,32 @@ ott.assert_almost_equal(
     1e-8,
     1e-12,
 )
+# An unbounded side carrying a finite placeholder coordinate must be treated as
+# unbounded by the scalar probability path.
+ott.assert_almost_equal(
+    normalAntecedent.computeProbability(
+        ot.Interval([-1.0], [1.0], [False], [True])
+    ),
+    reference.computeCDF([1.0]),
+    1e-8,
+    1e-12,
+)
+ott.assert_almost_equal(
+    normalAntecedent.computeProbability(
+        ot.Interval([0.5], [1.0], [True], [False])
+    ),
+    1.0 - reference.computeCDF([0.5]),
+    1e-8,
+    1e-12,
+)
+ott.assert_almost_equal(
+    normalAntecedent.computeProbability(
+        ot.Interval([-1.0], [1.0], [False], [False])
+    ),
+    1.0,
+    1e-8,
+    1e-12,
+)
 # Far in the tail the CDF saturates, with only the clipped tail mass missing.
 # The clipped support is not renormalized: the remaining probability is the
 # original measure restricted to the clipped support, strictly below one.
@@ -148,6 +174,58 @@ updated = otexp.PushForwardDistribution(
 ott.assert_almost_equal(updated.computeCDF([0.5]), 0.25, 1e-10, 1e-12)
 updated.setParameter([0.0, 0.5])
 ott.assert_almost_equal(updated.computeCDF([0.5]), 0.5, 1e-10, 1e-12)
+
+# Loading a readable archive must not evaluate the restored antecedent: the
+# search interval it feeds is derived lazily, on first use.
+
+
+class ProbeUniform(ot.PythonDistribution):
+    getMeanCalls = 0
+
+    def __init__(self, a=-1.0, b=1.0):
+        ot.PythonDistribution.__init__(self, 1)
+        self.a = a
+        self.b = b
+
+    def getRange(self):
+        return ot.Interval([self.a], [self.b], [True], [True])
+
+    def getRealization(self):
+        return [self.a + (self.b - self.a) * ot.RandomGenerator.Generate()]
+
+    def computeCDF(self, x):
+        return min(1.0, max(0.0, (x[0] - self.a) / (self.b - self.a)))
+
+    def computePDF(self, x):
+        return 1.0 / (self.b - self.a) if self.a <= x[0] <= self.b else 0.0
+
+    def getMean(self):
+        ProbeUniform.getMeanCalls += 1
+        return [0.5 * (self.a + self.b)]
+
+
+probed = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["2.0 * x"]), ot.Distribution(ProbeUniform(-1.0, 1.0))
+)
+probedFile = "t_PushForwardDistribution_cdf_probe.xml"
+if os.path.exists(probedFile):
+    os.remove(probedFile)
+probedStudy = ot.Study()
+probedStudy.setStorageManager(ot.XMLStorageManager(probedFile))
+probedStudy.add("distribution", probed)
+probedStudy.save()
+ProbeUniform.getMeanCalls = 0
+loadedProbedStudy = ot.Study()
+loadedProbedStudy.setStorageManager(ot.XMLStorageManager(probedFile))
+loadedProbedStudy.load()
+loadedProbed = otexp.PushForwardDistribution()
+loadedProbedStudy.fillObject("distribution", loadedProbed)
+assert ProbeUniform.getMeanCalls == 0
+ott.assert_almost_equal(loadedProbed.computeCDF([0.5]), 0.625, 1e-8, 1e-12)
+assert ProbeUniform.getMeanCalls == 0
+ott.assert_almost_equal(loadedProbed.computePDF([0.5]), 0.25, 1e-8, 1e-12)
+assert ProbeUniform.getMeanCalls > 0
+os.remove(probedFile)
 
 studyFile = "t_PushForwardDistribution_cdf.xml"
 if os.path.exists(studyFile):

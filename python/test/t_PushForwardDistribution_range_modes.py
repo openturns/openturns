@@ -145,6 +145,35 @@ ott.assert_almost_equal(
     1e-8,
     1e-12,
 )
+# Quantiles invert the same range-independent CDF and therefore expand beyond
+# a USER range narrower than the region where the CDF changes.
+userReference = ot.Normal(0.0, 2.0)
+for probability in [1.0e-4, 0.5, 0.99]:
+    quantile = userDistribution.computeQuantile(probability)[0]
+    ott.assert_almost_equal(
+        userDistribution.computeCDF([quantile]), probability, 1e-8, 1e-10
+    )
+    ott.assert_almost_equal(
+        quantile, userReference.computeQuantile(probability)[0], 1e-6, 1e-8
+    )
+for probability in [1.0e-4, 0.01, 0.5]:
+    ott.assert_almost_equal(
+        userDistribution.computeQuantile(probability, True)[0],
+        userReference.computeQuantile(probability, True)[0],
+        1e-6,
+        1e-8,
+    )
+# A non-injective map inverts its actual CDF as well: X^2 with X uniform on
+# [-1, 1] has CDF(y) = sqrt(y) on [0, 1], so its median is 1/4.
+squared = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["x * x"]), ot.Uniform(-1.0, 1.0)
+)
+for probability in [0.1, 0.5, 0.9]:
+    quantile = squared.computeQuantile(probability)[0]
+    ott.assert_almost_equal(quantile, probability**2, 1e-8, 1e-10)
+    ott.assert_almost_equal(
+        squared.computeCDF([quantile]), probability, 1e-8, 1e-10
+    )
 userDistribution.setRangeMode(SAMPLING)
 assert userDistribution.getRangeMode() == SAMPLING
 userDistribution.setRangeMode(USER)

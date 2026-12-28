@@ -93,6 +93,10 @@ public:
   using DistributionImplementation::computeProbability;
   Scalar computeProbability(const Interval & interval) const override;
 
+  /** Quantile computation for dimension=1 */
+  Scalar computeScalarQuantile(const Scalar prob,
+                               const Bool tail = false) const override;
+
   /** Parameters value and description accessor */
   PointWithDescriptionCollection getParametersCollection() const override;
   using DistributionImplementation::setParametersCollection;
@@ -166,6 +170,9 @@ private:
       quantile-clipped bounds */
   Interval buildSearchInterval() const;
 
+  /** Return the cached search box, building it lazily when needed */
+  const Interval & getSearchInterval() const;
+
   /** Lazily build the univariate CompositeDistribution used to evaluate the
       CDF and the interval probabilities when the function maps R to R */
   Distribution getUnivariateCDFDistribution() const;
@@ -232,7 +239,10 @@ private:
       of a point are sought. It only depends on the antecedent, hence it is
       computed once by setFunctionAndAntecedent() instead of at each PDF
       evaluation */
-  Interval searchInterval_;
+  mutable Interval searchInterval_;
+
+  /** Whether searchInterval_ has been built from the current antecedent */
+  mutable Bool searchIntervalComputed_;
 
   /** Solver used to invert the function */
   Solver solver_;
