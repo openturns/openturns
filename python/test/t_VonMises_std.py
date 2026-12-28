@@ -281,3 +281,9 @@ for p in [0.01, 0.1, 0.5, 0.9, 0.99]:
     q = dist.computeQuantile(p)
     cdf_at_q = dist.computeCDF(q)
     ott.assert_almost_equal(cdf_at_q, p, 1e-5, 0.0)
+
+# Huge kappa overflows to inf/nan: must be rejected
+with ott.assert_raises(Exception):
+    ot.VonMises(0.0, 1e308)
+with ott.assert_raises(Exception):
+    ot.VonMises(0.0, float("inf"))

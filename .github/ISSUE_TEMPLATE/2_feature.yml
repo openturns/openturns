@@ -1,7 +1,6 @@
 name: Feature Request
 description: Create a feature request.
-labels:
-  - enhancement
+type: Feature
 body:
   - type: textarea
     id: idea

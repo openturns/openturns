@@ -45,13 +45,23 @@ int main(int, char *[])
     fullprint << "gradient=" << gradient << std::endl;
     Point point(3);
     point[0] = -1.0;
-    point[0] =  4.0;
-    point[1] = -4.0;
+    point[1] =  4.0;
+    point[2] = -4.0;
     fullprint << "value at " << point << "=" << gradient.gradient(point) << std::endl;
+    const Matrix grad = gradient.gradient(point);
+    assert_almost_equal(grad(0, 0), -2.0);
+    assert_almost_equal(grad(1, 0), 2.0);
+    assert_almost_equal(grad(2, 0), 144.0);
     // Check for symbolic differentiation with constants
     {
       SymbolicEvaluation f(Description(1, "x"), Description(1, "y"), Description(1, "e_*x^2+x*_e+cos(pi_*x)+sin(x*pi_)"));
-      fullprint << SymbolicGradient(f).getFormula(0, 0) << std::endl;
+      const SymbolicGradient fGradient(f);
+      fullprint << fGradient.getFormula(0, 0) << std::endl;
+      const Scalar value = fGradient.gradient(Point(1, 0.0))(0, 0);
+      assert_almost_equal(value, std::exp(1.0) + std::acos(-1.0), 0.0, 1.0e-12);
+      const Scalar scale = 9.486832980505138;
+      const SymbolicFunction scaled(Description(1, "x"), Description(1, "x/9.486832980505138"));
+      assert_almost_equal(scaled.gradient(Point(1, 1.0))(0, 0), 1.0 / scale, 0.0, 1.0e-15);
     }
   }
   catch (TestFailed & ex)

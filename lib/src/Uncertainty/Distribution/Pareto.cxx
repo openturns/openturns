@@ -56,6 +56,7 @@ Pareto::Pareto(const Scalar beta,
   // We set the dimension of the Pareto distribution
   setDimension( 1 );
   if (!(beta > 0.0)) throw InvalidArgumentException(HERE) << "Beta must be positive, here beta=" << beta;
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   // This call set also the range.
   setAlpha(alpha);
 }
@@ -350,6 +351,7 @@ Scalar Pareto::getAlpha() const
 /* Xi accessor */
 void Pareto::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

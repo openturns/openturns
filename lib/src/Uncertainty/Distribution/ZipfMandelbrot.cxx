@@ -233,7 +233,7 @@ Scalar ZipfMandelbrot::getQ() const
 
 void ZipfMandelbrot::setQ(const Scalar q)
 {
-  if (q < 0) throw InvalidArgumentException(HERE) << "q must be >= 0";
+  if (!(q >= 0.0)) throw InvalidArgumentException(HERE) << "q must be >= 0";
   if (q != q_)
   {
     q_ = q;
@@ -252,7 +252,7 @@ Scalar ZipfMandelbrot::getS() const
 
 void ZipfMandelbrot::setS(const Scalar s)
 {
-  if (s <= 0) throw InvalidArgumentException(HERE) << "s must be > 0";
+  if (!(s > 0.0)) throw InvalidArgumentException(HERE) << "s must be > 0";
   if (s != s_)
   {
     s_ = s;

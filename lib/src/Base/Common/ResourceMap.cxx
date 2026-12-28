@@ -820,6 +820,10 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("OptimizationAlgorithm-DefaultMaximumIterationNumber", 100);
   addAsBool("OptimizationAlgorithm-DefaultCheckStatus", true);
 
+  // SCIP parameters //
+  addAsUnsignedInteger("SCIP-DefaultMaximumCallsNumber", 1000000);
+  addAsUnsignedInteger("SCIP-DefaultMaximumIterationNumber", 10000);
+
   // Pagmo parameters //
   addAsUnsignedInteger("Pagmo-InitialSeed", 0);
   addAsString("Pagmo-UnconstrainMethod", "death penalty");
@@ -1000,10 +1004,10 @@ void ResourceMap::loadDefaultConfiguration()
   // FejerExperiment parameters //
   addAsUnsignedInteger("FejerExperiment-DefaultMarginalNodesNumber", 64);
 
-  // IteratedQuadrature parameters //
-  addAsScalar("IteratedQuadrature-MaximumError", 1.0e-7);
-  addAsString("IteratedQuadrature-Rule", "G3K7");
-  addAsUnsignedInteger("IteratedQuadrature-MaximumSubIntervals", 32);
+  // NestedQuadrature parameters //
+  addAsScalar("NestedQuadrature-MaximumError", 1.0e-7);
+  addAsString("NestedQuadrature-Rule", "G3K7");
+  addAsUnsignedInteger("NestedQuadrature-MaximumSubIntervals", 32);
 
   // Fehlberg parameters //
   addAsScalar("Fehlberg-InitialStep", 1.0e-7);
@@ -1432,6 +1436,7 @@ void ResourceMap::loadDefaultConfiguration()
 
   // TruncatedDistribution parameters //
   addAsScalar("TruncatedDistribution-DefaultThresholdRealization", 0.5);
+  addAsUnsignedInteger("TruncatedDistribution-MinimumEffectiveSampleSize", 100);
 
   // TruncatedNormalFactory parameters //
   addAsScalar("TruncatedNormalFactory-SigmaLowerBound", 1.0e-4);
@@ -1593,7 +1598,7 @@ void ResourceMap::loadDefaultConfiguration()
 
   // WrappedNormal parameters //
   addAsUnsignedInteger("WrappedNormal-MaxLatticeTerms", 100000);
-  addAsUnsignedInteger("WrappedNormal-GaussHermiteMaximumPoints", 4096);
+  addAsUnsignedInteger("WrappedNormal-QuadratureMaximumPoints", 1048576);
 
   // WrappedNormalFactory parameters //
   addAsScalar("WrappedNormalFactory-DefaultPeriod", 6.283185307179586);

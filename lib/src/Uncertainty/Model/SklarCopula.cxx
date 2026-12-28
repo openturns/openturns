@@ -164,7 +164,7 @@ Scalar SklarCopula::computeLogPDF(const Point & point) const
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     const Scalar ui = point[i];
-    if ((ui <= 0.0) || ui >= 1.0) return -SpecFunc::MaxScalar;
+    if ((ui <= 0.0) || ui >= 1.0) return SpecFunc::LowestScalar;
   }
   if (distribution_.hasIndependentCopula()) return 0.0;
   Point x(dimension);
@@ -174,7 +174,7 @@ Scalar SklarCopula::computeLogPDF(const Point & point) const
     const Point xi(marginalCollection_[i].computeQuantile(point[i]));
     x[i] = xi[0];
     sum += marginalCollection_[i].computeLogPDF(xi);
-    if (sum <= -SpecFunc::MaxScalar) return -SpecFunc::MaxScalar;
+    if (sum <= -SpecFunc::MaxScalar) return SpecFunc::LowestScalar;
   }
   return distribution_.computeLogPDF(x) - sum;
 }

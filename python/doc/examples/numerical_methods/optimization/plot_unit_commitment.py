@@ -242,7 +242,7 @@ cost_vector[S] = np.tile(start_cost, n_hours)
 # Assemble the constraint matrix
 # ------------------------------
 # Every constraint is a row of
-# :math:`\\vect{lb} \\leq \\mat{A}\\vect{x} \\leq \\vect{ub}`. The rows are
+# :math:`\vect{lb} \leq \mat{A}\vect{x} \leq \vect{ub}`. The rows are
 # accumulated as ``(row, column, value)`` triplets and the matrix is built in
 # a single call: only the non-zero coefficients are ever stored, and no dense
 # matrix is ever allocated.
@@ -373,11 +373,11 @@ for t in range(n_hours):
 
 A = otexp.SparseMatrix(len(LB), n_var, ot.Indices(ROW), ot.Indices(COL), ot.Point(VAL))
 n_rows, n_cols, nnz = A.getNbRows(), A.getNbColumns(), A.getNbNonZeros()
-print("unknowns    : %d (%d binary)" % (n_var, int(types.sum())))
-print("constraints : %d" % n_rows)
+print(f"unknowns    : {n_var} ({int(types.sum())} binary)")
+print(f"constraints : {n_rows}")
 print(
-    "matrix      : %d rows x %d columns, %d non-zeros (%.2f%%)"
-    % (n_rows, n_cols, nnz, 100.0 * nnz / (n_rows * n_cols))
+    f"matrix      : {n_rows} rows x {n_cols} columns, {nnz} non-zeros "
+    f"({100.0 * nnz / (n_rows * n_cols):.2f}%)"
 )
 
 # %%
@@ -392,10 +392,10 @@ scalar_width = struct.calcsize("d")
 index_width = struct.calcsize("L")
 dense_memory = n_rows * n_cols * scalar_width
 sparse_memory = nnz * (scalar_width + index_width) + (n_cols + 1) * index_width
-print("dense form  : %.1f GiB" % (dense_memory / 2**30))
+print(f"dense form  : {dense_memory / 2**30:.1f} GiB")
 print(
-    "sparse form : %.1f MiB (%.0f times less)"
-    % (sparse_memory / 2**20, dense_memory / sparse_memory)
+    f"sparse form : {sparse_memory / 2**20:.1f} MiB "
+    f"({dense_memory / sparse_memory:.0f} times less)"
 )
 
 # %%
@@ -417,8 +417,8 @@ problem.setVariablesType(types.tolist())
 algo = ot.HiGHS(problem)
 algo.run()
 result = algo.getResult()
-print("status      : %s" % result.getStatusMessage())
-print("total cost  : %.1f" % result.getOptimalValue()[0])
+print(f"status      : {result.getStatusMessage()}")
+print(f"total cost  : {result.getOptimalValue()[0]:.1f}")
 
 # %%
 # Analyse the solution
@@ -433,13 +433,13 @@ f = x[F].reshape(n_hours, n_tur)
 thermal_power = p[:, :n_units].sum(axis=1)
 hydro_power = p[:, n_units]
 starts = np.diff(np.vstack([u_init, u]), axis=0) > 0.5
-print("start-ups   : %d" % int(starts.sum()))
-print("thermal     : %.0f MWh" % thermal_power.sum())
+print(f"start-ups   : {int(starts.sum())}")
+print(f"thermal     : {thermal_power.sum():.0f} MWh")
 print(
-    "hydro       : %.0f MWh (%.0f%% of the demand)"
-    % (hydro_power.sum(), 100.0 * hydro_power.sum() / demand.sum())
+    f"hydro       : {hydro_power.sum():.0f} MWh "
+    f"({100.0 * hydro_power.sum() / demand.sum():.0f}% of the demand)"
 )
-print("demand      : %.0f MWh" % demand.sum())
+print(f"demand      : {demand.sum():.0f} MWh")
 
 # %%
 # Two constraints are easy to violate silently, so the solution is checked
@@ -494,7 +494,7 @@ view = otv.View(graph_units)
 # and refilled at its end.
 graph_volume = ot.Graph("Reservoir volumes", "Time (h)", "Volume", True, "upper right")
 for j in range(n_res):
-    graph_volume.add(ot.Curve(hours, v[:, j], "Reservoir %d" % j))
+    graph_volume.add(ot.Curve(hours, v[:, j], f"Reservoir {j}"))
 view = otv.View(graph_volume)
 
 # %%
@@ -502,5 +502,7 @@ view = otv.View(graph_volume)
 # of the valley.
 graph_flow = ot.Graph("Turbine flows", "Time (h)", "Flow", True, "upper left")
 for k in range(n_tur):
-    graph_flow.add(ot.Curve(hours, f[:, k], "Turbine %d" % k))
+    graph_flow.add(ot.Curve(hours, f[:, k], f"Turbine {k}"))
+# Place the legend outside the drawing area, on its right.
+graph_flow.setLegendCorner([1.0, 1.0])
 view = otv.View(graph_flow)

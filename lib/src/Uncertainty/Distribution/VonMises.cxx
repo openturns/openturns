@@ -98,6 +98,7 @@ String VonMises::__str__(const String & ) const
 /* Mu accessor */
 void VonMises::setMu(const Scalar mu)
 {
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   if (mu != mu_)
   {
     mu_ = mu;
@@ -116,6 +117,12 @@ Scalar VonMises::getMu() const
 void VonMises::setKappa(const Scalar kappa)
 {
   if (!(kappa > 0.0)) throw InvalidArgumentException(HERE) << "Error: expected a positive kappa, got kappa=" << kappa;
+  // Huge kappa concentrates the density into a spike narrower than the
+  // floating-point resolution: LogBesselI0(kappa) exceeds LogMaxScalar and
+  // all densities underflow to zero. Reject non-representable
+  // concentrations instead (2 * M_PI * kappa must stay finite, as the
+  // log-Bessel evaluation factors it).
+  if (!std::isfinite(kappa) || kappa > SpecFunc::MaxScalar / (2.0 * M_PI)) throw InvalidArgumentException(HERE) << "Error: kappa is too large to be represented, got kappa=" << kappa;
   if (kappa != kappa_)
   {
     kappa_ = kappa;

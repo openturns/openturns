@@ -77,3 +77,7 @@ study2.fillObject("bernoulli", reloaded)
 os.remove(studyFile)
 ott.assert_almost_equal(reloaded.getRange().getLowerBound(), [0.0], 0.0, 0.0)
 ott.assert_almost_equal(reloaded.getRange().getUpperBound(), [0.0], 0.0, 0.0)
+
+# Degenerate Bernoulli(1): quantile(0) is the single atom [1], not [0]
+ott.assert_almost_equal(ot.Bernoulli(1.0).computeQuantile(0.0), [1.0], 0.0, 0.0)
+ott.assert_almost_equal(ot.Bernoulli(0.0).computeQuantile(0.0), [0.0], 0.0, 0.0)

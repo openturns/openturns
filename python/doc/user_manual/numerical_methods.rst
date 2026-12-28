@@ -35,6 +35,7 @@ Refer to :ref:`optimization_algorithm`.
     MultiStart
     NLopt
     Pagmo
+    experimental.SCIP
     SQP
     TNC
 
@@ -85,7 +86,7 @@ Integration
     :toctree: _generated/
     :template: classWithPlot.rst_t
 
-    IteratedQuadrature
+    NestedQuadrature
 
 Transformations
 ===============

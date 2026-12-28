@@ -24,6 +24,7 @@
 #include "openturns/NormalCopula.hxx"
 #include "openturns/SpecFunc.hxx"
 #include <algorithm>
+#include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -135,6 +136,15 @@ private:
 Student StudentFactory::buildAsStudent(const Sample & sample) const
 {
   if (sample.getSize() < 2) throw InvalidArgumentException(HERE) << "Error: cannot build a Student distribution from a sample of size < 2";
+  const UnsignedInteger size = sample.getSize();
+  const UnsignedInteger dimension = sample.getDimension();
+  for (UnsignedInteger i = 0; i < size; ++i)
+  {
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+    {
+      if (!std::isfinite(sample(i, j))) throw InvalidArgumentException(HERE) << "Error: cannot build a Student distribution if data contains NaN or Inf";
+    }
+  }
   const Point mu(sample.computeMedian());
   const CorrelationMatrix R(NormalCopula::GetCorrelationFromKendallCorrelation(sample.computeKendallTau()));
   const UnsignedInteger d = sample.getDimension();

@@ -21,6 +21,7 @@
 #include "openturns/DiracFactory.hxx"
 #include "openturns/DistributionImplementation.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include "openturns/SpecFunc.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -63,6 +64,7 @@ Dirac DiracFactory::buildAsDirac(const Sample & sample) const
 {
   const UnsignedInteger size = sample.getSize();
   if (size == 0) throw InvalidArgumentException(HERE) << "Error: cannot build a Dirac distribution from an empty sample";
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a Dirac distribution from a sample containing NaN";
   Point point(sample[0]);
   // Check that all the points are equal up to the discrete distribution support precision
   const Scalar supportEpsilon = ResourceMap::GetAsScalar("Distribution-SupportEpsilon");

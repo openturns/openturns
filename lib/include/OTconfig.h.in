@@ -9,6 +9,9 @@
 //* Define if you have the `bonmin` library. */
 #cmakedefine OPENTURNS_HAVE_BONMIN
 
+/* Define if you have the `scip` library. */
+#cmakedefine OPENTURNS_HAVE_SCIP
+
 //* Define if you have the `pagmo` library. */
 #cmakedefine OPENTURNS_HAVE_PAGMO
 
@@ -57,6 +60,9 @@
 
 /* Define to 1 if you have the CMinpack library. */
 #cmakedefine OPENTURNS_HAVE_CMINPACK
+
+/* Define to 1 if you have CMinpack >= 1.4.0 (lmder_bc available). */
+#cmakedefine OPENTURNS_HAVE_CMINPACK_140
 
 /* Define to 1 if you have the nanoflann library. */
 #cmakedefine OPENTURNS_HAVE_NANOFLANN

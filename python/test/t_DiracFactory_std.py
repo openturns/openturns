@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import openturns as ot
+import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
@@ -22,3 +23,7 @@ estimatedDirac = factory.buildAsDirac()
 print("Default dirac=", estimatedDirac)
 estimatedDirac = factory.buildAsDirac(distribution.getParameter())
 print("Dirac from parameters=", estimatedDirac)
+
+# A NaN anywhere in the sample is rejected, not only in the first point
+with ott.assert_raises(TypeError):
+    factory.build(ot.Sample([[0.7], [float("nan")], [0.7]]))

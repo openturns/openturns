@@ -74,3 +74,10 @@ assert standard.getImplementation().getClassName() == "Skellam"
 ot.Log.Show(ot.Log.TRACE)
 validation = ott.DistributionValidation(distribution)
 validation.run()
+
+# Infinite tails carry no atom / all mass, not nan/throw
+s = ot.Skellam(1.0, 1.0)
+ott.assert_almost_equal(s.computeCDF([float("inf")]), 1.0, 0.0, 0.0)
+ott.assert_almost_equal(s.computeCDF([float("-inf")]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(s.computePDF([float("inf")]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(s.computePDF([float("-inf")]), 0.0, 0.0, 0.0)

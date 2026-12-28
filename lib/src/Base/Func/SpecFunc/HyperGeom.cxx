@@ -42,11 +42,15 @@
 BEGIN_NAMESPACE_OPENTURNS
 
 // Hypergeometric functions (moved from SpecFunc.cxx)
+// The series below are bounded by SpecFunc::MaximumIteration; when the
+// tolerance is not reached within the bound, an InternalException is
+// thrown instead of silently returning a truncated sum.
 // Hypergeometric function of type (1,1): HyperGeom_1_1(p1, q1, x) = \sum_{n=0}^{\infty} [\prod_{k=0}^{n-1} (p1 + k) / (q1 + k)] * x^n / n!
 Scalar SpecFunc::HyperGeom_1_1(const Scalar p1,
                                const Scalar q1,
                                const Scalar x)
 {
+  const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
   if (q1 == p1) return std::exp(x);
   if (x == 0) return 1.0;
 #ifdef OPENTURNS_HAVE_MPFR
@@ -59,6 +63,7 @@ Scalar SpecFunc::HyperGeom_1_1(const Scalar p1,
   boost::multiprecision::mpfr_float_500 z(x);
   Bool absEps = abs(eps) > Precision;
   Bool absEpsPrec = absEps;
+  UnsignedInteger iteration = 0;
   do
   {
     absEpsPrec = absEps;
@@ -69,8 +74,10 @@ Scalar SpecFunc::HyperGeom_1_1(const Scalar p1,
     sum += term;
     eps = term / sum;
     absEps = abs(eps) > Precision;
+    ++iteration;
   }
-  while (absEps || absEpsPrec);
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_1_1(" << p1 << ", " << q1 << ", " << x << ") did not converge after " << iteration << " iterations";
   return sum.convert_to<Scalar>();
 
 #else
@@ -89,6 +96,7 @@ Scalar SpecFunc::HyperGeom_1_1(const Scalar p1,
   Scalar eps = 1.0;
   Bool absEps = std::abs(eps) > Precision;
   Bool absEpsPrec = absEps;
+  UnsignedInteger iteration = 0;
   do
   {
     absEpsPrec = absEps;
@@ -99,8 +107,10 @@ Scalar SpecFunc::HyperGeom_1_1(const Scalar p1,
     sum += term;
     eps = term / sum;
     absEps = std::abs(eps) > Precision;
+    ++iteration;
   }
-  while (absEps || absEpsPrec);
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_1_1(" << p1 << ", " << q1 << ", " << x << ") did not converge after " << iteration << " iterations";
   return sum;
 #endif
 }
@@ -111,6 +121,7 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
                                 const Scalar q1,
                                 const Complex & x)
 {
+  const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
 #ifdef OPENTURNS_HAVE_MPC
   LOGDEBUG("Use MPC implementation");
   boost::multiprecision::mpc_complex_500 pochhammerP1(p1);
@@ -122,6 +133,7 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
   boost::multiprecision::mpc_complex_500 z(x);
   Bool absEps = abs(eps) > Precision;
   Bool absEpsPrec = absEps;
+  UnsignedInteger iteration = 0;
   do
   {
     absEpsPrec = absEps;
@@ -132,8 +144,10 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
     sum += term;
     eps = term / sum;
     absEps = abs(eps) > Precision;
+    ++iteration;
   }
-  while (absEps || absEpsPrec);
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_1_1(" << p1 << ", " << q1 << ", " << x << ") did not converge after " << iteration << " iterations";
   return sum.convert_to<Complex>();
 #else
   Complex pochhammerP1(p1);
@@ -144,6 +158,7 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
   Complex eps(1.0);
   Bool absEps = std::abs(eps) > Precision;
   Bool absEpsPrec = absEps;
+  UnsignedInteger iteration = 0;
   do
   {
     absEpsPrec = absEps;
@@ -154,8 +169,10 @@ Complex SpecFunc::HyperGeom_1_1(const Scalar p1,
     sum += term;
     eps = term / sum;
     absEps = std::abs(eps) > Precision;
+    ++iteration;
   }
-  while (absEps || absEpsPrec);
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_1_1(" << p1 << ", " << q1 << ", " << x << ") did not converge after " << iteration << " iterations";
   return sum;
 #endif
 }
@@ -166,6 +183,7 @@ Scalar SpecFunc::HyperGeom_2_1(const Scalar p1,
                                const Scalar q1,
                                const Scalar x)
 {
+  const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
 #ifdef OPENTURNS_HAVE_MPFR
   boost::multiprecision::mpfr_float_500 pochhammerP1(p1);
   boost::multiprecision::mpfr_float_500 pochhammerP2(p2);
@@ -177,6 +195,7 @@ Scalar SpecFunc::HyperGeom_2_1(const Scalar p1,
   boost::multiprecision::mpfr_float_500 eps(1.0);
   Bool absEps = abs(eps) > Precision;
   Bool absEpsPrec = absEps;
+  UnsignedInteger iteration = 0;
   do
   {
     absEpsPrec = absEps;
@@ -188,8 +207,10 @@ Scalar SpecFunc::HyperGeom_2_1(const Scalar p1,
     sum += term;
     eps = abs(term / sum);
     absEps = abs(eps) > Precision;
+    ++iteration;
   }
-  while (absEps || absEpsPrec);
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_2_1(" << p1 << ", " << p2 << ", " << q1 << ", " << x << ") did not converge after " << iteration << " iterations";
   return sum.convert_to<Scalar>();
 #else
   Scalar pochhammerP1 = p1;
@@ -201,6 +222,7 @@ Scalar SpecFunc::HyperGeom_2_1(const Scalar p1,
   Scalar eps = 1.0;
   Bool absEps = std::abs(eps) > Precision;
   Bool absEpsPrec = absEps;
+  UnsignedInteger iteration = 0;
   do
   {
     absEpsPrec = absEps;
@@ -212,8 +234,10 @@ Scalar SpecFunc::HyperGeom_2_1(const Scalar p1,
     sum += term;
     eps = std::abs(term / sum);
     absEps = std::abs(eps) > Precision;
+    ++iteration;
   }
-  while (absEps || absEpsPrec);
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_2_1(" << p1 << ", " << p2 << ", " << q1 << ", " << x << ") did not converge after " << iteration << " iterations";
   return sum;
 #endif
 }
@@ -225,7 +249,14 @@ Scalar SpecFunc::HyperGeom_2_2(const Scalar p1,
                                const Scalar q2,
                                const Scalar x)
 {
+  const UnsignedInteger maximumIteration = ResourceMap::GetAsUnsignedInteger("SpecFunc-MaximumIteration");
   if (x == 0.0) return 1.0;
+  // Poles of the series: a non-positive integer q makes a denominator
+  // factor vanish. Validate here so both branches below behave alike
+  // (the MPFR branch multiplies factors directly, the fallback sums
+  // their log-magnitudes with a separately tracked sign).
+  if (((q1 <= 0.0) && (q1 == std::round(q1))) || ((q2 <= 0.0) && (q2 == std::round(q2))))
+    throw InvalidArgumentException(HERE) << "Error: HyperGeom_2_2 q parameters must not be non-positive integers, got q1=" << q1 << ", q2=" << q2;
 #ifdef OPENTURNS_HAVE_MPFR
   boost::multiprecision::mpfr_float_500 pochhammerP1(p1);
   boost::multiprecision::mpfr_float_500 pochhammerP2(p2);
@@ -233,15 +264,16 @@ Scalar SpecFunc::HyperGeom_2_2(const Scalar p1,
   boost::multiprecision::mpfr_float_500 pochhammerQ2(q2);
   boost::multiprecision::mpfr_float_500 factorial(1.0);
   boost::multiprecision::mpfr_float_500 z(x);
-  boost::multiprecision::mpfr_float_500 term(0.0);
+  boost::multiprecision::mpfr_float_500 term(1.0);
   boost::multiprecision::mpfr_float_500 sum(term);
   boost::multiprecision::mpfr_float_500 eps(1.0);
   Bool absEps = abs(eps) > Precision;
   Bool absEpsPrec = absEps;
+  UnsignedInteger iteration = 0;
   do
   {
     absEpsPrec = absEps;
-    term += pochhammerP1 * pochhammerP2 * z / (pochhammerQ1 * pochhammerQ2 * factorial);
+    term *= pochhammerP1 * pochhammerP2 * z / (pochhammerQ1 * pochhammerQ2 * factorial);
     ++pochhammerP1;
     ++pochhammerP2;
     ++pochhammerQ1;
@@ -250,8 +282,10 @@ Scalar SpecFunc::HyperGeom_2_2(const Scalar p1,
     sum += term;
     eps = abs(term / sum);
     absEps = abs(eps) > Precision;
+    ++iteration;
   }
-  while (absEps || absEpsPrec);
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_2_2(" << p1 << ", " << p2 << ", " << q1 << ", " << q2 << ", " << x << ") did not converge after " << iteration << " iterations";
   return sum.convert_to<Scalar>();
 #else
   Scalar pochhammerP1 = p1;
@@ -259,29 +293,32 @@ Scalar SpecFunc::HyperGeom_2_2(const Scalar p1,
   Scalar pochhammerQ1 = q1;
   Scalar pochhammerQ2 = q2;
   Scalar factorial = 1.0;
-  Scalar term = 0.0;
-  Scalar sum = term;
+  Scalar term = 0.0; // log|a_0|
+  Scalar sum = 1.0; // a_0
   Scalar eps = 1.0;
   Bool absEps = std::abs(eps) > Precision;
   Bool absEpsPrec = absEps;
   const Scalar logX = std::log(std::abs(x));
   Scalar signX = x > 0.0 ? 1.0 : -1.0;
   Scalar signTerm = 1.0;
+  UnsignedInteger iteration = 0;
   do
   {
     absEpsPrec = absEps;
-    term += std::log(pochhammerP1) + std::log(pochhammerP2) + logX - std::log(pochhammerQ1) - std::log(pochhammerQ2) - std::log(factorial);
+    term += std::log(std::abs(pochhammerP1)) + std::log(std::abs(pochhammerP2)) + logX - std::log(std::abs(pochhammerQ1)) - std::log(std::abs(pochhammerQ2)) - std::log(factorial);
+    signTerm *= signX * (pochhammerP1 < 0.0 ? -1.0 : 1.0) * (pochhammerP2 < 0.0 ? -1.0 : 1.0) * (pochhammerQ1 < 0.0 ? -1.0 : 1.0) * (pochhammerQ2 < 0.0 ? -1.0 : 1.0); // sign of a_n ratio, a_0 = 1 included in sum above
     ++pochhammerP1;
     ++pochhammerP2;
     ++pochhammerQ1;
     ++pochhammerQ2;
     ++factorial;
     sum += signTerm * std::exp(term);
-    signTerm *= signX;
-    eps = std::abs(term / sum);
+    eps = std::abs(std::exp(term) / sum);
     absEps = std::abs(eps) > Precision;
+    ++iteration;
   }
-  while (absEps || absEpsPrec);
+  while ((absEps || absEpsPrec) && (iteration < maximumIteration));
+  if (absEps || absEpsPrec) throw InternalException(HERE) << "Error: HyperGeom_2_2(" << p1 << ", " << p2 << ", " << q1 << ", " << q2 << ", " << x << ") did not converge after " << iteration << " iterations";
   return sum;
 #endif
 }

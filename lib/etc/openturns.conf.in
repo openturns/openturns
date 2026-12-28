@@ -175,6 +175,10 @@
   <OptimizationAlgorithm-DefaultMaximumIterationNumber  value_int="100" />
   <OptimizationAlgorithm-DefaultCheckStatus             value_bool="true" />
 
+  <!-- OT::SCIP parameters -->
+  <SCIP-DefaultMaximumCallsNumber     value_int="1000000" />
+  <SCIP-DefaultMaximumIterationNumber value_int="10000" />
+
   <!-- OT::Pagmo parameters -->
   <Pagmo-InitialSeed value_int="0" />
   <Pagmo-UnconstrainMethod value_str="death penalty" />
@@ -366,10 +370,10 @@
   <!-- OT::FejerExperiment parameters -->
   <FejerExperiment-DefaultMarginalNodesNumber value_int="64" />
 
-  <!-- OT::IteratedQuadrature parameters -->
-  <IteratedQuadrature-MaximumError            value_float="1.0e-7" />
-  <IteratedQuadrature-Rule                    value_str="G3K7"     />
-  <IteratedQuadrature-MaximumSubIntervals     value_int="32"       />
+  <!-- OT::NestedQuadrature parameters -->
+  <NestedQuadrature-MaximumError            value_float="1.0e-7" />
+  <NestedQuadrature-Rule                    value_str="G3K7"     />
+  <NestedQuadrature-MaximumSubIntervals     value_int="32"       />
 
   <!-- OT::Fehlberg parameters -->
   <Fehlberg-InitialStep    value_float="1.0e-7"                       />
@@ -795,6 +799,7 @@
 
   <!-- OT::TruncatedDistribution parameters -->
   <TruncatedDistribution-DefaultThresholdRealization value_float="0.5" />
+  <TruncatedDistribution-MinimumEffectiveSampleSize value_int="100" />
 
   <!-- OT::TruncatedNormalFactory parameters -->
   <TruncatedNormalFactory-SigmaLowerBound value_float="1.0e-4" />
@@ -943,7 +948,7 @@
 
   <!-- OT::WrappedNormal parameters -->
   <WrappedNormal-MaxLatticeTerms value_int="100000" />
-  <WrappedNormal-GaussHermiteMaximumPoints value_int="4096" />
+  <WrappedNormal-QuadratureMaximumPoints value_int="1048576" />
 
   <!-- OT::WrappedNormalFactory parameters -->
 

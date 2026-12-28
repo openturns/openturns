@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 
 import openturns as ot
+import openturns.testing as ott
 
 
 ot.TESTPREAMBLE()
@@ -47,33 +48,18 @@ myAlgo.run()
 
 # Stream out the result
 result = myAlgo.getResult()
-digits = 5
-print("Breitung event probability=%.6f" % result.getEventProbabilityBreitung())
-print(
-    "Breitung generalized reliability index=%.6f"
-    % result.getGeneralisedReliabilityIndexBreitung()
-)
-print("Hohenbichler event probability=%.6f" % result.getEventProbabilityHohenbichler())
-print(
-    "Hohenbichler generalized reliability index=%.6f"
-    % result.getGeneralisedReliabilityIndexHohenbichler()
-)
-print("Tvedt event probability=%.6f" % result.getEventProbabilityTvedt())
-print(
-    "Tvedt generalized reliability index=%.6f"
-    % result.getGeneralisedReliabilityIndexTvedt()
-)
+ott.assert_almost_equal(result.getEventProbabilityBreitung(), 0.4511728326404071)
+ott.assert_almost_equal(result.getGeneralisedReliabilityIndexBreitung(), 0.12269873543019472)
+ott.assert_almost_equal(result.getEventProbabilityHohenbichler(), 0.4352301530400754)
+ott.assert_almost_equal(result.getGeneralisedReliabilityIndexHohenbichler(), 0.16307382810679144)
+ott.assert_almost_equal(result.getEventProbabilityTvedt(), 0.4335480517680634)
+ott.assert_almost_equal(result.getGeneralisedReliabilityIndexTvedt(), 0.16734817099358693)
 curvatures = result.getSortedCurvatures()
 curvatures[2] = 0.0
-print("sorted curvatures=", curvatures)
-print("standard space design point=", result.getStandardSpaceDesignPoint())
-print("physical space design point=", result.getPhysicalSpaceDesignPoint())
-
-# Is the standard point origin in failure space?
-print(
-    "is standard point origin in failure space? ",
-    result.getIsStandardPointOriginInFailureSpace(),
-)
-
-print("importance factors=", result.getImportanceFactors())
-print("Hasofer reliability index=%.6f" % result.getHasoferReliabilityIndex())
+ott.assert_almost_equal(curvatures, [-0.0256775675750655, -0.000272770313574456, 0.0, 0.128950479390542])
+ott.assert_almost_equal(result.getStandardSpaceDesignPoint(), [-0.00238525915926736, 0.107665369967787, 0.035650093005424, -0.0239663279888931])
+ott.assert_almost_equal(result.getPhysicalSpaceDesignPoint(), [49.9976147408407, 1.10766536996779, 10.0356500930054, 4.97603367201111])
+assert not result.getIsStandardPointOriginInFailureSpace()
+ott.assert_almost_equal(result.getImportanceFactors(), [0.000423233722980199, 0.862305576149942, 0.0945432341651228, 0.0427279559619547])
+ott.assert_almost_equal(result.getImportanceFactors(ot.AnalyticalResult.CLASSICAL), [0.000423233722979734, 0.862305576149942, 0.0945432341651223, 0.0427279559619561])
+ott.assert_almost_equal(result.getHasoferReliabilityIndex(), 0.115943241976943)

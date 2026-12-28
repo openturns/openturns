@@ -75,8 +75,8 @@ public:
   static Scalar ComputeStarDiscrepancy(const Sample & sample);
 
   /** Scrambling state accessor */
-  void setScramblingState(const UnsignedInteger state);
-  Unsigned64BitsInteger getScramblingState() const;
+  virtual void setScramblingState(const UnsignedInteger state);
+  virtual Unsigned64BitsInteger getScramblingState() const;
 
   /** String converter */
   String __repr__() const override;

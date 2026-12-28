@@ -20,7 +20,7 @@
  */
 #include "openturns/IntegrationAlgorithm.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -28,7 +28,7 @@ CLASSNAMEINIT(IntegrationAlgorithm)
 
 /* Constructor with parameters */
 IntegrationAlgorithm::IntegrationAlgorithm()
-  : TypedInterfaceObject<IntegrationAlgorithmImplementation>(new IteratedQuadrature())
+  : TypedInterfaceObject<IntegrationAlgorithmImplementation>(new NestedQuadrature())
 {
   // Nothing to do
 }

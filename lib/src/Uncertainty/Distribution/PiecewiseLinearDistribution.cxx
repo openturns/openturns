@@ -507,6 +507,7 @@ Point PiecewiseLinearDistribution::getParameter() const
 
 void PiecewiseLinearDistribution::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: PiecewiseLinearDistribution parameter must not contain NaN";
   const UnsignedInteger n = x_.getSize();
   if (parameter.getSize() != 2 * n) throw InvalidArgumentException(HERE) << "Error: expected " << 2 * n << " values, got " << parameter.getSize();
   Point x(n);

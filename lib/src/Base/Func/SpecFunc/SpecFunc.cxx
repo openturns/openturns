@@ -23,6 +23,7 @@
 #include <iostream>
 
 #include "openturns/SpecFunc.hxx"
+#include "openturns/Sample.hxx"
 #include "openturns/BetaFunctions.hxx"
 #include "openturns/ExponentialIntegralFunctions.hxx"
 #include "openturns/Debye.hxx"
@@ -95,7 +96,7 @@ static Scalar LargeCaseLogBesselI0(const Scalar x)
     value += A[k] * xRPow;
     xRPow *= xR;
   }
-  value = std::log(value) + ax - 0.5 * std::log(2.0 * M_PI * ax);
+  value = std::log(value) + ax - 0.5 * (std::log(2.0 * M_PI) + std::log(ax));
   return value;
 }
 
@@ -155,7 +156,7 @@ static Scalar LargeCaseLogBesselI1(const Scalar x)
     value += B[k] * xRPow;
     xRPow *= xR;
   }
-  value = std::log(value) + ax - 0.5 * std::log(2.0 * M_PI * ax);
+  value = std::log(value) + ax - 0.5 * (std::log(2.0 * M_PI) + std::log(ax));
   return value;
 }
 
@@ -645,7 +646,17 @@ Scalar SpecFunc::LogBeta(const Scalar a,
   if (first >= 7.75)
   {
     // b not very large wrt a
-    if (second < 103.25 * first) return correctionSecond - correctionSum + GammaCorrection(first) - 0.5 * std::log(second) + second * std::log(second / first) + (sum - 0.5) * log1p(-second / sum) + LOGSQRT2PI;
+    if (second < 103.25 * first)
+    {
+      if (!std::isfinite(sum))
+      {
+        // sum = a + b overflows: use the ratio r = second / first,
+        // (sum - 0.5) * log(first / sum) = -(first * (1 + r) - 0.5) * log1p(r)
+        const Scalar r = second / first;
+        return correctionSecond - correctionSum + GammaCorrection(first) - 0.5 * std::log(second) + first * (r * std::log(r) - (1.0 + r) * log1p(r)) + 0.5 * log1p(r) + LOGSQRT2PI;
+      }
+      return correctionSecond - correctionSum + GammaCorrection(first) - 0.5 * std::log(second) + second * std::log(second / first) + (sum - 0.5) * log1p(-second / sum) + LOGSQRT2PI;
+    }
     else
     {
       const Scalar epsilon = 1.0 / second;
@@ -658,13 +669,28 @@ Scalar SpecFunc::LogBeta(const Scalar a,
       const Scalar c4 = -6.0 + 3.0 * first;
       const Scalar c5 = first * first;
       value += epsilon * (-0.5 * c1 + epsilon * (c2 / 12.0 + epsilon * (-(c3 * first) / 12.0 + epsilon * (((-1.0 + 3.0 * first * c1) * c2) / 120.0 + epsilon * (-(c3 * (-1.0 + 2.0 * first * c1) * first) / 60.0 + epsilon * (((1.0 + first * (3.0 + c5 * c4)) * c2) / 252.0 + epsilon * (-(c3 * (2.0 + first * (4.0 + first * (-1.0 + first * c4))) * first) / 168.0 + ((-3.0 + (-9.0 + (-1.0 + (15.0 + (5.0 + (-15.0 + 5.0 * first) * first) * first) * first) * first) * first) * epsilon * c2) / 720.0)))))));
-      value *= first;
-      value += LogGamma(first);
-      return value;
+      // Huge first makes value * first underflow to -inf while
+      // LogGamma(first) overflows to inf, and the Pade coefficients
+      // above overflow as well: use a Stirling ratio form with
+      // r = first / second, free of a + b and first**2.
+      const Scalar logGammaFirst = LogGamma(first);
+      const Scalar scaled = value * first + logGammaFirst;
+      if (!std::isfinite(scaled))
+      {
+        const Scalar r = first / second;
+        return (first - 0.5) * std::log(r) - second * ((1.0 + r) * log1p(r)) + 0.5 * log1p(r) + LOGSQRT2PI + GammaCorrection(first) + correctionSecond - correctionSum;
+      }
+      return scaled;
     }
   }
   // Case one of a,b large, the other small
-  return LogGamma(first) + correctionSecond - correctionSum + first * (1.0 - std::log(sum)) + (second - 0.5) * log1p(-first / sum);
+  if (std::isfinite(sum)) return LogGamma(first) + correctionSecond - correctionSum + first * (1.0 - std::log(sum)) + (second - 0.5) * log1p(-first / sum);
+  // sum = a + b overflows (second near MaxScalar): factor second out,
+  // log(sum) = log(second) + log1p(first / second) and
+  // log1p(-first / sum) = -log1p(first / second)
+  const Scalar e = first / second;
+  const Scalar logSum = std::log(second) + log1p(e);
+  return LogGamma(first) + correctionSecond - correctionSum + first * (1.0 - logSum) - (second - 0.5) * log1p(e);
 }
 
 // Beta function: Beta(a, b) = \int_0^1 t^{a-1}(1-t)^{b-1} dt
@@ -680,7 +706,7 @@ Scalar SpecFunc::IncompleteBeta(const Scalar a,
                                 const Scalar x,
                                 const Bool tail)
 {
-  return RegularizedIncompleteBeta(a, b, x, tail) * Beta(a, b);
+  return BetaFunctions::IncompleteBeta(a, b, x, tail);
 }
 
 // Incomplete Beta function inverse
@@ -828,8 +854,23 @@ Scalar SpecFunc::Gamma(const Scalar a)
 // igamma1pm1(a) = 1 / Gamma(1 + a) - 1
 Scalar SpecFunc::IGamma1pm1(const Scalar a)
 {
-  if (a < -0.5) return a + IGamma1pm1(a + 1.0);
-  if (a > 0.5) return (IGamma1pm1(a - 1.0) - a) / (1.0 + a);
+  // For large positive a, 1/Gamma(1+a) underflows to 0, and the
+  // result rounds to -1. The deep recursion below would also
+  // overflow the stack (up to a calls), so exit early.
+  if (a > 20.0) return -1.0;
+  // For large negative a, avoid the deep recursion the same way;
+  // tgamma handles the poles at negative integers (returns nan).
+  if (a < -20.0)
+  {
+    // At negative integers 1/Gamma(1+a) is 0 by continuity (pole of Gamma)
+    if (a == std::floor(a)) return -1.0;
+    return 1.0 / tgamma(1.0 + a) - 1.0;
+  }
+  // Shift identities of g(a) = 1/Gamma(1+a) - 1:
+  // g(a) = (1+a) * (g(a+1) + 1) - 1 = a + (1+a) * g(a+1)
+  if (a < -0.5) return a + (1.0 + a) * IGamma1pm1(a + 1.0);
+  // g(a-1) = a * g(a) + a - 1, i.e. g(a) = (g(a-1) + 1 - a) / a
+  if (a > 0.5) return (IGamma1pm1(a - 1.0) + 1.0 - a) / a;
   return a * (0.55840397973848040460 +    (-0.28693519326375203685 +
               (-0.28661639813928077048 +     (0.56469202267873782108e-2 +
                   (0.12419086997568707715e-1 + (-0.28455238049924868708e-2 +
@@ -1035,6 +1076,12 @@ Complex SpecFunc::Psi(const Complex & a)
 // Inverse of the DiGamma function
 Scalar SpecFunc::DiGammaInv(const Scalar a)
 {
+  // DiGamma(x) ~ log(x): the inverse overflows for a > log(MaxScalar)
+  if (a > LogMaxScalar) return Infinity;
+  // DiGamma(x) -> -inf as x -> 0+: the Newton iteration below divides
+  // by TriGamma which overflows to inf there, giving nan. The closed
+  // form initialization is already exact to machine precision here.
+  if (a < -1.0e308) return -1.0 / (a - EulerConstant);
   // Initialization using an asymptotic approximation of the DiGamma function
   Scalar x = a < -2.22 ? -1.0 / (a - EulerConstant) : std::exp(a) + 0.5;
   // Use a Newton scheme
@@ -1152,6 +1199,13 @@ Complex SpecFunc::ErfCX(const Complex & z)
 // We use a rational approximation followed by one Halley's iteration (higher order Newton iteration)
 Scalar SpecFunc::ErfInverse(const Scalar x)
 {
+  if (x == 1.0) return Infinity;
+  if (x == -1.0) return -Infinity;
+  // Linear regime: the 0.5 * (x + 1) shift below rounds to 0.5 for
+  // tiny |x| and the approximation underflows to 0. The linear term
+  // erfinv(x) = sqrt(pi)/2 * x + O(x^3) is accurate to machine
+  // precision for |x| < 1e-10.
+  if (std::abs(x) < 1.0e-10) return 0.5 * std::sqrt(M_PI) * x;
   Scalar p = 0.5 * (x + 1.0);
   static const Scalar a[6] =
   {
@@ -1475,6 +1529,26 @@ Scalar SpecFunc::Clip(const Scalar x, const Scalar a, const Scalar b)
 {
   if (!(a < b)) throw InvalidArgumentException(HERE) << "Expected a=" << a << " to be strictly less than b=" << b;
   return std::clamp(x, a, b);
+}
+
+// Whether the point contains a NaN component. Infinite components are not NaN.
+Bool SpecFunc::HasNaN(const Point & point)
+{
+  const UnsignedInteger size = point.getSize();
+  for (UnsignedInteger i = 0; i < size; ++i)
+    if (std::isnan(point[i])) return true;
+  return false;
+}
+
+// Whether the sample contains a NaN component. Infinite components are not NaN.
+Bool SpecFunc::HasNaN(const Sample & sample)
+{
+  const UnsignedInteger size = sample.getSize();
+  const UnsignedInteger dimension = sample.getDimension();
+  for (UnsignedInteger i = 0; i < size; ++i)
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+      if (std::isnan(sample(i, j))) return true;
+  return false;
 }
 
 END_NAMESPACE_OPENTURNS

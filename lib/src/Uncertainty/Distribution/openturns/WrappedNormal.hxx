@@ -100,8 +100,29 @@ private:
   /** Compute the normalization constant */
   void computeNormalization();
 
+  /** Log of the number of terms of the direct and of the Fourier ellipsoidal
+      lattice sums of the density */
+  void computeLatticeTermNumbers(Scalar & logDirectCount,
+                                 Scalar & logFourierCount) const;
+
+  /** Throw when the density can only be evaluated through its uniform limit,
+      as the moments and the entropy of this limit are not the expected ones */
+  void checkLatticeBudget(const String & quantity) const;
+
+  /** Whether the covariance matrix is diagonal, so that the density factorizes
+      into independent one-dimensional wrapped normals */
+  Bool isDiagonalCovariance() const;
+
+  /** Whether the wrapped mean lies on the symmetry centre of the domain */
+  Bool isCenteredOnDomain() const;
+
+  /** Log-density at a displacement from the wrapped mean */
+  Scalar computeLogPDFFromDisplacement(const Point & displacement,
+                                       const Bool diagonal) const;
+
   void computeMean() const override;
   void computeCovariance() const override;
+  void computeQuadratureMoments() const;
 
   /** Wrap angle to [-period/2, period/2] */
   Point wrap(const Point & x) const;

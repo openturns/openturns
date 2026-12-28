@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import math
 import openturns as ot
 
 ot.PlatformInfo.SetNumericalPrecision(6)
@@ -55,3 +56,6 @@ for x, dref in x_dref.items():
     print(f"x={x} d={d} ref={dref}")
     if dref is not None:
         assert abs(d - dref) < 1e-8, "distance"
+# NaN belongs to no domain (no print to keep expout stable)
+assert not domain.contains([float("nan")]), "DisjunctiveUnion must not contain NaN"
+assert math.isnan(domain.computeDistance([float("nan")]))

@@ -548,6 +548,7 @@ void FiniteDiscreteDistribution::setData(const Sample & sample,
 {
   const UnsignedInteger size = sample.getSize();
   if (size == 0) throw InvalidArgumentException(HERE) << "Error: the collection is empty";
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: FiniteDiscreteDistribution points must not contain NaN";
   if (weights.getDimension() != size) throw InvalidArgumentException(HERE) << "Error: cannot build a FiniteDiscreteDistribution distribution if the weights don't have the same dimension as the sample size.";
   hasUniformWeights_ = true;
   const UnsignedInteger dimension = sample.getDimension();

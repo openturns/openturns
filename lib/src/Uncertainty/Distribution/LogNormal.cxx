@@ -65,6 +65,7 @@ LogNormal::LogNormal(const Scalar muLog,
   , hermiteWeights_(0)
 {
   setName("LogNormal");
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   setMuLogSigmaLog(muLog, sigmaLog);
   setDimension(1);
 }
@@ -392,6 +393,7 @@ void LogNormal::setMuLogSigmaLog(const Scalar muLog,
                                  const Scalar sigmaLog)
 {
   if (!(sigmaLog > 0.0)) throw InvalidArgumentException(HERE) << "SigmaLog MUST be positive, here sigmaLog=" << sigmaLog;
+  if (std::isnan(muLog)) throw InvalidArgumentException(HERE) << "MuLog MUST not be NaN";
   if ((muLog != muLog_) || (sigmaLog != sigmaLog_))
   {
     muLog_ = muLog;
@@ -413,6 +415,7 @@ void LogNormal::setMuLogSigmaLog(const Scalar muLog,
 /* MuLog accessor */
 void LogNormal::setMuLog(const Scalar muLog)
 {
+  if (std::isnan(muLog)) throw InvalidArgumentException(HERE) << "MuLog MUST not be NaN";
   if (muLog != muLog_)
   {
     muLog_ = muLog;
@@ -463,6 +466,7 @@ Scalar LogNormal::getSigmaLog() const
 /* Gamma accessor */
 void LogNormal::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

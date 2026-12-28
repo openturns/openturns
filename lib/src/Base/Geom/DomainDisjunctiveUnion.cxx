@@ -22,6 +22,8 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/SpecFunc.hxx"
 #include "openturns/Exception.hxx"
+#include <cmath>
+#include <limits>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -79,6 +81,8 @@ Bool DomainDisjunctiveUnion::contains(const Point & point) const
 /* Compute the Euclidean distance from a given point to the domain */
 Scalar DomainDisjunctiveUnion::computeDistance(const Point & point) const
 {
+  // NaN belongs to no domain, the distance is not defined
+  if (SpecFunc::HasNaN(point)) return std::numeric_limits<Scalar>::quiet_NaN();
   Scalar best = SpecFunc::Infinity;
   UnsignedInteger count = 0;
   for (UnsignedInteger i = 0; i < collection_.getSize(); ++ i)

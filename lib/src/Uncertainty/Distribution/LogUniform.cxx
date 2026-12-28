@@ -53,7 +53,7 @@ LogUniform::LogUniform(const Scalar aLog,
   , a_(std::exp(aLog_))
   , b_(std::exp(bLog_))
 {
-  if (bLog <= aLog) throw InvalidArgumentException(HERE) << "Error the lower bound aLog of a LogUniform distribution must be lesser than its upper bound bLog, here aLog=" << aLog << " bLog=" << bLog;
+  if (!(bLog > aLog)) throw InvalidArgumentException(HERE) << "Error the lower bound aLog of a LogUniform distribution must be lesser than its upper bound bLog, here aLog=" << aLog << " bLog=" << bLog;
   setName( "LogUniform" );
   setDimension( 1 );
   computeRange();
@@ -301,6 +301,7 @@ Description LogUniform::getParameterDescription() const
 /* A accessor */
 void LogUniform::setALog(const Scalar aLog)
 {
+  if (std::isnan(aLog)) throw InvalidArgumentException(HERE) << "ALog MUST not be NaN";
   if (aLog != aLog_)
   {
     aLog_ = aLog;
@@ -320,6 +321,7 @@ Scalar LogUniform::getALog() const
 /* B accessor */
 void LogUniform::setBLog(const Scalar bLog)
 {
+  if (std::isnan(bLog)) throw InvalidArgumentException(HERE) << "BLog MUST not be NaN";
   if (bLog != bLog_)
   {
     bLog_ = bLog;

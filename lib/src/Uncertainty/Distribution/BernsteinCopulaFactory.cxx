@@ -314,6 +314,7 @@ EmpiricalBernsteinCopula BernsteinCopulaFactory::buildAsEmpiricalBernsteinCopula
     const String & method,
     const Function & objective) const
 {
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a copula using the Bernstein copula factory from a sample containing NaN";
   const UnsignedInteger minM = ResourceMap::GetAsUnsignedInteger("BernsteinCopulaFactory-MinM");
   const UnsignedInteger maxM = ResourceMap::GetAsUnsignedInteger("BernsteinCopulaFactory-MaxM");
   UnsignedInteger m = 0;
@@ -340,6 +341,7 @@ EmpiricalBernsteinCopula BernsteinCopulaFactory::buildAsEmpiricalBernsteinCopula
   const UnsignedInteger size = sample.getSize();
   if (size == 0) throw InvalidDimensionException(HERE) << "Error: cannot build a copula using the Bernstein copula factory based on an empty sample";
   if (binNumber > size) throw InvalidArgumentException(HERE) << "Error: cannot build a copula using the Bernstein copula factory when the bin number is greater than the sample size";
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a copula using the Bernstein copula factory from a sample containing NaN";
   return EmpiricalBernsteinCopula(sample, binNumber);
 }
 

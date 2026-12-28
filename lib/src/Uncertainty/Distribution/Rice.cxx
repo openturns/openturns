@@ -114,7 +114,7 @@ Point Rice::getRealization() const
 {
   const Scalar x = beta_ * DistFunc::rNormal() + nu_;
   const Scalar y = beta_ * DistFunc::rNormal();
-  return Point(1.0, std::sqrt(x * x + y * y));
+  return Point(1.0, std::hypot(x, y));
 }
 
 

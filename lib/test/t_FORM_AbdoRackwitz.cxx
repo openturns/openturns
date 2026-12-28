@@ -89,8 +89,9 @@ int main(int, char *[])
     fullprint << "standard space design point=" << result.getStandardSpaceDesignPoint() << std::endl;
     fullprint << "physical space design point=" << result.getPhysicalSpaceDesignPoint() << std::endl;
     fullprint << "is standard point origin in failure space? " << (result.getIsStandardPointOriginInFailureSpace() ? "true" : "false") << std::endl;
-    fullprint << "importance factors=" << result.getImportanceFactors() << std::endl;
-    fullprint << "importance factors (classical)=" << result.getImportanceFactors(AnalyticalResult::CLASSICAL) << std::endl;
+    const Point expectedImportance({0.000945614, 0.695924, 0.194764, 0.108367});
+    assert_almost_equal(Point(result.getImportanceFactors()), expectedImportance, 1.0e-5, 1.0e-9);
+    assert_almost_equal(Point(result.getImportanceFactors(AnalyticalResult::CLASSICAL)), expectedImportance, 1.0e-5, 1.0e-9);
     fullprint << "Hasofer reliability index=" << std::setprecision(digits) << result.getHasoferReliabilityIndex() << std::endl;
   }
   catch (TestFailed & ex)

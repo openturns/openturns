@@ -173,3 +173,10 @@ L[0, 0] = 1.0
 p = ot.DistFunc.pStudentND([-1.0], [1.0], L, 100.0, 10000)
 expected = ot.DistFunc.pStudent(100.0, 1.0) - ot.DistFunc.pStudent(100.0, -1.0)
 ott.assert_almost_equal(p, expected, 1e-4)
+
+# qStudent rejects out-of-range and nan levels instead of extrapolating
+for bad_p in [-0.5, 1.5, float("nan")]:
+    with ott.assert_raises(Exception):
+        ot.DistFunc.qStudent(3.0, bad_p)
+    with ott.assert_raises(Exception):
+        ot.DistFunc.qStudent(3.0, bad_p, True)

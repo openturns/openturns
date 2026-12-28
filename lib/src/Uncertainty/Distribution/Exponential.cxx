@@ -53,6 +53,7 @@ Exponential::Exponential(const Scalar lambda,
   setName( "Exponential" );
   // We set the dimension of the Exponential distribution
   setDimension( 1 );
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   // This call check lambda and set also the range.
   setLambda(lambda);
 }
@@ -322,6 +323,7 @@ Scalar Exponential::getLambda() const
 /* Gamma accessor */
 void Exponential::setGamma(const Scalar gamma)
 {
+  if (std::isnan(gamma)) throw InvalidArgumentException(HERE) << "Gamma MUST not be NaN";
   if (gamma != gamma_)
   {
     gamma_ = gamma;

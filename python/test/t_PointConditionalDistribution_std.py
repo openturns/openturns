@@ -235,6 +235,36 @@ ott.assert_almost_equal(
     cond.computeProbability(ot.Interval([-1.0], [1.0])), expected, 1e-12, 0.0
 )
 
+# Fix #3500: getSample uses the generic conditional quantile like
+# getRealization. The ratio of uniforms sampler is left at its default, which
+# samples the uniform distribution on [0, 1], and the default sampler reports
+# itself as initialized, so anything but an explicit guard samples uniformly.
+conditional = ot.PointConditionalDistribution(
+    ot.JointDistribution(
+        [ot.Normal(0.0, 1.0), ot.Gamma(2.0, 1.0, 0.0)], ot.FrankCopula(3.0)
+    ),
+    [0],
+    [0.5],
+)
+ot.RandomGenerator.SetSeed(77)
+sample = conditional.getSample(50)
+ot.RandomGenerator.SetSeed(77)
+expected = ot.Sample(
+    [
+        [conditional.computeQuantile(ot.RandomGenerator.Generate())[0]]
+        for _ in range(50)
+    ]
+)
+ott.assert_almost_equal(sample, expected, 0.0, 0.0)
+# The sample then has the moments of the conditional distribution, centred on
+# 2.35 with a standard deviation of 1.41, and not the uniform 0.5 and 0.29
+ot.RandomGenerator.SetSeed(78)
+sample = conditional.getSample(2000)
+ott.assert_almost_equal(sample.computeMean(), conditional.getMean(), 1.0e-2, 0.0)
+ott.assert_almost_equal(
+    sample.computeStandardDeviation(), conditional.getStandardDeviation(), 1.0e-2, 0.0
+)
+
 # Failed setParameter leaves the distribution unchanged
 joint = ot.JointDistribution([ot.Normal(), ot.Uniform()])
 cond = ot.PointConditionalDistribution(joint, [1], [0.0])

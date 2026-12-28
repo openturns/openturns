@@ -134,6 +134,18 @@ protected:
   void setResultFromEvaluationHistory(const Sample & inputHistory, const Sample & outputHistory,
                                       const Sample & inequalityHistory = Sample(), const Sample & equalityHistory = Sample());
 
+  // set the result from evaluation history, using an explicit problem for the
+  // constraint definitions (e.g. a problem normalized by the solver adapter)
+  void setResultFromEvaluationHistory(const Sample & inputHistory, const Sample & outputHistory,
+                                      const Sample & inequalityHistory, const Sample & equalityHistory,
+                                      const OptimizationProblem & problem);
+
+  // set the result from evaluation history with precomputed per-evaluation
+  // constraint errors (e.g. computed from a sparse linear problem)
+  void setResultFromEvaluationHistoryFromConstraintErrors(const Sample & inputHistory,
+                                                          const Sample & outputHistory,
+                                                          const Sample & constraintErrorHistory);
+
 private:
   Point startingPoint_;
   OptimizationProblem problem_;

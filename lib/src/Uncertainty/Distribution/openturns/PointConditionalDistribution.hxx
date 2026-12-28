@@ -238,6 +238,7 @@ private:
 
   // for ratio of uniforms method
   RatioOfUniforms sampler_;
+  Bool useSampler_ = false;
 
   // for discrete sampling using alias method
   Point base_;

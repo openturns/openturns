@@ -136,6 +136,21 @@ Scalar Geometric::computePDF(const Point & point) const
 }
 
 
+/* Get the log-PDF of the distribution: log(p)+(k-1)*log1p(-p) stays
+ * representable where the PDF underflows (eg k=1e9 gives -6.9e8, not -inf) */
+Scalar Geometric::computeLogPDF(const Point & point) const
+{
+  if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
+
+  const Scalar k = point[0];
+  if (std::isnan(k)) return k; // propagate nan
+  if (std::isinf(k)) return SpecFunc::LowestScalar; // no atom at infinity
+  if ((k < 1.0 - supportEpsilon_) || (std::abs(k - round(k)) > supportEpsilon_)) return SpecFunc::LowestScalar;
+  if (p_ == 1.0) return (round(k) == 1.0 ? 0.0 : SpecFunc::LowestScalar);
+  return std::log(p_) + (k - 1.0) * log1p(-p_);
+}
+
+
 /* Get the CDF of the distribution */
 Scalar Geometric::computeCDF(const Point & point) const
 {
@@ -276,7 +291,7 @@ Description Geometric::getParameterDescription() const
 /* P accessor */
 void Geometric::setP(const Scalar p)
 {
-  if ( (p <= 0.0) || (p > 1.0) ) throw InvalidArgumentException(HERE) << "Error: p must be in ]0, 1], here p=" << p;
+  if ( !((p > 0.0) && (p <= 1.0)) ) throw InvalidArgumentException(HERE) << "Error: p must be in ]0, 1], here p=" << p;
   if (p != p_)
   {
     p_ = p;

@@ -6,6 +6,8 @@
 
 ==== New classes ====
 
+ * SCIP mixed-integer nonlinear solver (openturns.experimental)
+
 ==== API changes ====
 
  * HiGHS moved out of experimental
@@ -14,7 +16,10 @@
  * Removed deprecated MixedHistogramUserDefined class alias
  * Removed deprecated ProcessSample.setField(Field, int) in favor of ProcessSample.setField(int, Field)
  * Removed deprecated viewer.PlotDesign
+ * Deprecated OptimizationResult.drawErrorHistory/getAbsoluteErrorHistory/getRelativeErrorHistory/getResidualErrorHistory/getConstraintErrorHistory
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
+ * Deprecated IteratedQuadrature for NestedQuadrature
+ * Added SpecFunc.HasNaN(Point/Sample)
  * MinimumVolumeClassifier.grade now returns the log-density for the selected class and -SpecFunc::LowestScalar for the other classes; MixtureClassifier.classify returns the no-class index n_c for points with zero density in every component and MinimumVolumeClassifier.classify returns n_c for zero-density points; ExpertMixture raises InvalidArgumentException when a point belongs to no class
 
 === Documentation ===
@@ -22,7 +27,11 @@
 === Python module ===
 
 === Miscellaneous ===
+ * Added KPermutationsDistribution.getRealizationAsIndices
 
+ * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
+ * Support vector-valued Gaussian processes in the Gibbs sampler
+ * TruncatedDistribution computes the mean and the covariance of a truncated multivariate Normal distribution with correlated components in a single weighted Genz quasi-Monte Carlo pass; dimension 1 and independent components are computed exactly (new TruncatedDistribution-MinimumEffectiveSampleSize ResourceMap key)
 
 
 == 1.28 release (2026-11-18) == #release-1.28

@@ -41,6 +41,7 @@ SquaredNormal::SquaredNormal()
 SquaredNormal::SquaredNormal(Scalar mu, Scalar sigma)
   : DistributionImplementation(), mu_(mu), sigma_(sigma)
 {
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   if (!(sigma > 0.0)) throw InvalidArgumentException(HERE) << "The standard deviation must be > 0 sigma=" << sigma;
   setName("SquaredNormal");
   setDimension(1);
@@ -190,6 +191,7 @@ Description SquaredNormal::getParameterDescription() const
 /* Mu accessor */
 void SquaredNormal::setMu(const Scalar mu)
 {
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   if (mu != mu_)
   {
     mu_ = mu;
@@ -207,7 +209,7 @@ Scalar SquaredNormal::getMu() const
 /* Sigma accessor */
 void SquaredNormal::setSigma(const Scalar sigma)
 {
-  if (0 >= sigma) throw InvalidArgumentException(HERE) << "in SquaredNormal : sigma must be stricly positive";
+  if (!(sigma > 0.0)) throw InvalidArgumentException(HERE) << "in SquaredNormal : sigma must be stricly positive";
   if (sigma != sigma_)
   {
     sigma_ = sigma;

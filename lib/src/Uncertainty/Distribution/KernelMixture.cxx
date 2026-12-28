@@ -872,6 +872,7 @@ Description KernelMixture::getParameterDescription() const
 
 void KernelMixture::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: KernelMixture parameter must not contain NaN";
   const UnsignedInteger dimension = getDimension();
   const UnsignedInteger size = sample_.getSize();
   if (parameter.getDimension() != (dimension * (size + 1))) throw InvalidArgumentException(HERE) << "Expected " << (dimension * (size + 1)) << " parameters";

@@ -21,6 +21,7 @@
 #include <cmath>
 #include "openturns/MultivariateUniformFactory.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include "openturns/SpecFunc.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -63,6 +64,7 @@ MultivariateUniform MultivariateUniformFactory::buildAsMultivariateUniform(const
 {
   const UnsignedInteger size = sample.getSize();
   if (size < 2) throw InvalidArgumentException(HERE) << "Error: cannot build a MultivariateUniform distribution from a sample of size < 2";
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "MultivariateUniform cannot estimate a distribution from a sample containing NaN";
   const UnsignedInteger dimension = sample.getDimension();
   const Point xMin(sample.getMin());
   const Point xMax(sample.getMax());
