@@ -51,18 +51,22 @@ int main(int, char *[])
     if (!loaded.isParallel())
       throw TestFailed("Loaded distribution did not preserve parallel evaluation");
 
-    // A non-affine scalar map reaches the lazily built search box through
-    // findPreimages(), so the restored distribution builds it under the
-    // concurrent first evaluation of a parallel sample PDF.
+    // The first parallel sample CDF builds the univariate CDF cache
+    // concurrently, and the non-affine scalar PDF then reaches the lazily
+    // built search box through findPreimages().
     const UnsignedInteger size = 4096;
     Sample sample(size, 1);
     for (UnsignedInteger i = 0; i < size; ++i)
       sample(i, 0) = 0.25;
+    const Sample cdf(loaded.computeCDF(sample));
+    for (UnsignedInteger i = 0; i < size; ++i)
+      if (!(std::abs(cdf(i, 0) - 0.5) <= 1.0e-8))
+        throw TestFailed(OSS() << "Wrong CDF value " << cdf(i, 0) << " at index " << i);
     const Sample pdf(loaded.computePDF(sample));
     for (UnsignedInteger i = 0; i < size; ++i)
       if (!(std::abs(pdf(i, 0) - 1.0) <= 1.0e-8))
         throw TestFailed(OSS() << "Wrong PDF value " << pdf(i, 0) << " at index " << i);
-    fullprint << "Parallel first PDF evaluation succeeded" << std::endl;
+    fullprint << "Parallel first CDF and PDF evaluation succeeded" << std::endl;
   }
   catch (TestFailed & ex)
   {

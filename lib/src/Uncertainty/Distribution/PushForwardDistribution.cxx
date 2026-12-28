@@ -1595,6 +1595,7 @@ public:
   Scalar compute()
   {
     const SublevelBoxMass rootMass(computeBoxMass(clippedLower_, clippedUpper_));
+    retainedMass_ = specClip01(rootMass.estimate > 0.0 ? rootMass.estimate : rootMass.upper);
     SublevelBox root(clippedLower_, clippedUpper_, rootMass, 0);
     createdCells_ = 1;
     totalUncertainty_ = tailUpper_;
@@ -1651,6 +1652,11 @@ public:
       addChild(secondChild);
     }
     return SpecFunc::Clip01(totalEstimate_);
+  }
+
+  Scalar getRetainedMass() const
+  {
+    return retainedMass_;
   }
 
 private:
@@ -2317,6 +2323,7 @@ private:
   Point clippedLower_;
   Point clippedUpper_;
   Scalar tailUpper_ = 0.0;
+  Scalar retainedMass_ = 0.0;
   Sample boundaryNodes_;
   Point boundaryWeights_;
   Sample boundaryNodesFine_;
@@ -2775,7 +2782,6 @@ Interval PushForwardDistribution::buildSearchInterval() const
   const Scalar upperQuantile = 1.0 - quantileEpsilon_;
   Point lowerBound(antecedentRange.getLowerBound());
   Point upperBound(antecedentRange.getUpperBound());
-  const Point mean(antecedent_.getMean());
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     if (!finiteLowerBound[i] || !finiteUpperBound[i])
@@ -2790,6 +2796,9 @@ Interval PushForwardDistribution::buildSearchInterval() const
       // gives a positive width. If a numerical quantile still collapses the
       // interval, fall back to a finite box around the mean whose half width
       // is controlled by the ResourceMap, so that the search remains bounded.
+      // Ask for the mean only on this degenerate fallback: a finite support
+      // already gives the search box without requiring it.
+      const Point mean(antecedent_.getMean());
       const Scalar halfWidth = ResourceMap::GetAsScalar("PushForwardDistribution-DegenerateSearchIntervalHalfWidth");
       lowerBound[i] = mean[i] - halfWidth;
       upperBound[i] = mean[i] + halfWidth;
@@ -4501,18 +4510,20 @@ Scalar PushForwardDistribution::computePDF(const Point & point) const
 
 /* Lazily build the univariate CompositeDistribution used to evaluate the CDF
    and the interval probabilities when the function maps R to R */
-Distribution PushForwardDistribution::getUnivariateCDFDistribution() const
+Distribution PushForwardDistribution::getUnivariateCDFDistribution(Scalar & clippedMass) const
 {
+  const std::lock_guard<std::recursive_mutex> lock(*cacheMutex_);
   if (!univariateCDFDistribution_)
   {
-    Scalar clippedMass = 1.0;
+    Scalar retainedMass = 1.0;
     Scalar finiteWidth = 1.0;
     Bool hasClosedBoundKept = false;
-    Distribution finiteAntecedent(PushForwardDistributionFunctions::buildUnivariateCDFAntecedent(antecedent_, false, clippedMass, finiteWidth, hasClosedBoundKept));
+    Distribution finiteAntecedent(PushForwardDistributionFunctions::buildUnivariateCDFAntecedent(antecedent_, false, retainedMass, finiteWidth, hasClosedBoundKept));
     try
     {
       CompositeDistribution composite(function_, finiteAntecedent);
       PushForwardDistributionFunctions::configureUnivariateCDFSolver(composite, finiteWidth);
+      univariateCDFAntecedentMass_ = retainedMass;
       univariateCDFDistribution_ = std::make_shared<Distribution>(composite);
     }
     catch (const NotDefinedException &)
@@ -4520,15 +4531,16 @@ Distribution PushForwardDistribution::getUnivariateCDFDistribution() const
       if (!hasClosedBoundKept) throw;
       // The function or its derivative is not finite at a closed support
       // endpoint: clip that endpoint at its epsilon quantile and retry.
-      clippedMass = 1.0;
+      retainedMass = 1.0;
       finiteWidth = 1.0;
-      finiteAntecedent = PushForwardDistributionFunctions::buildUnivariateCDFAntecedent(antecedent_, true, clippedMass, finiteWidth, hasClosedBoundKept);
+      finiteAntecedent = PushForwardDistributionFunctions::buildUnivariateCDFAntecedent(antecedent_, true, retainedMass, finiteWidth, hasClosedBoundKept);
       CompositeDistribution composite(function_, finiteAntecedent);
       PushForwardDistributionFunctions::configureUnivariateCDFSolver(composite, finiteWidth);
+      univariateCDFAntecedentMass_ = retainedMass;
       univariateCDFDistribution_ = std::make_shared<Distribution>(composite);
     }
-    univariateCDFAntecedentMass_ = clippedMass;
   }
+  clippedMass = univariateCDFAntecedentMass_;
   return *univariateCDFDistribution_;
 }
 
@@ -4565,8 +4577,9 @@ Scalar PushForwardDistribution::computeCDF(const Point & point) const
 {
   if ((antecedent_.getDimension() == 1) && (function_.getOutputDimension() == 1))
   {
-    const Distribution composite(getUnivariateCDFDistribution());
-    return univariateCDFAntecedentMass_ * composite.computeCDF(point);
+    Scalar clippedMass = 1.0;
+    const Distribution composite(getUnivariateCDFDistribution(clippedMass));
+    return clippedMass * composite.computeCDF(point);
   }
   if ((antecedent_.getDimension() == 2) && (function_.getOutputDimension() == 1) && (point.getSize() == 1))
   {
@@ -4593,8 +4606,9 @@ Scalar PushForwardDistribution::computeProbability(const Interval & interval) co
 {
   if ((antecedent_.getDimension() == 1) && (function_.getOutputDimension() == 1))
   {
-    const Distribution composite(getUnivariateCDFDistribution());
-    return univariateCDFAntecedentMass_ * composite.computeProbability(interval);
+    Scalar clippedMass = 1.0;
+    const Distribution composite(getUnivariateCDFDistribution(clippedMass));
+    return clippedMass * composite.computeProbability(interval);
   }
   if ((antecedent_.getDimension() == 2) && (function_.getOutputDimension() == 1))
   {
@@ -4607,7 +4621,11 @@ Scalar PushForwardDistribution::computeProbability(const Interval & interval) co
     if (!finiteLower)
       return computeCDF(Point(1, interval.getUpperBound()[0]));
     if (!finiteUpper)
-      return SpecFunc::Clip01(1.0 - computeCDF(Point(1, interval.getLowerBound()[0])));
+    {
+      PushForwardDistributionFunctions::AdaptiveSublevelCDF integrator(function_, antecedent_, interval.getLowerBound()[0]);
+      const Scalar lowerCDF = integrator.compute();
+      return SpecFunc::Clip01(integrator.getRetainedMass() - lowerCDF);
+    }
     const Scalar upperCDF = computeCDF(Point(1, interval.getUpperBound()[0]));
     const Scalar lowerCDF = computeCDF(Point(1, interval.getLowerBound()[0]));
     return SpecFunc::Clip01(upperCDF - lowerCDF);

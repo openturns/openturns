@@ -43,6 +43,32 @@ ott.assert_almost_equal(
     1e-9,
 )
 
+# A semi-infinite upper interval subtracts the clipped CDF from the retained
+# clipped-box mass, not from one, so omitted tail mass is not assigned to the
+# upper event. The clipping tolerance is chosen larger than the integration
+# tolerance so the adaptive integrator resolves the clipped box.
+previousTail = ot.ResourceMap.GetAsScalar(
+    "PushForwardDistribution-CDFTailQuantileEpsilon"
+)
+previousTolerance = ot.ResourceMap.GetAsScalar(
+    "PushForwardDistribution-CDFTolerance"
+)
+ot.ResourceMap.SetAsScalar("PushForwardDistribution-CDFTailQuantileEpsilon", 0.01)
+ot.ResourceMap.SetAsScalar("PushForwardDistribution-CDFTolerance", 0.05)
+try:
+    upperBeyondSupport = sumDistribution.computeProbability(
+        ot.Interval([2.0], [2.0], [True], [False])
+    )
+    print(f"upper beyond support probability={upperBeyondSupport:.12g}")
+    ott.assert_almost_equal(upperBeyondSupport, 0.0, 0.0, 1e-12)
+finally:
+    ot.ResourceMap.SetAsScalar(
+        "PushForwardDistribution-CDFTailQuantileEpsilon", previousTail
+    )
+    ot.ResourceMap.SetAsScalar(
+        "PushForwardDistribution-CDFTolerance", previousTolerance
+    )
+
 # Same affine map with unbounded Gaussian marginals: the affine height
 # integral must resolve the density peak through the marginal quantile
 # transform, not miss it between fixed abscissas.

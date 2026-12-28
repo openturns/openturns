@@ -170,8 +170,9 @@ private:
   const Interval & getSearchInterval() const;
 
   /** Lazily build the univariate CompositeDistribution used to evaluate the
-      CDF and the interval probabilities when the function maps R to R */
-  Distribution getUnivariateCDFDistribution() const;
+      CDF and the interval probabilities when the function maps R to R, and
+      return the probability mass retained on its clipped antecedent support */
+  Distribution getUnivariateCDFDistribution(Scalar & clippedMass) const;
 
   /** Find all the preimages of the given point, i.e. all the roots of the
       residual function r(u) = f(u) - point, by a damped Newton solver with
