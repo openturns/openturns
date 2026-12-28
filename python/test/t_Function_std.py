@@ -606,6 +606,50 @@ if np is not None:
     assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc3.getMarginal(0).getEvaluation()
     assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc4.getMarginal(0).getEvaluation()
 
+    class MatrixStateCallback:
+        def __init__(self, values):
+            self.values = np.matrix(values, dtype=float)
+
+        def __call__(self, x):
+            return [float(self.values.sum() * x[0])]
+
+    matrixStateFunc1 = ot.PythonFunction(1, 1, MatrixStateCallback([[1.0, 2.0]]))
+    matrixStateFunc2 = ot.PythonFunction(1, 1, MatrixStateCallback([[1.0, 2.0]]))
+    matrixStateFunc3 = ot.PythonFunction(1, 1, MatrixStateCallback([[1.0, 3.0]]))
+    assert (
+        matrixStateFunc1.getMarginal(0).getEvaluation()
+        == matrixStateFunc2.getMarginal(0).getEvaluation()
+    )
+    assert (
+        matrixStateFunc1.getMarginal(0).getEvaluation()
+        != matrixStateFunc3.getMarginal(0).getEvaluation()
+    )
+
+    class MaskedArrayStateCallback:
+        def __init__(self, values, mask):
+            self.values = np.ma.array(values, mask=mask)
+
+        def __call__(self, x):
+            return [float(self.values.sum() * x[0])]
+
+    maskedFunc1 = ot.PythonFunction(
+        1, 1, MaskedArrayStateCallback([1.0, 2.0], [False, True])
+    )
+    maskedFunc2 = ot.PythonFunction(
+        1, 1, MaskedArrayStateCallback([1.0, 2.0], [False, True])
+    )
+    maskedFunc3 = ot.PythonFunction(
+        1, 1, MaskedArrayStateCallback([2.0, 2.0], [False, True])
+    )
+    assert (
+        maskedFunc1.getMarginal(0).getEvaluation()
+        == maskedFunc2.getMarginal(0).getEvaluation()
+    )
+    assert (
+        maskedFunc1.getMarginal(0).getEvaluation()
+        != maskedFunc3.getMarginal(0).getEvaluation()
+    )
+
 
 def makeAttributeNameCallbacks(extra):
     namespace = {"__name__": "attribute_scope", **extra}
@@ -929,6 +973,66 @@ assert (
     lockStateFunc1.getMarginal(0).getEvaluation()
     != lockStateFunc3.getMarginal(0).getEvaluation()
 )
+
+
+# An unlocked RLock and an RLock held by another thread must not compare equal,
+# even when the locked() method is unavailable. Recursion depths owned by the
+# current thread are compared when the primitive exposes them.
+
+
+class RLockHolderCallback:
+    def __init__(self, lock, scale):
+        self.lock = lock
+        self.scale = scale
+
+    def __call__(self, x):
+        return [self.scale * x[0]]
+
+
+heldLock = threading.RLock()
+heldReady = threading.Event()
+heldRelease = threading.Event()
+
+
+def holdRLock():
+    with heldLock:
+        heldReady.set()
+        heldRelease.wait()
+
+
+holderThread = threading.Thread(target=holdRLock)
+holderThread.start()
+heldReady.wait()
+try:
+    lockedHolderFunc = ot.PythonFunction(1, 1, RLockHolderCallback(heldLock, 2.0))
+    unlockedHolderFunc = ot.PythonFunction(
+        1, 1, RLockHolderCallback(threading.RLock(), 2.0)
+    )
+    assert (
+        lockedHolderFunc.getMarginal(0).getEvaluation()
+        != unlockedHolderFunc.getMarginal(0).getEvaluation()
+    )
+finally:
+    heldRelease.set()
+    holderThread.join()
+
+if hasattr(threading.RLock(), "_recursion_count"):
+    nestedRLock = threading.RLock()
+    nestedRLock.acquire()
+    nestedRLock.acquire()
+    singleRLock = threading.RLock()
+    singleRLock.acquire()
+    try:
+        nestedFunc = ot.PythonFunction(1, 1, RLockHolderCallback(nestedRLock, 2.0))
+        singleFunc = ot.PythonFunction(1, 1, RLockHolderCallback(singleRLock, 2.0))
+        assert (
+            nestedFunc.getMarginal(0).getEvaluation()
+            != singleFunc.getMarginal(0).getEvaluation()
+        )
+    finally:
+        nestedRLock.release()
+        nestedRLock.release()
+        singleRLock.release()
 
 
 class SlotBase:

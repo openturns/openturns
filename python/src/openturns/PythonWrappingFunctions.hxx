@@ -2284,39 +2284,149 @@ Bool pythonIsThreadSynchronizationPrimitive(PyObject * value)
 }
 
 inline
+Bool pythonThreadSynchronizationPrimitiveBooleanState(PyObject * primitive,
+                                                      const char * methodName,
+                                                      Bool & state)
+{
+  ScopedPyObjectPointer result(PyObject_CallMethod(primitive, const_cast<char *>(methodName), nullptr));
+  if (result.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const int truth = PyObject_IsTrue(result.get());
+  if (truth < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  state = (truth == 1);
+  return true;
+}
+
+inline
+Bool pythonThreadSynchronizationPrimitiveDepthState(PyObject * primitive,
+                                                     UnsignedInteger & depth)
+{
+  ScopedPyObjectPointer result(PyObject_CallMethod(primitive, const_cast<char *>("_recursion_count"), nullptr));
+  if (result.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const long rawDepth = PyLong_AsLong(result.get());
+  if ((rawDepth == -1) && PyErr_Occurred())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  if (rawDepth < 0)
+    return false;
+  depth = static_cast<UnsignedInteger>(rawDepth);
+  return true;
+}
+
+inline
+Bool pythonThreadSynchronizationPrimitiveLocked(PyObject * primitive,
+                                                Bool useLockedMethod,
+                                                Bool & locked)
+{
+  if (useLockedMethod)
+    return pythonThreadSynchronizationPrimitiveBooleanState(primitive, "locked", locked);
+  // Some RLock implementations have no global locked() method. An RLock held
+  // by the calling thread is globally locked and reentrant acquisition would
+  // not distinguish it from an unlocked one, so check ownership first.
+  if (pythonHasAttribute(primitive, "_is_owned"))
+  {
+    Bool owned = false;
+    if (!pythonThreadSynchronizationPrimitiveBooleanState(primitive, "_is_owned", owned))
+      return false;
+    if (owned)
+    {
+      locked = true;
+      return true;
+    }
+  }
+  // Probe a non-blocking acquisition and release it immediately: successful
+  // acquisition proves the primitive was globally unlocked, failure proves it
+  // is held by another thread. The observable state is unchanged on return.
+  ScopedPyObjectPointer acquired(PyObject_CallMethod(primitive, const_cast<char *>("acquire"), "O", Py_False));
+  if (acquired.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const int truth = PyObject_IsTrue(acquired.get());
+  if (truth < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  locked = (truth != 1);
+  if (!locked)
+  {
+    ScopedPyObjectPointer released(PyObject_CallMethod(primitive, const_cast<char *>("release"), nullptr));
+    if (released.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+  }
+  return true;
+}
+
+inline
 Bool pythonThreadSynchronizationPrimitiveStateEqual(PyObject * first, PyObject * second)
 {
-  // Compare the observable state of a lock: locked() for Lock objects, and
-  // ownership/recursion depth for RLock objects when available.
-  static const char * const stateMethods[] = {"locked", "_is_owned", "_recursion_count"};
-  for (UnsignedInteger i = 0; i < 3; ++i)
+  // Compare the global lock state where available, so an unlocked primitive
+  // and one held by another thread are never conflated. Ownership and
+  // recursion depth are relative to the calling thread and refine the state
+  // only once the primitives are known to be globally locked.
+  const Bool firstHasLocked = pythonHasAttribute(first, "locked");
+  const Bool secondHasLocked = pythonHasAttribute(second, "locked");
+  if (firstHasLocked != secondHasLocked)
+    return false;
+  const Bool firstHasOwned = pythonHasAttribute(first, "_is_owned");
+  const Bool secondHasOwned = pythonHasAttribute(second, "_is_owned");
+  if (firstHasOwned != secondHasOwned)
+    return false;
+  const Bool firstHasDepth = pythonHasAttribute(first, "_recursion_count");
+  const Bool secondHasDepth = pythonHasAttribute(second, "_recursion_count");
+  if (firstHasDepth != secondHasDepth)
+    return false;
+  Bool firstLocked = false;
+  Bool secondLocked = false;
+  if (!pythonThreadSynchronizationPrimitiveLocked(first, firstHasLocked, firstLocked)
+      || !pythonThreadSynchronizationPrimitiveLocked(second, secondHasLocked, secondLocked))
+    return false;
+  if (firstLocked != secondLocked)
+    return false;
+  if (!firstLocked)
+    return true;
+  // Both primitives are globally locked: a plain lock has no further
+  // observable state, while an RLock owned by the current thread on both
+  // sides can have its recursion depth compared.
+  if (!firstHasOwned)
+    return true;
+  Bool firstOwned = false;
+  Bool secondOwned = false;
+  if (!pythonThreadSynchronizationPrimitiveBooleanState(first, "_is_owned", firstOwned)
+      || !pythonThreadSynchronizationPrimitiveBooleanState(second, "_is_owned", secondOwned))
+    return false;
+  if (firstOwned != secondOwned)
+    return false;
+  // A lock held by another thread has no observable recursion depth from the
+  // calling thread: both are locked with no difference visible here.
+  if (!firstOwned)
+    return true;
+  if (firstHasDepth)
   {
-    const Bool firstHasMethod = pythonHasAttribute(first, stateMethods[i]);
-    const Bool secondHasMethod = pythonHasAttribute(second, stateMethods[i]);
-    if (firstHasMethod != secondHasMethod)
+    UnsignedInteger firstDepth = 0;
+    UnsignedInteger secondDepth = 0;
+    if (!pythonThreadSynchronizationPrimitiveDepthState(first, firstDepth)
+        || !pythonThreadSynchronizationPrimitiveDepthState(second, secondDepth))
       return false;
-    if (!firstHasMethod)
-      continue;
-    ScopedPyObjectPointer firstState(PyObject_CallMethod(first, const_cast<char *>(stateMethods[i]), nullptr));
-    if (firstState.isNull())
-    {
-      pythonClearComparisonError();
-      return false;
-    }
-    ScopedPyObjectPointer secondState(PyObject_CallMethod(second, const_cast<char *>(stateMethods[i]), nullptr));
-    if (secondState.isNull())
-    {
-      pythonClearComparisonError();
-      return false;
-    }
-    const int stateComparison = PyObject_RichCompareBool(firstState.get(), secondState.get(), Py_EQ);
-    if (stateComparison < 0)
-    {
-      pythonClearComparisonError();
-      return false;
-    }
-    if (stateComparison != 1)
-      return false;
+    return firstDepth == secondDepth;
   }
   return true;
 }
@@ -2959,6 +3069,40 @@ Bool pythonInstancesEqual(PyObject * first,
   return true;
 }
 
+// Check whether a value uses the default identity comparison of object, in
+// which case structural state comparison is conclusive for distinct
+// instances. Types that define their own __eq__ (such as ndarray subclasses)
+// must also compare their native value state.
+inline
+Bool pythonUsesDefaultObjectEquality(PyObject * value)
+{
+  ScopedPyObjectPointer builtinsModule(PyImport_ImportModule("builtins"));
+  if (builtinsModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer objectType(PyObject_GetAttrString(builtinsModule.get(), "object"));
+  if (objectType.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer objectEquality(PyObject_GetAttrString(objectType.get(), "__eq__"));
+  if (objectEquality.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer typeEquality(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(value)), "__eq__"));
+  if (typeEquality.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  return typeEquality.get() == objectEquality.get();
+}
+
 // Recursively compare two Python callback-state values.  Bound methods compare
 // their function and receiver; functions compare by bytecode, constants,
 // defaults, closure and relevant global bindings; code objects by their code
@@ -3106,7 +3250,7 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
       return firstEmpty && secondEmpty;
     return pythonStateObjectsEqual(firstContents.get(), secondContents.get(), comparisonCache);
   }
-  if (instancesCompared)
+  if (instancesCompared && pythonUsesDefaultObjectEquality(first))
     return true;
   ScopedPyObjectPointer firstShape(PyObject_GetAttrString(first, "shape"));
   if (firstShape.isNull())
