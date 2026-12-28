@@ -59,7 +59,9 @@ description: 'OpenTURNS source and contribution conventions: Python code formatt
   instead, for example rationalize root differences
   (`sqrt(x+1)-sqrt(x) -> 1/(sqrt(x+1)+sqrt(x))`), use the stable quadratic
   roots `q = -0.5*(b + copysign(sqrt(discriminant), b))` (`q/a` and `c/q`),
-  and rewrite `1-cos(x)` for small `x` as `2*sin(x/2)^2`.
+  and rewrite `1-cos(x)` for small `x` as `2*sin(x/2)^2`. Handle `c == 0`
+  (roots `0` and `-b/a` for `a != 0`) before forming `c/q`, so a zero `q`
+  cannot produce `0/0`.
 - Use stable complementary forms in the tails and for narrow intervals
   (`erf`/`erfc`, CDF/survival, `log1p`, `expm1`) rather than subtracting
   rounded CDF values. Cancel shared log-density or normalization factors before
@@ -71,21 +73,25 @@ description: 'OpenTURNS source and contribution conventions: Python code formatt
   `std::ldexp`/`std::frexp` (or `std::scalbn`) for exact power-of-two scaling.
 - Avoid overflow and underflow in intermediate products: scale by the largest
   magnitude before squaring when `std::hypot` does not apply, and interleave
-  multiplications and divisions (`(a/d)*(b/e)`) instead of forming full
-  numerator and denominator products. For complex division use Smith's
+  multiplications and divisions instead of forming full numerator and
+  denominator products. Choose the ordering from the operand scales so that
+  intermediate results stay finite and nonzero (`(a/d)*(b/e)` is not safe when
+  `a/d` overflows to `inf` and `b/e` underflows to `0`), or scale by powers of
+  two with `std::frexp`/`std::ldexp`. For complex division use Smith's
   algorithm (`r = d/c` if `abs(c) >= abs(d)`, else `r = c/d`), not
   `c*c + d*d`.
 - Work in log space for tiny probabilities and weights: use
-  `SpecFunc::LogSumExp` (or max-shifted log-sum-exp), and keep a common
-  log/binary scale (`frexp`/`ldexp` or a scaled mantissa/exponent pair) through
-  accumulation, zero-mass checks, moment normalization and effective-sample-size
-  ratios. Never let a single `std::exp(logWeight)` underflow discard a positive
-  contribution.
+  `SpecFunc::LogSumExp` for log-domain sums of nonnegative quantities (or a
+  max-shifted log-sum-exp), and keep a common log/binary scale
+  (`frexp`/`ldexp` or a scaled mantissa/exponent pair) through accumulation,
+  zero-mass checks, moment normalization and effective-sample-size ratios. Never
+  let a single `std::exp(logWeight)` underflow discard a positive contribution.
 - For long sums over `Point`/`Sample`/`Collection` where magnitudes vary or
   cancellation is plausible, use compensated (Kahan/Neumaier) or pairwise
   summation rather than a naive `+=` loop; for TBB reductions use an
-  associative order-independent accumulation such as `SpecFunc::LogSumExp` or a
-  documented compensated join. Never compute a variance as
+  associative order-independent accumulation: `SpecFunc::LogSumExp` on the logs
+  of nonnegative terms, or a documented compensated join for ordinary or signed
+  sums. Never compute a variance as
   `sum(x*x)/N - mean*mean`: use a centered two-pass sum or Welford's
   recurrence, and center shifted data before moments, fits or polynomial
   evaluations.
