@@ -104,6 +104,35 @@ int main(int, char *[])
         }
       }
     } // rBeta
+    // Regularized incomplete beta continued-fraction branches (used when
+    // Boost is unavailable), checked against the public pBeta
+    {
+      const Scalar aValues[] = {0.5, 1.0, 2.5};
+      const Scalar bValues[] = {0.5, 1.0, 3.0};
+      const Scalar xValues[] = {0.1, 0.5, 0.9};
+      for (UnsignedInteger ia = 0; ia < 3; ++ia)
+      {
+        for (UnsignedInteger ib = 0; ib < 3; ++ib)
+        {
+          for (UnsignedInteger ix = 0; ix < 3; ++ix)
+          {
+            const Scalar a = aValues[ia];
+            const Scalar b = bValues[ib];
+            const Scalar x = xValues[ix];
+            const Scalar p = BetaFunctions::RegularizedIncompleteBetaP(a, b, x);
+            const Scalar q = BetaFunctions::RegularizedIncompleteBetaQ(a, b, x);
+            assert_almost_equal(p + q, 1.0, 1.0e-10, 1.0e-12);
+            assert_almost_equal(p, DistFunc::pBeta(a, b, x), 1.0e-10, 1.0e-12);
+            assert_almost_equal(q, DistFunc::pBeta(a, b, x, true), 1.0e-10, 1.0e-12);
+          }
+        }
+      }
+      // Large second shape: log-Beta must keep log(b) when lgamma cancels
+      const Scalar largeB = std::ldexp(1.0, 53);
+      const Scalar smallX = std::ldexp(1.0, -53);
+      assert_almost_equal(BetaFunctions::RegularizedIncompleteBetaP(1.0, largeB, smallX), 1.0 - std::exp(-1.0), 1.0e-10, 1.0e-12);
+      assert_almost_equal(BetaFunctions::RegularizedIncompleteBetaQ(1.0, largeB, smallX), std::exp(-1.0), 1.0e-10, 1.0e-12);
+    }
   }
   catch (TestFailed & ex)
   {
