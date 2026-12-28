@@ -175,6 +175,43 @@ ott.assert_almost_equal(updated.computeCDF([0.5]), 0.25, 1e-10, 1e-12)
 updated.setParameter([0.0, 0.5])
 ott.assert_almost_equal(updated.computeCDF([0.5]), 0.5, 1e-10, 1e-12)
 
+# Quantile endpoints of a degenerate image keep the stored range.
+constantMap = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["0.0"]), ot.Uniform(0.0, 1.0)
+)
+ott.assert_almost_equal(constantMap.getRange().getLowerBound()[0], 0.0, 1e-12, 1e-12)
+ott.assert_almost_equal(constantMap.getRange().getUpperBound()[0], 0.0, 1e-12, 1e-12)
+ott.assert_almost_equal(constantMap.computeQuantile(0.0)[0], 0.0, 1e-12, 1e-12)
+ott.assert_almost_equal(constantMap.computeQuantile(1.0)[0], 0.0, 1e-12, 1e-12)
+
+# A target above the retained probability mass of a clipped unbounded
+# antecedent uses the finite clipped image endpoint instead of expanding
+# until overflow.
+identityNormal = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["x"]), ot.Normal()
+)
+clippedUpper = identityNormal.getRange().getUpperBound()[0]
+clippedQuantile = identityNormal.computeQuantile(1.0 - 1.0e-15)[0]
+assert math.isfinite(clippedQuantile)
+ott.assert_almost_equal(clippedQuantile, clippedUpper, 1e-10, 1e-12)
+
+# On a CDF plateau, a quantile is the infimum of the plateau, including when
+# a USER range endpoint lies inside the plateau.
+identityMap = ot.SymbolicFunction(["x"], ["x"])
+equalMixture = ot.Mixture(
+    [ot.Uniform(0.0, 1.0), ot.Uniform(2.0, 3.0)], [0.5, 0.5]
+)
+for lower, upper in [(1.5, 4.0), (0.5, 1.8), (0.0, 4.0)]:
+    plateau = otexp.PushForwardDistribution(identityMap, equalMixture)
+    plateau.setRange(ot.Interval([lower], [upper]))
+    ott.assert_almost_equal(plateau.computeQuantile(0.5)[0], 1.0, 1e-8, 1e-12)
+shiftedMixture = ot.Mixture(
+    [ot.Uniform(1.0, 2.0), ot.Uniform(4.0, 5.0)], [0.5, 0.5]
+)
+plateau = otexp.PushForwardDistribution(identityMap, shiftedMixture)
+plateau.setRange(ot.Interval([1.0], [3.0]))
+ott.assert_almost_equal(plateau.computeQuantile(0.5)[0], 2.0, 1e-8, 1e-12)
+
 # Loading a readable archive must not evaluate the restored antecedent: the
 # search interval it feeds is derived lazily, on first use.
 

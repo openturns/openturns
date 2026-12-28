@@ -3823,63 +3823,58 @@ Scalar PushForwardDistribution::computeScalarQuantile(const Scalar prob,
   if ((antecedent_.getDimension() != 1) || (function_.getOutputDimension() != 1))
     return DistributionImplementation::computeScalarQuantile(prob, tail);
   const Scalar p = tail ? 1.0 - prob : prob;
-  Scalar lower = range_.getLowerBound()[0];
-  Scalar upper = range_.getUpperBound()[0];
-  // An unset or degenerate numerical range must not hide the actual support
+  const Scalar rangeLower = range_.getLowerBound()[0];
+  const Scalar rangeUpper = range_.getUpperBound()[0];
+  Scalar lower = rangeLower;
+  Scalar upper = rangeUpper;
   if (!(lower <= upper))
   {
     lower = -1.0;
     upper = 1.0;
   }
+  // Endpoint conventions use the stored range even for a degenerate image
+  if (p <= 0.0) return lower;
+  if (p >= 1.0) return upper;
   if (lower == upper)
   {
     const Scalar step = std::max(1.0, std::abs(lower));
     lower -= step;
     upper += step;
   }
-  if (p <= 0.0) return lower;
-  if (p >= 1.0) return upper;
   const Scalar maxScalar = std::numeric_limits<Scalar>::max();
   if (std::isinf(lower)) lower = -maxScalar;
   if (std::isinf(upper)) upper = maxScalar;
-  // Bracket the target with the actual CDF, expanding beyond the numerical
-  // range when a USER range is narrower than the region where the CDF changes
   Scalar cdfLower = computeCDF(Point(1, lower));
   Scalar cdfUpper = computeCDF(Point(1, upper));
-  if (cdfLower > p)
+  // The clipped CDF never exceeds the retained antecedent mass: a target
+  // above it is unreachable and uses the finite numerical range endpoint.
+  if (p > univariateCDFAntecedentMass_) return rangeUpper;
+  // Keep the lower bracket strictly below the target so that a plateau whose
+  // endpoint equals p is resolved to the infimum of {x: F(x) >= p}.
+  while (cdfLower >= p)
   {
-    Scalar step = std::max(1.0, std::abs(lower));
-    while ((cdfLower > p) && std::isfinite(lower))
-    {
-      const Scalar previousLower = lower;
-      lower -= step;
-      if (!(lower < previousLower) || !std::isfinite(lower))
-      {
-        lower = previousLower;
-        break;
-      }
-      step *= 2.0;
-      cdfLower = computeCDF(Point(1, lower));
-    }
+    const Scalar step = std::max(1.0, std::abs(lower));
+    const Scalar previousLower = lower;
+    const Scalar candidate = lower - step;
+    if (!(candidate < previousLower) || !std::isfinite(candidate))
+      break;
+    lower = candidate;
+    cdfLower = computeCDF(Point(1, lower));
   }
-  if (cdfUpper < p)
+  if (cdfLower >= p) return rangeLower;
+  // Expand the upper bracket until the target is reachable. Equality is kept
+  // so that a plateau below or at the upper endpoint is handled by the solver.
+  while (cdfUpper < p)
   {
-    Scalar step = std::max(1.0, std::abs(upper));
-    while ((cdfUpper < p) && std::isfinite(upper))
-    {
-      const Scalar previousUpper = upper;
-      upper += step;
-      if (!(upper > previousUpper) || !std::isfinite(upper))
-      {
-        upper = previousUpper;
-        break;
-      }
-      step *= 2.0;
-      cdfUpper = computeCDF(Point(1, upper));
-    }
+    const Scalar step = std::max(1.0, std::abs(upper));
+    const Scalar previousUpper = upper;
+    const Scalar candidate = upper + step;
+    if (!(candidate > previousUpper) || !std::isfinite(candidate))
+      break;
+    upper = candidate;
+    cdfUpper = computeCDF(Point(1, upper));
   }
-  if (cdfLower >= p) return lower;
-  if (cdfUpper <= p) return upper;
+  if (cdfUpper < p) return rangeUpper;
   const CDFWrapper wrapper(this);
   const Function cdfFunction(bindMethod<CDFWrapper, Point, Point>(wrapper, &CDFWrapper::computeCDF, 1, 1));
   Brent solver(quantileEpsilon_, cdfEpsilon_, cdfEpsilon_, quantileIterations_);
