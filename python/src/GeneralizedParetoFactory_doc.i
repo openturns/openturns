@@ -892,8 +892,8 @@ The asymptotic distribution of :math:`\hat{z}_m` is obtained by the Delta method
 
     \Var{\hat{z}_m} = (\nabla z_m)^T \mat{V}_n \nabla z_m
 
-where :math:`\nabla z_m = (\frac{\partial z_m}{\partial \mu}, \frac{\partial z_m}{\partial \sigma}, \frac{\partial z_m}{\partial \xi})`
-and :math:`\mat{V}_n` is the asymptotic covariance of :math:`(\hat{\sigma}, \hat{\xi}, \hat{\mu})`.)RAW"
+where :math:`\nabla z_m = (\frac{\partial z_m}{\partial \sigma}, \frac{\partial z_m}{\partial \xi}, \frac{\partial z_m}{\partial \zeta_u })`
+and :math:`\mat{V}_n` is the asymptotic covariance of :math:`(\hat{\sigma}, \hat{\xi},  \hat{\zeta_u})`.)RAW"
 
 // ----------------------------------------------------------------------------
 
