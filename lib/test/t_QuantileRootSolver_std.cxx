@@ -282,6 +282,282 @@ int main(int, char *[])
           checkCond(estimate == previousEstimate, "Both budgets must return the same estimate");
       }
     }
+
+    // Default constructor, accessors and string conversion
+    {
+      QuantileRootSolver solver;
+      checkCond(solver.getTolerance() == 1.0e-4, "The default tolerance must be 1e-4");
+      checkCond(solver.getMaximumIteration() == 100, "The default maximum iteration must be 100");
+      checkCond(solver.__repr__().find("QuantileRootSolver") != String::npos,
+                "The representation must name the class");
+      solver.setTolerance(1.0e-6);
+      checkCond(solver.getTolerance() == 1.0e-6, "The tolerance must be stored");
+      solver.setMaximumIteration(7);
+      checkCond(solver.getMaximumIteration() == 7, "The maximum iteration must be stored");
+
+      const Scalar invalidTolerances[] = {0.0, -1.0, std::numeric_limits<Scalar>::infinity(),
+                                          std::numeric_limits<Scalar>::quiet_NaN()};
+      for (UnsignedInteger i = 0; i < 4; ++i)
+      {
+        Bool raised = false;
+        try
+        {
+          solver.setTolerance(invalidTolerances[i]);
+        }
+        catch (const InvalidArgumentException &)
+        {
+          raised = true;
+        }
+        checkCond(raised, "An invalid tolerance must be rejected");
+      }
+      Bool raised = false;
+      try
+      {
+        solver.setMaximumIteration(0);
+      }
+      catch (const InvalidArgumentException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A zero maximum iteration must be rejected");
+    }
+
+    // Geometric bracket expansion on both sides
+    {
+      const QuantileRootSolver solver(1.0e-12, 200);
+      const QuantileRootSolver::FunctionType upperObjective =
+          [](const Scalar threshold) { return 100.0 - threshold; };
+      Scalar lowerBound = 0.0;
+      Scalar upperBound = 0.0;
+      Scalar lowerValue = 0.0;
+      Scalar upperValue = 0.0;
+      solver.bracket(upperObjective, 0.0, lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      checkCond(lowerBound == 0.0 && lowerValue == 100.0, "The upper bracket must keep the start value");
+      checkCond(upperBound == 127.0 && upperValue <= 0.0, "The upper bracket must expand geometrically");
+
+      const QuantileRootSolver::FunctionType lowerObjective =
+          [](const Scalar threshold) { return -100.0 - threshold; };
+      solver.bracket(lowerObjective, 0.0, lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      checkCond(upperBound == 0.0 && upperValue == -100.0, "The lower bracket must keep the start value");
+      checkCond(lowerBound == -127.0 && lowerValue > 0.0, "The lower bracket must expand geometrically");
+
+      // Non-finite or non-positive initial steps fall back to one
+      solver.bracket(upperObjective, 0.0, lowerBound, upperBound, lowerValue, upperValue,
+                     std::numeric_limits<Scalar>::quiet_NaN());
+      checkCond(upperBound == 127.0, "A NaN initial step must fall back to one");
+      solver.bracket(upperObjective, 0.0, lowerBound, upperBound, lowerValue, upperValue, -2.0);
+      checkCond(upperBound == 127.0, "A negative initial step must fall back to one");
+    }
+
+    // Bracket rejection paths and finite-range clipping
+    {
+      const QuantileRootSolver solver(1.0e-12, 200);
+      const Scalar maxFinite = std::numeric_limits<Scalar>::max();
+      Scalar lowerBound = 0.0;
+      Scalar upperBound = 0.0;
+      Scalar lowerValue = 0.0;
+      Scalar upperValue = 0.0;
+
+      Bool raised = false;
+      const QuantileRootSolver::FunctionType unsetObjective;
+      try
+      {
+        solver.bracket(unsetObjective, 0.0, lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      }
+      catch (const InvalidArgumentException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "An unset bracket objective must be rejected");
+
+      const QuantileRootSolver::FunctionType decreasingObjective =
+          [](const Scalar threshold) { return -threshold; };
+      raised = false;
+      try
+      {
+        solver.bracket(decreasingObjective, std::numeric_limits<Scalar>::infinity(),
+                       lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A non-finite start value must be rejected");
+
+      const QuantileRootSolver::FunctionType nanObjective =
+          [](const Scalar) { return std::numeric_limits<Scalar>::quiet_NaN(); };
+      raised = false;
+      try
+      {
+        solver.bracket(nanObjective, 0.0, lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A non-finite start value of the objective must be rejected");
+
+      // Expanding above the largest finite scalar
+      const QuantileRootSolver::FunctionType positiveAtMax =
+          [maxFinite](const Scalar threshold) { return maxFinite - 0.5 * threshold; };
+      raised = false;
+      try
+      {
+        solver.bracket(positiveAtMax, maxFinite, lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A start at the largest scalar with a positive value must be rejected");
+
+      // Expanding below the smallest finite scalar
+      const QuantileRootSolver::FunctionType negativeAtMin =
+          [maxFinite](const Scalar threshold) { return -maxFinite - 0.5 * threshold; };
+      raised = false;
+      try
+      {
+        solver.bracket(negativeAtMin, -maxFinite, lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A start at the smallest scalar with a negative value must be rejected");
+
+      // Step too small to change the endpoint
+      const QuantileRootSolver::FunctionType hugeObjective =
+          [maxFinite](const Scalar threshold) { return maxFinite - threshold; };
+      raised = false;
+      try
+      {
+        solver.bracket(hugeObjective, 1.0e16, lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "An unrepresentable upper expansion must be rejected");
+
+      const QuantileRootSolver::FunctionType hugeNegativeObjective =
+          [](const Scalar threshold) { return -1.0e300 - threshold; };
+      raised = false;
+      try
+      {
+        solver.bracket(hugeNegativeObjective, -1.0e16, lowerBound, upperBound, lowerValue, upperValue, 1.0);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "An unrepresentable lower expansion must be rejected");
+
+      // Finite clipping when the first expansion reaches the scalar range
+      const QuantileRootSolver::FunctionType clippedUpperObjective =
+          [](const Scalar threshold) { return 1.7e308 - threshold; };
+      solver.bracket(clippedUpperObjective, 0.0, lowerBound, upperBound, lowerValue, upperValue, 1.0e308);
+      checkCond(upperBound == maxFinite && upperValue <= 0.0,
+                "An upper expansion beyond the scalar range must clip to the largest finite scalar");
+
+      const QuantileRootSolver::FunctionType clippedLowerObjective =
+          [](const Scalar threshold) { return -1.7e308 - threshold; };
+      solver.bracket(clippedLowerObjective, 0.0, lowerBound, upperBound, lowerValue, upperValue, 1.0e308);
+      checkCond(lowerBound == -maxFinite && lowerValue > 0.0,
+                "A lower expansion beyond the scalar range must clip to the smallest finite scalar");
+
+      // Clipping the starting step itself on both sides
+      const QuantileRootSolver::FunctionType saturatedUpperObjective =
+          [](const Scalar threshold) { return 1.5e308 - 0.5 * threshold; };
+      raised = false;
+      try
+      {
+        solver.bracket(saturatedUpperObjective, 1.0e308, lowerBound, upperBound, lowerValue, upperValue, 1.0e308);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A saturated upper expansion with a positive value must be rejected");
+
+      const QuantileRootSolver::FunctionType saturatedLowerObjective =
+          [](const Scalar threshold) { return -1.0e308 - threshold; };
+      solver.bracket(saturatedLowerObjective, -1.0e308, lowerBound, upperBound, lowerValue, upperValue, 1.0e308);
+      checkCond(lowerBound == -maxFinite && lowerValue > 0.0,
+                "A saturated lower step must clip to the smallest finite scalar");
+    }
+
+    // Bisection rejection paths and unresolved budget
+    {
+      const QuantileRootSolver solver(1.0e-20, 1);
+      Scalar residual = 0.0;
+      Interval bracket;
+      UnsignedInteger iterationCount = 0;
+      Bool converged = false;
+      const QuantileRootSolver::FunctionType objective =
+          [](const Scalar threshold) { return -threshold; };
+
+      Bool raised = false;
+      const QuantileRootSolver::FunctionType unsetObjective;
+      try
+      {
+        solver.solveBisection(unsetObjective, 0.0, 1.0, 1.0, -1.0, residual, bracket,
+                              iterationCount, converged);
+      }
+      catch (const InvalidArgumentException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "An unset bisection objective must be rejected");
+
+      raised = false;
+      try
+      {
+        solver.solveBisection(objective, 1.0, 0.0, 1.0, -1.0, residual, bracket,
+                              iterationCount, converged);
+      }
+      catch (const InvalidArgumentException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "An unordered bracket must be rejected");
+
+      raised = false;
+      try
+      {
+        solver.solveBisection(objective, 0.0, 1.0, -1.0, -1.0, residual, bracket,
+                              iterationCount, converged);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A non-positive lower value must be rejected");
+
+      raised = false;
+      try
+      {
+        solver.solveBisection(objective, 0.0, 1.0, 1.0, 1.0, residual, bracket,
+                              iterationCount, converged);
+      }
+      catch (const NotDefinedException &)
+      {
+        raised = true;
+      }
+      checkCond(raised, "A positive upper value must be rejected");
+
+      // A single precision-limited bracket is already resolved
+      checkCond(QuantileRootSolver::isBracketResolved(1.0, std::nextafter(1.0, 2.0), 1.0e-30),
+                "Adjacent scalars must be resolved");
+
+      // Exhausting the iteration budget before reaching the tolerance leaves
+      // the result unconverged while still returning a finite residual.
+      const Scalar estimate = solver.solveBisection(objective, -1.0, 1.0, 1.0, -1.0,
+                                                    residual, bracket, iterationCount, converged);
+      checkCond(!converged, "A tiny budget must exhaust before convergence");
+      checkCond(iterationCount == 1, "The tiny budget must consume one iteration");
+      checkCond(std::isfinite(estimate), "The exhausted-budget estimate must be finite");
+      checkCond(std::isfinite(residual), "The exhausted-budget residual must be finite");
+    }
   }
   catch (const TestFailed & ex)
   {
