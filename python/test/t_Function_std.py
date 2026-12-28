@@ -534,6 +534,51 @@ assert globalFunc1.getMarginal(0).getEvaluation() == globalFunc2.getMarginal(0).
 assert globalFunc1.getMarginal(0).getEvaluation() != globalFunc3.getMarginal(0).getEvaluation()
 
 
+# Function comparisons use the builtins mapping retained at function creation,
+# not the current __builtins__ entry of the globals dictionary
+def makeRetainedBuiltinsCallback():
+    sharedBuiltins = {"measure": lambda x: 2.0}
+    firstNamespace = {"__name__": "callback_scope", "__builtins__": sharedBuiltins}
+    secondNamespace = {"__name__": "callback_scope", "__builtins__": sharedBuiltins}
+    exec("def evaluate(x):\n    return [measure(x)]\n", firstNamespace)
+    exec("def evaluate(x):\n    return [measure(x)]\n", secondNamespace)
+    firstFunction = firstNamespace["evaluate"]
+    secondFunction = secondNamespace["evaluate"]
+    firstNamespace["__builtins__"] = {"measure": lambda x: 3.0}
+    secondNamespace["__builtins__"] = {"measure": lambda x: 4.0}
+    return firstFunction, secondFunction
+
+
+retainedFunction1, retainedFunction2 = makeRetainedBuiltinsCallback()
+retainedFunc1 = ot.PythonFunction(1, 1, retainedFunction1)
+retainedFunc2 = ot.PythonFunction(1, 1, retainedFunction2)
+assert (
+    retainedFunc1.getMarginal(0).getEvaluation()
+    == retainedFunc2.getMarginal(0).getEvaluation()
+)
+assert retainedFunc1([1.0]) == retainedFunc2([1.0])
+
+
+# Deeply nested acyclic callback state is rejected at the recursion bound
+# instead of exhausting the native stack
+def makeNestedStateCallback(depth):
+    payload = [1.0]
+    for _ in range(depth):
+        payload = [payload]
+    namespace = {"__name__": "callback_scope", "payload": payload}
+    exec("def evaluate(x):\n    return [x[0] if payload else x[0]]\n", namespace)
+    return ot.PythonFunction(1, 1, namespace["evaluate"])
+
+
+shallowNested1 = makeNestedStateCallback(1000)
+shallowNested2 = makeNestedStateCallback(1000)
+assert shallowNested1.getEvaluation() == shallowNested2.getEvaluation()
+deepNested1 = makeNestedStateCallback(5000)
+deepNested2 = makeNestedStateCallback(5000)
+assert deepNested1.getEvaluation() != deepNested2.getEvaluation()
+assert deepNested1([2.0]) == [2.0]
+
+
 class BoundReceiver:
     def __init__(self, scale):
         self.scale = scale

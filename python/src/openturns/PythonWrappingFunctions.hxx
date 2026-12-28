@@ -2119,6 +2119,18 @@ public:
     }
   }
 
+  Bool enterComparison()
+  {
+    if (depth_ >= maximumDepth_) return false;
+    ++depth_;
+    return true;
+  }
+
+  void leaveComparison()
+  {
+    if (depth_ > 0) --depth_;
+  }
+
   Bool contains(PyObject * first, PyObject * second) const
   {
     return checkedPairs_.find(std::make_pair(first, second)) != checkedPairs_.end();
@@ -2143,7 +2155,36 @@ private:
     }
   };
 
+  // Acyclic nesting of callback state is bounded to keep the native recursion
+  // stack safe; comparison reports inequality when the bound is reached.
+  static constexpr UnsignedInteger maximumDepth_ = 2048;
+  UnsignedInteger depth_ = 0;
   std::unordered_set<std::pair<PyObject *, PyObject *>, PairHash> checkedPairs_;
+};
+
+class PythonStateComparisonDepthGuard
+{
+public:
+  explicit PythonStateComparisonDepthGuard(PythonStateComparisonCache & comparisonCache)
+    : comparisonCache_(comparisonCache)
+    , entered_(comparisonCache_.enterComparison())
+  {
+  }
+
+  ~PythonStateComparisonDepthGuard()
+  {
+    if (entered_)
+      comparisonCache_.leaveComparison();
+  }
+
+  Bool entered() const
+  {
+    return entered_;
+  }
+
+private:
+  PythonStateComparisonCache & comparisonCache_;
+  Bool entered_;
 };
 
 // Compare Python type objects, accepting distinct class objects with the same
@@ -2448,6 +2489,7 @@ Bool pythonIsGlobalOpcode(const String & opName)
 // lookupFailed distinguishes an absent name from a Python error.
 inline
 PyObject * pythonLookupBinding(PyObject * globals,
+                                PyObject * retainedBuiltins,
                                 PyObject * name,
                                 Bool & lookupFailed)
 {
@@ -2464,14 +2506,19 @@ PyObject * pythonLookupBinding(PyObject * globals,
     lookupFailed = true;
     return nullptr;
   }
-  ScopedPyObjectPointer builtinsKey(PyUnicode_FromString("__builtins__"));
-  if (builtinsKey.isNull())
+  PyObject * builtins = retainedBuiltins;
+  ScopedPyObjectPointer builtinsKey;
+  if (builtins == nullptr)
   {
-    pythonClearComparisonError();
-    lookupFailed = true;
-    return nullptr;
+    builtinsKey = PyUnicode_FromString("__builtins__");
+    if (builtinsKey.isNull())
+    {
+      pythonClearComparisonError();
+      lookupFailed = true;
+      return nullptr;
+    }
+    builtins = PyDict_GetItemWithError(globals, builtinsKey.get());
   }
-  PyObject * builtins = PyDict_GetItemWithError(globals, builtinsKey.get());
   if (builtins == nullptr)
   {
     if (PyErr_Occurred())
@@ -2513,7 +2560,9 @@ PyObject * pythonLookupBinding(PyObject * globals,
 inline
 Bool pythonCodeGlobalsEqual(PyObject * code,
                             PyObject * firstGlobals,
+                            PyObject * firstBuiltins,
                             PyObject * secondGlobals,
+                            PyObject * secondBuiltins,
                             PythonStateComparisonCache & comparisonCache)
 {
   ScopedPyObjectPointer disModule(PyImport_ImportModule("dis"));
@@ -2564,8 +2613,8 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
     }
     Bool firstFailed = false;
     Bool secondFailed = false;
-    ScopedPyObjectPointer firstValue(pythonLookupBinding(firstGlobals, name.get(), firstFailed));
-    ScopedPyObjectPointer secondValue(pythonLookupBinding(secondGlobals, name.get(), secondFailed));
+    ScopedPyObjectPointer firstValue(pythonLookupBinding(firstGlobals, firstBuiltins, name.get(), firstFailed));
+    ScopedPyObjectPointer secondValue(pythonLookupBinding(secondGlobals, secondBuiltins, name.get(), secondFailed));
     if (firstFailed || secondFailed)
       return false;
     if (firstValue.isNull() != secondValue.isNull())
@@ -2594,9 +2643,34 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
       return false;
     }
     const Bool isCode = pythonHasAttribute(constant.get(), "co_code");
-    if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, secondGlobals, comparisonCache))
+    if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, firstBuiltins, secondGlobals, secondBuiltins, comparisonCache))
       return false;
   }
+  return true;
+}
+
+// Builtins mapping retained by a function at creation time. Python 3.10+
+// exposes it as function.__builtins__; older versions and objects without the
+// attribute fall back to the __builtins__ entry of their globals dictionary.
+inline
+Bool pythonFunctionRetainedBuiltins(PyObject * function,
+                                    ScopedPyObjectPointer & builtins,
+                                    Bool & hasBuiltins)
+{
+  hasBuiltins = false;
+  PyObject * value = PyObject_GetAttrString(function, "__builtins__");
+  if (value == nullptr)
+  {
+    if (PyErr_ExceptionMatches(PyExc_AttributeError))
+    {
+      PyErr_Clear();
+      return true;
+    }
+    pythonClearComparisonError();
+    return false;
+  }
+  builtins = value;
+  hasBuiltins = true;
   return true;
 }
 
@@ -2617,6 +2691,13 @@ Bool pythonFunctionGlobalsEqual(PyObject * first,
     pythonClearComparisonError();
     return false;
   }
+  ScopedPyObjectPointer firstBuiltins;
+  ScopedPyObjectPointer secondBuiltins;
+  Bool firstHasBuiltins = false;
+  Bool secondHasBuiltins = false;
+  if (!pythonFunctionRetainedBuiltins(first, firstBuiltins, firstHasBuiltins)
+      || !pythonFunctionRetainedBuiltins(second, secondBuiltins, secondHasBuiltins))
+    return false;
   ScopedPyObjectPointer firstCode(PyObject_GetAttrString(first, "__code__"));
   if (firstCode.isNull())
   {
@@ -2631,7 +2712,12 @@ Bool pythonFunctionGlobalsEqual(PyObject * first,
   }
   if (!PyDict_Check(firstGlobals.get()) || !PyDict_Check(secondGlobals.get()))
     return false;
-  return pythonCodeGlobalsEqual(firstCode.get(), firstGlobals.get(), secondGlobals.get(), comparisonCache);
+  return pythonCodeGlobalsEqual(firstCode.get(),
+                                firstGlobals.get(),
+                                firstHasBuiltins ? firstBuiltins.get() : nullptr,
+                                secondGlobals.get(),
+                                secondHasBuiltins ? secondBuiltins.get() : nullptr,
+                                comparisonCache);
 }
 
 inline
@@ -3442,6 +3528,9 @@ Bool pythonStateObjectsEqual(PyObject * first,
     return false;
   if (comparisonCache.contains(first, second))
     return true;
+  PythonStateComparisonDepthGuard depthGuard(comparisonCache);
+  if (!depthGuard.entered())
+    return false;
   comparisonCache.add(first, second);
   return pythonStateObjectsEqualImpl(first, second, comparisonCache);
 }
