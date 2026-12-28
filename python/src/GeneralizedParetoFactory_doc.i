@@ -897,7 +897,8 @@ where :math:`\nabla z_m = (\frac{\partial z_m}{\partial \sigma}, \frac{\partial 
 and :math:`\mat{V}_n` is the covariance matrix of :math:`(\hat{\sigma}, \hat{\xi}, \hat{\zeta})` in which
 :math:`\Var{\hat{\zeta}} = \zeta(1 - \zeta) / n` and the cross-covariances involving :math:`\hat{\zeta}` are zero.
 When :math:`\theta \neq 1`, this is an approximation: the implementation does not propagate the uncertainty of
-:math:`\hat{\theta}` and does not correspond to differentiating with respect to :math:`\zeta_u` with :math:`\theta` fixed.)RAW"
+:math:`\hat{\theta}` and does not correspond to differentiating with respect to :math:`\zeta_u` with :math:`\theta` fixed.
+)RAW"
 
 // ----------------------------------------------------------------------------
 
