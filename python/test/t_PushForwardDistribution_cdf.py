@@ -179,7 +179,7 @@ class ProbeUniform(ot.PythonDistribution):
 
 
 probed = otexp.PushForwardDistribution(
-    ot.SymbolicFunction(["x"], ["2.0 * x"]), ot.Distribution(ProbeUniform(-1.0, 1.0))
+    ot.SymbolicFunction(["x"], ["x * x"]), ot.Distribution(ProbeUniform(-1.0, 1.0))
 )
 probedFile = "t_PushForwardDistribution_cdf_probe.xml"
 if os.path.exists(probedFile):
@@ -195,9 +195,9 @@ loadedProbedStudy.load()
 loadedProbed = otexp.PushForwardDistribution()
 loadedProbedStudy.fillObject("distribution", loadedProbed)
 assert ProbeUniform.getMeanCalls == 0
-ott.assert_almost_equal(loadedProbed.computeCDF([0.5]), 0.625, 1e-8, 1e-12)
+ott.assert_almost_equal(loadedProbed.computeCDF([0.25]), 0.5, 1e-8, 1e-12)
 assert ProbeUniform.getMeanCalls == 0
-ott.assert_almost_equal(loadedProbed.computePDF([0.5]), 0.25, 1e-8, 1e-12)
+ott.assert_almost_equal(loadedProbed.computePDF([0.25]), 1.0, 1e-8, 1e-12)
 assert ProbeUniform.getMeanCalls > 0
 os.remove(probedFile)
 

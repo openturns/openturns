@@ -2755,6 +2755,7 @@ void PushForwardDistribution::computeRangeByOptimization()
 /* Build the finite search box in the support of the antecedent */
 const Interval & PushForwardDistribution::getSearchInterval() const
 {
+  const std::lock_guard<std::recursive_mutex> lock(*cacheMutex_);
   if (!searchIntervalComputed_)
   {
     searchInterval_ = buildSearchInterval();
