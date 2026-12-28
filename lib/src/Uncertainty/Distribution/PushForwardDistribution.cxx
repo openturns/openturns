@@ -2353,6 +2353,7 @@ PushForwardDistribution::PushForwardDistribution()
   : DistributionImplementation()
   , function_(IdentityFunction(1))
   , antecedent_(Uniform(0.0, 1.0))
+  , searchIntervalComputed_(false)
   , solver_(LeastSquaresEquationsSolver(ResourceMap::GetAsScalar("Solver-DefaultAbsoluteError"),
                                         ResourceMap::GetAsScalar("Solver-DefaultRelativeError"),
                                         ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance"),
@@ -2372,6 +2373,7 @@ PushForwardDistribution::PushForwardDistribution(const Function & function,
   : DistributionImplementation()
   , function_()
   , antecedent_()
+  , searchIntervalComputed_(false)
   , solver_(LeastSquaresEquationsSolver(ResourceMap::GetAsScalar("Solver-DefaultAbsoluteError"),
                                         ResourceMap::GetAsScalar("Solver-DefaultRelativeError"),
                                         ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance"),
@@ -2457,6 +2459,7 @@ void PushForwardDistribution::setFunctionAndAntecedent(const Function & function
   // The search box only depends on the antecedent, cache it: rebuilding it at
   // each PDF evaluation would redo the marginal quantiles and the mean
   candidate.searchInterval_ = candidate.buildSearchInterval();
+  candidate.searchIntervalComputed_ = true;
   candidate.setDimension(outputDimension);
   // We don't know if the function is thread-safe and it could be called in parallel in computePDF()
   candidate.setParallel(false);
@@ -2642,7 +2645,7 @@ void PushForwardDistribution::computeRangeByOptimization()
 {
   const UnsignedInteger outputDimension = function_.getOutputDimension();
   const UnsignedInteger inputDimension = antecedent_.getDimension();
-  const Interval searchInterval(searchInterval_);
+  const Interval searchInterval(getSearchInterval());
   const Interval antecedentRange(antecedent_.getRange());
   const Interval::BoolCollection antecedentFiniteLowerBound(antecedentRange.getFiniteLowerBound());
   const Interval::BoolCollection antecedentFiniteUpperBound(antecedentRange.getFiniteUpperBound());
@@ -2750,6 +2753,16 @@ void PushForwardDistribution::computeRangeByOptimization()
 }
 
 /* Build the finite search box in the support of the antecedent */
+const Interval & PushForwardDistribution::getSearchInterval() const
+{
+  if (!searchIntervalComputed_)
+  {
+    searchInterval_ = buildSearchInterval();
+    searchIntervalComputed_ = true;
+  }
+  return searchInterval_;
+}
+
 Interval PushForwardDistribution::buildSearchInterval() const
 {
   const UnsignedInteger dimension = antecedent_.getDimension();
@@ -2798,7 +2811,7 @@ Scalar PushForwardDistribution::computePDFByCoArea(const Point & point) const
   const Matrix gradientMatrix(function_.gradient(mean));
   if ((gradientMatrix.getNbRows() != inputDimension) || (gradientMatrix.getNbColumns() != outputDimension))
     throw InternalException(HERE) << "Error: the given function has no actual gradient. Consider using finite differences.";
-  const Interval searchInterval(searchInterval_);
+  const Interval searchInterval(getSearchInterval());
   const Point lowerBound(searchInterval.getLowerBound());
   const Point upperBound(searchInterval.getUpperBound());
   const Point meanImage(function_(mean));
@@ -3154,7 +3167,7 @@ Scalar PushForwardDistribution::computePDFByLinearPreimage(const Point & point) 
     if (!PushForwardDistributionFunctions::hasCoAreaFibreMass(antecedent_,
         origin,
         kernel,
-        searchInterval_,
+        getSearchInterval(),
         constraintTolerance))
       // The fibre does not meet the support of the antecedent
       return 0.0;
@@ -3196,10 +3209,10 @@ Scalar PushForwardDistribution::computePDFByNonlinearCoAreaSurface(const Point &
   // actual function, so the geometric error is quadratic in the mesh size,
   // and the resource key lets the caller trade cost for accuracy without
   // changing the algorithm.
-  const Mesh mesh(IntervalMesher(Indices(3, discretization)).build(searchInterval_));
+  const Mesh mesh(IntervalMesher(Indices(3, discretization)).build(getSearchInterval()));
   const Sample vertexValues(function_(mesh.getVertices()));
   const Brent edgeSolver;
-  const Scalar pointTolerance = levelTolerance * std::max(1.0, (searchInterval_.getUpperBound() - searchInterval_.getLowerBound()).norm());
+  const Scalar pointTolerance = levelTolerance * std::max(1.0, (getSearchInterval().getUpperBound() - getSearchInterval().getLowerBound()).norm());
   // The surface mesh is stored as a flat list of triangles. Each triangle has
   // three new vertices, padded with a repeated vertex to make the ambient
   // dimension three and the intrinsic dimension two, as expected by Mesh and
@@ -3489,16 +3502,16 @@ Scalar PushForwardDistribution::computePDFByNonlinearCoAreaCurve(const Point & p
   // crossings are polished on the actual function, so the geometric error is
   // quadratic in the mesh size, and the resource key lets the caller trade
   // cost for accuracy without changing the algorithm.
-  const Mesh mesh(IntervalMesher(Indices(inputDimension, discretization)).build(searchInterval_));
+  const Mesh mesh(IntervalMesher(Indices(inputDimension, discretization)).build(getSearchInterval()));
   const Sample vertexValues(function_(mesh.getVertices()));
   const GaussLegendre quadrature(1);
-  const Scalar pointTolerance = levelTolerance * std::max(1.0, (searchInterval_.getUpperBound() - searchInterval_.getLowerBound()).norm());
+  const Scalar pointTolerance = levelTolerance * std::max(1.0, (getSearchInterval().getUpperBound() - getSearchInterval().getLowerBound()).norm());
   const Scalar barycentricTolerance = 1.0e-10;
   // Two adjacent simplices can produce the same segment when the fibre lies
   // on a shared facet or on a lower dimensional face of the mesh. Deduplicate
   // by the two polished endpoints rather than by the simplex face: a line in
   // R^4 can lie in a triangular face, which is neither a facet nor an edge.
-  const Scalar segmentDedupTolerance = 1.0e-10 * std::max(1.0, (searchInterval_.getUpperBound() - searchInterval_.getLowerBound()).norm());
+  const Scalar segmentDedupTolerance = 1.0e-10 * std::max(1.0, (getSearchInterval().getUpperBound() - getSearchInterval().getLowerBound()).norm());
   const std::shared_ptr<std::atomic<Bool>> singular = std::make_shared<std::atomic<Bool>>(false);
   Scalar density = 0.0;
   Collection<LevelSetContinuation::Segment> continuationSegments;
@@ -3779,11 +3792,11 @@ Scalar PushForwardDistribution::computePDFByNonlinearCoAreaCurve(const Point & p
   if (ResourceMap::GetAsBool("PushForwardDistribution-NonlinearCoAreaContinuation")
       && !continuationSegments.isEmpty())
   {
-    const Point width(searchInterval_.getUpperBound() - searchInterval_.getLowerBound());
+    const Point width(getSearchInterval().getUpperBound() - getSearchInterval().getLowerBound());
     Scalar meshStep = 0.0;
     for (UnsignedInteger i = 0; i < width.getSize(); ++i)
       meshStep = std::max(meshStep, width[i] / discretization);
-    const LevelSetContinuation continuation(function_, antecedent_.getPDF(), searchInterval_, point);
+    const LevelSetContinuation continuation(function_, antecedent_.getPDF(), getSearchInterval(), point);
     const LevelSetContinuation::Result result = continuation.computeDensity(
           continuationSegments, meshStep, 1.0e-4 * meshStep);
     if (result.status == LevelSetContinuation::SINGULAR)
@@ -3828,7 +3841,7 @@ Scalar PushForwardDistribution::computePDFByNonlinearCoArea(const Point & point)
   // and keep the requested resolution for the mesh fallback used when the
   // continuation fails.
   const UnsignedInteger seedDiscretization = continuationEnabled ? std::max<UnsignedInteger>(1, discretization / 4) : discretization;
-  const Point width(searchInterval_.getUpperBound() - searchInterval_.getLowerBound());
+  const Point width(getSearchInterval().getUpperBound() - getSearchInterval().getLowerBound());
   Scalar seedMeshStep = 0.0;
   Scalar fineMeshStep = 0.0;
   for (UnsignedInteger i = 0; i < width.getSize(); ++i)
@@ -3849,7 +3862,7 @@ Scalar PushForwardDistribution::computePDFByNonlinearCoArea(const Point & point)
     // actual function, so the geometric error is quadratic in the mesh size,
     // and the resource key lets the caller trade cost for accuracy without
     // changing the algorithm.
-    const Mesh mesh(IntervalMesher(Indices(2, meshDiscretization)).build(searchInterval_));
+    const Mesh mesh(IntervalMesher(Indices(2, meshDiscretization)).build(getSearchInterval()));
     const Sample vertexValues(function_(mesh.getVertices()));
     Scalar density = 0.0;
     Collection<LevelSetContinuation::Segment> continuationSegments;
@@ -4019,7 +4032,7 @@ Scalar PushForwardDistribution::computePDFByNonlinearCoArea(const Point & point)
     }
     if (continuationEnabled && !continuationSegments.isEmpty())
     {
-      const LevelSetContinuation continuation(function_, antecedentPDF, searchInterval_, point);
+      const LevelSetContinuation continuation(function_, antecedentPDF, getSearchInterval(), point);
       const LevelSetContinuation::Result result = continuation.computeDensity(
             continuationSegments, fineMeshStep, 1.0e-4 * meshStep);
       if (result.status == LevelSetContinuation::SINGULAR)
@@ -4169,7 +4182,7 @@ DistributionImplementation::PointCollection PushForwardDistribution::findPreimag
 {
   PointCollection preimages(0);
   const UnsignedInteger dimension = antecedent_.getDimension();
-  const Interval searchInterval(searchInterval_);
+  const Interval searchInterval(getSearchInterval());
   const Point lowerBound(searchInterval.getLowerBound());
   const Point upperBound(searchInterval.getUpperBound());
   const Scalar residualTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance");
@@ -4382,7 +4395,7 @@ Scalar PushForwardDistribution::computePDF(const Point & point) const
     // plus the antecedent mean, deduplicated by distance. This extends the
     // previous closest-to-mean single branch, which underestimated the
     // density for non-injective maps.
-    const Interval searchInterval(searchInterval_);
+    const Interval searchInterval(getSearchInterval());
     const Point searchLowerBound(searchInterval.getLowerBound());
     const Point searchUpperBound(searchInterval.getUpperBound());
     const Scalar residualTolerance = ResourceMap::GetAsScalar("PushForwardDistribution-SolverResidualTolerance");
@@ -4657,7 +4670,7 @@ void PushForwardDistribution::computeMean() const
   if (function_.isLinear())
     mean_ = function_(antecedent_.getMean());
   else if (function_.getInputDimension() <= ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-MomentsMaximumDimension"))
-    mean_ = NestedQuadrature().integrate(Function(antecedent_.getPDF() * function_), searchInterval_);
+    mean_ = NestedQuadrature().integrate(Function(antecedent_.getPDF() * function_), getSearchInterval());
   else
   {
     const UnsignedInteger sampleSize = ResourceMap::GetAsUnsignedInteger("PushForwardDistribution-SampleSize");
@@ -4706,7 +4719,7 @@ void PushForwardDistribution::computeCovariance() const
     }
     const Function momentsFunction(ComposedFunction(SymbolicFunction(imageVariables, formulas), function_));
     const Function integrand(antecedent_.getPDF() * momentsFunction);
-    const Point covarianceAsPoint(NestedQuadrature().integrate(integrand, searchInterval_));
+    const Point covarianceAsPoint(NestedQuadrature().integrate(integrand, getSearchInterval()));
     covariance_ = CovarianceMatrix(outputDimension);
     index = 0;
     for (UnsignedInteger j = 0; j < outputDimension; ++j)
@@ -4765,8 +4778,9 @@ void PushForwardDistribution::load(Advocate & adv)
   if ((rangeMode_ == USER) && !hasUserRange_)
     throw InvalidArgumentException(HERE) << "Error: USER range mode loaded without a user-supplied range";
   // The search interval is derived from the function and antecedent and is not
-  // serialized, so rebuild it once both have been restored.
-  searchInterval_ = buildSearchInterval();
+  // serialized; defer its rebuild until first use so that loading a readable
+  // archive never evaluates the restored antecedent.
+  searchIntervalComputed_ = false;
   // The cached univariate CDF distribution is also derived from the restored
   // function and antecedent.
   univariateCDFDistribution_.reset();
