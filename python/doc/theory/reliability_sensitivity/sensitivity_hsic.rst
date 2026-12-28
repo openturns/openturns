@@ -201,6 +201,12 @@ We can then estimate the target HSIC value associated to the input variable :mat
 
     \mathrm{T-}\widehat{\mathrm{HSIC},i} = \widehat{\mathrm{HSIC}}(X_i,\tilde{Y})
 
+.. warning::
+
+    The covariance kernel associated to the output is discretized on the filtered
+    output :math:`\tilde{Y} = w(Y)`, not on :math:`Y`. It must therefore be adapted
+    to the transformed output.
+
 Please note that both the U-statistics a the V-statistics estimators described
 in the previous section can be used.
 
