@@ -52,7 +52,7 @@ Wishart::Wishart(const CovarianceMatrix & v,
   , nu_(-1.0)
 {
   setName("Wishart");
-  if (nu + 1 <= v.getDimension()) throw InvalidArgumentException(HERE) << "Error: the number of degrees of freedom nu=" << nu << "is not greater than dimension-1=" << static_cast< SignedInteger > (v.getDimension()) - 1;
+  if (!(nu + 1.0 > 1.0 * v.getDimension())) throw InvalidArgumentException(HERE) << "Error: the number of degrees of freedom nu=" << nu << "is not greater than dimension-1=" << static_cast< SignedInteger > (v.getDimension()) - 1;
   setV(v);
   setNu(nu);
 }
@@ -263,7 +263,7 @@ Scalar Wishart::computeCDF(const Point & point) const
     return DistFunc::pGamma(0.5 * nu_, 0.5 * point[0] / (cholesky_(0, 0) * cholesky_(0, 0)));
   }
   const Scalar a = ResourceMap::GetAsScalar("Wishart-CDFScaleFactor");
-  return DistributionImplementation::computeCDFUnimodal(point, getMean(), a * getStandardDeviation(), IteratedQuadrature(), std::pow(cdfEpsilon_, dimension_));
+  return DistributionImplementation::computeCDFUnimodal(point, getMean(), a * getStandardDeviation(), NestedQuadrature(), std::pow(cdfEpsilon_, dimension_));
 }
 
 /* Compute the mean of the distribution */
@@ -468,7 +468,7 @@ CovarianceMatrix Wishart::getV() const
 /* Nu accessor */
 void Wishart::setNu(const Scalar nu)
 {
-  if (nu + 1.0 <= cholesky_.getDimension()) throw InvalidArgumentException(HERE) << "Error: nu must be greater than V dimension - 1";
+  if (!(nu + 1.0 > 1.0 * cholesky_.getDimension())) throw InvalidArgumentException(HERE) << "Error: nu must be greater than V dimension - 1";
   if (nu != nu_)
   {
     nu_ = nu;

@@ -11,7 +11,7 @@ u = [ot.SymbolicFunction(["x"], ["-2-cos(x)"])]
 
 # Draw the graph of the integrand and the bounds:
 
-g = ot.Graph("IteratedQuadrature example", "x", "y")
+g = ot.Graph("NestedQuadrature example", "x", "y")
 g.setLegendPosition("upper right")
 g.add(f.draw([a, a], [b, b]))
 curve = ll[0].draw(a, b).getDrawable(0)
@@ -25,14 +25,14 @@ g.add(curve)
 
 # Evaluate the integral with high precision:
 
-Iref = ot.IteratedQuadrature(
+Iref = ot.NestedQuadrature(
     ot.GaussKronrod(100000, 1e-13, ot.GaussKronrodRule(ot.GaussKronrodRule.G11K23))
 ).integrate(f, a, b, ll, u)
 
 # Evaluate the integral with the default GaussKronrod algorithm:
 
 f = ot.MemoizeFunction(f)
-I1 = ot.IteratedQuadrature(ot.GaussKronrod()).integrate(f, a, b, ll, u)
+I1 = ot.NestedQuadrature(ot.GaussKronrod()).integrate(f, a, b, ll, u)
 sample1 = f.getInputHistory()
 print(
     "I1=",
@@ -49,9 +49,9 @@ cloud.setColor("green")
 g.add(cloud)
 f.clearHistory()
 
-# Evaluate the integral with the default IteratedQuadrature algorithm:
+# Evaluate the integral with the default NestedQuadrature algorithm:
 
-I2 = ot.IteratedQuadrature().integrate(f, a, b, ll, u)
+I2 = ot.NestedQuadrature().integrate(f, a, b, ll, u)
 sample2 = f.getInputHistory()
 # print('I2=', I2, '#evals=', sample2.getSize(), \
 #        'err=', abs(100.0*(1.0-I2[0]/Iref[0])), '%')

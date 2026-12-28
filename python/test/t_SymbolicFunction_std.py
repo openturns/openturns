@@ -208,7 +208,7 @@ print(f, ", f([-1]) is normal?", m.isfinite(ev([-1.0])[0]))
 # joe copula bug
 f = ot.SymbolicFunction(["t"], ["(t*3)^(-1)"])
 t = [2.0]
-print(f.gradient(t))
+ott.assert_almost_equal(f.gradient(t)[0, 0], -1.0 / 12.0, 0.0, 1.0e-14)
 
 try:
     f = ot.SymbolicFunction(["x,y"], ["50"])

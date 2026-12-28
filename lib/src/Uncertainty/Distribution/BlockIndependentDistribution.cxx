@@ -21,6 +21,7 @@
 #include <cmath>
 
 #include "openturns/BlockIndependentDistribution.hxx"
+#include "openturns/SpecFunc.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/MarginalDistribution.hxx"
 #include "openturns/RosenblattEvaluation.hxx"
@@ -955,6 +956,7 @@ Description BlockIndependentDistribution::getParameterDescription() const
 
 void BlockIndependentDistribution::setParameter(const Point & parameter)
 {
+  if (SpecFunc::HasNaN(parameter)) throw InvalidArgumentException(HERE) << "Error: BlockIndependentDistribution parameter must not contain NaN";
   if (parameter.getSize() != getParameterDimension()) throw InvalidArgumentException(HERE) << "Error: the parameter size=" << parameter.getSize() << " does not match the expected dimension=" << getParameterDimension();
   const UnsignedInteger size = distributionCollection_.getSize();
   DistributionCollection newDistributions(size);

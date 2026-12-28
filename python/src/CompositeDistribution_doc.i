@@ -58,11 +58,11 @@ The roots of :math:`\model'` are located by the solver on a regular grid of
 :math:`distX`. The solver and its tolerances can be changed
 with :meth:`setSolver`, using as default absolute tolerance
 ``CompositeDistribution-SolverEpsilon`` rescaled by the antecedent range
-width.
+width, capped at ``CompositeDistribution-SolverEpsilon``.
 
 The following :class:`~openturns.ResourceMap` keys are used:
 
-- ``CompositeDistribution-SolverEpsilon`` (``Scalar``, default: ``1.0e-14``): tolerance of the non linear solver used to compute the values of the distribution, rescaled by the antecedent range width.
+- ``CompositeDistribution-SolverEpsilon`` (``Scalar``, default: ``1.0e-14``): tolerance of the non linear solver used to compute the values of the distribution, rescaled by the antecedent range width, capped at its value.
 - ``CompositeDistribution-StepNumber`` (``UnsignedInteger``, default: ``256``): number of subintervals of the support of :math:`distX` in the regular grid on which the roots of :math:`\model'` are located.
 
 The range of :math:`distY` is the interval between the minimum and the maximum
@@ -70,7 +70,7 @@ of the values :math:`v[k]`.
 
 The following :class:`~openturns.ResourceMap` keys are used:
 
-- ``CompositeDistribution-SolverEpsilon`` (``Scalar``, default: ``1.0e-14``): tolerance of the non linear solver used to compute the values of the distribution.
+- ``CompositeDistribution-SolverEpsilon`` (``Scalar``, default: ``1.0e-14``): tolerance of the non linear solver used to compute the values of the distribution, rescaled by the antecedent range width, capped at its value.
 - ``CompositeDistribution-StepNumber`` (``UnsignedInteger``, default: ``256``): number of steps of the numerical integration.
 
 Examples

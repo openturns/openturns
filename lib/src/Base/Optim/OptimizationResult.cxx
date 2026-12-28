@@ -157,6 +157,7 @@ Scalar OptimizationResult::getAbsoluteError() const
 
 Sample OptimizationResult::getAbsoluteErrorHistory() const
 {
+  LOGWARN("OptimizationResult::getAbsoluteErrorHistory is deprecated, use getInputSample/getOutputSample");
   return absoluteErrorHistory_;
 }
 
@@ -174,6 +175,7 @@ Scalar OptimizationResult::getRelativeError() const
 
 Sample OptimizationResult::getRelativeErrorHistory() const
 {
+  LOGWARN("OptimizationResult::getRelativeErrorHistory is deprecated, use getInputSample/getOutputSample");
   return relativeErrorHistory_;
 }
 
@@ -191,6 +193,7 @@ Scalar OptimizationResult::getResidualError() const
 
 Sample OptimizationResult::getResidualErrorHistory() const
 {
+  LOGWARN("OptimizationResult::getResidualErrorHistory is deprecated, use getInputSample/getOutputSample");
   return residualErrorHistory_;
 }
 
@@ -208,6 +211,7 @@ Scalar OptimizationResult::getConstraintError() const
 
 Sample OptimizationResult::getConstraintErrorHistory() const
 {
+  LOGWARN("OptimizationResult::getConstraintErrorHistory is deprecated, use getInputSample/getOutputSample");
   return constraintErrorHistory_;
 }
 
@@ -381,9 +385,8 @@ void OptimizationResult::store(const Point & x,
     for (UnsignedInteger j = 0; j < x.getDimension(); ++ j)
       if (!std::isfinite(x[j]))
         isNormal = false;
-    for (UnsignedInteger j = 0; j < y.getDimension(); ++ j)
-      if (std::isnan(y[j]))
-        isNormal = false;
+    if (SpecFunc::HasNaN(y))
+      isNormal = false;
 
     const Bool objectiveImproved = (!getOptimalValue().getDimension())
                                    || ((getProblem().isMinimization() && y[0] < getOptimalValue()[0]) || (!getProblem().isMinimization() && y[0] > getOptimalValue()[0]));
@@ -406,6 +409,7 @@ void OptimizationResult::store(const Point & x,
 
 Graph OptimizationResult::drawErrorHistory() const
 {
+  LOGWARN("OptimizationResult::drawErrorHistory is deprecated, use drawOptimalValueHistory");
   if (getProblem().getObjective().getOutputDimension() > 1)
     throw NotYetImplementedException(HERE) << "drawErrorHistory is not available for multi-objective";
   Graph result("Error history", iterationNumber_ > 0 ? "Iteration number" : "Evaluation number", "Error value");
@@ -414,9 +418,9 @@ Graph OptimizationResult::drawErrorHistory() const
   result.setGrid(true);
   result.setGridColor("black");
   // create a sample with the iteration number to be plotted as x data
-  const UnsignedInteger size = getAbsoluteErrorHistory().getSize();
+  const UnsignedInteger size = absoluteErrorHistory_.getSize();
   {
-    Sample data(getAbsoluteErrorHistory());
+    Sample data(absoluteErrorHistory_);
     for (UnsignedInteger i = 0; i < size; ++i) if (data(i, 0) <= 0.0) data(i, 0) = SpecFunc::ScalarEpsilon;
     Curve absoluteErrorCurve(data, "absolute error");
     absoluteErrorCurve.setLegend("absolute error");
@@ -424,7 +428,7 @@ Graph OptimizationResult::drawErrorHistory() const
   }
   // Relative error
   {
-    Sample data(getRelativeErrorHistory());
+    Sample data(relativeErrorHistory_);
     for (UnsignedInteger i = 0; i < size; ++i) if (data(i, 0) <= 0.0) data(i, 0) = SpecFunc::ScalarEpsilon;
     Curve relativeErrorCurve(data, "relative error");
     relativeErrorCurve.setLegend("relative error");
@@ -432,7 +436,7 @@ Graph OptimizationResult::drawErrorHistory() const
   }
   // Residual error
   {
-    Sample data(getResidualErrorHistory());
+    Sample data(residualErrorHistory_);
     for (UnsignedInteger i = 0; i < size; ++i) if (data(i, 0) <= 0.0) data(i, 0) = SpecFunc::ScalarEpsilon;
     Curve residualErrorCurve(data, "residual error");
     residualErrorCurve.setLegend("residual error");
@@ -440,7 +444,7 @@ Graph OptimizationResult::drawErrorHistory() const
   }
   // Constraint error
   {
-    Sample data(getConstraintErrorHistory());
+    Sample data(constraintErrorHistory_);
     for (UnsignedInteger i = 0; i < size; ++i) if (data(i, 0) <= 0.0) data(i, 0) = SpecFunc::ScalarEpsilon;
     Curve constraintErrorCurve(data, "constraint error");
     constraintErrorCurve.setLegend("constraint error");

@@ -800,12 +800,12 @@ R"RAW(IGamma1pm1 function.
 
 .. math::
 
-    \forall x \in \Rset, \quad
-    IGamma1pm1(a, x) = \int_0^x t^{a-1}\exp(-t)\di{t}
+    \forall a \in \Rset, \quad
+    IGamma1pm1(a) = \frac{1}{\Gamma(1 + a)} - 1
 
 Parameters
 ----------
-x : float
+a : float
 
 Returns
 -------
@@ -854,7 +854,9 @@ x : float or complex
 
 Returns
 -------
-result : float or complex)RAW"
+result : float or complex
+    An exception is raised if the series did not converge within
+    SpecFunc-MaximumIteration iterations)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -874,7 +876,9 @@ p1, p2, q1, x : float
 
 Returns
 -------
-result : float)RAW"
+result : float
+    An exception is raised if the series did not converge within
+    SpecFunc-MaximumIteration iterations)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -894,7 +898,9 @@ p1, p2, q1, q2, x : float
 
 Returns
 -------
-result : float)RAW"
+result : float
+    An exception is raised if the series did not converge within
+    SpecFunc-MaximumIteration iterations)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -1535,3 +1541,37 @@ Examples
 --------
 >>> import openturns as ot
 >>> p = ot.SpecFunc.Clip(0.7, 1.5, 2.5)"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::SpecFunc::HasNaN
+R"RAW(Check whether a point or a sample contains a NaN component.
+
+Available usages:
+    HasNaN(*point*)
+
+    HasNaN(*sample*)
+
+Parameters
+----------
+point : sequence of float
+    Point to check.
+sample : sequence of sequence of float
+    Sample to check.
+
+Returns
+-------
+result : bool
+    True if at least one component is NaN, False otherwise. Infinite
+    components do not count as NaN, and an empty point or sample
+    returns False.
+
+Examples
+--------
+>>> import math
+>>> import openturns as ot
+>>> print(ot.SpecFunc.HasNaN([1.0, math.nan]))
+True
+>>> print(ot.SpecFunc.HasNaN([[1.0, 2.0], [3.0, 4.0]]))
+False
+)RAW"

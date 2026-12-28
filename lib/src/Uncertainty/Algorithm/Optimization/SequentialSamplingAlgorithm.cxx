@@ -89,4 +89,11 @@ void SequentialSamplingAlgorithm::update(const Sample & x, const Sample & y)
   getImplementation()->update(x, y);
 }
 
+/* Update the state with input sample only */
+void SequentialSamplingAlgorithm::update(const Sample & x)
+{
+  copyOnWrite();
+  getImplementation()->update(x);
+}
+
 END_NAMESPACE_OPENTURNS

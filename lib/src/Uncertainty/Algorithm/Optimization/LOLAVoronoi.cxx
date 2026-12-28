@@ -30,6 +30,7 @@
 #include "openturns/LeastSquaresMethod.hxx"
 #include "openturns/TruncatedDistribution.hxx"
 
+#include <cmath>
 #include <numeric>
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -174,20 +175,22 @@ struct LVLOLAScoreBody
           for (UnsignedInteger j2 = 0; j2 < d; ++ j2)
           {
             const Scalar xmxj = lola_.x_(i, j2) - lola_.x_(cc, j2);
-            xmxjNorm += xmxj * xmxj;
+            xmxjNorm = std::hypot(xmxjNorm, xmxj);
           }
 
           // sadly KDTree does not give the distances
-          cohesion += std::sqrt(xmxjNorm) / m;
+          cohesion += xmxjNorm / m;
         }
 
         // the adhesion is defined as the average minimum distance of neighbours from each other (3.4)
         Scalar adhesion = 0.0;
         for (UnsignedInteger j1 = 0; j1 < m; ++ j1)
         {
-          Scalar minNorm2j1 = SpecFunc::MaxScalar;
-          for (UnsignedInteger j2 = j1 + 1; j2 < m; ++ j2)
+          Scalar minNormj1 = SpecFunc::MaxScalar;
+          Bool hasNeighbour = false;
+          for (UnsignedInteger j2 = 0; j2 < m; ++ j2)
           {
+            if (j2 == j1) continue;
             const UnsignedInteger cc1 = candidateIndices[candidateCombinations_(n, j1)];
             const UnsignedInteger cc2 = candidateIndices[candidateCombinations_(n, j2)];
 
@@ -196,11 +199,13 @@ struct LVLOLAScoreBody
             for (UnsignedInteger j = 0; j < d; ++ j)
             {
               const Scalar x1m2j = lola_.x_(cc1, j) - lola_.x_(cc2, j);
-              x1m2norm += x1m2j * x1m2j;
+              x1m2norm = std::hypot(x1m2norm, x1m2j);
             }
-            minNorm2j1 = std::min(minNorm2j1, x1m2norm);
+            minNormj1 = std::min(minNormj1, x1m2norm);
+            hasNeighbour = true;
           }
-          adhesion += std::sqrt(minNorm2j1) / m;
+          // the last neighbour has no following neighbour: do not accumulate the untouched sentinel
+          if (hasNeighbour) adhesion += minNormj1 / m;
         }
 
         // the cross-polytope ratio aggregates the cohesion (to minimize) and the adhesion (to maximize) (3.5)
@@ -228,37 +233,45 @@ struct LVLOLAScoreBody
         for (UnsignedInteger j = 0; j < d; ++ j)
           p(ti, j) = prtx[j] - prx[j];
       }
-      LeastSquaresMethod leastSquares = LeastSquaresMethod::Build(methodName_, p);
+      if ((aggregationMethod_ != "Maximum") && (aggregationMethod_ != "Average"))
+        throw InvalidArgumentException(HERE) << "LOLAVoronoi-NonLinearityAggregationMethod must be either 'Maximum' or 'Average'";
       Scalar eprAgg = 0.0;
-      for (UnsignedInteger k = 0; k < lola_.y_.getDimension(); ++ k)
+      try
       {
-        Point f(m);
-        for (UnsignedInteger ti = 0; ti < m; ++ ti)
+        LeastSquaresMethod leastSquares = LeastSquaresMethod::Build(methodName_, p);
+        for (UnsignedInteger k = 0; k < lola_.y_.getDimension(); ++ k)
         {
-          const Point prty(lola_.y_[neighbourhoodI[ti]]);
-          // second member is wrong in equation (3.8) should be: f(p_ri) - f(p_r)
-          f[ti] = prty[k] - pry[k];
+          Point f(m);
+          for (UnsignedInteger ti = 0; ti < m; ++ ti)
+          {
+            const Point prty(lola_.y_[neighbourhoodI[ti]]);
+            // second member is wrong in equation (3.8) should be: f(p_ri) - f(p_r)
+            f[ti] = prty[k] - pry[k];
+          }
+
+          // g = \argmin ||pg-f|| cf 3.3.3 equation (3.8)
+          const Point g(leastSquares.solve(f));
+
+          // local nonlinearity, 3.3.4 equation (3.9)
+          Scalar epr = 0.0;
+          for (UnsignedInteger ti = 0; ti < m; ++ ti)
+          {
+            const Point prtx(lola_.x_[neighbourhoodI[ti]]);
+            const Point prty(lola_.y_[neighbourhoodI[ti]]);
+            epr += std::abs(prty[k] - (pry[k] + g.dot(prtx - prx)));
+          }
+
+          // the non linearity score is the max across output components cf 3.6 equation (3.12)
+          if (aggregationMethod_ == "Maximum")
+            eprAgg = std::max(eprAgg, epr);
+          else
+            eprAgg += epr / lola_.y_.getDimension();
         }
-
-        // g = \argmin ||pg-f|| cf 3.3.3 equation (3.8)
-        const Point g(leastSquares.solve(f));
-
-        // local nonlinearity, 3.3.4 equation (3.9)
-        Scalar epr = 0.0;
-        for (UnsignedInteger ti = 0; ti < m; ++ ti)
-        {
-          const Point prtx(lola_.x_[neighbourhoodI[ti]]);
-          const Point prty(lola_.y_[neighbourhoodI[ti]]);
-          epr += std::abs(prty[k] - (pry[k] + g.dot(prtx - prx)));
-        }
-
-        // the non linearity score is the max across output components cf 3.6 equation (3.12)
-        if (aggregationMethod_ == "Maximum")
-          eprAgg = std::max(eprAgg, epr);
-        else if (aggregationMethod_ == "Average")
-          eprAgg += epr / lola_.y_.getDimension();
-        else
-          throw InvalidArgumentException(HERE) << "LOLAVoronoi-NonLinearityAggregationMethod must be either 'Maximum' or 'Average'";
+      }
+      catch (const Exception &)
+      {
+        // rank-deficient neighbourhood (eg aligned points on a grid): no linearity information
+        eprAgg = 0.0;
       }
       lola_.lolaScore_[i] = eprAgg;
     } // i loop
@@ -267,6 +280,11 @@ struct LVLOLAScoreBody
 
 void LOLAVoronoi::computeLOLAScore() const
 {
+  // Validate the decomposition method upfront: the rank-deficiency handler
+  // below must not silence an invalid LOLAVoronoi-DecompositionMethod
+  const String methodName(ResourceMap::Get("LOLAVoronoi-DecompositionMethod"));
+  if ((methodName != "SVD") && (methodName != "Cholesky") && (methodName != "QR"))
+    throw InvalidArgumentException(HERE) << "LOLAVoronoi-DecompositionMethod must be SVD, Cholesky or QR, got " << methodName;
   const UnsignedInteger previousSize = neighbourhood_.getSize();
   neighbourhood_.resize(x_.getSize());
 
@@ -320,11 +338,10 @@ Sample LOLAVoronoi::generate(const UnsignedInteger size) const
     for (UnsignedInteger j = 0; j < m; ++ j)
     {
       const Point xj = x_[neighbourhood[j]];
-      const Scalar distance = (xi - xj).normSquare();
+      const Scalar distance = (xi - xj).norm();
       if (distance > neighbourhoodMaximumDistance)
         neighbourhoodMaximumDistance = distance;
     } // j loop
-    neighbourhoodMaximumDistance = std::sqrt(neighbourhoodMaximumDistance);
     // new points only, avoids rebuilding the whole index when adding a new candidate
     Sample xiNew(1, xi);
     xiNew.add(result);

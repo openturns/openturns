@@ -53,6 +53,8 @@ GeneralizedPareto::GeneralizedPareto(const Scalar sigma,
   , u_(u)
 {
   setName( "GeneralizedPareto" );
+  if (std::isnan(xi)) throw InvalidArgumentException(HERE) << "Xi MUST not be NaN";
+  if (std::isnan(u)) throw InvalidArgumentException(HERE) << "U MUST not be NaN";
   // We set the dimension of the GeneralizedPareto distribution
   setDimension( 1 );
   // This call set also the range.
@@ -457,6 +459,7 @@ Scalar GeneralizedPareto::getSigma() const
 /* Xi accessor */
 void GeneralizedPareto::setXi(const Scalar xi)
 {
+  if (std::isnan(xi)) throw InvalidArgumentException(HERE) << "Xi MUST not be NaN";
   if (xi != xi_)
   {
     xi_ = xi;
@@ -476,6 +479,7 @@ Scalar GeneralizedPareto::getXi() const
 /* U accessor */
 void GeneralizedPareto::setU(const Scalar u)
 {
+  if (std::isnan(u)) throw InvalidArgumentException(HERE) << "U MUST not be NaN";
   if (u != u_)
   {
     u_ = u;

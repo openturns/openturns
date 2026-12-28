@@ -127,6 +127,8 @@ Scalar Skellam::computePDF(const Point & point) const
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
   const Scalar k = point[0];
+  if (std::isnan(k)) return k; // propagate nan
+  if (std::isinf(k)) return 0.0; // no atom at infinity
   if (std::abs(k - round(k)) > supportEpsilon_) return 0.0;
   if (k < 0) return 2 * DistFunc::dNonCentralChiSquare(2.0 * (1.0 - k), 2.0 * lambda1_, 2.0 * lambda2_, pdfEpsilon_, maximumIteration_);
   return 2 * DistFunc::dNonCentralChiSquare(2.0 * (k + 1.0), 2.0 * lambda2_, 2.0 * lambda1_, pdfEpsilon_, maximumIteration_);
@@ -138,7 +140,10 @@ Scalar Skellam::computeCDF(const Point & point) const
 {
   if (point.getDimension() != 1) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=1, here dimension=" << point.getDimension();
 
-  const Scalar k = std::floor(point[0]);
+  const Scalar x = point[0];
+  if (std::isnan(x)) return x; // propagate nan
+  if (std::isinf(x)) return (x > 0.0 ? 1.0 : 0.0); // all mass is finite
+  const Scalar k = std::floor(x);
   if (k < 0.0) return DistFunc::pNonCentralChiSquare(-2.0 * k, 2.0 * lambda1_, 2.0 * lambda2_, false, cdfEpsilon_, maximumIteration_);
   return DistFunc::pNonCentralChiSquare(2.0 * (k + 1.0), 2.0 * lambda2_, 2.0 * lambda1_, true, cdfEpsilon_, maximumIteration_);
 }

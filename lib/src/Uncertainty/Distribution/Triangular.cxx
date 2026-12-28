@@ -381,8 +381,8 @@ void Triangular::setAMB(const Scalar a,
                         const Scalar m,
                         const Scalar b)
 {
-  if (a >= b) throw InvalidArgumentException(HERE) << "A MUST be less than b";
-  if ((m < a) || (m > b)) throw InvalidArgumentException(HERE) << "M MUST be enclosed between a and b";
+  if (!(a < b)) throw InvalidArgumentException(HERE) << "A MUST be less than b";
+  if (!((m >= a) && (m <= b))) throw InvalidArgumentException(HERE) << "M MUST be enclosed between a and b";
   if ((a != a_) || (m != m_) || (b != b_))
   {
     a_ = a;

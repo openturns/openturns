@@ -75,7 +75,7 @@
 #include "openturns/GaussLegendre.hxx"
 #include "openturns/FastLegendre.hxx"
 #include "openturns/FilonQuadrature.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/SimplicialCubature.hxx"
 #include "openturns/CubaIntegration.hxx"
 #include "openturns/OptimizationProblem.hxx"
@@ -314,12 +314,14 @@ Distribution DistributionImplementation::operator * (const DistributionImplement
     if (other.getClassName() == "Dirac")
       return *this * other.getRealization()[0];
   }
-  // Special case: LogNormal distributions
+  // Special case: LogNormal distributions without shift, the generic
+  // ProductDistribution path below preserves nonzero shifts
   if ((getClassName() == "LogNormal") && (other.getClassName() == "LogNormal"))
   {
     const Point parameters(getParameter());
     const Point otherParameters(other.getParameter());
-    return new LogNormal(parameters[0] + otherParameters[0], std::sqrt(parameters[1] * parameters[1] + otherParameters[1] * otherParameters[1]));
+    if ((parameters[2] == 0.0) && (otherParameters[2] == 0.0))
+      return new LogNormal(parameters[0] + otherParameters[0], std::hypot(parameters[1], otherParameters[1]));
   }
   if ((getClassName() == "LogUniform") && (other.getClassName() == "LogUniform"))
   {
@@ -660,7 +662,7 @@ Scalar DistributionImplementation::getRoughness() const
     // Small dimension
     if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Distribution-SmallDimensionRoughness"))
     {
-      roughness = IteratedQuadrature().integrate(pdfSquaredWrapper, range_)[0];
+      roughness = NestedQuadrature().integrate(pdfSquaredWrapper, range_)[0];
     } // Small dimension
     else
     {
@@ -830,6 +832,7 @@ Function DistributionImplementation::getDDF() const
 /* Get the DDF of the distribution */
 Point DistributionImplementation::computeDDF(const Point & point) const
 {
+  if (point.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << getDimension() << ", here dimension=" << point.getDimension();
   if (isContinuous())
   {
     const UnsignedInteger dimension = getDimension();
@@ -838,13 +841,45 @@ Point DistributionImplementation::computeDDF(const Point & point) const
     LOGINFO(OSS() << "h=" << h);
     for (UnsignedInteger i = 0; i < dimension; ++i)
     {
+      // NaN input stays NaN
+      if (std::isnan(point[i]))
+      {
+        ddf[i] = std::numeric_limits<Scalar>::quiet_NaN();
+        continue;
+      }
       Point left(point);
       left[i] += h;
       Point right(point);
       right[i] -= h;
-      const Scalar denom = left[i] - right[i];
+      Scalar denom = left[i] - right[i];
+      // Huge finite |x|: the step h is absorbed by rounding (denom is 0),
+      // but the density need not be flat there (e.g. a shifted distribution
+      // evaluated far from its location): fall back to the representable
+      // neighbors. For infinite x the density is flat 0, derivative is 0.
+      if (!(denom > 0.0))
+      {
+        if (!std::isfinite(point[i]))
+        {
+          ddf[i] = 0.0;
+          continue;
+        }
+        left[i] = std::nextafter(point[i], SpecFunc::Infinity);
+        right[i] = std::nextafter(point[i], -SpecFunc::Infinity);
+        denom = left[i] - right[i];
+        if (!(denom > 0.0))
+        {
+          ddf[i] = 0.0;
+          continue;
+        }
+      }
       const Scalar pdfLeft = computePDF(left);
       const Scalar pdfRight = computePDF(right);
+      // Far tail: both densities underflow to 0, avoid 0/denom noise
+      if ((pdfLeft == 0.0) && (pdfRight == 0.0))
+      {
+        ddf[i] = 0.0;
+        continue;
+      }
       ddf[i] = (pdfLeft - pdfRight) / denom;
       LOGINFO(OSS() << "left=" << left << ", right=" << right << ", pdfLeft=" << pdfLeft << ", pdfRight=" << pdfRight);
     }
@@ -1363,7 +1398,7 @@ Scalar DistributionImplementation::computeProbabilityContinuous(const Interval &
     }
   }
   else
-    probability = IteratedQuadrature().integrate(getPDF(), reducedInterval)[0];
+    probability = NestedQuadrature().integrate(getPDF(), reducedInterval)[0];
 
   return SpecFunc::Clip01(probability);
 }
@@ -1651,10 +1686,10 @@ Scalar DistributionImplementation::computeEntropy() const
       {
         const JointDistribution joint(Collection<Distribution>(dimension_, Normal()), *this);
         const EntropyKernel entropyKernel(&joint);
-        return IteratedQuadrature().integrate(entropyKernel, joint.getRange())[0] - dimension_ * Normal().computeEntropy();
+        return NestedQuadrature().integrate(entropyKernel, joint.getRange())[0] - dimension_ * Normal().computeEntropy();
       }
       const EntropyKernel entropyKernel(this);
-      return IteratedQuadrature().integrate(entropyKernel, range_)[0];
+      return NestedQuadrature().integrate(entropyKernel, range_)[0];
     } // Low dimension
   } // isContinuous()
   const UnsignedInteger size = ResourceMap::GetAsUnsignedInteger("Distribution-EntropySamplingSize");
@@ -3377,7 +3412,7 @@ void DistributionImplementation::computeCovarianceCopula() const
   // Off-diagonal terms if the copula is not the independent copula
   if (!hasIndependentCopula())
   {
-    const IteratedQuadrature integrator;
+    const NestedQuadrature integrator;
     const Interval unitSquare(Point(2, 0.0), Point(2, 1.0));
     // Performs the integration for each covariance in the strictly lower triangle of the covariance matrix
     // We start with the loop over the coefficients because the most expensive task is to get the 2D marginal copulas
@@ -3425,7 +3460,7 @@ void DistributionImplementation::computeCovarianceContinuous() const
     // Do we use the adaptive quadrature algorithm?
     const Bool useAdaptiveAlgorithm = ResourceMap::GetAsBool("Distribution-UseCovarianceAdaptiveAlgorithm");
     IntegrationAlgorithm integrator;
-    if (useAdaptiveAlgorithm) integrator = IteratedQuadrature(GaussKronrod());
+    if (useAdaptiveAlgorithm) integrator = NestedQuadrature(GaussKronrod());
     else integrator = GaussLegendre(Indices(2, static_cast<UnsignedInteger>(std::ceil(std::sqrt(1.0 * integrationNodesNumber_)))));
     // Performs the integration for each covariance in the strictly lower triangle of the covariance matrix
     // We loop over the coefficients in the outer loop because the most expensive task is to get the 2D marginal distributions
@@ -3605,7 +3640,12 @@ CorrelationMatrix DistributionImplementation::getCorrelation() const
     if (sigmaI > 0.0)
       for (UnsignedInteger j = 0; j < i; ++j)
         if (sigma[j] > 0)
-          R(i, j) = covariance_(i, j) / (sigmaI * sigma[j]);
+        {
+          const Scalar r = covariance_(i, j) / (sigmaI * sigma[j]);
+          // Numerical quadrature of nearly-singular laws (e.g. comonotonic
+          // copulas) can overshoot [-1, 1] by ~1e-5; clip finite values.
+          R(i, j) = (std::isfinite(r) ? std::max(-1.0, std::min(1.0, r)) : r);
+        }
   }
   return R;
 }
@@ -3701,7 +3741,7 @@ CorrelationMatrix DistributionImplementation::getKendallTau() const
     return tau;
   }
   // General case
-  const IteratedQuadrature integrator;
+  const NestedQuadrature integrator;
   // Performs the integration in the strictly lower triangle of the tau matrix
   Indices indices(2);
   for(UnsignedInteger rowIndex = 0; rowIndex < dimension_; ++rowIndex)

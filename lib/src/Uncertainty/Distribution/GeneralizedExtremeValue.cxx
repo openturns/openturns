@@ -18,6 +18,8 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <cmath>
+
 #include "openturns/GeneralizedExtremeValue.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/ResourceMap.hxx"
@@ -447,6 +449,7 @@ void GeneralizedExtremeValue::setMuSigmaXi(const Scalar mu,
     const Scalar xi)
 {
   if (!(sigma > 0.0)) throw InvalidArgumentException(HERE) << "Error: expected a positive value for sigma, here sigma=" << sigma;
+  if (std::isnan(mu) || std::isnan(xi)) throw InvalidArgumentException(HERE) << "Error: mu and xi parameters must not be NaN";
   mu_ = mu;
   sigma_ = sigma;
   xi_ = xi;

@@ -82,6 +82,7 @@ Scalar DistFunc::qBeta(const Scalar p1,
                        const Scalar p,
                        const Bool tail)
 {
+  if (!((p >= 0.0) && (p <= 1.0))) throw InvalidArgumentException(HERE) << "Error: p must be in [0, 1], here p=" << p;
   return SpecFunc::RegularizedIncompleteBetaInverse(p1, p2, p, tail);
 }
 /* Random number generation
@@ -643,6 +644,7 @@ Scalar DistFunc::qGamma(const Scalar k,
                         const Scalar p,
                         const Bool tail)
 {
+  if (!((p >= 0.0) && (p <= 1.0))) throw InvalidArgumentException(HERE) << "Error: p must be in [0, 1], here p=" << p;
   if (!tail && (p >= 1.0 - SpecFunc::ScalarEpsilon)) return SpecFunc::RegularizedIncompleteGammaInverse(k, 1.0 - SpecFunc::ScalarEpsilon, tail);
   return SpecFunc::RegularizedIncompleteGammaInverse(k, p, tail);
 }
@@ -981,6 +983,33 @@ Scalar DistFunc::dNonCentralChiSquare(const Scalar nu,
   Scalar pForward = std::exp(-halfLambda - 0.5 * x + (halfNu + k - 1.0) * std::log(x) - SpecFunc::LogGamma(k + 1.0) - SpecFunc::LogGamma(halfNu + k) - (2.0 * k + halfNu) * M_LN2 + k * std::log(lambda));
   Scalar pBackward = pForward;
   Scalar value = pForward;
+  // For tiny x the recurrence above is unstable: pForward underflows to 0
+  // while the backward factor 2*(halfNu+k-1)*k/(halfLambda*x) overflows
+  // to inf, giving 0 * inf = nan. Sum forward from k = 0 in that case.
+  const Scalar backwardFactor = 2.0 * (halfNu + k - 1.0) * k / (halfLambda * x);
+  if (!(pForward > 0.0) || !std::isfinite(backwardFactor))
+  {
+    const Scalar logX = std::log(x);
+    const Scalar logHalfLambda = std::log(halfLambda);
+    Scalar sum = 0.0;
+    UnsignedInteger kForward = 0;
+    while (kForward <= maximumIteration)
+    {
+      const Scalar kk = kForward;
+      // Poisson weight * central chi-square density, term by term
+      const Scalar logTerm = -halfLambda + kk * logHalfLambda - SpecFunc::LogGamma(kk + 1.0) + (halfNu + kk - 1.0) * logX - 0.5 * x - SpecFunc::LogGamma(halfNu + kk) - (halfNu + kk) * M_LN2;
+      const Scalar term = std::exp(logTerm);
+      sum += term;
+      // Past the Poisson mode the terms decrease (x is tiny here), stop
+      // when the term is negligible. With sum == 0 only an exactly zero
+      // term stops the loop.
+      if ((kk > halfLambda) && !(term > precision * sum)) break;
+      ++kForward;
+    }
+    if (kForward > maximumIteration) LOGWARN(OSS() << "Warning: in DistFunc::dNonCentralChiSquare(nu, lambda, x), no convergence after " << kForward << " iterations for nu=" << nu << ", lambda=" << lambda << " and x=" << x);
+    // Clip to [0,+inf[ in order to get rid of small rounding error
+    return (sum <= 0.0 ? 0.0 : sum);
+  }
   Scalar error = SpecFunc::Infinity;
   UnsignedInteger kForward = k;
   UnsignedInteger kBackward = k;
@@ -1329,10 +1358,15 @@ Scalar DistFunc::qNormal(const Scalar p,
   /* The relative error of the approximation has absolute value less
      than 1.15e-9.  One iteration of Newton's rational method (second
      order) gives full machine precision... */
-  // 2.50662827463100050241576528481 = sqrt(2.pi)
-  const Scalar e = pNormal(x) - p;
-  const Scalar u = e * 2.50662827463100050241576528481 * std::exp(0.5 * x * x);
-  x -= u / (1.0 + 0.5 * x * u);
+  // In the far tails (subnormal p) exp(0.5*x*x) overflows to inf and the
+  // correction evaluates inf/inf=nan. Skip the refinement there: the
+  // rational approximation alone is accurate enough.
+  if (0.5 * x * x < SpecFunc::LogMaxScalar)
+  {
+    const Scalar e = pNormal(x) - p;
+    const Scalar u = e * SpecFunc::SQRT2PI * std::exp(0.5 * x * x);
+    x -= u / (1.0 + 0.5 * x * u);
+  }
   return (tail ? -x : x);
 }
 
@@ -1414,10 +1448,14 @@ Point DistFunc::qNormal(const Point & p,
     /* The relative error of the approximation has absolute value less
     than 1.15e-9.  One iteration of Newton's rational method (second
     order) gives full machine precision... */
-    // 2.50662827463100050241576528481 = sqrt(2.pi)
-    e = pNormal(x) - prob;
-    u = e * 2.50662827463100050241576528481 * std::exp(0.5 * x * x);
-    x -= u / (1.0 + 0.5 * x * u);
+    // Skip the refinement in the far tails (subnormal prob) where
+    // exp(0.5*x*x) overflows to inf and the correction gives nan, see scalar overload
+    if (0.5 * x * x < SpecFunc::LogMaxScalar)
+    {
+      e = pNormal(x) - prob;
+      u = e * SpecFunc::SQRT2PI * std::exp(0.5 * x * x);
+      x -= u / (1.0 + 0.5 * x * u);
+    }
     result[i] = (tail ? -x : x);
   } // i
   return result;
@@ -1741,6 +1779,7 @@ Scalar DistFunc::qStudent(const Scalar nu,
                           const Scalar p,
                           const Bool tail)
 {
+  if (!((p >= 0.0) && (p <= 1.0))) throw InvalidArgumentException(HERE) << "Error: p must be in [0, 1], here p=" << p;
   if (!tail && (p > 1.0 - SpecFunc::ScalarEpsilon)) return StudentFunctions::StudentQuantile(nu, 1.0 - SpecFunc::ScalarEpsilon, tail);
   return StudentFunctions::StudentQuantile(nu, p, tail);
 }

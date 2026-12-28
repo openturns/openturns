@@ -24,6 +24,7 @@
 #include "openturns/OTprivate.hxx"
 #include "openturns/DistributionImplementation.hxx"
 #include "openturns/Distribution.hxx"
+#include "openturns/IndicesCollection.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -75,6 +76,9 @@ public:
 
   /** Get one realization of the distribution */
   Point getRealization() const override;
+
+  /** Get one realization of the distribution as indices */
+  Indices getRealizationAsIndices() const;
 
   /** Get the PDF of the distribution */
   using DistributionImplementation::computePDF;

@@ -1,6 +1,6 @@
 //                                               -*- C++ -*-
 /**
- *  @brief The test file of class IteratedQuadrature
+ *  @brief The test file of class NestedQuadrature
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -30,7 +30,6 @@ typedef Collection<Complex> ComplexCollection;
 int main(int, char *[])
 {
   TESTPREAMBLE;
-  OStream fullprint(std::cout);
 
   try
   {
@@ -40,7 +39,8 @@ int main(int, char *[])
     String formula("1.0");
     Collection< Function > lower(0);
     Collection< Function > upper(0);
-    IteratedQuadrature algo(GaussKronrod(20, 1.0e-6, GaussKronrodRule(GaussKronrodRule::G3K7)));
+    NestedQuadrature algo(GaussKronrod(20, 1.0e-6, GaussKronrodRule(GaussKronrodRule::G3K7)));
+    const Scalar expectedVolumes[3] = {2.0, M_PI, 4.0 * M_PI / 3.0};
     for (UnsignedInteger n = 0; n < 3; ++n)
     {
       Description inVars(Description::BuildDefault(n + 1, "x"));
@@ -55,7 +55,7 @@ int main(int, char *[])
       }
       SymbolicFunction integrand(inVars, Description(1, "1.0"));
       Scalar value = algo.integrate(integrand, a, b, lower, upper)[0];
-      fullprint << "dim=" << n + 1 << ", volume=" << value << ", calls=" << integrand.getCallsNumber() << std::endl;
+      assert_almost_equal(value, expectedVolumes[n], 1e-4, 1e-4);
     }
     // Second, integrate a multi-valued function
     Interval bounds(Point(3, -1.0), Point(3, 1.0));
@@ -65,7 +65,7 @@ int main(int, char *[])
     formulas[1] = "x2^2 + 2*x1^2 + 3*x0^2";
     SymbolicFunction integrand(vars, formulas);
     Point value(algo.integrate(integrand, bounds));
-    fullprint << "value=" << value << ", calls=" << integrand.getCallsNumber() << std::endl;
+    assert_almost_equal(value, Point(2, 16.0), 1e-3, 1e-3);
   }
   catch (TestFailed & ex)
   {

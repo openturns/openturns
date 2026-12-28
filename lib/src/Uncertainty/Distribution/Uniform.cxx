@@ -51,7 +51,7 @@ Uniform::Uniform(const Scalar a,
   , b_(b)
 {
   setName( "Uniform" );
-  if (b <= a) throw InvalidArgumentException(HERE) << "Error the lower bound a of a Uniform distribution must be less than its upper bound b, here a=" << a << " b=" << b;
+  if (!(b > a)) throw InvalidArgumentException(HERE) << "Error the lower bound a of a Uniform distribution must be less than its upper bound b, here a=" << a << " b=" << b;
   setDimension( 1 );
   computeRange();
 }
@@ -344,7 +344,7 @@ Bool Uniform::isCopula() const
 /* A accessor */
 void Uniform::setA(const Scalar a)
 {
-  if (b_ <= a) throw InvalidArgumentException(HERE) << "Error the lower bound a of a Uniform distribution must be less than its upper bound b, here a=" << a << " b=" << b_;
+  if (!(a < b_)) throw InvalidArgumentException(HERE) << "Error the lower bound a of a Uniform distribution must be less than its upper bound b, here a=" << a << " b=" << b_;
   if (a != a_)
   {
     a_ = a;
@@ -363,7 +363,7 @@ Scalar Uniform::getA() const
 /* B accessor */
 void Uniform::setB(const Scalar b)
 {
-  if (b <= a_) throw InvalidArgumentException(HERE) << "Error the upper bound b of a Uniform distribution must be greater than its lower bound a, here b=" << b << " a=" << a_;
+  if (!(b > a_)) throw InvalidArgumentException(HERE) << "Error the upper bound b of a Uniform distribution must be greater than its lower bound a, here b=" << b << " a=" << a_;
   if (b != b_)
   {
     b_ = b;

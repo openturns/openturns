@@ -73,12 +73,8 @@ PyObject * __getitem__(PyObject * args) const {
   }
   else
   {
-    long val2 ;
-    int ecode2 = 0 ;
-    ecode2 = SWIG_AsVal_long(obj1, &val2);
-    if (!SWIG_IsOK(ecode2)) {
-      SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" #baseType "___getitem__" "', argument " "2"" of type '" "OT::UnsignedInteger""'");
-    }
+    long long val2 = PyLong_AsLongLong(obj1);
+    if ((val2 == -1) && PyErr_Occurred()) return NULL;
     if (val2 < 0) {
       val2 += self->getNbRows();
     }
@@ -94,12 +90,8 @@ PyObject * __getitem__(PyObject * args) const {
   }
   else
   {
-    long val3 ;
-    int ecode3 = 0 ;
-    ecode3 = SWIG_AsVal_long(obj2, &val3);
-    if (!SWIG_IsOK(ecode3)) {
-      SWIG_exception_fail(SWIG_ArgError(ecode3), "in method '" #baseType "___getitem__" "', argument " "3"" of type '" "OT::UnsignedInteger""'");
-    }
+    long long val3 = PyLong_AsLongLong(obj2);
+    if ((val3 == -1) && PyErr_Occurred()) return NULL;
     if (val3 < 0) {
       val3 += self->getNbColumns();
     }
@@ -212,12 +204,8 @@ PyObject * __setitem__(PyObject * args, PyObject * valObj) {
   }
   else
   {
-    long val2 ;
-    int ecode2 = 0 ;
-    ecode2 = SWIG_AsVal_long(obj1, &val2);
-    if (!SWIG_IsOK(ecode2)) {
-      SWIG_exception_fail(SWIG_ArgError(ecode2), "in method '" #baseType "___setitem__" "', argument " "2"" of type '" "OT::UnsignedInteger""'");
-    }
+    long long val2 = PyLong_AsLongLong(obj1);
+    if ((val2 == -1) && PyErr_Occurred()) return NULL;
     if (val2 < 0) {
       val2 += self->getNbRows();
     }
@@ -233,12 +221,8 @@ PyObject * __setitem__(PyObject * args, PyObject * valObj) {
   }
   else
   {
-    long val3 ;
-    int ecode3 = 0 ;
-    ecode3 = SWIG_AsVal_long(obj2, &val3);
-    if (!SWIG_IsOK(ecode3)) {
-      SWIG_exception_fail(SWIG_ArgError(ecode3), "in method '" #baseType "___setitem__" "', argument " "3"" of type '" "OT::UnsignedInteger""'");
-    }
+    long long val3 = PyLong_AsLongLong(obj2);
+    if ((val3 == -1) && PyErr_Occurred()) return NULL;
     if (val3 < 0) {
       val3 += self->getNbColumns();
     }

@@ -99,3 +99,21 @@ ot.Log.Show(ot.Log.TRACE)
 ot.RandomGenerator.SetSeed(1)
 validation = ott.DistributionValidation(distribution)
 validation.run()
+
+# Far upper tail is 0, not nan
+hugeNCC = ot.NonCentralChiSquare(3.0, 2.0)
+ott.assert_almost_equal(float(hugeNCC.computePDF([float("inf")])), 0.0)
+ott.assert_almost_equal(float(hugeNCC.computePDF([1e308])), 0.0)
+ott.assert_almost_equal(hugeNCC.computeDDF([1e308]), [0.0])
+
+# Denormal x hits the k = 0 Poisson term, not nan/inf
+minDenormal = ot.SpecFunc.MinScalar * ot.SpecFunc.ScalarEpsilon
+ott.assert_almost_equal(
+    ot.DistFunc.dNonCentralChiSquare(2.0, 1.0, minDenormal), 0.3032653298563167
+)
+ott.assert_almost_equal(
+    ot.DistFunc.dNonCentralChiSquare(2.0, 1.0, 1e-310), 0.3032653298563167
+)
+ott.assert_almost_equal(
+    ot.DistFunc.dNonCentralChiSquare(2.0, 1.0, 1e-308), 0.3032653298563167
+)

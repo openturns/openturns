@@ -63,7 +63,7 @@
 #include "openturns/FastJacobi.hxx"
 #include "openturns/FastLaguerre.hxx"
 #include "openturns/FastLegendre.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/DesignProxy.hxx"
 #include "openturns/LeastSquaresMethodImplementation.hxx"
 #include "openturns/LeastSquaresMethod.hxx"

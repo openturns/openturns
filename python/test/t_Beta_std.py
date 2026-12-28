@@ -150,3 +150,24 @@ for alpha, beta in [(2.0, 0.5), (0.5, 2.0), (3.0, 1.0), (2.0, 2.0)]:
     ott.assert_almost_equal(
         betaDistribution.computePDF(xUpper), m.exp(expectedLogPDF), 1e-12, 1e-30
     )
+
+# Endpoint log-densities must stay in the log domain: the beta/(b-a) ratio may
+# overflow (was +inf) or underflow (was -inf) although the log-density is finite
+ott.assert_almost_equal(
+    ot.Beta(1.0, 2.0, 0.0, 1e-308).computeLogPDF(0.0),
+    m.log(2.0) - m.log(1e-308),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Beta(2.0, 1.0, 0.0, 1e-308).computeLogPDF(1e-308),
+    m.log(2.0) - m.log(1e-308),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.Beta(1.0, 1e-300, 0.0, 1e300).computeLogPDF(0.0),
+    m.log(1e-300) - m.log(1e300),
+    1e-12,
+    0.0,
+)

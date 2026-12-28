@@ -58,11 +58,14 @@ Scalar mvn_genz(
     const Scalar bi = (b[i] - y[i]) / L(i, i);
     const Scalar ei = DistFunc::pNormal(ai);
     const Scalar fi = DistFunc::pNormal(bi);
-    p *= (fi - ei);
-    if (p <= 0.0) break;
+    const Scalar delta = fi - ei;
+    // Degenerate conditional interval: this Sobol point has no contribution. Catch nan as well with negated form.
+    if (!(delta > 0.0)) return 0.0;
+    p *= delta;
+    if (!(p > 0.0)) return 0.0;
     if (i < d - 1)
     {
-      const Scalar zi = DistFunc::qNormal(ei + sobol(k, i + offset) * (fi - ei));
+      const Scalar zi = DistFunc::qNormal(ei + sobol(k, i + offset) * delta);
       for (UnsignedInteger j = i + 1; j < d; ++j)
       {
         y[j] += L(j, i) * zi;

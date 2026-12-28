@@ -41,7 +41,7 @@
 #include "openturns/UniVariatePolynomial.hxx"
 #include "openturns/PiecewiseHermiteEvaluation.hxx"
 #include "openturns/IntegrationAlgorithm.hxx"
-#include "openturns/IteratedQuadrature.hxx"
+#include "openturns/NestedQuadrature.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/SpecFunc.hxx"
 
@@ -250,7 +250,7 @@ public:
 protected:
   virtual Sample computeCDFSequential(const Sample & sample) const;
   virtual Sample computeCDFParallel(const Sample & sample) const;
-  virtual Scalar computeCDFUnimodal(const Point & point, const Point & location, const Point & scale, const IntegrationAlgorithm & algo = IteratedQuadrature(), const Scalar epsilon = ResourceMap::GetAsScalar("Distribution-DefaultCDFEpsilon")) const;
+  virtual Scalar computeCDFUnimodal(const Point & point, const Point & location, const Point & scale, const IntegrationAlgorithm & algo = NestedQuadrature(), const Scalar epsilon = ResourceMap::GetAsScalar("Distribution-DefaultCDFEpsilon")) const;
 public:
   virtual Sample computeCDF(const Sample & sample) const;
 protected:

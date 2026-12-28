@@ -24,6 +24,8 @@
 #include "openturns/Log.hxx"
 #include "openturns/SpecFunc.hxx"
 
+#include <cmath> // for HUGE_VAL
+
 #ifdef OPENTURNS_HAVE_CMINPACK
 # include <cminpack.h>
 #endif
@@ -64,17 +66,10 @@ void CMinpack::checkProblem(const OptimizationProblem & problem) const
   if (!(problem.getResidualFunction().getInputDimension() <= problem.getResidualFunction().getOutputDimension()))
     throw InvalidArgumentException(HERE) << getClassName() << " does not support underdetermined least squares problems";
 
-  if (problem.hasBounds())
-  {
-    const UnsignedInteger dimension = problem.getDimension();
-    const Interval bounds(problem.getBounds());
-    for (UnsignedInteger j = 0; j < dimension; ++ j)
-    {
-      if ((bounds.getFiniteLowerBound()[j] && !bounds.getFiniteUpperBound()[j])
-          || (!bounds.getFiniteLowerBound()[j] && bounds.getFiniteUpperBound()[j]))
-        throw InvalidArgumentException(HERE) << getClassName() << " only supports box bounds";
-    }
-  }
+  // all bound configurations are supported (unbounded, half-bounded,
+  // box-bounded, fixed variables): natively by lmder_bc when
+  // CMinpack >= 1.4.0 is available, otherwise via variable transformation
+  // (which cannot attain a bound exactly, and cannot fix a variable)
 
   if (problem.hasInequalityConstraint() || problem.hasEqualityConstraint())
     throw InvalidArgumentException(HERE) << getClassName() << " does not support constraints";
@@ -91,16 +86,33 @@ void CMinpack::checkProblem(const OptimizationProblem & problem) const
 
 void CMinpack::Transform(Point & x, int n, const Interval & bounds, Point & jacfac)
 {
-  // this transformation allows one to handle box constraints
-  // http://apps.jcns.fz-juelich.de/doku/sc/lmfit:constraints
+  // Unconstrained to bounded variable transformation to handle bound
+  // constraints. Only used when lmder_bc is unavailable (CMinpack < 1.4.0):
+  // lmder_bc instead changes MINPACK's iteration itself (freezing variables
+  // on a bound, shortening and snapping steps into the box, projected
+  // Cauchy safeguard) in the original variables, so it can reach a bound
+  // exactly and never evaluates outside the box, unlike this transformation
+  // which only approaches a bound asymptotically.
+  // Doubly-bounded variables use a tanh mapping, half-bounded variables an
+  // exponential mapping, unbounded variables the identity. These are standard
+  // bound-to-unconstrained transformations, see e.g.
+  // Gill P.E., Murray W., Wright M.H., Practical Optimization,
+  // Academic Press, 1981, Section 7.5, which covers the changes of variables
+  // used to convert bound-constrained problems into unconstrained ones.
+  // Previous implementation, see also http://apps.jcns.fz-juelich.de/doku/sc/lmfit:constraints:
+  // u = xmiddle + xwidth * tanh(y) for lb <= u <= ub
 
-  // u = xmiddle + xwidth * tanh(x)
+  // u = xmin + exp(y) for lb <= u, u = xmax - exp(y) for u <= ub
   jacfac = Point(n, 1.0);
   const Point xmin(bounds.getLowerBound());
   const Point xmax(bounds.getUpperBound());
+  const Interval::BoolCollection finiteLower(bounds.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpper(bounds.getFiniteUpperBound());
   for (int j = 0; j < n; ++ j)
   {
-    if (bounds.getFiniteLowerBound()[j])
+    const Bool hasLower = finiteLower[j];
+    const Bool hasUpper = finiteUpper[j];
+    if (hasLower && hasUpper)
     {
       const Scalar xmiddle = (xmin[j] + xmax[j]) * 0.5;
       const Scalar xwidth = (xmax[j] - xmin[j]) * 0.5;
@@ -108,28 +120,70 @@ void CMinpack::Transform(Point & x, int n, const Interval & bounds, Point & jacf
       x[j] = xmiddle + th * xwidth;
       jacfac[j] = xwidth * (1.0 - th * th);
     }
+    else if (hasLower)
+    {
+      const Scalar ex = std::exp(x[j]);
+      x[j] = xmin[j] + ex;
+      jacfac[j] = ex;
+    }
+    else if (hasUpper)
+    {
+      const Scalar ex = std::exp(x[j]);
+      x[j] = xmax[j] - ex;
+      jacfac[j] = -ex;
+    }
   }
 }
 
 
 void CMinpack::InverseTransform(Point & x, int n, const Interval & bounds)
 {
-  // x = atanh((u - xmiddle / xwidth))
+  // y = atanh((u - xmiddle) / xwidth) for lb <= u <= ub
+  // y = log(u - xmin) for lb <= u, y = log(xmax - u) for u <= ub
   const Point xmin(bounds.getLowerBound());
   const Point xmax(bounds.getUpperBound());
+  const Interval::BoolCollection finiteLower(bounds.getFiniteLowerBound());
+  const Interval::BoolCollection finiteUpper(bounds.getFiniteUpperBound());
+  // A start on a bound is moved one unit inside the transformed space:
+  // mapping it to the numerical edge (+-atanh(1-eps) or log(eps)) leaves a
+  // ~eps Jacobian factor, collapses the initial trust region and reports
+  // false convergence
+  const Scalar vClip = std::tanh(1.0);
   for (int j = 0; j < n; ++ j)
   {
-    if (bounds.getFiniteLowerBound()[j])
+    const Bool hasLower = finiteLower[j];
+    const Bool hasUpper = finiteUpper[j];
+    if (hasLower && hasUpper)
     {
       const Scalar xmiddle = (xmin[j] + xmax[j]) * 0.5;
       const Scalar xwidth = (xmax[j] - xmin[j]) * 0.5;
       Scalar v = (x[j] - xmiddle) / xwidth;
       // clip v inside ]-1;1[
       if (v <= -1.0)
-        v = -1.0 + SpecFunc::Precision;
+        v = -vClip;
       if (v >= 1.0)
-        v = 1.0 - SpecFunc::Precision;
+        v = vClip;
       x[j] = std::atanh(v);
+    }
+    else if (hasLower)
+    {
+      Scalar v = x[j] - xmin[j];
+      // clip strictly positive distance for the logarithm, also handles nan;
+      // a start on the bound is moved one unit inside the transformed space
+      // for the same trust-region scaling reason as above
+      if (!(v > 0.0))
+        x[j] = -1.0;
+      else
+        x[j] = std::log(v);
+    }
+    else if (hasUpper)
+    {
+      Scalar v = xmax[j] - x[j];
+      // clip strictly positive distance for the logarithm, also handles nan
+      if (!(v > 0.0))
+        x[j] = -1.0;
+      else
+        x[j] = std::log(v);
     }
   }
 }
@@ -143,7 +197,14 @@ int CMinpack::ComputeObjectiveJacobian(void *p, int m, int n, const Scalar *x, S
   Point inP(n);
   std::copy(x, x + n, inP.begin());
   Point jacfac;
-  if (algorithm->getProblem().hasBounds())
+#if defined(OPENTURNS_HAVE_CMINPACK_140)
+  // lmder_bc iterates in the original variables: no transformation then
+  const Bool useTransform = false;
+#else
+  // older CMinpack: x is in the transformed (unconstrained) space
+  const Bool useTransform = algorithm->getProblem().hasBounds();
+#endif
+  if (useTransform)
   {
     Transform(inP, n, algorithm->getProblem().getBounds(), jacfac);
   }
@@ -181,7 +242,7 @@ int CMinpack::ComputeObjectiveJacobian(void *p, int m, int n, const Scalar *x, S
       jacobian = algorithm->getProblem().getResidualFunction().gradient(inP).transpose();
       ++ algorithm->gradientCallsNumber_;
       algorithm->result_.setGradientCallsNumber(algorithm->gradientCallsNumber_);
-      if (algorithm->getProblem().hasBounds())
+      if (useTransform)
       {
         for (int j = 0; j < n; ++ j)
           for (int i = 0; i < m; ++ i)
@@ -398,16 +459,59 @@ void CMinpack::run()
   Point wa2(n);
   Point wa3(n);
   Point wa4(m);
-  if (getProblem().hasBounds())
+  // Delegate bounds to lmder_bc when available (CMinpack >= 1.4.0);
+  // the bounded iteration is internal to the solver (same MINPACK
+  // Levenberg-Marquardt iteration, modified in the original variables:
+  // freezing of variables on a bound pushed outward by the gradient,
+  // steps shortened and snapped into the box, projected-gradient (Cauchy)
+  // safeguard; see Devernay, F., "Bound-constrained least squares in
+  // cminpack", cminpack 1.4.0 documentation, 2026, and More, J. J., "The
+  // Levenberg-Marquardt algorithm: implementation and theory", Numerical
+  // Analysis, Lecture Notes in Mathematics 630, Springer, 1978, pp. 105-116,
+  // for the underlying unbounded algorithm). It does not match the variable
+  // transformation used below for older versions, which never attains a
+  // bound: reproducing the internal iteration from this wrapper is not
+  // feasible without reimplementing the solver, so older versions keep the
+  // transformation fallback.
+  Bool useBc = false;
+#if defined(OPENTURNS_HAVE_CMINPACK_140)
+  useBc = getProblem().hasBounds();
+#endif
+  if (getProblem().hasBounds() && !useBc)
   {
     InverseTransform(x, n, bounds);
   }
   t0_ = std::chrono::steady_clock::now();
   stopReason_ = 0;
 
-  info = lmder(&CMinpack::ComputeObjectiveJacobian, this, m, n, &x[0], &fvec[0], &fjac[0], ldfjac, ftol, xtol, gtol,
-               maxfev, &diag[0], mode, factor, nprint, &nfev, &njev,
-               &ipvt[0], &qtf[0], &wa1[0], &wa2[0], &wa3[0], &wa4[0]);
+  if (useBc)
+  {
+#if defined(OPENTURNS_HAVE_CMINPACK_140)
+    // finite bounds as-is, infinite sides as -HUGE_VAL / HUGE_VAL;
+    // lb[j] == ub[j] keeps x[j] fixed; wab is a work array of length 3*n
+    Point lowerBound(bounds.getLowerBound());
+    Point upperBound(bounds.getUpperBound());
+    const Interval::BoolCollection finiteLower(bounds.getFiniteLowerBound());
+    const Interval::BoolCollection finiteUpper(bounds.getFiniteUpperBound());
+    for (int j = 0; j < n; ++j)
+    {
+      if (!finiteLower[j])
+        lowerBound[j] = -HUGE_VAL;
+      if (!finiteUpper[j])
+        upperBound[j] = HUGE_VAL;
+    }
+    Point wab(3 * n);
+    info = lmder_bc(&CMinpack::ComputeObjectiveJacobian, this, m, n, &x[0], &lowerBound[0], &upperBound[0], &fvec[0], &fjac[0], ldfjac, ftol, xtol, gtol,
+                    maxfev, &diag[0], mode, factor, nprint, &nfev, &njev,
+                    &ipvt[0], &qtf[0], &wa1[0], &wa2[0], &wa3[0], &wa4[0], &wab[0]);
+#endif
+  }
+  else
+  {
+    info = lmder(&CMinpack::ComputeObjectiveJacobian, this, m, n, &x[0], &fvec[0], &fjac[0], ldfjac, ftol, xtol, gtol,
+                 maxfev, &diag[0], mode, factor, nprint, &nfev, &njev,
+                 &ipvt[0], &qtf[0], &wa1[0], &wa2[0], &wa3[0], &wa4[0]);
+  }
 
   result_ = OptimizationResult(getProblem());
   std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();

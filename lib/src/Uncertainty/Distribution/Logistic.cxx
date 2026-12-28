@@ -50,6 +50,7 @@ Logistic::Logistic(const Scalar mu,
   , beta_(0.0)
 {
   setName( "Logistic" );
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   // This call set also the range.
   setBeta(beta);
   setDimension( 1 );
@@ -382,6 +383,7 @@ Bool Logistic::isElliptical() const
 /* Alpha accessor */
 void Logistic::setMu(const Scalar mu)
 {
+  if (std::isnan(mu)) throw InvalidArgumentException(HERE) << "Mu MUST not be NaN";
   if (mu != mu_)
   {
     mu_ = mu;

@@ -219,3 +219,9 @@ ott.assert_almost_equal(ot.Gamma(2.0, 3.0).getRoughness(), 0.75)
 # The L2 norm of the PDF diverges for k <= 0.5
 with ott.assert_raises(Exception):
     ot.Gamma(0.5, 1.0).getRoughness()
+
+# Huge x overflows x=lambda*(u-gamma) to inf: PDF/LogPDF must stay 0/-inf, not nan
+hugeGamma = ot.Gamma(2.0, 3.0, 0.0)
+ott.assert_almost_equal(float(hugeGamma.computePDF([float("inf")])), 0.0)
+assert math.isinf(float(hugeGamma.computeLogPDF([float("inf")])))
+ott.assert_almost_equal(float(hugeGamma.computePDF([1e308])), 0.0)

@@ -39,6 +39,7 @@ description: 'OpenTURNS source and contribution conventions: Python code formatt
 - Validate floating point input values with negated form to handle nan/inf values
   ie use `if (!(epsilon > 0.0)) throw Invalid...` instead of `if (epsilon <= 0.0) throw Invalid...`
 - Explicitly use `std::` prefix for math operators (`std::sqrt`, etc)
+- Use `std::hypot` for Euclidean norms/distances to avoid overflow/underflow, never `std::sqrt(x*x + y*y + ...)`; accumulate N-dim norms with iterative 2-arg `std::hypot`
 - Use std::copy if possible to copy continuous data instead of copying item by item with a for-loop
 - For branches touching HMAT paths like GaussianProcessFitter/GaussianProcess make sure to configure with `-DUSE_HMAT=ON` as the CI coverage job will
 - In hot per-point paths (PDF/logPDF/evaluation loops) hoist transcendentals out of inner loops, stay in log-domain with max
@@ -61,6 +62,7 @@ description: 'OpenTURNS source and contribution conventions: Python code formatt
 - Avoid any SWIG warning as they will be turned into errors on the CI with `-DCMAKE_SWIG_FLAGS="-Werror"`
 - New classes land in the experimental module first: `%include` in `python/src/experimental_module.i`, docstring in `python/src/<Class>_doc.i`,
   manual entry as `experimental.<Class>`, Python access via `openturns.experimental`, ChangeLog entry tagged `(openturns.experimental)`.
+- Always prefer f-strings over old-style string formatting with `%`
 
 ## ChangeLog
 - ChangeLog contains one-liners, no free-prose.

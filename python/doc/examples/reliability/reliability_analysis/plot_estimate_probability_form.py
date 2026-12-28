@@ -109,14 +109,6 @@ marginalSensitivity.setLegendPosition("bottom")
 view = otv.View(marginalSensitivity)
 
 # %%
-# Error history
-optimResult = result.getOptimizationResult()
-graphErrors = optimResult.drawErrorHistory()
-graphErrors.setLegendPosition("bottom")
-graphErrors.setYMargin(0.0)
-view = otv.View(graphErrors)
-
-# %%
 # Get additional results with SORM
 algo = ot.SORM(optimAlgo, event)
 algo.run()

@@ -64,19 +64,28 @@ int main(int, char *[])
     /* We create an AnalyticalResult based on fictive results */
     AnalyticalResult result(sigma, myEvent, false);
 
-    fullprint << "result=" << result << std::endl;
-
-    const UnsignedInteger digits = 5;
-    fullprint << "standard space design point=" << result.getStandardSpaceDesignPoint() << std::endl;
-    fullprint << "physical space design point=" << result.getPhysicalSpaceDesignPoint() << std::endl;
-    fullprint << "is standard point origin in failure space? " << (result.getIsStandardPointOriginInFailureSpace() ? "true" : "false") << std::endl;
-    fullprint << "importance factors=" << result.getImportanceFactors() << std::endl;
-    fullprint << "importance factors (classical)=" << result.getImportanceFactors(AnalyticalResult::CLASSICAL) << std::endl;
-    fullprint << "importance factors (physical) =" << result.getImportanceFactors(AnalyticalResult::PHYSICAL) << std::endl;
-    fullprint << "Hasofer reliability index=" << std::setprecision(digits) << result.getHasoferReliabilityIndex() << std::endl;
-    fullprint << "graph importance factors=" << result.drawImportanceFactors() << std::endl;
-    fullprint << "graph importance factors (classical)=" << result.drawImportanceFactors(AnalyticalResult::CLASSICAL) << std::endl;
-    fullprint << "graph sensitivity=" << result.drawHasoferReliabilityIndexSensitivity() << std::endl;
+    Point expectedStandard(4, 1.0);
+    assert_almost_equal(result.getStandardSpaceDesignPoint(), expectedStandard);
+    Point expectedPhysical(4);
+    expectedPhysical[0] = 51.0;
+    expectedPhysical[1] = 2.0;
+    expectedPhysical[2] = 11.0;
+    expectedPhysical[3] = 6.0;
+    assert_almost_equal(result.getPhysicalSpaceDesignPoint(), expectedPhysical);
+    if (result.getIsStandardPointOriginInFailureSpace()) throw TestFailed("Origin must not be in the failure space");
+    Point expectedImportance(4, 0.25);
+    assert_almost_equal(Point(result.getImportanceFactors()), expectedImportance);
+    assert_almost_equal(Point(result.getImportanceFactors(AnalyticalResult::CLASSICAL)), expectedImportance);
+    Point expectedPhysicalImportance(4);
+    expectedPhysicalImportance[0] = 0.00109055676978887;
+    expectedPhysicalImportance[1] = 0.709134539555215;
+    expectedPhysicalImportance[2] = 0.21098217705775;
+    expectedPhysicalImportance[3] = 0.0787927266172461;
+    assert_almost_equal(Point(result.getImportanceFactors(AnalyticalResult::PHYSICAL)), expectedPhysicalImportance);
+    assert_almost_equal(result.getHasoferReliabilityIndex(), 2.0);
+    result.drawImportanceFactors();
+    result.drawImportanceFactors(AnalyticalResult::CLASSICAL);
+    result.drawHasoferReliabilityIndexSensitivity();
   }
   catch (TestFailed & ex)
   {

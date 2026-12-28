@@ -119,3 +119,21 @@ ott.assert_almost_equal(
     ot.Frechet(1.0, 2.0).getRoughness(),
     2.0 / 2.0 * m.exp(m.lgamma(2.5) - 1.5 * m.log(2.0)),
 )
+
+# Tiny x underflows to 0: DDF must stay 0, not nan
+tiny = ot.Frechet(2.0, 1.0, 0.0)
+for x in [1e-300, 1e-200, 5e-324]:
+    assert m.isfinite(float(tiny.computePDF([x])))
+    ott.assert_almost_equal(float(tiny.computePDF([x])), 0.0)
+    ott.assert_almost_equal(tiny.computeDDF([x]), [0.0])
+
+# x next to beta: the split logs lose the tiny difference that alpha
+# then amplifies; the log1p form must be used
+betaNear = 2.0**32
+xNear = m.nextafter(betaNear, m.inf)
+ott.assert_almost_equal(
+    float(ot.Frechet(betaNear, 2.0**52, 0.0).computeLogPDF([xNear])),
+    12.495064170027463,
+    1e-12,
+    0.0,
+)

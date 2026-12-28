@@ -22,6 +22,7 @@
 
 #include "openturns/PlackettCopulaFactory.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include "openturns/SpecFunc.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -63,6 +64,7 @@ PlackettCopula PlackettCopulaFactory::buildAsPlackettCopula(const Sample & sampl
 {
   if (sample.getSize() == 0) throw InvalidArgumentException(HERE) << "Error: cannot build a PlackettCopula distribution from an empty sample";
   if (sample.getDimension() != 2) throw InvalidArgumentException(HERE) << "Error: cannot build a PlackettCopula distribution from a sample of dimension not equal to 2";
+  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a PlackettCopula distribution from a sample containing NaN";
   const Scalar m = sample.computeEmpiricalCDF(sample.computeMedian());
   const Scalar denom = 0.5 / m - 1.0;
   const Scalar ratio = (std::abs(denom) < SpecFunc::Precision) ? 1.0 / SpecFunc::Precision : 1.0 / denom;

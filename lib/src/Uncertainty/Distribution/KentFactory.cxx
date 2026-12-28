@@ -118,7 +118,7 @@ Kent KentFactory::buildAsKent(const Sample & sample) const
   Point w(3);
   // v = cross(e3, u), normalized
   // If u is nearly aligned with e3, use cross(e1, u)
-  const Scalar crossNorm = std::sqrt(u[0] * u[0] + u[1] * u[1]);
+  const Scalar crossNorm = std::hypot(u[0], u[1]);
   if (crossNorm > SpecFunc::ScalarEpsilon)
   {
     v[0] = -u[1] / crossNorm;

@@ -508,3 +508,27 @@ ott.assert_almost_equal(range_neg.getLowerBound()[0], -2.0)
 ott.assert_almost_equal(range_neg.getUpperBound()[0], 2.0)
 ott.assert_almost_equal(d_neg.computePDF(-3.0), 0.0)
 ott.assert_almost_equal(d_neg.computePDF(3.0), 0.0)
+
+# A very wide antecedent range must not degrade the solver absolute tolerance,
+# see issue #3517
+eps = ot.SpecFunc.ScalarEpsilon
+q = ot.TruncatedDistribution(
+    ot.Gumbel(1013.0, 558.0), eps, ot.TruncatedDistribution.LOWER
+)
+k = ot.TruncatedDistribution(
+    ot.Normal(30.0, 7.5), eps, ot.TruncatedDistribution.LOWER
+)
+ratio = q / k
+assert ratio.getRange().getUpperBound()[0] > 1.0e10
+h_pow = ratio**0.6
+h_comp = ot.CompositeDistribution(ot.SymbolicFunction("x", "x^0.6"), ratio)
+solver_epsilon = ot.ResourceMap.GetAsScalar("CompositeDistribution-SolverEpsilon")
+assert h_comp.getSolver().getAbsoluteError() <= solver_epsilon * (1.0 + 1e-12)
+h_ref = (0.6 * (q.log() - k.log())).exp()
+for x in [1.0, 10.0, 50.0]:
+    ott.assert_almost_equal(
+        h_pow.computeCDF(x), h_ref.computeCDF(x), 1e-6, 1e-6
+    )
+    ott.assert_almost_equal(
+        h_pow.computePDF(x), h_ref.computePDF(x), 1e-6, 1e-6
+    )

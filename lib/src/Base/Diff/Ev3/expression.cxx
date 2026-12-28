@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iomanip>
+#include <limits>
 
 #include "expression.h"
 
@@ -382,7 +383,9 @@ std::ostream & operator<< (std::ostream & outbuf, const BasicExpression & expr)
 std::string BasicExpression::ToString() const
 {
   std::stringstream outbuf;
-  outbuf << *this;
+  // Use max_digits10 digits so that formulas rebuilt from an expression
+  // round-trip exactly when parsed again.
+  outbuf << std::setprecision(std::numeric_limits<double>::max_digits10) << *this;
   return outbuf.str();
 }
 

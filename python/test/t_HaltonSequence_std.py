@@ -100,3 +100,54 @@ for scrambling in ["REVERSE", "RANDOM"]:
     for i in range(100):
         sample_loop.add(sequence.generate())
     ott.assert_almost_equal(sample_bulk, sample_loop)
+
+# Test setScramblingState seeds RANDOM permutations per instance (see issue #3470)
+default_seed = ot.ResourceMap.GetAsUnsignedInteger(
+    "LowDiscrepancySequence-ScramblingSeed"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "LowDiscrepancySequence-ScramblingSeed", 12345
+    )
+    reference = ot.HaltonSequence(3, "RANDOM").generate(4)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "LowDiscrepancySequence-ScramblingSeed", default_seed
+    )
+
+# state then scrambling
+sequence = ot.HaltonSequence(3)
+sequence.setScramblingState(12345)
+sequence.setScrambling("RANDOM")
+ott.assert_almost_equal(sequence.generate(4), reference)
+
+# scrambling then state
+sequence = ot.HaltonSequence(3)
+sequence.setScrambling("RANDOM")
+sequence.setScramblingState(12345)
+ott.assert_almost_equal(sequence.generate(4), reference)
+
+# a different state gives different permutations with high probability
+sequence_other = ot.HaltonSequence(3, "RANDOM")
+sequence_other.setScramblingState(999)
+assert list(sequence_other.getPermutations()) != list(
+    sequence.getPermutations()
+), "different states should give different permutations"
+
+# initialize() preserves the scrambling state (eg restart of LowDiscrepancyExperiment)
+sequence.initialize(3)
+ott.assert_almost_equal(sequence.generate(4), reference)
+
+# the scrambling state survives a restart through LowDiscrepancyExperiment
+sequence = ot.HaltonSequence(2)
+sequence.setScrambling("RANDOM")
+sequence.setScramblingState(12345)
+experiment = ot.LowDiscrepancyExperiment(sequence, 8)
+# the experiment restarts the sequence on construction: permutations must match
+assert list(experiment.getSequence().getImplementation().getPermutations()) == list(
+    sequence.getPermutations()
+), "experiment restart lost scrambling state"
+reference_sequence = ot.HaltonSequence(2)
+reference_sequence.setScrambling("RANDOM")
+reference_sequence.setScramblingState(12345)
+ott.assert_almost_equal(experiment.generate(), reference_sequence.generate(8))
