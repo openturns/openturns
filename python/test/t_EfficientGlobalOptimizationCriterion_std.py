@@ -175,6 +175,34 @@ else:
 
 
 # ---------------------------------------------------------------------------
+# The handle forwards the full criterion interface to its implementation
+# ---------------------------------------------------------------------------
+handle = otexp.EfficientGlobalOptimizationCriterion()
+assert handle.getMinimization() is True
+assert handle.hasNoiseFunction() is False
+assert handle.getInputSample().getSize() == 0
+assert handle.getOptimalValue() == 0.0
+handle.setGaussianProcessRegression(gprResult)
+assert handle.getGaussianProcessRegression().getMetaModel().getOutputDimension() == 1
+handle.setInputSample(inputSample)
+assert handle.getInputSample() == inputSample
+handle.setOptimalValue(2.5)
+assert handle.getOptimalValue() == 2.5
+handle.setMinimization(False)
+assert handle.getMinimization() is False
+handle.setNoiseFunction(noiseFunction)
+assert handle.hasNoiseFunction() is True
+assert handle.getNoiseFunction()([0.1])[0] == noiseFunction([0.1])[0]
+assert handle.checkConvergence(1.0) is False
+try:
+    handle.buildObjective()
+except Exception as exc:
+    assert "buildObjective" in str(exc), exc
+else:
+    raise RuntimeError("the default handle criterion must not build an objective")
+
+
+# ---------------------------------------------------------------------------
 # The handle copies on write: a copy is not a view of the original
 # ---------------------------------------------------------------------------
 original = otexp.ExpectedImprovement(1.0)

@@ -12,6 +12,16 @@ The criterion uses a tradeoff between the metamodel value and the conditional va
 Then the new point is evaluated using the original model and the metamodel is
 relearnt on the extended design of experiment.
 
+The enrichment criterion itself is a parameter of the algorithm: an
+:class:`~openturns.experimental.EfficientGlobalOptimizationCriterion`, the
+expected improvement described below by default, replaceable with
+:func:`setCriterion` or subclassable from Python. The algorithm keeps the whole
+loop: growing design, Gaussian process refit, inner solver and multi-start,
+stopping rules and result. A criterion builds the scalar function the inner
+solver maximizes, and may declare the convergence of the enrichment through its
+own convergence test; :func:`getHasConverged` reports it, and
+:func:`getCriterionValues` gives the criterion value at each iteration.
+
 Parameters
 ----------
 problem : :class:`~openturns.OptimizationProblem`
@@ -72,16 +82,6 @@ By default the criteria is maximized using :class:`~openturns.MultiStart`
 with starting points uniformly sampled in the optimization problem bounds,
 see :func:`setMultiStartExperimentSize` and :func:`setMultiStartNumber`.
 This behavior can be overridden by using another solver with :func:`setOptimizationAlgorithm`.
-
-The enrichment criterion itself is a parameter of the algorithm: an
-:class:`~openturns.experimental.EfficientGlobalOptimizationCriterion`, the
-expected improvement described above by default, replaceable with
-:func:`setCriterion` or subclassable from Python. The algorithm keeps the whole
-loop: growing design, Gaussian process refit, inner solver and multi-start,
-stopping rules and result. A criterion builds the scalar function the inner
-solver maximizes, and may declare the convergence of the enrichment through its
-own convergence test; :func:`getHasConverged` reports it, and
-:func:`getCriterionValues` gives the criterion value at each iteration.
 
 The following :class:`~openturns.ResourceMap` keys are used:
 

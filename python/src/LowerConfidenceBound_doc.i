@@ -31,6 +31,16 @@ scale of the objective and is not comparable across criteria or across
 iterations; the stopping rules therefore stay with the algorithm, and the
 criterion declares no convergence.
 
+.. warning::
+    A noise function must not be set: the bound is computed on the objective
+    values of the design, and it is not established whether, with a noise
+    model, it should bound the observed values - where the predictive
+    deviation already contains the noise - or the true objective, which would
+    need a noise variance discount. Setting one raises
+    ``NotYetImplementedException``; the augmented expected improvement,
+    :class:`~openturns.experimental.ExpectedImprovement` with a noise function,
+    is the established noisy rule.
+
 Parameters
 ----------
 conservativeFactor : float, optional
@@ -46,17 +56,7 @@ Notes
 -----
 The following :class:`~openturns.ResourceMap` key is used:
 
-- ``LowerConfidenceBound-DefaultConservativeFactor`` (``Scalar``, default: ``1.0``): default factor of the standard deviation in the bound
-
-.. warning::
-    A noise function must not be set: the bound is computed on the objective
-    values of the design, and it is not established whether, with a noise
-    model, it should bound the observed values - where the predictive
-    deviation already contains the noise - or the true objective, which would
-    need a noise variance discount. Setting one raises
-    ``NotYetImplementedException``; the augmented expected improvement,
-    :class:`~openturns.experimental.ExpectedImprovement` with a noise function,
-    is the established noisy rule.)RAW"
+- ``LowerConfidenceBound-DefaultConservativeFactor`` (``Scalar``, default: ``1.0``): default factor of the standard deviation in the bound.)RAW"
 
 // ---------------------------------------------------------------------------
 
