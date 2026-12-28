@@ -3875,8 +3875,7 @@ Scalar PushForwardDistribution::computeScalarQuantile(const Scalar prob,
     cdfUpper = computeCDF(Point(1, upper));
   }
   if (cdfUpper < p) return rangeUpper;
-  const CDFWrapper wrapper(this);
-  const Function cdfFunction(bindMethod<CDFWrapper, Point, Point>(wrapper, &CDFWrapper::computeCDF, 1, 1));
+  const Function cdfFunction(getCDF());
   Brent solver(quantileEpsilon_, cdfEpsilon_, cdfEpsilon_, quantileIterations_);
   Scalar root = solver.solve(cdfFunction, p, lower, upper, cdfLower, cdfUpper);
   // Special case non strictly increasing CDF: retain the inf of the interval
