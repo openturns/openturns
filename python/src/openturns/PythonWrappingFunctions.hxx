@@ -3129,8 +3129,13 @@ Bool pythonIsMaskedArray(PyObject * value)
       return false;
     }
     ScopedPyObjectPointer className(PyObject_GetAttrString(baseClass.get(), "__name__"));
+    if (className.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
     ScopedPyObjectPointer moduleName(PyObject_GetAttrString(baseClass.get(), "__module__"));
-    if (className.isNull() || moduleName.isNull())
+    if (moduleName.isNull())
     {
       pythonClearComparisonError();
       return false;
@@ -3142,8 +3147,11 @@ Bool pythonIsMaskedArray(PyObject * value)
     if (!pythonUnicodeToString(className.get(), classNameText)
         || !pythonUnicodeToString(moduleName.get(), moduleNameText))
       return false;
+    // NumPy 1.x defines MaskedArray in numpy.ma.core while newer releases
+    // report numpy.ma as its module name.
     if ((classNameText == "MaskedArray")
-        && (moduleNameText == "numpy.ma"))
+        && ((moduleNameText == "numpy.ma")
+            || (moduleNameText == "numpy.ma.core")))
       return true;
   }
   return false;
@@ -3352,8 +3360,13 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     if (!firstIsMaskedArray || !secondIsMaskedArray)
       return false;
     ScopedPyObjectPointer firstMask(PyObject_GetAttrString(first, "mask"));
+    if (firstMask.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
     ScopedPyObjectPointer secondMask(PyObject_GetAttrString(second, "mask"));
-    if (firstMask.isNull() || secondMask.isNull())
+    if (secondMask.isNull())
     {
       pythonClearComparisonError();
       return false;
@@ -3361,8 +3374,13 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     if (!pythonStateObjectsEqual(firstMask.get(), secondMask.get(), comparisonCache))
       return false;
     ScopedPyObjectPointer firstData(PyObject_GetAttrString(first, "data"));
+    if (firstData.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
     ScopedPyObjectPointer secondData(PyObject_GetAttrString(second, "data"));
-    if (firstData.isNull() || secondData.isNull())
+    if (secondData.isNull())
     {
       pythonClearComparisonError();
       return false;

@@ -671,6 +671,30 @@ if np is not None:
         != allMaskedFunc3.getMarginal(0).getEvaluation()
     )
 
+    # NumPy 1.x reports numpy.ma.core as the MaskedArray module name.
+    originalMaskedArrayModule = np.ma.MaskedArray.__module__
+    try:
+        np.ma.MaskedArray.__module__ = "numpy.ma.core"
+        legacyMaskedFunc1 = ot.PythonFunction(
+            1, 1, MaskedArrayStateCallback([1.0, 2.0], [False, True])
+        )
+        legacyMaskedFunc2 = ot.PythonFunction(
+            1, 1, MaskedArrayStateCallback([1.0, 2.0], [False, True])
+        )
+        legacyMaskedFunc3 = ot.PythonFunction(
+            1, 1, MaskedArrayStateCallback([2.0, 2.0], [False, True])
+        )
+        assert (
+            legacyMaskedFunc1.getMarginal(0).getEvaluation()
+            == legacyMaskedFunc2.getMarginal(0).getEvaluation()
+        )
+        assert (
+            legacyMaskedFunc1.getMarginal(0).getEvaluation()
+            != legacyMaskedFunc3.getMarginal(0).getEvaluation()
+        )
+    finally:
+        np.ma.MaskedArray.__module__ = originalMaskedArrayModule
+
 
 class ClearingKey:
     def __init__(self, state):
