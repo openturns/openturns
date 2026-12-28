@@ -23,17 +23,17 @@ In the **supervised mode**, the assigned class :math:`k(\vect{x})` is defined by
 
 where the method :meth:`~openturns.Classifier.grade()` is defined by the classifier
 and :math:`\vect{z}_k(\vect{x}) = (\vect{x}, f_k(\vect{x})) \in \Rset^{\inputDim + \outputDim}`.
-Then the classifier must be able to classify points of dimension
+Then the classifier must be able to grade points of dimension
 :math:`d_z = \inputDim + \outputDim`.
 
 In the **non-supervised mode**, the assigned class :math:`k(\vect{x})` is
-given by the method :meth:`~openturns.Classifier.classify` of the classifier:
+defined by:
 
 .. math::
 
-   k(\vect{x}) = \textrm{classify}(\vect{x}).
+   k(\vect{x}) = \argmax_k \text{grade}(\vect{x}, k).
 
-Then the classifier must be able to classify points of dimension
+Then the classifier must be able to grade points of dimension
 :math:`d_z = \inputDim`.
 
 Parameters
@@ -51,14 +51,24 @@ Notes
 -----
 The number of experts must match the number of classes of the classifier.
 
-When the classifier assigns the point to no class (i.e. returns the no-class
-index :math:`n_c`), or when all the grades returned by the classifier are equal
-to :math:`-\infty` (for example when the point lies outside the support of the
-classifier distribution), evaluation raises an ``InvalidArgumentException``.
+In the non-supervised mode, if no class has a grade strictly greater than
+:math:`-\infty` (for example when the point lies outside the support of the
+classifier distribution), evaluation raises an ``InvalidArgumentException``. For
+classifiers following the :class:`~openturns.Classifier` contract, such a point
+also has the no-class index :math:`n_c` returned by
+:meth:`~openturns.Classifier.classify`.
+
+In the supervised mode, each candidate :math:`k` is graded on the augmented point
+:math:`\vect{z}_k(\vect{x}) = (\vect{x}, f_k(\vect{x}))`. Candidates whose grade is
+equal to :math:`-\infty` (for example because the augmented point lies outside the
+support of the classifier or because they belong to no class) are skipped; evaluation
+raises an ``InvalidArgumentException`` only when no candidate can be selected.
+
 In particular, when the classifier is a
-:class:`~openturns.MinimumVolumeClassifier`, the expert mixture is defined on
-the positive-density region of its distribution: evaluating it at a zero-density
-point raises an ``InvalidArgumentException``.
+:class:`~openturns.MinimumVolumeClassifier`, the expert mixture is defined on the
+positive-density region of its distribution in non-supervised mode, whereas in
+supervised mode candidates with zero density are skipped and the exception is raised
+only when all augmented candidates have zero density.
 
 See also
 --------

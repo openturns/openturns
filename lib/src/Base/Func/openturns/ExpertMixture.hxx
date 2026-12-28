@@ -96,6 +96,8 @@ public:
   void load(Advocate & adv) override;
 
 private:
+  void checkExpertsClassifier(const FunctionCollection & experts,
+                              const Classifier & classifier) const;
   Point evaluateSupervised(const Point & inP) const;
   Sample evaluateSupervised(const Sample & inP) const;
   Point evaluateNonSupervised(const Point & inP) const;

@@ -60,6 +60,18 @@ for supervised in [True, False]:
     with ott.assert_raises(TypeError):
         moe(ot.Sample([[2.0]]))
 
+# In supervised mode, a no-class candidate is skipped when another candidate is selected
+box = ot.JointDistribution([ot.Uniform(-1.0, 1.0)] * 2)
+classifier = ot.MixtureClassifier(ot.Mixture([box, box]))
+experts = [ot.SymbolicFunction(["x"], ["2"]), ot.SymbolicFunction(["x"], ["0"])]
+moe = ot.ExpertMixture(experts, classifier, True)
+assert moe(ot.Point([0.0])) == ot.Point([0.0])
+assert moe(ot.Sample([[0.0]])) == ot.Sample([[0.0]])
+with ott.assert_raises(TypeError):
+    moe(ot.Point([2.0]))
+with ott.assert_raises(TypeError):
+    moe(ot.Sample([[2.0]]))
+
 # MinimumVolumeClassifier defines the positive-density domain of the expert mixture
 mvc = ot.MinimumVolumeClassifier(ot.Triangular(0.0, 0.5, 1.0), [0.5])
 experts = [ot.SymbolicFunction(["x"], ["0"]), ot.SymbolicFunction(["x"], ["1"])]
@@ -71,3 +83,10 @@ with ott.assert_raises(TypeError):
     moe(ot.Point([2.0]))
 with ott.assert_raises(TypeError):
     moe(ot.Sample([[2.0]]))
+
+# Setters enforce matching number of experts and classifier classes
+single = ot.MixtureClassifier(ot.Mixture([ot.Uniform(0.0, 1.0)]))
+with ott.assert_raises(TypeError):
+    moe.setClassifier(single)
+with ott.assert_raises(TypeError):
+    moe.setExperts([ot.SymbolicFunction(["x"], ["x"])])

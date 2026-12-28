@@ -135,7 +135,7 @@ Scalar MinimumVolumeClassifier::grade(const Point& inP,
   for (; k < threshold_.getSize(); ++ k)
     if (logPDF > std::log(threshold_[k]))
       break;
-  return ((k == outC) ? logPDF : -SpecFunc::MaxScalar);
+  return ((k == outC) ? logPDF : SpecFunc::LowestScalar);
 }
 
 /* Dimension accessor */

@@ -55,27 +55,31 @@ by the method :meth:`grade` as follows:
     \textrm{grade}(\vect{z}, k) =
     \begin{cases}
       \log p(\vect{z}) & \textrm{if } p(\vect{z}) > 0 \textrm{ and } k = k(\vect{z}),\\
-      -\textrm{MaxScalar} & \textrm{if } p(\vect{z}) > 0 \textrm{ and } k \neq k(\vect{z}),\\
-      -\infty & \textrm{if } p(\vect{z}) = 0.
+      -\infty & \textrm{otherwise}.
     \end{cases}
 
-Here :math:`\textrm{MaxScalar}` is the largest finite floating-point number that can be
-represented by a computer, so the second branch is implemented as ``-SpecFunc::MaxScalar``.
-The :math:`-\infty` of the third branch is the actual value ``SpecFunc::LowestScalar``.
+The :math:`-\infty` value is the actual value ``SpecFunc.LowestScalar``.
 When :math:`p(\vect{z}) = 0`, :math:`\log p(\vect{z}) = -\infty` and all the grades are
 equal to :math:`-\infty`; the maximum-grade rule is then degenerate and :meth:`classify`
-returns the no-class index :math:`n_c`. Consequently, when this classifier is used by an
-:class:`~openturns.ExpertMixture`, the expert mixture is defined on the positive-density
-region of :math:`\vect{Z}`: evaluating it at a zero-density point raises an
-``InvalidArgumentException`` because no grade is strictly greater than :math:`-\infty`.
-For a point with positive density, the non-selected classes receive the opposite of the
-largest representable finite floating-point number in place of :math:`-\infty` in
-:eq:`gradeFormulaMVC`. Equation :eq:`gradeFormulaMVC` then leads to:
+returns the no-class index :math:`n_c`. For a point with positive density, only the
+selected class receives the finite grade :math:`\log p(\vect{z})` while the other classes
+receive :math:`-\infty`, so the maximum is unique and :eq:`gradeFormulaMVC` leads to:
 
 .. math::
 
     k(\vect{z}) = \argmax_{k = 0,\ldots, n_c-1} \textrm{grade}(\vect{z},k).
 
+Consequently, when this classifier is used by an
+:class:`~openturns.ExpertMixture`:
+
+- in non-supervised mode, the expert mixture is defined on the positive-density region of
+  :math:`\vect{Z}`: all the grades of a zero-density point are equal to :math:`-\infty`
+  (and :meth:`classify` returns the no-class index :math:`n_c`), so evaluating the expert
+  mixture at such a point raises an ``InvalidArgumentException``;
+- in supervised mode, each expert :math:`k` is evaluated on the augmented point
+  :math:`(\vect{x}, f_k(\vect{x}))` and graded with respect to class :math:`k`;
+  candidates with zero density receive the lowest grade and are skipped, and evaluation
+  raises an ``InvalidArgumentException`` only when no candidate can be selected.
 
 Parameters
 ----------
@@ -196,7 +200,9 @@ grade : float or :class:`~openturns.Point`
 Notes
 -----
 The grade of the point :math:`\vect{z}` with respect to the class :math:`k` is
-defined in :eq:`gradeFormulaMVC`.
+defined in :eq:`gradeFormulaMVC`: at positive density, only the selected class has a
+finite grade and all the other classes get ``SpecFunc.LowestScalar``; at zero
+density, all the classes get ``SpecFunc.LowestScalar``.
 
 In the first usage, it returns a real value that grades *inputPoint* with respect to
 the class *k*.

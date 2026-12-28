@@ -39,7 +39,7 @@ collDist : sequence of :class:`~openturns.Distribution`,
     A collection of :math:`N` distributions.
 weights : sequence of float, optional
     A weight collection :math:`(w_1, \ldots, w_N)`, with :math:`w_i \geq 0`.
-    
+
     Default value is :math:`w_i = 1` for all :math:`i`.
 
 Notes

@@ -15,6 +15,7 @@
  * Removed deprecated ProcessSample.setField(Field, int) in favor of ProcessSample.setField(int, Field)
  * Removed deprecated viewer.PlotDesign
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
+ * MinimumVolumeClassifier.grade now returns the log-density for the selected class and -SpecFunc::LowestScalar for the other classes; MixtureClassifier.classify returns the no-class index n_c for points with zero density in every component and MinimumVolumeClassifier.classify returns n_c for zero-density points; ExpertMixture raises InvalidArgumentException when a point belongs to no class
 
 === Documentation ===
 

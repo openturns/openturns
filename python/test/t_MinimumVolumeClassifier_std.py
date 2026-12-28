@@ -125,7 +125,7 @@ cls = algo.classify(z)
 grades = [algo.grade(z, k) for k in range(algo.getNumberOfClasses())]
 assert cls == 1, "wrong class"
 assert grades[cls] == max(grades), "grade does not match the class"
-assert grades[0] == -ot.SpecFunc.MaxScalar, "wrong grade"
+assert grades[0] == ot.SpecFunc.LowestScalar, "wrong grade"
 # zero-density point outside the support: all grades are -inf, so the
 # maximum-grade rule is degenerate and classify returns the no-class index n_c
 z = ot.Point([2.0])
@@ -143,3 +143,8 @@ grades = [algo.grade(z, k) for k in range(algo.getNumberOfClasses())]
 assert cls < algo.getNumberOfClasses(), "wrong class"
 assert grades[cls] == max(grades), "grade does not match the class"
 assert m.isfinite(grades[cls]) and grades[cls] < 0.0, "wrong grade"
+assert all(
+    grades[k] == ot.SpecFunc.LowestScalar
+    for k in range(algo.getNumberOfClasses())
+    if k != cls
+), "wrong grade"
