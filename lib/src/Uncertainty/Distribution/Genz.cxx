@@ -131,7 +131,29 @@ ScaledValue subtractScaledValues(const ScaledValue & first,
 
 Scalar getScalarValue(const ScaledValue & value)
 {
+  if (value.mantissa_ == 0.0) return 0.0;
+  if (value.exponent_ > std::numeric_limits<int>::max())
+    return std::copysign(std::numeric_limits<Scalar>::infinity(), value.mantissa_);
+  if (value.exponent_ < std::numeric_limits<int>::min())
+    return std::copysign(0.0, value.mantissa_);
   return std::ldexp(value.mantissa_, static_cast<int>(value.exponent_));
+}
+
+/* Binary scaled representation of exp(logValue), without forming the
+   exponential itself: a tail weight whose exponential underflows as a double
+   keeps a finite mantissa and exponent, so it is not discarded before the
+   moments are normalized by the total weight */
+ScaledValue getExpScaledValue(const Scalar logValue)
+{
+  if (!std::isfinite(logValue)) return {};
+  const Scalar scaledLog = logValue / M_LN2;
+  const Scalar exponentScalar = std::floor(scaledLog);
+  // The binary exponent is stored as a SignedInteger; leave a margin so that
+  // the later additions of factor exponents cannot overflow the integer
+  const Scalar maximumExponent = std::ldexp(1.0, std::numeric_limits<SignedInteger>::digits - 1);
+  if (!(std::abs(exponentScalar) < 0.5 * maximumExponent)) return {};
+  const Scalar fractional = scaledLog - exponentScalar;
+  return {std::exp(fractional * M_LN2), static_cast<SignedInteger>(exponentScalar)};
 }
 
 /* Compensated sum with a binary exponent: the accumulated quantity is
@@ -217,10 +239,50 @@ struct ScaledCompensatedSum
               static_cast<SignedInteger>(firstExponent) + secondExponent + thirdExponent);
   }
 
+  void addScaledValue(const ScaledValue & value)
+  {
+    addScaled(value.mantissa_, value.exponent_);
+  }
+
+  /* Add value * factor or value * first * second, keeping the binary scale of
+     the weight together with the factors instead of forming their product */
+  void addScaledProduct(const ScaledValue & value,
+                        const Scalar factor)
+  {
+    if ((value.mantissa_ == 0.0) || !(factor != 0.0)) return;
+    // The int exponent is required by std::frexp
+    int factorExponent = 0;
+    const Scalar factorMantissa = std::frexp(factor, &factorExponent);
+    addScaled(value.mantissa_ * factorMantissa, value.exponent_ + factorExponent);
+  }
+
+  void addScaledProduct(const ScaledValue & value,
+                        const Scalar first,
+                        const Scalar second)
+  {
+    if ((value.mantissa_ == 0.0) || !(first != 0.0) || !(second != 0.0)) return;
+    // The int exponents are required by std::frexp
+    int firstExponent = 0;
+    int secondExponent = 0;
+    const Scalar firstMantissa = std::frexp(first, &firstExponent);
+    const Scalar secondMantissa = std::frexp(second, &secondExponent);
+    addScaled(value.mantissa_ * firstMantissa * secondMantissa,
+              value.exponent_ + firstExponent + secondExponent);
+  }
+
   Scalar getValue() const
   {
     if (isEmpty_) return 0.0;
-    return std::ldexp(value_.getValue(), static_cast<int>(exponent_));
+    return getScalarValue(getScaledValue());
+  }
+
+  /* Logarithm of the accumulated positive value, without forming it */
+  Scalar getLogValue() const
+  {
+    if (isEmpty_) return SpecFunc::LowestScalar;
+    const Scalar value = value_.getValue();
+    if (!(value > 0.0)) return SpecFunc::LowestScalar;
+    return std::log(value) + 1.0 * exponent_ * M_LN2;
   }
 
   ScaledValue getScaledValue() const
@@ -329,20 +391,226 @@ Bool computeNarrowStandardNormalInterval(const Scalar alpha,
   return true;
 }
 
-/* Probability of the interval [alpha, beta] of a standard normal variable.
-   When both bounds lie in the central region, the erf representation
-   Phi(beta) - Phi(alpha) = (erf(beta / sqrt(2)) - erf(alpha / sqrt(2))) / 2
-   avoids the cancellation of two CDF values close to 0.5. In the tails, the
-   survival function is used on the right, where the CDF rounds to 1, and the
-   CDF on the left */
+/* Integral over s in [0, upperBound] of exp(linear * s + quadratic * s^2),
+   evaluated from the Taylor coefficients of the exponential. This is the
+   endpoint-anchored expansion of a narrow standard normal interval,
+     phi(alpha + width s) = phi(alpha) exp(-alpha width s - width^2 s^2 / 2),
+   for s in [0, 1], which avoids both the rounded endpoint CDF/erf differences
+   and the cancellation of a squared midpoint when alpha is large */
+Scalar getNarrowIntervalSeriesIntegral(const Scalar linear,
+                                       const Scalar quadratic,
+                                       const Scalar upperBound)
+{
+  Scalar previousCoefficient = 0.0;
+  Scalar coefficient = 1.0;
+  Scalar power = upperBound;
+  Scalar integral = 0.0;
+  const UnsignedInteger maximumTerms = 60;
+  for (UnsignedInteger k = 0; k < maximumTerms; ++k)
+  {
+    const Scalar term = coefficient * power / (1.0 * (k + 1));
+    integral += term;
+    if ((k >= 10) && (std::abs(term) <= SpecFunc::Precision * std::max(1.0, std::abs(integral)))) break;
+    const Scalar nextCoefficient = (linear * coefficient + 2.0 * quadratic * previousCoefficient) / (1.0 * (k + 1));
+    previousCoefficient = coefficient;
+    coefficient = nextCoefficient;
+    power *= upperBound;
+  }
+  return integral;
+}
+
+/* Quantile of the standard normal distribution restricted to a narrow
+   interval [alpha, beta], using the endpoint-anchored density expansion. The
+   conditional CDF is inverted by safeguarded Newton iterations so that the
+   result stays in [alpha, beta] even when the endpoint probabilities have
+   rounded to the same value or to zero */
+Scalar getNarrowStandardNormalIntervalQuantile(const Scalar alpha,
+                                               const Scalar beta,
+                                               const Scalar uniform)
+{
+  if (uniform <= 0.0) return alpha;
+  if (uniform >= 1.0) return beta;
+  const Scalar width = beta - alpha;
+  if (!(width > 0.0)) return alpha;
+  const Scalar linear = -alpha * width;
+  const Scalar quadratic = -0.5 * width * width;
+  const Scalar totalIntegral = getNarrowIntervalSeriesIntegral(linear, quadratic, 1.0);
+  if (!(totalIntegral > 0.0) || !std::isfinite(totalIntegral))
+    return alpha + uniform * width;
+  Scalar lower = 0.0;
+  Scalar upper = 1.0;
+  Scalar position = uniform;
+  for (UnsignedInteger iteration = 0; iteration < 20; ++iteration)
+  {
+    const Scalar cumulative = getNarrowIntervalSeriesIntegral(linear, quadratic, position) / totalIntegral;
+    const Scalar residual = cumulative - uniform;
+    if (std::abs(residual) <= 16.0 * SpecFunc::Precision) break;
+    if (residual > 0.0) upper = position;
+    else lower = position;
+    const Scalar logDensity = linear * position + quadratic * position * position - std::log(totalIntegral);
+    const Scalar density = std::exp(logDensity);
+    Scalar candidate = position;
+    if ((density > 0.0) && std::isfinite(density)) candidate = position - residual / density;
+    if (!((candidate > lower) && (candidate < upper))) candidate = 0.5 * (lower + upper);
+    if (candidate == position) break;
+    position = candidate;
+  }
+  position = std::min(1.0, std::max(0.0, position));
+  return std::min(beta, std::max(alpha, alpha + width * position));
+}
+
+/* Invert log Phi(z) = logTarget (tail false) or log Q(z) = logTarget (tail
+   true) inside the bracket [lower, upper], using a Newton iteration
+   safeguarded by the monotonic bracket. The initial guess is the scalar
+   normal quantile when the target is representable and an asymptotic
+   inversion otherwise, so subnormal targets keep their deep-tail quantile */
+Scalar invertStandardNormalLogProbability(const Scalar lower,
+                                          const Scalar upper,
+                                          const Scalar logTarget,
+                                          const Bool tail)
+{
+  if (!(upper > lower)) return lower;
+  Scalar guess = 0.0;
+  const Scalar logMinimum = std::log(std::numeric_limits<Scalar>::min());
+  if (logTarget > logMinimum)
+  {
+    if (tail)
+    {
+      if (logTarget < -M_LN2) guess = DistFunc::qNormal(std::exp(logTarget), true);
+      else guess = DistFunc::qNormal(-std::expm1(logTarget), false);
+    }
+    else
+    {
+      if (logTarget < -M_LN2) guess = DistFunc::qNormal(std::exp(logTarget), false);
+      else guess = DistFunc::qNormal(-std::expm1(logTarget), true);
+    }
+  }
+  else
+  {
+    // Asymptotic inversion of log Phi(z) ~ -z^2/2 - log(|z| sqrt(2 pi))
+    Scalar estimate = std::sqrt(-2.0 * logTarget);
+    const Scalar logSqrt2Pi = 0.5 * std::log(2.0 * M_PI);
+    for (UnsignedInteger iteration = 0; iteration < 4; ++iteration)
+    {
+      const Scalar argument = -2.0 * (logTarget + logSqrt2Pi + std::log(estimate));
+      if (!(argument > 0.0)) break;
+      estimate = std::sqrt(argument);
+    }
+    guess = tail ? estimate : -estimate;
+  }
+  Scalar z = std::min(upper, std::max(lower, guess));
+  Scalar low = lower;
+  Scalar high = upper;
+  const Scalar tolerance = 8.0 * SpecFunc::Precision * std::max(1.0, std::abs(logTarget));
+  for (UnsignedInteger iteration = 0; iteration < 64; ++iteration)
+  {
+    const Scalar logValue = tail ? DistFunc::logpNormal(z, true) : DistFunc::logpNormal(z);
+    const Scalar residual = logValue - logTarget;
+    if (std::isfinite(residual) && (std::abs(residual) <= tolerance)) break;
+    if (residual > 0.0)
+    {
+      if (tail) low = z;
+      else high = z;
+    }
+    else
+    {
+      if (tail) high = z;
+      else low = z;
+    }
+    Scalar derivative = 0.0;
+    if (std::isfinite(logValue))
+    {
+      const Scalar logDensity = DistFunc::logdNormal(z);
+      if (std::isfinite(logDensity))
+      {
+        const Scalar densityOverProbability = std::exp(logDensity - logValue);
+        derivative = tail ? -densityOverProbability : densityOverProbability;
+      }
+    }
+    Scalar candidate = z;
+    if ((derivative != 0.0) && std::isfinite(derivative))
+      candidate = z - residual / derivative;
+    if (!((candidate > low) && (candidate < high)))
+      candidate = 0.5 * (low + high);
+    if (candidate == z) break;
+    z = candidate;
+  }
+  return std::min(upper, std::max(lower, z));
+}
+
+/* Quantile of the standard normal distribution restricted to [alpha, beta]
+   from its survival probability, in log domain. The survival value
+   Q(z) = (1 - u) Q(alpha) + u Q(beta) is formed with LogSumExp so that
+   subnormal or underflowing endpoint probabilities do not collapse to a
+   rounded zero; the inversion is bracketed by [alpha, beta] and therefore
+   cannot return a quantile outside the conditional interval */
+Scalar getStandardNormalLogTailQuantile(const Scalar alpha,
+                                        const Scalar beta,
+                                        const Scalar uniform)
+{
+  if (uniform <= 0.0) return alpha;
+  if (uniform >= 1.0) return beta;
+  const Scalar logTailAlpha = DistFunc::logpNormal(alpha, true);
+  const Scalar logTailBeta = DistFunc::logpNormal(beta, true);
+  const Scalar logTarget = SpecFunc::LogSumExp(std::log1p(-uniform) + logTailAlpha,
+                                               std::log(uniform) + logTailBeta);
+  if (!(logTarget > SpecFunc::LowestScalar))
+    return alpha + uniform * (beta - alpha);
+  return invertStandardNormalLogProbability(alpha, beta, logTarget, true);
+}
+
+/* Same as getStandardNormalLogTailQuantile for the cumulative probability
+   Phi(z) = (1 - u) Phi(alpha) + u Phi(beta) */
+Scalar getStandardNormalLogCDFQuantile(const Scalar alpha,
+                                       const Scalar beta,
+                                       const Scalar uniform)
+{
+  if (uniform <= 0.0) return alpha;
+  if (uniform >= 1.0) return beta;
+  const Scalar logCDFAlpha = DistFunc::logpNormal(alpha);
+  const Scalar logCDFBeta = DistFunc::logpNormal(beta);
+  const Scalar logTarget = SpecFunc::LogSumExp(std::log1p(-uniform) + logCDFAlpha,
+                                               std::log(uniform) + logCDFBeta);
+  if (!(logTarget > SpecFunc::LowestScalar))
+    return alpha + uniform * (beta - alpha);
+  return invertStandardNormalLogProbability(alpha, beta, logTarget, false);
+}
+
+/* Logarithm of the probability of the interval [alpha, beta] of a standard
+   normal variable. The narrow-interval expansion is used first when it
+   converges, avoiding the cancellation of rounded erf or CDF values.
+   Otherwise the dominant tail is used, with the difference of the two
+   logarithms of the same tail computed by log1p so that deep tails stay
+   representable even when the scalar probabilities underflow */
+Scalar getStandardNormalIntervalLogProbability(const Scalar alpha,
+                                               const Scalar beta)
+{
+  if (!(beta > alpha)) return SpecFunc::LowestScalar;
+  Scalar logProbability = 0.0;
+  Scalar mean = 0.0;
+  Scalar varianceFactor = 0.0;
+  if (computeNarrowStandardNormalInterval(alpha, beta, logProbability, mean, varianceFactor))
+    return logProbability;
+  if ((beta < 0.0) || (std::abs(alpha) >= std::abs(beta)))
+  {
+    const Scalar logCDFAlpha = DistFunc::logpNormal(alpha);
+    const Scalar logCDFBeta = DistFunc::logpNormal(beta);
+    if (!(logCDFBeta > SpecFunc::LowestScalar)) return logCDFBeta;
+    return logCDFBeta + std::log1p(-std::exp(logCDFAlpha - logCDFBeta));
+  }
+  const Scalar logTailAlpha = DistFunc::logpNormal(alpha, true);
+  const Scalar logTailBeta = DistFunc::logpNormal(beta, true);
+  if (!(logTailAlpha > SpecFunc::LowestScalar)) return logTailAlpha;
+  return logTailAlpha + std::log1p(-std::exp(logTailBeta - logTailAlpha));
+}
+
+/* Probability of the interval [alpha, beta] of a standard normal variable */
 Scalar getStandardNormalIntervalProbability(const Scalar alpha,
                                            const Scalar beta)
 {
-  if ((std::abs(alpha) <= 1.0) && (std::abs(beta) <= 1.0))
-    return 0.5 * (SpecFunc::Erf(beta * M_SQRT1_2) - SpecFunc::Erf(alpha * M_SQRT1_2));
-  if (alpha >= 0.0)
-    return DistFunc::pNormal(alpha, true) - DistFunc::pNormal(beta, true);
-  return DistFunc::pNormal(beta) - DistFunc::pNormal(alpha);
+  const Scalar logProbability = getStandardNormalIntervalLogProbability(alpha, beta);
+  if (!(logProbability > SpecFunc::LowestScalar)) return 0.0;
+  return SpecFunc::Clip01(std::exp(logProbability));
 }
 
 /* Map a probability to a standard normal quantile. The endpoints 0 and 1 are
@@ -362,24 +630,6 @@ Scalar getGenzQuantile(const Scalar probability)
 Scalar getGenzSurvivalQuantile(const Scalar survivalProbability)
 {
   return DistFunc::qNormal(std::min(1.0, std::max(0.0, survivalProbability)), true);
-}
-
-/* Inverse of erf for a central normal interval, where the CDF offset around
-   0.5 would otherwise lose the precision of a narrow interval. The initial
-   value is the linear approximation erf(x) ~ 2 x / sqrt(pi), and a few Newton
-   iterations reach machine precision on the whole central range */
-Scalar getCentralGenzQuantile(const Scalar erfValue)
-{
-  const Scalar sqrtPiOver2 = 0.5 * std::sqrt(M_PI);
-  const Scalar twoOverSqrtPi = 2.0 / std::sqrt(M_PI);
-  Scalar erfArgument = sqrtPiOver2 * erfValue;
-  for (UnsignedInteger i = 0; i < 8; ++i)
-  {
-    const Scalar residual = SpecFunc::Erf(erfArgument) - erfValue;
-    const Scalar derivative = twoOverSqrtPi * std::exp(-erfArgument * erfArgument);
-    erfArgument -= residual / derivative;
-  }
-  return M_SQRT2 * erfArgument;
 }
 
 /* Check the arguments shared by the rectangular probability, moment and
@@ -493,45 +743,72 @@ Scalar mvn_genz(
     const Scalar ai = (a[i] - y[i]) / L(i, i);
     const Scalar bi = (b[i] - y[i]) / L(i, i);
     const Bool drawPoint = WithPoint || (i < d - 1);
+    const Scalar uniform = drawPoint ? sobol(k, i + offset) : 0.0;
     Scalar zi = 0.0;
-    Scalar width;
-    if ((std::abs(ai) <= 1.0) && (std::abs(bi) <= 1.0))
+    Scalar logWidth = SpecFunc::LowestScalar;
+    if (!std::isfinite(ai) || !std::isfinite(bi))
     {
-      /* Both bounds lie near the mean, where the CDF is close to 0.5 and its
-         difference loses the width of a narrow interval: work with erf values
-         instead, so that a tiny interval around the mean keeps its weight and
-         its drawn points spread over the conditional interval. */
-      const Scalar erfAi = SpecFunc::Erf(ai * M_SQRT1_2);
-      const Scalar erfBi = SpecFunc::Erf(bi * M_SQRT1_2);
-      const Scalar erfWidth = erfBi - erfAi;
-      width = 0.5 * erfWidth;
-      if (drawPoint)
-        zi = getCentralGenzQuantile(erfAi + sobol(k, i + offset) * erfWidth);
-    }
-    else if (ai >= 0.0)
-    {
-      /* The conditional interval lies entirely in the right tail, where the CDF
-         rounds to 1.0 and its difference is meaningless, whereas the survival
-         function stays representable: the same decomposition is written with
-         Q = 1 - Phi,
-           Q(z_i) = Q(a_i) - u_i (Q(a_i) - Q(b_i)),
-         and inverted through the tail flag of qNormal. */
-      const Scalar qa = DistFunc::pNormal(ai, true);
-      const Scalar qb = DistFunc::pNormal(bi, true);
-      width = qa - qb;
-      if (drawPoint)
-        zi = getGenzSurvivalQuantile(qa - sobol(k, i + offset) * width);
+      /* Infinite bounds keep the scalar direct inversion: the tail probability
+         at the infinite endpoint is exactly zero or one */
+      if (ai >= 0.0)
+      {
+        const Scalar qa = DistFunc::pNormal(ai, true);
+        const Scalar qb = DistFunc::pNormal(bi, true);
+        const Scalar width = qa - qb;
+        if (!(width > 0.0)) return SpecFunc::LowestScalar;
+        logWidth = std::log(width);
+        if (drawPoint)
+          zi = getGenzSurvivalQuantile(qa - uniform * width);
+      }
+      else if (bi <= 0.0)
+      {
+        const Scalar ea = DistFunc::pNormal(ai);
+        const Scalar fb = DistFunc::pNormal(bi);
+        const Scalar width = fb - ea;
+        if (!(width > 0.0)) return SpecFunc::LowestScalar;
+        logWidth = std::log(width);
+        if (drawPoint)
+          zi = getGenzQuantile(ea + uniform * width);
+      }
+      else
+      {
+        const Scalar qa = DistFunc::pNormal(ai, true);
+        const Scalar qb = DistFunc::pNormal(bi, true);
+        const Scalar width = qa - qb;
+        if (!(width > 0.0)) return SpecFunc::LowestScalar;
+        logWidth = std::log(width);
+        if (drawPoint)
+          zi = getGenzSurvivalQuantile(qa - uniform * width);
+      }
     }
     else
     {
-      const Scalar ea = DistFunc::pNormal(ai);
-      const Scalar fb = DistFunc::pNormal(bi);
-      width = fb - ea;
-      if (drawPoint)
-        zi = getGenzQuantile(ea + sobol(k, i + offset) * width);
+      Scalar narrowMean = 0.0;
+      Scalar narrowVarianceFactor = 0.0;
+      if (computeNarrowStandardNormalInterval(ai, bi, logWidth, narrowMean, narrowVarianceFactor))
+      {
+        /* The narrow-interval expansion replaces both the rounded erf/CDF
+           difference that defines the conditional width and the quantile
+           inversion, which then stays inside the conditional interval even
+           when its endpoints share the same probability */
+        if (drawPoint)
+          zi = getNarrowStandardNormalIntervalQuantile(ai, bi, uniform);
+      }
+      else
+      {
+        logWidth = getStandardNormalIntervalLogProbability(ai, bi);
+        if (!(logWidth > SpecFunc::LowestScalar)) return SpecFunc::LowestScalar;
+        if (drawPoint)
+        {
+          if ((bi < 0.0) || (std::abs(ai) >= std::abs(bi)))
+            zi = getStandardNormalLogCDFQuantile(ai, bi, uniform);
+          else
+            zi = getStandardNormalLogTailQuantile(ai, bi, uniform);
+        }
+      }
     }
-    if (!(width > 0.0)) return SpecFunc::LowestScalar;
-    logProbability += std::log(width);
+    if (!(logWidth > SpecFunc::LowestScalar)) return SpecFunc::LowestScalar;
+    logProbability += logWidth;
     if (WithPoint)
     {
       meanDeviation[i] = y[i] + L(i, i) * zi;
@@ -804,21 +1081,22 @@ GenzMoments mvn_rectangular_moments(
         // A point with a zero weight carries no information, and may come
         // with an undetermined coordinate
         if (!(std::isfinite(logWeight))) continue;
-        // A weight rounded to zero cannot contribute to the sums, and its
-        // contribution to the moments is negligible
-        const Scalar p = std::exp(logWeight);
-        if (!(p > 0.0)) continue;
-        // Both effective-sample-size sums use the same retained samples, so
-        // the squared weights are accumulated from the rounded value
-        logSumSquaredProbability_ = SpecFunc::LogSumExp(logSumSquaredProbability_, 2.0 * std::log(p));
-        probability_.add(p);
+        // Keep the weight as a binary scaled value instead of forming its
+        // exponential: a positive weight below the smallest subnormal still
+        // contributes to the conditional moments once normalized by the total
+        const ScaledValue weight = getExpScaledValue(logWeight);
+        if (weight.mantissa_ == 0.0) continue;
+        // Both effective-sample-size sums use the same retained samples, with
+        // the weight kept in log space
+        logSumSquaredProbability_ = SpecFunc::LogSumExp(logSumSquaredProbability_, 2.0 * logWeight);
+        probability_.addScaledValue(weight);
         for (UnsignedInteger i = 0; i < d_; ++i)
           centerDeviation_[i] = (shift_[i] + meanDeviation_[i]) / marginalSigma_[i];
         for (UnsignedInteger i = 0; i < d_; ++i)
         {
-          firstMoment_[i].addProduct(p, centerDeviation_[i]);
+          firstMoment_[i].addScaledProduct(weight, centerDeviation_[i]);
           for (UnsignedInteger j = 0; j <= i; ++j)
-            secondMoment_[i * (i + 1) / 2 + j].addProduct(p, centerDeviation_[i], centerDeviation_[j]);
+            secondMoment_[i * (i + 1) / 2 + j].addScaledProduct(weight, centerDeviation_[i], centerDeviation_[j]);
         }
       }
     }
@@ -837,14 +1115,16 @@ GenzMoments mvn_rectangular_moments(
   MomentsReduce body(sobolPoints, a0, b0, shift, L, marginalSigma, d);
   TBBImplementation::ParallelReduce(0, n, body);
 
-  const Scalar sumProbability = body.probability_.getValue();
-  // The truncated moments are undefined when the box has a zero probability
-  if (!(sumProbability > 0.0))
+  // The truncated moments are undefined when the box has a zero probability:
+  // after the binary scaling, an empty sum is the only zero-mass case, since
+  // an underflowing individual weight leaves a nonzero scaled accumulator
+  const Scalar logSumProbability = body.probability_.getLogValue();
+  if (body.probability_.isEmpty_ || !(logSumProbability > SpecFunc::LowestScalar))
     throw InvalidArgumentException(HERE) << "Error: the rectangular probability is zero, the moments are undefined; increase Genz-DefaultSampleSize";
-  moments.probability = SpecFunc::Clip01(sumProbability / n);
+  moments.probability = SpecFunc::Clip01(std::exp(logSumProbability - std::log(1.0 * n)));
   // (sum p)^2 / sum p^2, computed in logarithmic space: the squared weights
   // of a deep tail box underflow when they are summed as numbers
-  moments.effectiveSampleSize = std::exp(2.0 * std::log(sumProbability) - body.logSumSquaredProbability_);
+  moments.effectiveSampleSize = std::exp(2.0 * logSumProbability - body.logSumSquaredProbability_);
   Collection<ScaledValue> centeredMean(d);
   for (UnsignedInteger i = 0; i < d; ++i)
     centeredMean[i] = body.firstMoment_[i].divideByScaled(body.probability_);

@@ -298,3 +298,27 @@ ott.assert_almost_equal(narrow.computeLogPDF([0.5e-17]), math.log(1.0e17), 1e-6,
 huge = ot.TruncatedNormal(0.0, 1.0e170, 0.0, 1.0)
 ott.assert_almost_equal(huge.getMean(), [0.5], 1e-6, 0.0)
 ott.assert_almost_equal(huge.getCovariance()[0, 0], 1.0 / 12.0, 1e-6, 0.0)
+
+# Large bounds and a tiny interval: the conditional CDF/CCDF ratios must
+# cancel the common Gaussian density before forming any large logarithm
+large = ot.TruncatedNormal(0.0, 1.0, 1.0e7, 1.0e7 + 1.0e-8)
+lower = large.getRange().getLowerBound()[0]
+upper = large.getRange().getUpperBound()[0]
+x = lower + 0.25 * (upper - lower)
+wide = upper - lower
+position = (x - lower) / wide
+decay = lower * wide
+expected = math.expm1(-decay * position) / math.expm1(-decay)
+cdf = large.computeCDF([x])
+ccdf = large.computeComplementaryCDF([x])
+ott.assert_almost_equal(cdf, expected, 1e-10, 0.0)
+ott.assert_almost_equal(cdf + ccdf, 1.0, 1e-12, 0.0)
+
+# The standard deviation uses the same narrow-interval expansion as the
+# covariance instead of cancelling two CDF values
+narrow_std = ot.TruncatedNormal(0.0, 1.0, 1.0, 1.0 + 5.0e-6)
+std = narrow_std.getStandardDeviation()[0]
+ott.assert_almost_equal(std, 5.0e-6 / math.sqrt(12.0), 1e-6, 0.0)
+ott.assert_almost_equal(
+    std, math.sqrt(narrow_std.getCovariance()[0, 0]), 1e-12, 0.0
+)

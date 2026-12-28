@@ -164,6 +164,27 @@ p = ot.DistFunc.pNormalND([0.0], [1.0e-17], L)
 expected = 0.5 * ot.SpecFunc.Erf(1.0e-17 / math.sqrt(2.0))
 ott.assert_almost_equal(p, expected, 1e-12, 0.0)
 
+# A narrow interval away from the mean: the endpoint erf values round equal,
+# so the width must come from the narrow-interval expansion
+centre = 0.8474337369372327
+upper = math.nextafter(centre, math.inf)
+L1 = ot.TriangularMatrix(1)
+L1[0, 0] = 1.0
+p = ot.DistFunc.pNormalND([centre], [upper], L1)
+expected = (
+    math.exp(-0.5 * centre * centre)
+    / math.sqrt(2.0 * math.pi)
+    * (upper - centre)
+)
+ott.assert_almost_equal(p, expected, 1e-12, 0.0)
+# In dimension two the same narrow coordinate appears in the Genz product
+L2 = ot.TriangularMatrix(2)
+L2[0, 0] = 1.0
+L2[1, 1] = 1.0
+p = ot.DistFunc.pNormalND([centre, -1.0], [upper, 1.0], L2, 1000)
+expected *= ot.DistFunc.pNormal(1.0) - ot.DistFunc.pNormal(-1.0)
+ott.assert_almost_equal(p, expected, 1e-12, 0.0)
+
 # subnormal probabilities must stay finite
 previous = None
 for prob in [1e-300, 1e-310, 1e-315, 1e-320, 5e-324]:

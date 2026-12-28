@@ -816,6 +816,20 @@ covariance = truncated.getCovariance()
 ott.assert_almost_equal(covariance[0, 0], (1.0e-17) ** 2 / 12.0, 1e-4, 0.0)
 assert covariance[0, 0] > 0.0
 
+# A narrow central interval away from the mean: the rounded erf endpoints
+# leave a positive interval weight in the multivariate moment path
+centre = 0.8474337369372327
+upper = m.nextafter(centre, m.inf)
+correlation = ot.CorrelationMatrix(2)
+correlation[1, 0] = 0.5
+normal = ot.Normal([0.0, 0.0], [1.0, 1.0], correlation)
+truncated = ot.TruncatedDistribution(
+    normal, ot.Interval([centre, 0.0], [upper, 1.0])
+)
+mean = truncated.getMean()
+assert centre <= mean[0] <= upper
+assert truncated.getCovariance()[0, 0] > 0.0
+
 # A semi-infinite truncation interval is equivalent to a truncation at ten
 # standard deviations: the reference values are those of the same box with a
 # lower bound equal to -10, computed with the Gauss-Legendre rule
