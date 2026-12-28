@@ -3,7 +3,10 @@
 import openturns as ot
 import openturns.testing as ott
 import functools
-import numpy as np
+try:
+    import numpy as np
+except ImportError:
+    np = None
 import os
 import pickle
 import threading
@@ -587,21 +590,21 @@ assert slottedFunc1.getMarginal(0).getEvaluation() == slottedFunc2.getMarginal(0
 assert slottedFunc1.getMarginal(0).getEvaluation() != slottedFunc3.getMarginal(0).getEvaluation()
 
 
-class ArrayStateCallback:
-    def __init__(self, values):
-        self.values = np.array(values, dtype=float)
+if np is not None:
+    class ArrayStateCallback:
+        def __init__(self, values):
+            self.values = np.array(values, dtype=float)
 
-    def __call__(self, x):
-        return [float(self.values.sum() * x[0])]
+        def __call__(self, x):
+            return [float(self.values.sum() * x[0])]
 
-
-arrayFunc1 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 2.0]))
-arrayFunc2 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 2.0]))
-arrayFunc3 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 3.0]))
-arrayFunc4 = ot.PythonFunction(1, 1, ArrayStateCallback([[1.0, 2.0], [1.0, 2.0]]))
-assert arrayFunc1.getMarginal(0).getEvaluation() == arrayFunc2.getMarginal(0).getEvaluation()
-assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc3.getMarginal(0).getEvaluation()
-assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc4.getMarginal(0).getEvaluation()
+    arrayFunc1 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 2.0]))
+    arrayFunc2 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 2.0]))
+    arrayFunc3 = ot.PythonFunction(1, 1, ArrayStateCallback([1.0, 3.0]))
+    arrayFunc4 = ot.PythonFunction(1, 1, ArrayStateCallback([[1.0, 2.0], [1.0, 2.0]]))
+    assert arrayFunc1.getMarginal(0).getEvaluation() == arrayFunc2.getMarginal(0).getEvaluation()
+    assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc3.getMarginal(0).getEvaluation()
+    assert arrayFunc1.getMarginal(0).getEvaluation() != arrayFunc4.getMarginal(0).getEvaluation()
 
 
 def makeAttributeNameCallbacks(extra):
@@ -659,10 +662,11 @@ assert (
 )
 
 
-matrix = np.array([[2.0, 0.0], [0.0, 2.0]])
-builtinMethodFunc1 = ot.PythonFunction(2, 2, matrix.dot, copy=True)
-builtinMethodFunc2 = ot.PythonFunction(2, 2, matrix.dot, copy=True)
-assert builtinMethodFunc1.getEvaluation() == builtinMethodFunc2.getEvaluation()
+if np is not None:
+    matrix = np.array([[2.0, 0.0], [0.0, 2.0]])
+    builtinMethodFunc1 = ot.PythonFunction(2, 2, matrix.dot, copy=True)
+    builtinMethodFunc2 = ot.PythonFunction(2, 2, matrix.dot, copy=True)
+    assert builtinMethodFunc1.getEvaluation() == builtinMethodFunc2.getEvaluation()
 
 
 class InterruptingState:
