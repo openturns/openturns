@@ -767,8 +767,69 @@ assert (
     mutatingGlobalsFunc1.getMarginal(0).getEvaluation()
     != mutatingGlobalsFunc2.getMarginal(0).getEvaluation()
 )
-assert mutatingGlobalsFunc1([1.0]) == [2.0]
-assert mutatingGlobalsFunc2([1.0]) == [3.0]
+ott.assert_almost_equal(mutatingGlobalsFunc1([1.0]), [2.0])
+ott.assert_almost_equal(mutatingGlobalsFunc2([1.0]), [3.0])
+
+
+# A mutation of a shared mutable global and repeated function references must
+# not reuse completed object-pair comparisons from the earlier occurrence
+containerMutatingTarget = None
+containerMutatingDone = False
+
+
+class ContainerMutatingMarker:
+    def __eq__(self, other):
+        global containerMutatingDone
+        if not isinstance(other, ContainerMutatingMarker):
+            return NotImplemented
+        if not containerMutatingDone and containerMutatingTarget is not None:
+            containerMutatingTarget[0] = 3.0
+            containerMutatingDone = True
+        return True
+
+
+listCallbackNamespace = {"__name__": "callback_scope"}
+exec("def evaluate(x):\n    return [scale[0] * x[0]]\n", listCallbackNamespace)
+sharedListCallbackCode = listCallbackNamespace["evaluate"].__code__
+firstListCallbackNamespace = {
+    "__name__": "callback_scope",
+    "__builtins__": {"__name__": "builtins"},
+    "scale": [2.0],
+}
+secondListCallbackNamespace = {
+    "__name__": "callback_scope",
+    "__builtins__": {"__name__": "builtins"},
+    "scale": [2.0],
+}
+firstListCallbackFunction = types.FunctionType(
+    sharedListCallbackCode, firstListCallbackNamespace
+)
+secondListCallbackFunction = types.FunctionType(
+    sharedListCallbackCode, secondListCallbackNamespace
+)
+containerMutatingTarget = secondListCallbackNamespace["scale"]
+firstListMutatingFunctions = [
+    firstListCallbackFunction,
+    ContainerMutatingMarker(),
+    firstListCallbackFunction,
+]
+secondListMutatingFunctions = [
+    secondListCallbackFunction,
+    ContainerMutatingMarker(),
+    secondListCallbackFunction,
+]
+listMutatingFunc1 = ot.PythonFunction(
+    1, 1, MutatingGlobalsCallback(firstListMutatingFunctions)
+)
+listMutatingFunc2 = ot.PythonFunction(
+    1, 1, MutatingGlobalsCallback(secondListMutatingFunctions)
+)
+assert (
+    listMutatingFunc1.getMarginal(0).getEvaluation()
+    != listMutatingFunc2.getMarginal(0).getEvaluation()
+)
+ott.assert_almost_equal(listMutatingFunc1([1.0]), [2.0])
+ott.assert_almost_equal(listMutatingFunc2([1.0]), [3.0])
 
 
 def makeExceptionTableCode():

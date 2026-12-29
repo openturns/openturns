@@ -25,6 +25,7 @@
 #include <Python.h>
 #include <csignal>
 #include <cstring>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include "openturns/ComplexTensor.hxx"
@@ -2112,10 +2113,10 @@ public:
 
   ~PythonStateComparisonCache()
   {
-    for (auto checkedPair : checkedPairs_)
+    for (const auto & checkedPair : checkedPairs_)
     {
-      Py_XDECREF(checkedPair.first);
-      Py_XDECREF(checkedPair.second);
+      Py_XDECREF(checkedPair.first.first);
+      Py_XDECREF(checkedPair.first.second);
     }
   }
 
@@ -2131,16 +2132,51 @@ public:
     if (depth_ > 0) --depth_;
   }
 
-  Bool contains(PyObject * first, PyObject * second) const
+  // Any Python equality hook may mutate callback state, invalidating completed
+  // pair results cached before the hook ran while preserving active cycles.
+  void invalidateCompleted()
   {
-    return checkedPairs_.find(std::make_pair(first, second)) != checkedPairs_.end();
+    ++generation_;
   }
 
-  void add(PyObject * first, PyObject * second)
+  Bool contains(PyObject * first, PyObject * second) const
   {
-    checkedPairs_.insert(std::make_pair(first, second));
-    Py_INCREF(first);
-    Py_INCREF(second);
+    const auto checkedPair = checkedPairs_.find(std::make_pair(first, second));
+    if (checkedPair == checkedPairs_.end())
+      return false;
+    return checkedPair->second.active
+           || (checkedPair->second.generation == generation_);
+  }
+
+  void begin(PyObject * first, PyObject * second)
+  {
+    const auto inserted = checkedPairs_.emplace(std::make_pair(first, second),
+                                                PairState{true, generation_});
+    if (inserted.second)
+    {
+      Py_INCREF(first);
+      Py_INCREF(second);
+    }
+    else
+    {
+      inserted.first->second.active = true;
+      inserted.first->second.generation = generation_;
+    }
+  }
+
+  void end(PyObject * first, PyObject * second, const Bool equal)
+  {
+    const auto checkedPair = checkedPairs_.find(std::make_pair(first, second));
+    if (checkedPair == checkedPairs_.end())
+      return;
+    if (!equal || (checkedPair->second.generation != generation_))
+    {
+      Py_DECREF(first);
+      Py_DECREF(second);
+      checkedPairs_.erase(checkedPair);
+    }
+    else
+      checkedPair->second.active = false;
   }
 
 private:
@@ -2155,11 +2191,18 @@ private:
     }
   };
 
+  struct PairState
+  {
+    Bool active;
+    UnsignedInteger generation;
+  };
+
   // Acyclic nesting of callback state is bounded to keep the native recursion
   // stack safe; comparison reports inequality when the bound is reached.
   static constexpr UnsignedInteger maximumDepth_ = 2048;
   UnsignedInteger depth_ = 0;
-  std::unordered_set<std::pair<PyObject *, PyObject *>, PairHash> checkedPairs_;
+  UnsignedInteger generation_ = 0;
+  std::unordered_map<std::pair<PyObject *, PyObject *>, PairState, PairHash> checkedPairs_;
 };
 
 // Cache of completed code-globals traversals for one function globals
@@ -3520,6 +3563,7 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
         pythonClearComparisonError();
         return false;
       }
+      comparisonCache.invalidateCompleted();
       PyObject * otherValue = PyDict_GetItemWithError(second, key);
       if (otherValue == nullptr)
       {
@@ -3633,6 +3677,7 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
   {
     if (!firstHasShape || !secondHasShape)
       return false;
+    comparisonCache.invalidateCompleted();
     const int shapeComparison = PyObject_RichCompareBool(firstShape.get(), secondShape.get(), Py_EQ);
     if (shapeComparison < 0)
     {
@@ -3676,6 +3721,7 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     }
     return pythonStateObjectsEqual(firstData.get(), secondData.get(), comparisonCache);
   }
+  comparisonCache.invalidateCompleted();
   const int comparison = PyObject_RichCompareBool(first, second, Py_EQ);
   if (comparison == 1)
     return true;
@@ -3693,18 +3739,21 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     return false;
   }
   pythonClearComparisonError();
+  comparisonCache.invalidateCompleted();
   ScopedPyObjectPointer elementwise(PyObject_RichCompare(first, second, Py_EQ));
   if (elementwise.isNull())
   {
     pythonClearComparisonError();
     return false;
   }
+  comparisonCache.invalidateCompleted();
   ScopedPyObjectPointer allResult(PyObject_CallMethod(elementwise.get(), const_cast<char *>("all"), nullptr));
   if (allResult.isNull())
   {
     pythonClearComparisonError();
     return false;
   }
+  comparisonCache.invalidateCompleted();
   const int allComparison = PyObject_IsTrue(allResult.get());
   if (allComparison < 0)
   {
@@ -3734,8 +3783,10 @@ Bool pythonStateObjectsEqual(PyObject * first,
   PythonStateComparisonDepthGuard depthGuard(comparisonCache);
   if (!depthGuard.entered())
     return false;
-  comparisonCache.add(first, second);
-  return pythonStateObjectsEqualImpl(first, second, comparisonCache);
+  comparisonCache.begin(first, second);
+  const Bool equal = pythonStateObjectsEqualImpl(first, second, comparisonCache);
+  comparisonCache.end(first, second, equal);
+  return equal;
 }
 
 // Compare two Python wrapper objects by their callback state.  An unchanged
