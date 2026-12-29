@@ -580,6 +580,13 @@ assert ot.SpecFunc.Faddeeva(1.0 + 0.0j) != 0j
 assert ot.SpecFunc.FaddeevaIm(1.0) != 0.0
 assert ot.SpecFunc.Ei(1.0) > 0.0
 assert abs(ot.SpecFunc.LogGamma1p(0.1)) >= 0.0
+for logGammaArgument in [0.5, 1.0, 2.0, 10.0]:
+    ott.assert_almost_equal(
+        ot.SpecFunc.LogGamma1p(logGammaArgument),
+        math.lgamma(1.0 + logGammaArgument),
+        1e-14,
+        0.0,
+    )
 assert math.isfinite(ot.SpecFunc.LogBesselK(0.0, 1.0))
 assert math.isfinite(ot.SpecFunc.LogBesselK(1.5, 1.0))
 assert math.isfinite(ot.SpecFunc.LogGamma(100.0))

@@ -403,7 +403,7 @@ Scalar SpecFunc::LogGamma1p(const Scalar a)
               (0.85741167089803858333 +
                (0.16321946228463159159 +
                 (0.12893353820029086191e-1 +
-                 0.24787923059095734273e-3 * a) * a) * a) * a) * a) * a) * a) : LogGamma(a - 1.0));
+                 0.24787923059095734273e-3 * a) * a) * a) * a) * a) * a) * a) : LogGamma(a + 1.0));
 }
 
 // Incomplete Gamma function: IncompleteGamma(a, x) = \int_0^x t^{a-1}\exp(-t) dt

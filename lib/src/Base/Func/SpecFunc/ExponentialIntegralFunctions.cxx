@@ -60,11 +60,22 @@ Complex divideComplex(const Complex & numerator,
   const Scalar denominatorScale = std::max(std::abs(c), std::abs(d));
   if (numeratorScale == 0.0) return Complex(0.0);
   if (denominatorScale == 0.0) return Complex(SpecFunc::Infinity);
-  const Scalar ar = a / numeratorScale;
-  const Scalar br = b / numeratorScale;
   const Scalar cr = c / denominatorScale;
   const Scalar dr = d / denominatorScale;
   const Scalar scaledSquared = cr * cr + dr * dr;
+  if (!std::isfinite(numeratorScale))
+  {
+    // Preserve the direction of an infinite numerator without forming
+    // infinity over infinity.
+    if (dr == 0.0) return Complex(a / denominatorScale, b / denominatorScale);
+    if (cr == 0.0) return Complex(b / denominatorScale, -a / denominatorScale);
+    const Scalar ar = a / denominatorScale;
+    const Scalar br = b / denominatorScale;
+    return Complex((ar * cr + br * dr) / scaledSquared,
+                   (br * cr - ar * dr) / scaledSquared);
+  }
+  const Scalar ar = a / numeratorScale;
+  const Scalar br = b / numeratorScale;
   const Complex normalized((ar * cr + br * dr) / scaledSquared,
                            (br * cr - ar * dr) / scaledSquared);
   return normalized * (numeratorScale / denominatorScale);

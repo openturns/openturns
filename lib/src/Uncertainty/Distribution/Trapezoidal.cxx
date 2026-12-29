@@ -214,8 +214,12 @@ CompensatedScalar divideCompensated(const CompensatedScalar & numerator,
                                     const CompensatedScalar & denominator)
 {
   const Scalar quotient = numerator.high / denominator.high;
-  const CompensatedScalar quotientTerm = multiplyCompensated(CompensatedScalar{quotient, 0.0}, denominator);
-  const CompensatedScalar remainder = addCompensated(numerator, CompensatedScalar{-quotientTerm.high, -quotientTerm.low});
+  // Evaluate the residuals with fused operations so that a leading product
+  // rounding above the maximum finite scalar never materializes as infinity.
+  const Scalar leadingResidual = std::fma(-quotient, denominator.high, numerator.high);
+  const Scalar lowResidual = std::fma(-quotient, denominator.low, numerator.low);
+  const CompensatedScalar remainder = addCompensated(CompensatedScalar{leadingResidual, 0.0},
+                                                     CompensatedScalar{lowResidual, 0.0});
   const Scalar correction = remainder.high / denominator.high;
   const Scalar high = quotient + correction;
   const Scalar correctionVirtual = high - quotient;
