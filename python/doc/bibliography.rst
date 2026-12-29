@@ -7,8 +7,8 @@ Bibliography
     Norwegian Computing Center report nr. SAMBA/22/04, December 2004.
 .. [abate1992] Abate, J. and Whitt, W. (1992). *The Fourier-series method for
     inverting transforms of probability distributions*.
-    Queueing Systems 10, 5--88., 1992, formula 5.5.
-    `pdf <http://www.columbia.edu/~ww2040/Fourier-series.pdf>`__
+    Queueing Systems 10, 5--87.
+    https://doi.org/10.1007/BF01158520
 .. [AbdiMolinSalkind2007] Hervé Abdi, Paul Molin. Neil Salkind (Ed.)
     *Lilliefors/Van Soest’s test of normality.*. Encyclopedia of Measurement and Statistics, 2007.
 .. [AbdiMolin1998] Hervé Abdi, Paul Molin.
@@ -801,3 +801,5 @@ Bibliography
     *Algorithm 916: Computing the Faddeyeva and Voigt functions*,
     ACM Transactions on Mathematical Software 38(2) (2011) 1--22.
     https://doi.org/10.1145/2049673.2049679
+.. [springer1979] M. D. Springer,
+    *The Algebra of Random Variables*, Wiley, 1979.

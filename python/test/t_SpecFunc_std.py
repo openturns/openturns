@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 
 import math
+import struct
 
 import openturns as ot
 import openturns.testing as ott
@@ -28,6 +29,24 @@ for x, expected in [
 for x in [-2.0, -1.0, 0.0, 1.0, 2.0]:
     for n in [0, 1, 2]:
         ott.assert_almost_equal(ot.SpecFunc.IPow(x, n), x**n, 1e-15, 0.0)
+
+# Integer power saturates at the largest unsigned integer instead of wrapping
+# around: the result is used as an iteration budget (issue #3488).
+# UnsignedInteger is unsigned long: 64 bits on Linux and macOS, 32 bits on
+# Windows and mingw, so the largest value is platform dependent
+max_unsigned = 2 ** (8 * struct.calcsize("L")) - 1
+assert ot.SpecFunc.IPow(10000, 4) == min(10**16, max_unsigned)
+assert ot.SpecFunc.IPow(2, 31) == min(2**31, max_unsigned)
+assert ot.SpecFunc.IPow(3, 20) == min(3**20, max_unsigned)
+for m, n in [(10000, 4), (2, 63), (2, 64), (2, 65), (3, 40), (10, 9)]:
+    exact_power = m**n
+    assert ot.SpecFunc.IPow(m, n) == (exact_power if exact_power <= max_unsigned else max_unsigned)
+assert ot.SpecFunc.IPow(10000, 5) == max_unsigned
+assert ot.SpecFunc.IPow(10000, 6) == max_unsigned
+assert ot.SpecFunc.IPow(2, 200) == max_unsigned
+assert ot.SpecFunc.IPow(1, 1000) == 1
+assert ot.SpecFunc.IPow(0, 0) == 1
+assert ot.SpecFunc.IPow(0, 5) == 0
 
 for x, n, expected in [
     (-4.0, 1, -4.0),

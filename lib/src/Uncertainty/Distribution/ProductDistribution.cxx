@@ -28,6 +28,7 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/UniVariateFunctionImplementation.hxx"
 #include "openturns/Uniform.hxx"
+#include "DistributionArithmeticTools.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -64,6 +65,47 @@ Bool isCenteredAtZero(const DistributionImplementation & distribution)
     return std::isfinite(lower) && std::isfinite(upper)
            && (std::abs(lower + upper) <= epsilon * std::max(1.0, std::max(std::abs(lower), std::abs(upper))));
   }
+}
+
+struct ProductCharacteristicExpansion
+{
+  Bool hasFiniteMoments = false;
+  Bool nearOrigin = false;
+  Scalar leftMean = 0.0;
+  Scalar productMean = 0.0;
+  Scalar variance = 0.0;
+};
+
+/* Shared moments and small-argument expansion of the characteristic function
+   and of its logarithm. */
+ProductCharacteristicExpansion computeProductCharacteristicExpansion(const DistributionImplementation & left,
+                                                                     const DistributionImplementation & right,
+                                                                     const Scalar x)
+{
+  ProductCharacteristicExpansion expansion;
+  Scalar muLeft = 0.0;
+  Scalar muRight = 0.0;
+  Scalar varLeft = 0.0;
+  Scalar varRight = 0.0;
+  try
+  {
+    muLeft = left.getMean()[0];
+    muRight = right.getMean()[0];
+    varLeft = left.getCovariance()(0, 0);
+    varRight = right.getCovariance()(0, 0);
+  }
+  catch (const NotDefinedException &)
+  {
+    expansion.leftMean = muLeft;
+    return expansion;
+  }
+  expansion.hasFiniteMoments = true;
+  expansion.leftMean = muLeft;
+  expansion.productMean = muLeft * muRight;
+  expansion.variance = varLeft * varRight + muLeft * muLeft * varRight + muRight * muRight * varLeft;
+  const Scalar secondMoment = expansion.variance + expansion.productMean * expansion.productMean;
+  expansion.nearOrigin = x * x * secondMoment < 2.0 * SpecFunc::ScalarEpsilon;
+  return expansion;
 }
 }
 
@@ -134,15 +176,38 @@ ProductDistribution * ProductDistribution::clone() const
 /* Compute the numerical range of the distribution given the parameters values */
 void ProductDistribution::computeRange()
 {
-  const Scalar a = p_left_->getRange().getLowerBound()[0];
-  const Scalar b = p_left_->getRange().getUpperBound()[0];
-  const Scalar c = p_right_->getRange().getLowerBound()[0];
-  const Scalar d = p_right_->getRange().getUpperBound()[0];
-  const Scalar ac = productBound(a, c);
-  const Scalar ad = productBound(a, d);
-  const Scalar bc = productBound(b, c);
-  const Scalar bd = productBound(b, d);
-  setRange(Interval(std::min(std::min(ac, ad), std::min(bc, bd)), std::max(std::max(ac, ad), std::max(bc, bd))));
+  const Interval leftRange = p_left_->getRange();
+  const Interval rightRange = p_right_->getRange();
+  const Scalar lowerLeft = leftRange.getLowerBound()[0];
+  const Scalar upperLeft = leftRange.getUpperBound()[0];
+  const Scalar lowerRight = rightRange.getLowerBound()[0];
+  const Scalar upperRight = rightRange.getUpperBound()[0];
+  const Scalar lowerLower = productBound(lowerLeft, lowerRight);
+  const Scalar lowerUpper = productBound(lowerLeft, upperRight);
+  const Scalar upperLower = productBound(upperLeft, lowerRight);
+  const Scalar upperUpper = productBound(upperLeft, upperRight);
+  const Bool finiteALower = leftRange.getFiniteLowerBound()[0];
+  const Bool finiteAUpper = leftRange.getFiniteUpperBound()[0];
+  const Bool finiteRLower = rightRange.getFiniteLowerBound()[0];
+  const Bool finiteRUpper = rightRange.getFiniteUpperBound()[0];
+  const Bool leftCanBePositive = (!finiteAUpper) || (upperLeft > 0.0);
+  const Bool leftCanBeNegative = (!finiteALower) || (lowerLeft < 0.0);
+  const Bool rightCanBePositive = (!finiteRUpper) || (upperRight > 0.0);
+  const Bool rightCanBeNegative = (!finiteRLower) || (lowerRight < 0.0);
+  const Bool unboundedBelow = ((!finiteALower) && rightCanBePositive)
+                            || ((!finiteAUpper) && rightCanBeNegative)
+                            || ((!finiteRLower) && leftCanBePositive)
+                            || ((!finiteRUpper) && leftCanBeNegative);
+  const Bool unboundedAbove = ((!finiteAUpper) && rightCanBePositive)
+                            || ((!finiteALower) && rightCanBeNegative)
+                            || ((!finiteRUpper) && leftCanBePositive)
+                            || ((!finiteRLower) && leftCanBeNegative);
+  const Scalar lower = std::min(std::min(lowerLower, lowerUpper), std::min(upperLower, upperUpper));
+  const Scalar upper = std::max(std::max(lowerLower, lowerUpper), std::max(upperLower, upperUpper));
+  setRange(Interval(Point(1, lower),
+                    Point(1, upper),
+                    Interval::BoolCollection(1, !unboundedBelow),
+                    Interval::BoolCollection(1, !unboundedAbove)));
 }
 
 /* Get one realization of the distribution */
@@ -346,6 +411,332 @@ private:
   const Scalar x_;
   const Bool imaginary_;
 }; // class CFKernelProductDistribution
+
+// Logarithm of the transformed integrand and its phase.  Evaluating this
+// quantity in the log domain avoids underflow before the quadrature scaling.
+Complex computeProductLogKernel(const Pointer<DistributionImplementation> & p_left,
+                                const Pointer<DistributionImplementation> & p_right,
+                                const Scalar x,
+                                const DistributionArithmeticTools::UnboundedMapping & mapping,
+                                const Scalar parameter)
+{
+  Scalar u = 0.0;
+  Scalar jacobian = 0.0;
+  if (!mapping.evaluate(parameter, u, jacobian)) return Complex(-SpecFunc::Infinity, 0.0);
+  const Scalar logPdf = p_left->computeLogPDF(u);
+  if (!std::isfinite(logPdf)) return Complex(-SpecFunc::Infinity, 0.0);
+  const Scalar characteristicArgument = x * u;
+  if (!std::isfinite(characteristicArgument)) return Complex(-SpecFunc::Infinity, 0.0);
+  const Complex logPhi = p_right->computeLogCharacteristicFunction(characteristicArgument);
+  if (!std::isfinite(logPhi.real())) return Complex(-SpecFunc::Infinity, 0.0);
+  const Scalar logMagnitude = logPdf + logPhi.real() + std::log(jacobian);
+  if (!std::isfinite(logMagnitude)) return Complex(-SpecFunc::Infinity, 0.0);
+  return Complex(logMagnitude, logPhi.imag());
+}
+
+// Class used to wrap one component of the scaled transformed CF integrand.
+class ScaledCFKernelProductDistribution : public UniVariateFunctionImplementation
+{
+public:
+  ScaledCFKernelProductDistribution(const Pointer<DistributionImplementation> & p_left,
+                                    const Pointer<DistributionImplementation> & p_right,
+                                    const Scalar x,
+                                    const DistributionArithmeticTools::UnboundedMapping & mapping,
+                                    const Scalar logScale,
+                                    const Bool imaginary)
+    : UniVariateFunctionImplementation()
+    , p_left_(p_left)
+    , p_right_(p_right)
+    , x_(x)
+    , mapping_(mapping)
+    , logScale_(logScale)
+    , imaginary_(imaginary)
+  {
+    // Nothing to do
+  }
+
+  ScaledCFKernelProductDistribution * clone() const override
+  {
+    return new ScaledCFKernelProductDistribution(*this);
+  }
+
+  Scalar operator() (const Scalar parameter) const override
+  {
+    const Complex logKernel(computeProductLogKernel(p_left_, p_right_, x_, mapping_, parameter));
+    if (!std::isfinite(logKernel.real())) return 0.0;
+    const Scalar exponent = logKernel.real() - logScale_;
+    if (exponent < -745.0) return 0.0;
+    const Scalar amplitude = std::exp(exponent);
+    return amplitude * (imaginary_ ? std::sin(logKernel.imag()) : std::cos(logKernel.imag()));
+  }
+
+private:
+  const Pointer<DistributionImplementation> p_left_;
+  const Pointer<DistributionImplementation> p_right_;
+  const Scalar x_;
+  const DistributionArithmeticTools::UnboundedMapping mapping_;
+  const Scalar logScale_;
+  const Bool imaginary_;
+}; // class ScaledCFKernelProductDistribution
+
+Scalar productLogMagnitude(const Pointer<DistributionImplementation> & p_left,
+                           const Pointer<DistributionImplementation> & p_right,
+                           const Scalar x,
+                           const DistributionArithmeticTools::UnboundedMapping & mapping,
+                           const Scalar parameter)
+{
+  const Scalar value = computeProductLogKernel(p_left, p_right, x, mapping, parameter).real();
+  return std::isfinite(value) ? value : -SpecFunc::Infinity;
+}
+
+struct ProductLogPeak
+{
+  Scalar magnitude;
+  Scalar parameter;
+};
+
+ProductLogPeak refineProductLogPeak(const Pointer<DistributionImplementation> & p_left,
+                                    const Pointer<DistributionImplementation> & p_right,
+                                    const Scalar x,
+                                    const DistributionArithmeticTools::UnboundedMapping & mapping,
+                                    const Scalar bracketLower,
+                                    const Scalar bracketUpper,
+                                    const ProductLogPeak & sampledPeak)
+{
+  ProductLogPeak peak(sampledPeak);
+  if (!(bracketUpper > bracketLower)) return peak;
+  const Scalar goldenRatio = 0.5 * (std::sqrt(5.0) - 1.0);
+  Scalar lowerParameter = bracketLower;
+  Scalar upperParameter = bracketUpper;
+  Scalar leftProbeParameter = upperParameter - goldenRatio * (upperParameter - lowerParameter);
+  Scalar rightProbeParameter = lowerParameter + goldenRatio * (upperParameter - lowerParameter);
+  Scalar leftProbeMagnitude = productLogMagnitude(p_left, p_right, x, mapping, leftProbeParameter);
+  Scalar rightProbeMagnitude = productLogMagnitude(p_left, p_right, x, mapping, rightProbeParameter);
+  if (leftProbeMagnitude > peak.magnitude)
+  {
+    peak.magnitude = leftProbeMagnitude;
+    peak.parameter = leftProbeParameter;
+  }
+  if (rightProbeMagnitude > peak.magnitude)
+  {
+    peak.magnitude = rightProbeMagnitude;
+    peak.parameter = rightProbeParameter;
+  }
+  for (UnsignedInteger iteration = 0; iteration < 32; ++iteration)
+  {
+    if (leftProbeMagnitude < rightProbeMagnitude)
+    {
+      lowerParameter = leftProbeParameter;
+      leftProbeParameter = rightProbeParameter;
+      leftProbeMagnitude = rightProbeMagnitude;
+      rightProbeParameter = lowerParameter + goldenRatio * (upperParameter - lowerParameter);
+      rightProbeMagnitude = productLogMagnitude(p_left, p_right, x, mapping, rightProbeParameter);
+      if (rightProbeMagnitude > peak.magnitude)
+      {
+        peak.magnitude = rightProbeMagnitude;
+        peak.parameter = rightProbeParameter;
+      }
+    }
+    else
+    {
+      upperParameter = rightProbeParameter;
+      rightProbeParameter = leftProbeParameter;
+      rightProbeMagnitude = leftProbeMagnitude;
+      leftProbeParameter = upperParameter - goldenRatio * (upperParameter - lowerParameter);
+      leftProbeMagnitude = productLogMagnitude(p_left, p_right, x, mapping, leftProbeParameter);
+      if (leftProbeMagnitude > peak.magnitude)
+      {
+        peak.magnitude = leftProbeMagnitude;
+        peak.parameter = leftProbeParameter;
+      }
+    }
+  }
+  return peak;
+}
+
+// Estimate the logarithmic magnitude of the integrand and refine every local
+// maximum of the sample grid.  Each shared panel endpoint is sampled once, so
+// a peak sitting on a breakpoint is bracketed by its actual neighbours.
+Collection<ProductLogPeak> findProductLogPeaks(const Pointer<DistributionImplementation> & p_left,
+                                               const Pointer<DistributionImplementation> & p_right,
+                                               const Scalar x,
+                                               const DistributionArithmeticTools::UnboundedMapping & mapping,
+                                               const Collection<Scalar> & breakpoints,
+                                               Collection<Scalar> & sampledParameters,
+                                               Collection<Scalar> & sampledMagnitudes)
+{
+  const UnsignedInteger panelCount = breakpoints.getSize() - 1;
+  for (UnsignedInteger i = 0; i < panelCount; ++i)
+  {
+    const Scalar lower = breakpoints[i];
+    const Scalar upper = breakpoints[i + 1];
+    const UnsignedInteger firstSample = (i > 0) ? 1 : 0;
+    for (UnsignedInteger j = firstSample; j <= 4; ++j)
+    {
+      const Scalar parameter = lower + (upper - lower) * (1.0 * j) / 4.0;
+      const Scalar magnitude = productLogMagnitude(p_left, p_right, x, mapping, parameter);
+      sampledParameters.add(parameter);
+      sampledMagnitudes.add(magnitude);
+    }
+  }
+  Collection<ProductLogPeak> peaks;
+  const UnsignedInteger sampleCount = sampledParameters.getSize();
+  for (UnsignedInteger i = 0; i < sampleCount; ++i)
+  {
+    const Scalar magnitude = sampledMagnitudes[i];
+    if (!std::isfinite(magnitude)) continue;
+    const Bool greaterOrEqualLeft = (i == 0) || (magnitude >= sampledMagnitudes[i - 1]);
+    const Bool greaterOrEqualRight = (i + 1 == sampleCount) || (magnitude >= sampledMagnitudes[i + 1]);
+    const Bool strictlyGreater = (i == 0) || (magnitude > sampledMagnitudes[i - 1])
+      || (i + 1 == sampleCount) || (magnitude > sampledMagnitudes[i + 1]);
+    if (!(greaterOrEqualLeft && greaterOrEqualRight && strictlyGreater)) continue;
+    const Scalar bracketLower = (i > 0) ? sampledParameters[i - 1] : sampledParameters[i];
+    const Scalar bracketUpper = (i + 1 < sampleCount) ? sampledParameters[i + 1] : sampledParameters[i];
+    ProductLogPeak sampledPeak;
+    sampledPeak.magnitude = magnitude;
+    sampledPeak.parameter = sampledParameters[i];
+    peaks.add(refineProductLogPeak(p_left, p_right, x, mapping,
+                                   bracketLower, bracketUpper, sampledPeak));
+  }
+  return peaks;
+}
+
+// Add panels around a narrow peak of the scaled integrand.  Large
+// characteristic-function arguments concentrate the integrand in a width of
+// order 1 / x, which can be much smaller than the panels built from the left
+// distribution quartiles.  Bisecting the first one-unit drop of the log
+// magnitude gives a local width; geometrically spaced panels then resolve the
+// peak down to tails where the scaled integrand is negligible.
+void appendPeakBreakpoints(const Pointer<DistributionImplementation> & p_left,
+                           const Pointer<DistributionImplementation> & p_right,
+                           const Scalar x,
+                           const DistributionArithmeticTools::UnboundedMapping & mapping,
+                           const ProductLogPeak & peak,
+                           const Collection<Scalar> & sampledParameters,
+                           const Collection<Scalar> & sampledMagnitudes,
+                           Collection<Scalar> & breakpoints)
+{
+  if (!std::isfinite(peak.magnitude) || !std::isfinite(peak.parameter)) return;
+  const Scalar domainLower = breakpoints[0];
+  const Scalar domainUpper = breakpoints[breakpoints.getSize() - 1];
+  if (!(domainUpper > domainLower)) return;
+  DistributionArithmeticTools::Internal::appendBreakpoint(breakpoints, domainLower, domainUpper, peak.parameter);
+  // A one-unit logarithmic drop defines the peak e-fold width, and a further
+  // drop by 50 (a scaled magnitude below 2e-22) makes the remaining tails
+  // irrelevant for the quadrature tolerance.
+  const Scalar peakMagnitudeThreshold = peak.magnitude - 1.0;
+  const Scalar tailMagnitudeThreshold = peak.magnitude - 50.0;
+  for (UnsignedInteger sideIndex = 0; sideIndex < 2; ++sideIndex)
+  {
+    const SignedInteger side = (sideIndex == 0) ? -1 : 1;
+    const Scalar sideLimit = (side > 0) ? domainUpper : domainLower;
+    if ((side > 0) && !(sideLimit > peak.parameter)) continue;
+    if ((side < 0) && !(sideLimit < peak.parameter)) continue;
+    Scalar bracketPoint = sideLimit;
+    Bool hasBracket = false;
+    for (UnsignedInteger i = 0; i < sampledParameters.getSize(); ++i)
+    {
+      const Scalar candidateParameter = sampledParameters[i];
+      const Bool onSide = (side > 0) ? (candidateParameter > peak.parameter) : (candidateParameter < peak.parameter);
+      if (!onSide || (sampledMagnitudes[i] > peakMagnitudeThreshold)) continue;
+      if (!hasBracket
+          || ((side > 0) && (candidateParameter < bracketPoint))
+          || ((side < 0) && (candidateParameter > bracketPoint)))
+      {
+        bracketPoint = candidateParameter;
+        hasBracket = true;
+      }
+    }
+    if (!hasBracket)
+    {
+      const Scalar limitMagnitude = productLogMagnitude(p_left, p_right, x, mapping, sideLimit);
+      if (limitMagnitude > peakMagnitudeThreshold) continue;
+      bracketPoint = sideLimit;
+    }
+    Scalar innerParameter = peak.parameter;
+    Scalar outerParameter = bracketPoint;
+    for (UnsignedInteger iteration = 0; iteration < 64; ++iteration)
+    {
+      const Scalar innerDistance = std::abs(innerParameter - peak.parameter);
+      const Scalar outerDistance = std::abs(outerParameter - peak.parameter);
+      if ((innerDistance > 0.0) && (outerDistance <= 2.0 * innerDistance)) break;
+      const Scalar middleParameter = 0.5 * (innerParameter + outerParameter);
+      if ((middleParameter == innerParameter) || (middleParameter == outerParameter)) break;
+      const Scalar middleMagnitude = productLogMagnitude(p_left, p_right, x, mapping, middleParameter);
+      if (middleMagnitude <= peakMagnitudeThreshold)
+        outerParameter = middleParameter;
+      else
+        innerParameter = middleParameter;
+    }
+    const Scalar innerDistance = std::abs(innerParameter - peak.parameter);
+    const Scalar outerDistance = std::abs(outerParameter - peak.parameter);
+    Scalar width = outerDistance;
+    if ((innerDistance > 0.0) && (outerDistance > 0.0))
+      width = std::sqrt(innerDistance * outerDistance);
+    if (!(width > 0.0) || !std::isfinite(width)) continue;
+    const Scalar sideSpan = std::abs(sideLimit - peak.parameter);
+    Scalar distance = width;
+    while (distance < sideSpan)
+    {
+      const Scalar location = peak.parameter + (1.0 * side) * distance;
+      DistributionArithmeticTools::Internal::appendBreakpoint(breakpoints, domainLower, domainUpper, location);
+      const Scalar locationMagnitude = productLogMagnitude(p_left, p_right, x, mapping, location);
+      if (locationMagnitude <= tailMagnitudeThreshold) break;
+      distance *= 2.0;
+    }
+  }
+  DistributionArithmeticTools::Internal::sortAndUnique(breakpoints);
+}
+
+Complex computeUnboundedProductLogCharacteristicFunction(const Pointer<DistributionImplementation> & p_left,
+                                                        const Pointer<DistributionImplementation> & p_right,
+                                                        const Scalar x,
+                                                        const GaussKronrod & algorithm)
+{
+  DistributionArithmeticTools::UnboundedMapping mapping;
+  Collection<Scalar> breakpoints;
+  if (!DistributionArithmeticTools::buildUnboundedMapping(*p_left, mapping, breakpoints))
+    return Complex(-SpecFunc::Infinity, 0.0);
+  Collection<Scalar> sampledParameters;
+  Collection<Scalar> sampledMagnitudes;
+  const Collection<ProductLogPeak> peaks = findProductLogPeaks(p_left, p_right, x, mapping,
+                                                               breakpoints, sampledParameters,
+                                                               sampledMagnitudes);
+  Scalar logScale = -SpecFunc::Infinity;
+  for (UnsignedInteger i = 0; i < peaks.getSize(); ++i)
+    if (peaks[i].magnitude > logScale) logScale = peaks[i].magnitude;
+  if (!std::isfinite(logScale)) return Complex(-SpecFunc::Infinity, 0.0);
+  for (UnsignedInteger i = 0; i < peaks.getSize(); ++i)
+  {
+    // Peaks more than 50 logarithmic units below the dominant one contribute
+    // less than 2e-22 of the scaled integral and need no local panels.
+    if (peaks[i].magnitude >= logScale - 50.0)
+      appendPeakBreakpoints(p_left, p_right, x, mapping, peaks[i],
+                            sampledParameters, sampledMagnitudes, breakpoints);
+  }
+  const ScaledCFKernelProductDistribution realKernel(p_left, p_right, x, mapping, logScale, false);
+  const ScaledCFKernelProductDistribution imaginaryKernel(p_left, p_right, x, mapping, logScale, true);
+  const UnsignedInteger panelCount = breakpoints.getSize() - 1;
+  GaussKronrod panelAlgorithm(algorithm.getMaximumSubIntervals(),
+                             algorithm.getMaximumError() / (1.0 * panelCount),
+                             algorithm.getRule());
+  if (std::abs(x) > ResourceMap::GetAsScalar("ProductDistribution-LargeCharacteristicFunctionArgument"))
+    panelAlgorithm.setMaximumSubIntervals(2 * panelAlgorithm.getMaximumSubIntervals());
+  Scalar realPart = 0.0;
+  Scalar imaginaryPart = 0.0;
+  for (UnsignedInteger i = 0; i < panelCount; ++i)
+  {
+    const Scalar lower = breakpoints[i];
+    const Scalar upper = breakpoints[i + 1];
+    if (!(upper > lower)) continue;
+    realPart += panelAlgorithm.integrate(realKernel, lower, upper);
+    imaginaryPart += panelAlgorithm.integrate(imaginaryKernel, lower, upper);
+  }
+  const Complex scaledValue(realPart, imaginaryPart);
+  if (scaledValue == Complex(0.0)) return Complex(-SpecFunc::Infinity, 0.0);
+  return Complex(std::log(std::abs(scaledValue)) + logScale,
+                 std::atan2(scaledValue.imag(), scaledValue.real()));
+}
 } // anonymous namespace
 
 /* Get the PDF of the distribution: PDF(x) = \int_R PDF_left(u) * PDF_right(x / u) * du / |u| */
@@ -1025,13 +1416,20 @@ Scalar ProductDistribution::computeProbability(const Interval & interval) const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex ProductDistribution::computeCharacteristicFunction(const Scalar x) const
 {
-  const Scalar muLeft = p_left_->getMean()[0];
-  const Scalar muRight = p_right_->getMean()[0];
-  const Scalar varLeft = p_left_->getCovariance()(0, 0);
-  const Scalar varRight = p_right_->getCovariance()(0, 0);
-  if (x * x * (varLeft + muLeft * muLeft + varRight + muRight * muRight) < 2.0 * SpecFunc::ScalarEpsilon) return Complex(1.0, x * muLeft * muRight);
-  const Scalar aLeft = p_left_->getRange().getLowerBound()[0];
-  const Scalar bLeft = p_left_->getRange().getUpperBound()[0];
+  if (x == 0.0) return Complex(1.0);
+  // The product of two real random variables is real.
+  if (x < 0.0) return std::conj(computeCharacteristicFunction(-x));
+  const ProductCharacteristicExpansion expansion = computeProductCharacteristicExpansion(*p_left_, *p_right_, x);
+  if (expansion.hasFiniteMoments && expansion.nearOrigin)
+    return Complex(1.0 - 0.5 * x * x * expansion.variance, x * expansion.productMean);
+  const Interval leftRange = p_left_->getRange();
+  if (!(leftRange.getFiniteLowerBound()[0] && leftRange.getFiniteUpperBound()[0]))
+  {
+    const Complex logValue = computeUnboundedProductLogCharacteristicFunction(p_left_, p_right_, x, algo_);
+    return DistributionArithmeticTools::characteristicFunctionFromLog(logValue);
+  }
+  const Scalar aLeft = leftRange.getLowerBound()[0];
+  const Scalar bLeft = leftRange.getUpperBound()[0];
   const CFKernelProductDistribution realKernel(p_left_, p_right_, x, false);
   const CFKernelProductDistribution imaginaryKernel(p_left_, p_right_, x, true);
   // Integrate the factor characteristic function directly.  This avoids the
@@ -1042,11 +1440,37 @@ Complex ProductDistribution::computeCharacteristicFunction(const Scalar x) const
   GaussKronrod cfAlgorithm(algo_);
   if (std::abs(x) > ResourceMap::GetAsScalar("ProductDistribution-LargeCharacteristicFunctionArgument"))
     cfAlgorithm.setMaximumSubIntervals(2 * cfAlgorithm.getMaximumSubIntervals());
-  const Scalar realPart = cfAlgorithm.integrate(realKernel, aLeft, muLeft)
-                          + cfAlgorithm.integrate(realKernel, muLeft, bLeft);
-  const Scalar imaginaryPart = cfAlgorithm.integrate(imaginaryKernel, aLeft, muLeft)
-                               + cfAlgorithm.integrate(imaginaryKernel, muLeft, bLeft);
+  Scalar split = expansion.leftMean;
+  if (!(split > aLeft) || !(split < bLeft)) split = 0.5 * (aLeft + bLeft);
+  const Scalar realPart = cfAlgorithm.integrate(realKernel, aLeft, split)
+                          + cfAlgorithm.integrate(realKernel, split, bLeft);
+  const Scalar imaginaryPart = cfAlgorithm.integrate(imaginaryKernel, aLeft, split)
+                               + cfAlgorithm.integrate(imaginaryKernel, split, bLeft);
   return Complex(realPart, imaginaryPart);
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex ProductDistribution::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  if (x < 0.0) return std::conj(computeLogCharacteristicFunction(-x));
+  const ProductCharacteristicExpansion expansion = computeProductCharacteristicExpansion(*p_left_, *p_right_, x);
+  if (expansion.hasFiniteMoments && expansion.nearOrigin)
+  {
+    // log phi(x) = i x E[L]E[R] - x^2 Var(LR) / 2 + O(x^3)
+    return Complex(-0.5 * x * x * expansion.variance, x * expansion.productMean);
+  }
+  // The unbounded integration uses a scaled log-domain integrand so that
+  // exponentially small values retain relative accuracy.
+  const Interval leftRange = p_left_->getRange();
+  if (!(leftRange.getFiniteLowerBound()[0] && leftRange.getFiniteUpperBound()[0]))
+    return computeUnboundedProductLogCharacteristicFunction(p_left_, p_right_, x, algo_);
+  // The bounded product quadrature has an absolute error criterion; close to
+  // a zero of the characteristic function the real part of the logarithm is
+  // then only approximate, and returns -inf if the integral underflows.
+  const Complex value = computeCharacteristicFunction(x);
+  if (value == Complex(0.0)) return Complex(-SpecFunc::Infinity, 0.0);
+  return std::log(value);
 }
 
 /* Compute the mean of the distribution */
