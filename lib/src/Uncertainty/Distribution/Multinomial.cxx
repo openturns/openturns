@@ -373,7 +373,7 @@ Scalar Multinomial::computeCDF(const Point & point) const
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     const UnsignedInteger k = kPoint[i];
-    if (sumX > n_ - k) sumAboveN = true;
+    if (sumAboveN || (sumX > n_ - k)) sumAboveN = true;
     else sumX += k;
   }
   // If we are at the origin, CDF = probability of the zero vector
