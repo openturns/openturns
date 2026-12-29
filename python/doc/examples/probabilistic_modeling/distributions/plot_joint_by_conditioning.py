@@ -9,8 +9,8 @@ Compute exact distributions in the flooding model
 # particular, we show how to:
 #
 # - compute the distribution of :math:`H` using the arithmetic of distributions,
-# - compute the distribution of :math:`(Q, H)` and :math:`(K_s, H)` using the
-#   :class:`~openturns.JointByConditioningDistribution` class,
+# - compute the distribution of :math:`(Q, H)` and :math:`(K_s, H)` using
+#   conditioning,
 # - extract the margin :math:`H` from either   :math:`(Q, H)` or :math:`(K_s, H)`.
 #
 # We only consider the input random variables :math:`(Q, K_s)` and the output
@@ -55,7 +55,7 @@ g.setTitle(r"Distribution of $H$")
 view = otv.View(g)
 
 # %%
-# Distribution of :math:`(Q,H)` using :class:`~openturns.JointByConditioningDistribution`
+# Distribution of :math:`(Q,H)` using conditioning
 # ---------------------------------------------------------------------------------------
 # The distribution of :math:`(Q, H)` can be computed exactly using the
 # :class:`~openturns.JointByConditioningDistribution` class. Indeed, if
@@ -79,6 +79,7 @@ g.setTitle(r"Distribution of $(Q,H)$")
 g.setXTitle(r"Q $(m^3.s^{-1})$")
 g.setYTitle("H (m)")
 view = otv.View(g)
+
 
 # %%
 # We do the same to get the distribution of :math:`(K_s, H)`. Indeed, if
