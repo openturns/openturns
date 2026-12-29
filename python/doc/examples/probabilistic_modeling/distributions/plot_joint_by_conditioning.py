@@ -94,8 +94,6 @@ g.setXTitle("rank (Q)")
 g.setYTitle("rank(H)")
 view = otv.View(g)
 
-
-
 # %%
 # Distribution of :math:`(K_s,H)` using conditioning
 # --------------------------------------------------
@@ -134,8 +132,6 @@ g.setTitle(r"Copula of $(K_s,H)$")
 g.setXTitle(r"rank ($K_s$)")
 g.setYTitle("rank(H)")
 view = otv.View(g)
-
-
 
 # %%
 # Distribution of :math:`H` as margin of :math:`(Q, H)` or :math:`(K_s, H)`
