@@ -102,6 +102,7 @@
 %include Nelsen1Copula.i
 %include Joe93Copula.i
 %include Nelsen2Copula.i
+%include Nelsen3Copula.i
 %include PiecewiseLinearDistribution.i
 %include TruncatedDistributionFactory.i
 %include SquaredNormalFactory.i
