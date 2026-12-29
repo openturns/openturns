@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import pickle
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -207,6 +209,31 @@ ott.assert_almost_equal(
     uniformMarginal.computePDF([0.2, 1.2]), 1.0900111186, 1e-6, 0.0
 )
 assert not uniformMarginal.hasIndependentCopula()
+# The string conversions and the persistence round-trip exercise the internal
+# marginal distribution itself
+assert "OrderStatisticsMarginalDistribution" in repr(uniformMarginal)
+assert "OrderStatisticsMarginalDistribution" in str(uniformMarginal)
+roundTrippedMarginal = pickle.loads(pickle.dumps(uniformMarginal))
+ott.assert_almost_equal(
+    roundTrippedMarginal.computePDF([0.2, 1.2]),
+    uniformMarginal.computePDF([0.2, 1.2]),
+    1e-12,
+    0.0,
+)
+# An unordered kept point gives a zero density, and the point and index
+# arguments are validated
+ott.assert_almost_equal(uniformMarginal.computePDF([1.2, 0.2]), 0.0, 0.0, 0.0)
+with ott.assert_raises(TypeError):
+    uniformMarginal.computePDF([0.2])
+with ott.assert_raises(TypeError):
+    uniformMarginal.getMarginal([0, 0])
+# Without the density integration path, the generic marginal density is used
+ot.ResourceMap.SetAsBool("MarginalDistribution-UsePDF", False)
+try:
+    fallbackMarginal = uniformDist.getMarginal([0, 2])
+    assert fallbackMarginal.computePDF([0.2, 1.2]) > 0.0
+finally:
+    ot.ResourceMap.SetAsBool("MarginalDistribution-UsePDF", True)
 # The constrained density must stay positive in the narrow window where the two
 # selected coordinates are almost equal, which is where the joint density
 # concentrates: sampling the whole box returned zero there
