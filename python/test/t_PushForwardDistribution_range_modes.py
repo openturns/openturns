@@ -112,6 +112,7 @@ previousSampleSize = ot.ResourceMap.GetAsUnsignedInteger(
 ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-SampleSize", 1000)
 sampledDistribution.setRangeMode(SAMPLING)
 assert sampledDistribution.getRangeMode() == SAMPLING
+assert "rangeMode=SAMPLING" in repr(sampledDistribution)
 sampledRange = sampledDistribution.getRange()
 assert list(sampledRange.getFiniteLowerBound()) == [1]
 assert list(sampledRange.getFiniteUpperBound()) == [1]
@@ -135,6 +136,8 @@ with ott.assert_raises(TypeError):
 userRange = ot.Interval([-3.0], [3.0])
 userDistribution.setRange(userRange)
 assert userDistribution.getRangeMode() == USER
+assert "rangeMode=USER" in repr(userDistribution)
+assert "userRange=" in repr(userDistribution)
 assert userDistribution.getRange() == userRange
 # A point beyond the user range saturates the integrated CDF.
 ott.assert_almost_equal(userDistribution.computeCDF([10.0]), 1.0, 0.0, 1e-12)
@@ -346,9 +349,8 @@ failedSearchDistribution = otexp.PushForwardDistribution(
     ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(0.0, 1.0)
 )
 failedSearchRange = failedSearchDistribution.getRange()
-assert math.isfinite(failedSearchRange.getLowerBound()[0])
-assert math.isfinite(failedSearchRange.getUpperBound()[0])
-assert failedSearchRange.getLowerBound()[0] <= failedSearchRange.getUpperBound()[0]
+ott.assert_almost_equal(failedSearchRange.getLowerBound(), [0.0], 0.0, 1e-8)
+ott.assert_almost_equal(failedSearchRange.getUpperBound(), [1.0], 0.0, 1e-8)
 assert list(failedSearchRange.getFiniteLowerBound()) == [0]
 assert list(failedSearchRange.getFiniteUpperBound()) == [0]
 ot.ResourceMap.SetAsUnsignedInteger(
