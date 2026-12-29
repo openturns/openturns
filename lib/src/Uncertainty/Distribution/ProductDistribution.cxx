@@ -66,6 +66,47 @@ Bool isCenteredAtZero(const DistributionImplementation & distribution)
            && (std::abs(lower + upper) <= epsilon * std::max(1.0, std::max(std::abs(lower), std::abs(upper))));
   }
 }
+
+struct ProductCharacteristicExpansion
+{
+  Bool hasFiniteMoments = false;
+  Bool nearOrigin = false;
+  Scalar leftMean = 0.0;
+  Scalar productMean = 0.0;
+  Scalar variance = 0.0;
+};
+
+/* Shared moments and small-argument expansion of the characteristic function
+   and of its logarithm. */
+ProductCharacteristicExpansion computeProductCharacteristicExpansion(const DistributionImplementation & left,
+                                                                     const DistributionImplementation & right,
+                                                                     const Scalar x)
+{
+  ProductCharacteristicExpansion expansion;
+  Scalar muLeft = 0.0;
+  Scalar muRight = 0.0;
+  Scalar varLeft = 0.0;
+  Scalar varRight = 0.0;
+  try
+  {
+    muLeft = left.getMean()[0];
+    muRight = right.getMean()[0];
+    varLeft = left.getCovariance()(0, 0);
+    varRight = right.getCovariance()(0, 0);
+  }
+  catch (const NotDefinedException &)
+  {
+    expansion.leftMean = muLeft;
+    return expansion;
+  }
+  expansion.hasFiniteMoments = true;
+  expansion.leftMean = muLeft;
+  expansion.productMean = muLeft * muRight;
+  expansion.variance = varLeft * varRight + muLeft * muLeft * varRight + muRight * muRight * varLeft;
+  const Scalar secondMoment = expansion.variance + expansion.productMean * expansion.productMean;
+  expansion.nearOrigin = x * x * secondMoment < 2.0 * SpecFunc::ScalarEpsilon;
+  return expansion;
+}
 }
 
 /* Default constructor */
@@ -1378,29 +1419,9 @@ Complex ProductDistribution::computeCharacteristicFunction(const Scalar x) const
   if (x == 0.0) return Complex(1.0);
   // The product of two real random variables is real.
   if (x < 0.0) return std::conj(computeCharacteristicFunction(-x));
-  Scalar muLeft = 0.0;
-  Scalar muRight = 0.0;
-  Scalar varLeft = 0.0;
-  Scalar varRight = 0.0;
-  Bool hasFiniteMoments = true;
-  try
-  {
-    muLeft = p_left_->getMean()[0];
-    muRight = p_right_->getMean()[0];
-    varLeft = p_left_->getCovariance()(0, 0);
-    varRight = p_right_->getCovariance()(0, 0);
-  }
-  catch (const NotDefinedException &)
-  {
-    hasFiniteMoments = false;
-  }
-  if (hasFiniteMoments)
-  {
-    const Scalar variance = varLeft * varRight + muLeft * muLeft * varRight + muRight * muRight * varLeft;
-    const Scalar secondMoment = variance + muLeft * muLeft * muRight * muRight;
-    if (x * x * secondMoment < 2.0 * SpecFunc::ScalarEpsilon)
-      return Complex(1.0 - 0.5 * x * x * variance, x * muLeft * muRight);
-  }
+  const ProductCharacteristicExpansion expansion = computeProductCharacteristicExpansion(*p_left_, *p_right_, x);
+  if (expansion.hasFiniteMoments && expansion.nearOrigin)
+    return Complex(1.0 - 0.5 * x * x * expansion.variance, x * expansion.productMean);
   const Interval leftRange = p_left_->getRange();
   if (!(leftRange.getFiniteLowerBound()[0] && leftRange.getFiniteUpperBound()[0]))
   {
@@ -1419,7 +1440,7 @@ Complex ProductDistribution::computeCharacteristicFunction(const Scalar x) const
   GaussKronrod cfAlgorithm(algo_);
   if (std::abs(x) > ResourceMap::GetAsScalar("ProductDistribution-LargeCharacteristicFunctionArgument"))
     cfAlgorithm.setMaximumSubIntervals(2 * cfAlgorithm.getMaximumSubIntervals());
-  Scalar split = muLeft;
+  Scalar split = expansion.leftMean;
   if (!(split > aLeft) || !(split < bLeft)) split = 0.5 * (aLeft + bLeft);
   const Scalar realPart = cfAlgorithm.integrate(realKernel, aLeft, split)
                           + cfAlgorithm.integrate(realKernel, split, bLeft);
@@ -1433,29 +1454,11 @@ Complex ProductDistribution::computeLogCharacteristicFunction(const Scalar x) co
 {
   if (x == 0.0) return Complex(0.0);
   if (x < 0.0) return std::conj(computeLogCharacteristicFunction(-x));
-  Scalar muLeft = 0.0;
-  Scalar muRight = 0.0;
-  Scalar varLeft = 0.0;
-  Scalar varRight = 0.0;
-  Bool hasFiniteMoments = true;
-  try
-  {
-    muLeft = p_left_->getMean()[0];
-    muRight = p_right_->getMean()[0];
-    varLeft = p_left_->getCovariance()(0, 0);
-    varRight = p_right_->getCovariance()(0, 0);
-  }
-  catch (const NotDefinedException &)
-  {
-    hasFiniteMoments = false;
-  }
-  if (hasFiniteMoments)
+  const ProductCharacteristicExpansion expansion = computeProductCharacteristicExpansion(*p_left_, *p_right_, x);
+  if (expansion.hasFiniteMoments && expansion.nearOrigin)
   {
     // log phi(x) = i x E[L]E[R] - x^2 Var(LR) / 2 + O(x^3)
-    const Scalar variance = varLeft * varRight + muLeft * muLeft * varRight + muRight * muRight * varLeft;
-    const Scalar secondMoment = variance + muLeft * muLeft * muRight * muRight;
-    if (x * x * secondMoment < 2.0 * SpecFunc::ScalarEpsilon)
-      return Complex(-0.5 * x * x * variance, x * muLeft * muRight);
+    return Complex(-0.5 * x * x * expansion.variance, x * expansion.productMean);
   }
   // The unbounded integration uses a scaled log-domain integrand so that
   // exponentially small values retain relative accuracy.
