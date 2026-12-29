@@ -99,7 +99,7 @@ public:
   CovarianceMatrixCollection getNoise() const;
 
 #ifndef SWIG
-  /** Use the center of the bounds as starting point if the covariance model parameters are outside.
+  /** Let run() use the center of the bounds as starting point if the covariance model parameters are outside.
       Meant for the algorithms that choose the starting point themselves, as run() rejects the ones set by the user. */
   void moveStartingPointInsideBounds();
 #endif
@@ -270,6 +270,12 @@ private:
 
   /** Noise on the output sample */
   PersistentCollection<CovarianceMatrix> noise_;
+
+  /** Flag to tell if the optimization starts from the covariance model parameters set by the user */
+  Bool isUserStartingPoint_ = false;
+
+  /** Starting points set by the user in the solver */
+  Sample startingSample_;
 
 }; // class GaussianProcessFitter
 

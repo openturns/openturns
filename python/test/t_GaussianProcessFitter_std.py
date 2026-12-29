@@ -1,6 +1,7 @@
 import openturns as ot
 import openturns.testing as ott
 from openturns.usecases.fire_satellite import FireSatelliteModel
+import os
 
 ot.TESTPREAMBLE()
 
@@ -287,14 +288,24 @@ def bugfix_starting_point_out_of_bounds():
         else:
             raise AssertionError("expected an exception")
 
+    key = "GaussianProcessFitter-OptimizationNormalization"
+
+    def check_starting_sample(algo, expected):
+        # the solver is stored as it ran, so its starting points can be normalized
+        sample = algo.getOptimizationAlgorithm().getStartingSample()
+        if ot.ResourceMap.GetAsBool(key):
+            bounds = algo.getOptimizationBounds()
+            sample *= bounds.getUpperBound() - bounds.getLowerBound()
+            sample += bounds.getLowerBound()
+        ott.assert_almost_equal(sample, ot.Sample(expected))
+
     for normalization in [True, False]:
-        ot.ResourceMap.SetAsBool(
-            "GaussianProcessFitter-OptimizationNormalization", normalization
-        )
+        ot.ResourceMap.SetAsBool(key, normalization)
 
         # multi-start, the point is given in the original space
         startingSample = ot.Sample([[0.3], [5.0], [6.0]])
         algo = build(ot.SquaredExponential(1), startingSample)
+        solver = algo.getOptimizationAlgorithm()
         message = "[5] of index 1 is outside the optimization bounds [0.001, 2]"
         check_message(algo, message)
         for point in [[float("nan")], [2.1], [1e-4]]:
@@ -302,22 +313,34 @@ def bugfix_starting_point_out_of_bounds():
                 build(ot.SquaredExponential(1), [[0.3], point]).run()
 
         # the algorithm is left unchanged, so it can run with larger bounds
-        solver = algo.getOptimizationAlgorithm()
-        assert solver.getStartingSample() == startingSample
+        assert repr(algo.getOptimizationAlgorithm()) == repr(solver)
         algo.setOptimizationBounds(ot.Interval(1e-3, 10.0))
         algo.run()
+        check_starting_sample(algo, startingSample)
 
-        # the starting points are still the ones of the user for a new run
+        # the solver can run again
         solver = algo.getOptimizationAlgorithm()
-        assert solver.getStartingSample() == startingSample
-        algo.setOptimizationBounds(ot.Interval(0.2, 6.0))
-        algo.run()
+        optimalPoint = solver.getResult().getOptimalPoint()
+        solver.run()
+        ott.assert_almost_equal(solver.getResult().getOptimalPoint(), optimalPoint)
+
+        # the starting points are still the ones of the user for the next runs
+        for value in [normalization, not normalization, normalization]:
+            ot.ResourceMap.SetAsBool(key, value)
+            algo.setOptimizationBounds(ot.Interval(0.2, 6.0))
+            algo.run()
+            check_starting_sample(algo, startingSample)
         algo.setOptimizationBounds(ot.Interval(1e-3, 5.5))
         check_message(algo, "[6] of index 2 is outside")
+        algo.setOptimizationAlgorithm(ot.MultiStart(ot.Cobyla(), [[0.7]]))
+        algo.run()
+        check_starting_sample(algo, [[0.7]])
 
         # single start
         algo = build(ot.SquaredExponential([5.0], [1.0]))
         message = "[5] given by the covariance model parameters [scale_0] is outside the optimization bounds [0.001, 2]"
+        check_message(algo, message)
+        algo.getReducedLogLikelihoodFunction()([0.5])
         check_message(algo, message)
         algo.setOptimizationBounds(ot.Interval(1e-3, 10.0))
         algo.run()
@@ -338,7 +361,50 @@ def bugfix_starting_point_out_of_bounds():
         algo.run()
         algo.setOptimizationBounds(ot.Interval(0.5, 1.0))
         algo.run()
+
+        # even if the estimate of the previous run is the starting point of the user
+        algo = build(ot.SquaredExponential([0.5], [1.0]))
+        solver = ot.Cobyla()
+        solver.setMaximumCallsNumber(1)
+        solver.setCheckStatus(False)
+        algo.setOptimizationAlgorithm(solver)
+        algo.run()
+        ott.assert_almost_equal(algo.getResult().getCovarianceModel().getScale(), [0.5])
+        algo.setOptimizationBounds(ot.Interval(1.0, 2.0))
+        algo.run()
     ot.ResourceMap.Reset()
+
+    # the default scale of these models can be changed, also when they are part of another model
+    for model in [
+        ot.AbsoluteExponential,
+        ot.GeneralizedExponential,
+        ot.MaternModel,
+        ot.SquaredExponential,
+    ]:
+        ot.ResourceMap.SetAsScalar(model.__name__ + "-DefaultTheta", 5.0)
+        build(model(1)).run()
+        build(ot.ProductCovarianceModel([model(1)])).run()
+        ot.ResourceMap.Reset()
+
+    # the starting points set by the user are saved
+    if ot.PlatformInfo.HasFeature("libxml2"):
+        fileName = "fitter_starting_points.xml"
+        algo = build(ot.SquaredExponential(1), [[0.3], [1.5]])
+        algo.run()
+        study = ot.Study(fileName)
+        study.add("multi", algo)
+        study.add("single", build(ot.SquaredExponential([5.0], [1.0])))
+        study.save()
+        study = ot.Study(fileName)
+        study.load()
+        algo = ot.GaussianProcessFitter()
+        study.fillObject("multi", algo)
+        algo.setOptimizationBounds(ot.Interval(1e-3, 1.0))
+        check_message(algo, "[1.5] of index 1 is outside")
+        algo = ot.GaussianProcessFitter()
+        study.fillObject("single", algo)
+        check_message(algo, "[5] given by the covariance model parameters")
+        os.remove(fileName)
 
     # default value of the other parameters
     xLevel = ot.Sample([[i % 3] for i in range(size)])
