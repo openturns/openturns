@@ -88,10 +88,11 @@ description: 'OpenTURNS source and contribution conventions: Python code formatt
   let a single `std::exp(logWeight)` underflow discard a positive contribution.
 - For long sums over `Point`/`Sample`/`Collection` where magnitudes vary or
   cancellation is plausible, use compensated (Kahan/Neumaier) or pairwise
-  summation rather than a naive `+=` loop; for TBB reductions use an
-  associative order-independent accumulation: `SpecFunc::LogSumExp` on the logs
-  of nonnegative terms, or a documented compensated join for ordinary or signed
-  sums. Never compute a variance as
+  summation rather than a naive `+=` loop; for TBB reductions use a
+  deterministic reduction order or a compensated join: `SpecFunc::LogSumExp`
+  on the logs of nonnegative terms (each binary join rounds, so a fixed
+  reduction tree is needed for bitwise reproducibility), or a documented
+  compensated join for ordinary or signed sums. Never compute a variance as
   `sum(x*x)/N - mean*mean`: use a centered two-pass sum or Welford's
   recurrence, and center shifted data before moments, fits or polynomial
   evaluations.

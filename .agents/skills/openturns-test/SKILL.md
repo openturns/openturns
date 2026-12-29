@@ -34,8 +34,9 @@ description: 'OpenTURNS testing guidelines: ctest syntax, expout files. Read bef
   `ctest -R pyinstallcheck_MyClass_std --output-on-failure` from the build
   directory, or use the interpreter and module path recorded in
   `build/CMakeCache.txt`; check that `openturns.__file__` resolves under the
-  install prefix rather than another installation. `py_compile` and `ast.parse`
-  only check syntax.
+  configured module directory (`OPENTURNS_PYTHON_MODULE_PATH`, with
+  `INSTALL_DESTDIR` prepended when set) rather than another installation.
+  `py_compile` and `ast.parse` only check syntax.
 - **Run it against the real extension.** Never replace the class under test by
   a mock: a mock written from the header reproduces the C++ API, including the
   members SWIG hides (`clone()`), so the test passes and the delivered class

@@ -22,11 +22,13 @@ destdir=$(sed -n 's/^INSTALL_DESTDIR:[A-Z]*=//p' build/CMakeCache.txt)
 py=$(sed -n 's/^_Python_EXECUTABLE:INTERNAL=//p' build/CMakeCache.txt)
 case "$module" in /*|[A-Za-z]:[\\/]*) site="$destdir$module" ;; *) site="$destdir$prefix/$module" ;; esac
 case "$libdir" in /*|[A-Za-z]:[\\/]*) libdir="$destdir$libdir" ;; *) libdir="$destdir$prefix/$libdir" ;; esac
-PYTHONPATH="$site" LD_LIBRARY_PATH="$libdir" \
+test -f "$site/openturns/__init__.py" || { echo "No openturns package under $site" >&2; exit 1; }
+PYTHONPATH="$site${PYTHONPATH:+:$PYTHONPATH}" \
+  LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   gdb -q -batch -ex run -ex bt --args "$py" ./python/test/t_Axial_std.py
 ```
 Do not use `lib*/python3.*` globs or `/usr/bin/python3`; check that `openturns`
-resolves under the install prefix instead of another installation.
+resolves under `$site/openturns` instead of another installation.
 
 ### Import succeeds, the first C++ call segfaults
 Exit code 139 at the first call after a successful import suggests an
