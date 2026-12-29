@@ -710,6 +710,95 @@ assert (
 )
 
 
+# A globals mutation performed by a state equality hook between two function
+# comparisons must be observed instead of reusing a stale completed check
+mutatingGlobalsTarget = None
+mutatingGlobalsDone = False
+
+
+class GlobalsMutatingMarker:
+    def __eq__(self, other):
+        global mutatingGlobalsDone
+        if not isinstance(other, GlobalsMutatingMarker):
+            return NotImplemented
+        if not mutatingGlobalsDone and mutatingGlobalsTarget is not None:
+            mutatingGlobalsTarget["scale"] = 3.0
+            mutatingGlobalsDone = True
+        return True
+
+
+class MutatingGlobalsCallback:
+    def __init__(self, items):
+        self.items = items
+
+    def __call__(self, x):
+        return self.items[2](x)
+
+
+sharedMutatingCode = makeGlobalScaled(2.0).__code__
+firstMutatingNamespace = {
+    "__name__": "callback_scope",
+    "__builtins__": {"__name__": "builtins"},
+    "scale": 2.0,
+}
+secondMutatingNamespace = {
+    "__name__": "callback_scope",
+    "__builtins__": {"__name__": "builtins"},
+    "scale": 2.0,
+}
+mutatingGlobalsTarget = secondMutatingNamespace
+firstMutatingFunctions = [
+    types.FunctionType(sharedMutatingCode, firstMutatingNamespace),
+    GlobalsMutatingMarker(),
+    types.FunctionType(sharedMutatingCode, firstMutatingNamespace),
+]
+secondMutatingFunctions = [
+    types.FunctionType(sharedMutatingCode, secondMutatingNamespace),
+    GlobalsMutatingMarker(),
+    types.FunctionType(sharedMutatingCode, secondMutatingNamespace),
+]
+mutatingGlobalsFunc1 = ot.PythonFunction(
+    1, 1, MutatingGlobalsCallback(firstMutatingFunctions)
+)
+mutatingGlobalsFunc2 = ot.PythonFunction(
+    1, 1, MutatingGlobalsCallback(secondMutatingFunctions)
+)
+assert (
+    mutatingGlobalsFunc1.getMarginal(0).getEvaluation()
+    != mutatingGlobalsFunc2.getMarginal(0).getEvaluation()
+)
+assert mutatingGlobalsFunc1([1.0]) == [2.0]
+assert mutatingGlobalsFunc2([1.0]) == [3.0]
+
+
+def makeExceptionTableCode():
+    namespace = {"__name__": "callback_scope"}
+    exec(
+        "def evaluate(x):\n"
+        "    try:\n"
+        "        return [1.0 / x[0]]\n"
+        "    except ZeroDivisionError:\n"
+        "        return [-1.0]\n",
+        namespace,
+    )
+    return namespace["evaluate"].__code__, namespace
+
+
+exceptionTableCode, exceptionTableNamespace = makeExceptionTableCode()
+if hasattr(exceptionTableCode, "co_exceptiontable"):
+    strippedExceptionTableCode = exceptionTableCode.replace(co_exceptiontable=b"")
+    exceptionTableFunc1 = ot.PythonFunction(
+        1, 1, types.FunctionType(exceptionTableCode, exceptionTableNamespace)
+    )
+    exceptionTableFunc2 = ot.PythonFunction(
+        1, 1, types.FunctionType(strippedExceptionTableCode, exceptionTableNamespace)
+    )
+    assert (
+        exceptionTableFunc1.getMarginal(0).getEvaluation()
+        != exceptionTableFunc2.getMarginal(0).getEvaluation()
+    )
+
+
 # Deeply nested acyclic callback state is rejected at the recursion bound
 # instead of exhausting the native stack
 def makeNestedStateCallback(depth):

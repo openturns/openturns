@@ -2117,14 +2117,6 @@ public:
       Py_XDECREF(checkedPair.first);
       Py_XDECREF(checkedPair.second);
     }
-    for (const CodeGlobalsContext & context : checkedCodeGlobals_)
-    {
-      Py_XDECREF(context.code);
-      Py_XDECREF(context.firstGlobals);
-      Py_XDECREF(context.secondGlobals);
-      Py_XDECREF(context.firstBuiltins);
-      Py_XDECREF(context.secondBuiltins);
-    }
   }
 
   Bool enterComparison()
@@ -2151,39 +2143,6 @@ public:
     Py_INCREF(second);
   }
 
-  Bool containsCodeGlobals(PyObject * code,
-                           PyObject * firstGlobals,
-                           PyObject * firstBuiltins,
-                           PyObject * secondGlobals,
-                           PyObject * secondBuiltins) const
-  {
-    const CodeGlobalsContext context{code,
-                                     firstGlobals,
-                                     secondGlobals,
-                                     firstBuiltins,
-                                     secondBuiltins};
-    return checkedCodeGlobals_.find(context) != checkedCodeGlobals_.end();
-  }
-
-  void addCodeGlobals(PyObject * code,
-                      PyObject * firstGlobals,
-                      PyObject * firstBuiltins,
-                      PyObject * secondGlobals,
-                      PyObject * secondBuiltins)
-  {
-    const CodeGlobalsContext context{code,
-                                     firstGlobals,
-                                     secondGlobals,
-                                     firstBuiltins,
-                                     secondBuiltins};
-    checkedCodeGlobals_.insert(context);
-    Py_XINCREF(code);
-    Py_XINCREF(firstGlobals);
-    Py_XINCREF(secondGlobals);
-    Py_XINCREF(firstBuiltins);
-    Py_XINCREF(secondBuiltins);
-  }
-
 private:
   struct PairHash
   {
@@ -2196,6 +2155,71 @@ private:
     }
   };
 
+  // Acyclic nesting of callback state is bounded to keep the native recursion
+  // stack safe; comparison reports inequality when the bound is reached.
+  static constexpr UnsignedInteger maximumDepth_ = 2048;
+  UnsignedInteger depth_ = 0;
+  std::unordered_set<std::pair<PyObject *, PyObject *>, PairHash> checkedPairs_;
+};
+
+// Cache of completed code-globals traversals for one function globals
+// comparison. It is scoped to that traversal so later binding mutations in the
+// same callback comparison are observed, while shared nested-code DAGs are
+// still traversed once.
+class PythonCodeGlobalsComparisonCache
+{
+public:
+  PythonCodeGlobalsComparisonCache() = default;
+  PythonCodeGlobalsComparisonCache(const PythonCodeGlobalsComparisonCache &) = delete;
+  PythonCodeGlobalsComparisonCache & operator=(const PythonCodeGlobalsComparisonCache &) = delete;
+
+  ~PythonCodeGlobalsComparisonCache()
+  {
+    for (const CodeGlobalsContext & context : checkedCodeGlobals_)
+    {
+      Py_XDECREF(context.code);
+      Py_XDECREF(context.firstGlobals);
+      Py_XDECREF(context.secondGlobals);
+      Py_XDECREF(context.firstBuiltins);
+      Py_XDECREF(context.secondBuiltins);
+    }
+  }
+
+  Bool contains(PyObject * code,
+                PyObject * firstGlobals,
+                PyObject * firstBuiltins,
+                PyObject * secondGlobals,
+                PyObject * secondBuiltins) const
+  {
+    const CodeGlobalsContext context{code,
+                                     firstGlobals,
+                                     secondGlobals,
+                                     firstBuiltins,
+                                     secondBuiltins};
+    return checkedCodeGlobals_.find(context) != checkedCodeGlobals_.end();
+  }
+
+  void add(PyObject * code,
+           PyObject * firstGlobals,
+           PyObject * firstBuiltins,
+           PyObject * secondGlobals,
+           PyObject * secondBuiltins)
+  {
+    const CodeGlobalsContext context{code,
+                                     firstGlobals,
+                                     secondGlobals,
+                                     firstBuiltins,
+                                     secondBuiltins};
+    if (!checkedCodeGlobals_.insert(context).second)
+      return;
+    Py_XINCREF(code);
+    Py_XINCREF(firstGlobals);
+    Py_XINCREF(secondGlobals);
+    Py_XINCREF(firstBuiltins);
+    Py_XINCREF(secondBuiltins);
+  }
+
+private:
   struct CodeGlobalsContext
   {
     PyObject * code;
@@ -2233,11 +2257,6 @@ private:
     }
   };
 
-  // Acyclic nesting of callback state is bounded to keep the native recursion
-  // stack safe; comparison reports inequality when the bound is reached.
-  static constexpr UnsignedInteger maximumDepth_ = 2048;
-  UnsignedInteger depth_ = 0;
-  std::unordered_set<std::pair<PyObject *, PyObject *>, PairHash> checkedPairs_;
   std::unordered_set<CodeGlobalsContext, CodeGlobalsContextHash> checkedCodeGlobals_;
 };
 
@@ -2686,13 +2705,14 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
                             PyObject * firstBuiltins,
                             PyObject * secondGlobals,
                             PyObject * secondBuiltins,
+                            PythonCodeGlobalsComparisonCache & codeGlobalsCache,
                             PythonStateComparisonCache & comparisonCache)
 {
-  if (comparisonCache.containsCodeGlobals(code,
-                                          firstGlobals,
-                                          firstBuiltins,
-                                          secondGlobals,
-                                          secondBuiltins))
+  if (codeGlobalsCache.contains(code,
+                                firstGlobals,
+                                firstBuiltins,
+                                secondGlobals,
+                                secondBuiltins))
     return true;
   PythonStateComparisonDepthGuard depthGuard(comparisonCache);
   if (!depthGuard.entered())
@@ -2795,15 +2815,16 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
                                   firstHasNestedBuiltins ? firstNestedBuiltins.get() : nullptr,
                                   secondGlobals,
                                   secondHasNestedBuiltins ? secondNestedBuiltins.get() : nullptr,
+                                  codeGlobalsCache,
                                   comparisonCache))
         return false;
     }
   }
-  comparisonCache.addCodeGlobals(code,
-                                 firstGlobals,
-                                 firstBuiltins,
-                                 secondGlobals,
-                                 secondBuiltins);
+  codeGlobalsCache.add(code,
+                       firstGlobals,
+                       firstBuiltins,
+                       secondGlobals,
+                       secondBuiltins);
   return true;
 }
 
@@ -2870,11 +2891,13 @@ Bool pythonFunctionGlobalsEqual(PyObject * first,
   }
   if (!PyDict_Check(firstGlobals.get()) || !PyDict_Check(secondGlobals.get()))
     return false;
+  PythonCodeGlobalsComparisonCache codeGlobalsCache;
   return pythonCodeGlobalsEqual(firstCode.get(),
                                 firstGlobals.get(),
                                 firstHasBuiltins ? firstBuiltins.get() : nullptr,
                                 secondGlobals.get(),
                                 secondHasBuiltins ? secondBuiltins.get() : nullptr,
+                                codeGlobalsCache,
                                 comparisonCache);
 }
 
@@ -3451,9 +3474,15 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     static const char * const codeAttributes[] = {
       "co_code", "co_consts", "co_names", "co_varnames", "co_freevars",
       "co_cellvars", "co_argcount", "co_posonlyargcount", "co_kwonlyargcount",
-      "co_flags", "co_firstlineno", "co_filename", "co_name"
+      "co_flags", "co_firstlineno", "co_filename", "co_name",
+      "co_exceptiontable"
     };
-    return pythonStateAttributesEqual(first, second, codeAttributes, 13, comparisonCache);
+    const Bool firstHasExceptionTable = pythonHasAttribute(first, "co_exceptiontable");
+    const Bool secondHasExceptionTable = pythonHasAttribute(second, "co_exceptiontable");
+    if (firstHasExceptionTable != secondHasExceptionTable)
+      return false;
+    const UnsignedInteger codeAttributeCount = firstHasExceptionTable ? 14 : 13;
+    return pythonStateAttributesEqual(first, second, codeAttributes, codeAttributeCount, comparisonCache);
   }
   Bool instancesCompared = false;
   if (!pythonInstancesEqual(first, second, instancesCompared, comparisonCache))
