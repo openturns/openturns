@@ -33,6 +33,15 @@ per-line contributions.  Its coverage is asymptotic, and it is labelled
 ``COVERAGE_NONE`` when the derivative is not valid or when the root did
 not converge.
 
+The class requires an output random vector that can be composed into a
+threshold event.  A usual scalar random vector is wrapped automatically.
+The sample size is the number of lines and must be at least two for the
+delta-method interval.
+
+The result returned by :meth:`run` stores the important direction, the
+line count, the conditional-probability sample, the root bracket, the
+root iteration count and the number of probability evaluations.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -45,15 +54,6 @@ beta : float, optional
 
 Notes
 -----
-The class requires an output random vector that can be composed into a
-threshold event.  A usual scalar random vector is wrapped automatically.
-The sample size is the number of lines and must be at least two for the
-delta-method interval.
-
-The result returned by :meth:`run` stores the important direction, the
-line count, the conditional-probability sample, the root bracket, the
-root iteration count and the number of probability evaluations.
-
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``LineSampling-DefaultSearchOppositeDirection`` (``Bool``, default: ``True``): whether the opposite direction is searched by default.

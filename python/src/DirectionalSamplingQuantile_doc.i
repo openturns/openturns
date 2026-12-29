@@ -28,6 +28,17 @@ method applied to the conditional contributions.  Its coverage is
 asymptotic, and it is labelled ``COVERAGE_NONE`` when the derivative is
 not valid or when the root did not converge.
 
+The class requires an output random vector that can be composed into a
+threshold event.  A usual scalar random vector is wrapped automatically.
+The sample size is the number of directions and must be at least two for
+the delta-method interval.
+
+The result returned by :meth:`run` stores the direction count, the
+conditional-probability sample, the root bracket, the root iteration
+count and the number of probability evaluations.  The common-random-number
+diagnostic is set to ``True`` and the random-stream capability to
+``False``: the coupling is structural, not stream based.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -40,17 +51,6 @@ beta : float, optional
 
 Notes
 -----
-The class requires an output random vector that can be composed into a
-threshold event.  A usual scalar random vector is wrapped automatically.
-The sample size is the number of directions and must be at least two for
-the delta-method interval.
-
-The result returned by :meth:`run` stores the direction count, the
-conditional-probability sample, the root bracket, the root iteration
-count and the number of probability evaluations.  The common-random-number
-diagnostic is set to ``True`` and the random-stream capability to
-``False``: the coupling is structural, not stream based.
-
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``QuantileRootSolver-DefaultTolerance`` (``Scalar``, default: ``1.0e-4``): default relative root-finding tolerance.

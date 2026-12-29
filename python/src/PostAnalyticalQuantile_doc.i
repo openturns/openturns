@@ -34,6 +34,11 @@ the mean of the replicate estimates with a Student interval.  The refined
 path may be labelled ``COVERAGE_ASYMPTOTIC`` when at least two replicates
 are available.
 
+The result returned by :meth:`run` stores the analytical probability, the
+design point, the reliability index, the curvature correction (for SORM),
+the refined probability, the refinement standard error, the root bracket,
+the root iteration count and the number of probability evaluations.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -50,11 +55,6 @@ beta : float, optional
 
 Notes
 -----
-The result returned by :meth:`run` stores the analytical probability, the
-design point, the reliability index, the curvature correction (for SORM),
-the refined probability, the refinement standard error, the root bracket,
-the root iteration count and the number of probability evaluations.
-
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``PostAnalyticalQuantile-DefaultReplicateCount`` (``UnsignedInteger``, default: ``30``): default number of importance-sampling replicates used by the refinement.

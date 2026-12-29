@@ -62,19 +62,6 @@ Once :meth:`setAlgorithm` has installed a wrapped engine, its threshold
 event owns the scalar output random vector, so :meth:`setOutput` rejects
 an independent replacement on the composite-output path.
 
-Parameters
-----------
-algorithm : :class:`~openturns.EventSimulation`
-    Event-simulation engine whose probability is inverted.  Its event
-    must be a threshold event on a scalar composite random vector.
-alpha : float, optional
-    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
-beta : float, optional
-    Confidence level of the interval, in :math:`(0, 1)`.  Default is
-    0.95.
-
-Notes
------
 :meth:`run` performs the computation and does not return the result; call
 :meth:`getResult` afterwards, as in the example below.  The result stores
 the wrapped algorithm description, the final bracket, the root iteration
@@ -99,6 +86,19 @@ engine replacement and is not silently increased: a value of one is
 accepted by the setter but the plain Monte Carlo delegation requires at
 least two draws and rejects it at run time.
 
+Parameters
+----------
+algorithm : :class:`~openturns.EventSimulation`
+    Event-simulation engine whose probability is inverted.  Its event
+    must be a threshold event on a scalar composite random vector.
+alpha : float, optional
+    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
+beta : float, optional
+    Confidence level of the interval, in :math:`(0, 1)`.  Default is
+    0.95.
+
+Notes
+-----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``QuantileRootSolver-DefaultTolerance`` (``Scalar``, default: ``1.0e-4``): default relative root-finding tolerance.

@@ -58,29 +58,6 @@ branches leave those diagnostics at their defaults.  Every draw is
 checked against the configured sample size so a mismatched experiment
 raises instead of reporting evaluations it did not perform.
 
-Parameters
-----------
-output : :class:`~openturns.RandomVector`
-    Scalar output random vector whose quantile is estimated.
-experiment : :class:`~openturns.WeightedExperiment`
-    Design of experiments.  Its distribution must match the input
-    distribution of ``output``.  When omitted, a
-    :class:`~openturns.MonteCarloExperiment` is built from the
-    distribution of ``output``.
-alpha : float
-    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
-beta : float
-    Nominal confidence level of the interval, in :math:`(0, 1)`.
-    Default is 0.95.
-
-See also
---------
-QuantileSimulation, QuantileSimulationImplementation, QuantileSimulationResult,
-openturns.WeightedExperiment, openturns.MonteCarloExperiment,
-openturns.QuantileConfidence
-
-Notes
------
 The sample size is the size of the experiment, and one run performs
 ``sampleSize`` model evaluations per experiment draw.  For the
 replicate branch, the total number of evaluations is
@@ -127,6 +104,29 @@ of evaluations: the sample size is fixed by the experiment, the
 replicate count and :meth:`setSampleSize`.  The block size is reported
 in the result.
 
+Parameters
+----------
+output : :class:`~openturns.RandomVector`
+    Scalar output random vector whose quantile is estimated.
+experiment : :class:`~openturns.WeightedExperiment`
+    Design of experiments.  Its distribution must match the input
+    distribution of ``output``.  When omitted, a
+    :class:`~openturns.MonteCarloExperiment` is built from the
+    distribution of ``output``.
+alpha : float
+    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
+beta : float
+    Nominal confidence level of the interval, in :math:`(0, 1)`.
+    Default is 0.95.
+
+See also
+--------
+QuantileSimulation, QuantileSimulationImplementation, QuantileSimulationResult,
+openturns.WeightedExperiment, openturns.MonteCarloExperiment,
+openturns.QuantileConfidence
+
+Notes
+-----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``QuantileSimulation-DefaultAlpha`` (``Scalar``, default: ``0.95``):

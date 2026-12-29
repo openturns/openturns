@@ -9,12 +9,6 @@ This class gives access to a quantile simulation result: the estimated
 quantile, its standard error, the confidence interval, the estimator and
 coverage conventions, and the run diagnostics.
 
-See also
---------
-QuantileSimulationResultImplementation, MonteCarloQuantileSimulation, BatchQuantileSimulation, ExactCoverageQuantileSimulation
-
-Notes
------
 The confidence interval is the one returned by the algorithm.  Its
 meaning is given by :meth:`getCoverageType`: an exact interval and an
 asymptotic interval are not interchangeable, even when they have the
@@ -31,6 +25,12 @@ when a pilot is available, the estimated bias.  Exact-tail algorithms
 add the retained tail, the number of retained order statistics, and the
 zero-based exact ranks used by the binomial interval.
 
+See also
+--------
+QuantileSimulationResultImplementation, MonteCarloQuantileSimulation, BatchQuantileSimulation, ExactCoverageQuantileSimulation
+
+Notes
+-----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``QuantileSimulation-DefaultAlpha`` (``Scalar``, default: ``0.95``): default quantile level.
