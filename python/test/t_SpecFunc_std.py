@@ -393,6 +393,20 @@ for invalidParameter in [float("-inf"), float("nan")]:
         ot.SpecFunc.HyperGeom_1_1(invalidParameter, 1.0, 1.0j)
     with ott.assert_raises(Exception):
         ot.SpecFunc.LogHyperGeom_1_1(invalidParameter, 1.0, 1.0j)
+# A negative non-integer parameter keeps the bounded algebraic term instead of
+# losing it to the Kummer exponent at huge negative argument.
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(-0.5, 1.0, -1e20 + 0.0j),
+    23.146633167575704 + 0.0j,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(-0.5, 1.0, -1e20 + 0.0j),
+    1.1283791670955147e10 + 0.0j,
+    1e-12,
+    0.0,
+)
 # Terminating polynomials keep the exact sum at huge arguments instead of
 # cancelling the logarithmic correction in the Kummer transform.
 ott.assert_almost_equal(
@@ -771,9 +785,16 @@ for value, reference in [
     (complex(0.0, -1000.0), complex(0.000826315511090682, -3.141029448763667837)),
 ]:
     ott.assert_almost_equal(ot.SpecFunc.Ei(value), reference, 1e-12, 0.0)
+# The leading exp(z)/z term stays representable through a scaled division.
+ott.assert_almost_equal(
+    ot.SpecFunc.Ei(complex(709.7, 1000.0)),
+    complex(1.3500226560347e305, 2.6032013926015e303),
+    1e-12,
+    0.0,
+)
 # A non-finite argument used to leave the asymptotic series looping forever.
 for nonFiniteEi in [complex(0.0, math.inf), complex(math.inf, 0.0), complex(math.nan, 0.0)]:
-    with ott.assert_raises(Exception):
+    with ott.assert_raises(TypeError):
         ot.SpecFunc.Ei(nonFiniteEi)
 
 
@@ -873,9 +894,9 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
-with ott.assert_raises(Exception):
+with ott.assert_raises(TypeError):
     ot.SpecFunc.LogBesselK(1.0, 0.0)
-with ott.assert_raises(Exception):
+with ott.assert_raises(TypeError):
     ot.SpecFunc.LogBesselK(float("nan"), 1.0)
 
 # --- Complex LogBesselK: regimes, branch convention and exceptions ---
@@ -1004,6 +1025,21 @@ ott.assert_almost_equal(
     0.0,
 )
 ott.assert_almost_equal(subnormalComplexLogK.imag, 0.0, 0.0, 0.0)
+# Taking the logarithm of w before halving keeps a representable half-order
+# result when both components are denormal.
+ott.assert_almost_equal(
+    ot.SpecFunc.LogBesselK(0.5, complex(-5e-324, 5e-324)),
+    complex(372.2725405181954, -1.1780972450961724),
+    1e-12,
+    1e-12,
+)
+# Huge order and imaginary part scale the Hankel ratios without overflow.
+ott.assert_almost_equal(
+    ot.SpecFunc.LogBesselK(1e153, complex(1.0, 1e308)).imag,
+    2.821766829219673,
+    1e-12,
+    1e-12,
+)
 # Subnormal components keep their ratio in the small-argument phase.
 subnormalPhaseLogK = ot.SpecFunc.LogBesselK(
     10.0, complex(subnormal, 2.0 * subnormal)
@@ -1097,5 +1133,5 @@ for nu, z in [
     (1.0, complex(float("inf"), 1.0)),
     (1.0, complex(1.0, float("nan"))),
 ]:
-    with ott.assert_raises(Exception):
+    with ott.assert_raises(TypeError):
         ot.SpecFunc.LogBesselK(nu, z)

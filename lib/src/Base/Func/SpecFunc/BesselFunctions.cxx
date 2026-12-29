@@ -443,6 +443,27 @@ static Scalar computeLargeArgumentAsymptoticRatio(const Scalar nu,
   return sign * scaledNumerator / (2.0 * kScalar);
 }
 
+// Complex large-argument asymptotic coefficient ratio
+// sign * (4 nu^2 - (2k - 1)^2) / (8 k z), evaluated without overflowing
+// 4 nu^2 or 8 k z before the division.
+static Complex computeLargeArgumentAsymptoticRatio(const Scalar nu,
+                                                   const Complex & z,
+                                                   const UnsignedInteger k,
+                                                   const Scalar sign)
+{
+  const Scalar kScalar = 1.0 * k;
+  const Scalar oddScalar = 1.0 * (2 * k - 1);
+  const Scalar fourOrderSquared = 4.0 * nu * nu;
+  const Complex denominator = Complex(8.0 * kScalar) * z;
+  if (std::isfinite(fourOrderSquared)
+      && std::isfinite(std::real(denominator))
+      && std::isfinite(std::imag(denominator)))
+    return sign * Complex(fourOrderSquared - oddScalar * oddScalar) / denominator;
+  const Complex scaledNumerator = nu * (nu / z)
+                                  - Complex(0.25 * oddScalar * oddScalar) / z;
+  return sign * scaledNumerator / (2.0 * kScalar);
+}
+
 #ifdef OPENTURNS_HAVE_BOOST
 // High-precision leading logarithm of the uniform asymptotic expansion.  Near
 // the turning point eta is the difference of two quantities of order one, so
@@ -1028,7 +1049,6 @@ Bool computeHankelLogBesselK(const Scalar nu, const Complex & z, Complex & logK)
 {
   const UnsignedInteger kMax = 60;
   const Scalar tolerance = 1.0e-15;
-  const Scalar fourOrderSquared = 4.0 * nu * nu;
   Complex seriesTerm(1.0);
   Complex seriesSum(1.0);
   Scalar previousAbs = 1.0e300;
@@ -1036,8 +1056,7 @@ Bool computeHankelLogBesselK(const Scalar nu, const Complex & z, Complex & logK)
   Bool decreasing = true;
   for (UnsignedInteger k = 1; k <= kMax; ++k)
   {
-    const Scalar oddInteger = 1.0 * (2 * k - 1);
-    seriesTerm *= Complex(fourOrderSquared - oddInteger * oddInteger) / (Complex(1.0 * k * 8.0) * z);
+    seriesTerm *= computeLargeArgumentAsymptoticRatio(nu, z, k, 1.0);
     const Scalar termAbs = std::abs(seriesTerm);
     if (termAbs > previousAbs)
     {
@@ -1253,7 +1272,7 @@ Bool computePowerLogBesselI(const Scalar nu, const Complex & w, Complex & logI)
     }
   }
   if (!converged || !(std::abs(seriesSum) > 0.0)) return false;
-  const Complex logPrefactor = nu * std::log(Complex(0.5) * w) - Complex(SpecFunc::LogGamma(nu + 1.0));
+  const Complex logPrefactor = nu * (std::log(w) - Complex(M_LN2)) - Complex(SpecFunc::LogGamma(nu + 1.0));
   logI = logPrefactor + std::log(seriesSum);
   return isFiniteComplex(logI);
 }
@@ -1262,7 +1281,6 @@ Bool computeHankelLogBesselISeries(const Scalar nu, const Complex & w, const Sca
 {
   const UnsignedInteger kMax = 60;
   const Scalar tolerance = 1.0e-15;
-  const Scalar fourOrderSquared = 4.0 * nu * nu;
   Complex seriesTerm(1.0);
   Complex seriesSum(1.0);
   Scalar previousAbs = 1.0e300;
@@ -1270,8 +1288,7 @@ Bool computeHankelLogBesselISeries(const Scalar nu, const Complex & w, const Sca
   Bool decreasing = true;
   for (UnsignedInteger k = 1; k <= kMax; ++k)
   {
-    const Scalar oddInteger = 1.0 * (2 * k - 1);
-    seriesTerm *= Complex(sign * (fourOrderSquared - oddInteger * oddInteger)) / (Complex(1.0 * k * 8.0) * w);
+    seriesTerm *= computeLargeArgumentAsymptoticRatio(nu, w, k, sign);
     const Scalar termAbs = std::abs(seriesTerm);
     if (termAbs > previousAbs)
     {

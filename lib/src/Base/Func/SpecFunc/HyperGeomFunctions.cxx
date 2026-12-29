@@ -166,8 +166,13 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
 {
   terms.first.active = false;
   terms.second.active = false;
-  // The expansion assumes both Kummer parameters are positive and finite
-  if (!(firstParameter > 0.0) || !(secondParameter > 0.0) || !std::isfinite(firstParameter) || !std::isfinite(secondParameter))
+  // The expansion assumes finite Kummer parameters and a positive second
+  // parameter. Negative non-integer first parameters are allowed: the signed
+  // log-gamma factor keeps their algebraic term meaningful, whereas the Kummer
+  // transform would cancel its logarithmic correction against the exponential.
+  if (!std::isfinite(firstParameter) || !std::isfinite(secondParameter)
+      || !(secondParameter > 0.0) || (firstParameter == 0.0)
+      || ((firstParameter < 0.0) && (firstParameter == std::floor(firstParameter))))
     return false;
   const Scalar modulusArgument = std::abs(argument);
   if (!(modulusArgument > 0.0) || !std::isfinite(modulusArgument))
@@ -1106,6 +1111,16 @@ Scalar SpecFunc::LogHyperGeom_1_1(const Scalar p1,
     const Scalar value = HyperGeom_1_1(p1, q1, x);
     if (!(value > 0.0)) throw InvalidArgumentException(HERE) << "Error: LogHyperGeom_1_1 requires a positive 1F1 value, got 1F1(" << p1 << ";" << q1 << ";" << x << ")=" << value;
     return std::log(value);
+  }
+  // Large negative argument: evaluate the signed asymptotic expansion before
+  // the Kummer transform, which would lose a bounded correction when added to
+  // the linear exponential term.
+  if (x <= -50.0)
+  {
+    Complex asymptoticLog;
+    if (computeHyperGeom1F1LogAsymptotic(p1, q1, Complex(x, 0.0), asymptoticLog)
+        && (std::abs(asymptoticLog.imag()) <= Precision * std::max(1.0, std::abs(asymptoticLog.real()))))
+      return asymptoticLog.real();
   }
   // Kummer transform, exact: 1F1(p;q;x) = exp(x) 1F1(q-p;q;-x), evaluated in
   // log-space through the positive-argument path above, free of overflow
