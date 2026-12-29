@@ -242,6 +242,8 @@ Complex LogUniform::computeLogCharacteristicFunction(const Scalar x) const
         // decrease before the endpoint phases can cancel; its common phase is
         // kept separate from the boundary difference.
         const Scalar centerRealPhase = centerPhase * std::cosh(halfLogWidth);
+        if (!std::isfinite(centerRealPhase))
+          throw NotYetImplementedException(HERE) << "Error: cannot compute the LogUniform characteristic function because the center phase overflows, x=" << x << ", aLog=" << aLog_ << ", bLog=" << bLog_;
         const Scalar endpointHalfPhase = centerPhase * std::sinh(halfLogWidth);
         const Scalar cosHalfPhase = std::cos(endpointHalfPhase);
         const Scalar sinHalfPhase = std::sin(endpointHalfPhase);

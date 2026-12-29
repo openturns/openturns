@@ -398,3 +398,35 @@ for x in [1.0, 10000000000000002.0]:
     cf = shiftedNear1e16.computeCharacteristicFunction(x)
     log_cf = shiftedNear1e16.computeLogCharacteristicFunction(x)
     ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+
+# A support endpoint one representable step below the rounded plateau width
+# keeps its difference residual through the characteristic function phases.
+narrowTrapezoid = ot.Trapezoidal(-2.0**-54, -2.0**-54, 1.0, 1.0)
+narrowX = 1e16
+narrowCf = narrowTrapezoid.computeCharacteristicFunction(narrowX)
+narrowLogCf = narrowTrapezoid.computeLogCharacteristicFunction(narrowX)
+ott.assert_almost_equal(
+    narrowCf,
+    complex(1.3067260778973705196e-16, 1.4760098724527818561e-16),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    narrowLogCf,
+    complex(-36.162653532733562272, 0.84615686842489413902),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(cmath.exp(narrowLogCf), narrowCf, 1e-12, 1e-30)
+ott.assert_almost_equal(
+    narrowTrapezoid.computeCharacteristicFunction(-narrowX),
+    narrowCf.conjugate(),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    narrowTrapezoid.computeLogCharacteristicFunction(-narrowX),
+    narrowLogCf.conjugate(),
+    1e-12,
+    1e-12,
+)

@@ -338,3 +338,13 @@ for overflowDistribution, overflowX in [
         overflowDistribution.computeCharacteristicFunction(overflowX)
     with ott.assert_raises(Exception):
         overflowDistribution.computeLogCharacteristicFunction(overflowX)
+
+# A narrow-support center phase whose host product is finite but whose width
+# increases it beyond the floating-point range is reported explicitly instead
+# of producing a non-finite characteristic function.
+narrowOverflowLogUniform = ot.LogUniform(0.0, 0.009)
+narrowOverflowX = 1.7896127420181984e308
+with ott.assert_raises(Exception):
+    narrowOverflowLogUniform.computeCharacteristicFunction(narrowOverflowX)
+with ott.assert_raises(Exception):
+    narrowOverflowLogUniform.computeLogCharacteristicFunction(narrowOverflowX)
