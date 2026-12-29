@@ -74,27 +74,6 @@ evaluated in one call.  The inherited ``setBlockSize()`` does not split
 the statistical block into smaller evaluation batches; it is only
 reported in the result.
 
-Parameters
-----------
-output : :class:`~openturns.RandomVector`
-    Scalar output random vector whose quantile is estimated.
-experiment : :class:`~openturns.WeightedExperiment`
-    Independent design of experiments with uniform weights.  Its
-    distribution must match the input distribution of ``output``.
-    When omitted, a :class:`~openturns.MonteCarloExperiment` is built
-    from the distribution of ``output``.
-alpha : float
-    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
-beta : float
-    Nominal confidence level of the interval, in :math:`(0, 1)`.
-    Default is 0.95.
-
-See also
---------
-MonteCarloQuantileSimulation, ExactCoverageQuantileSimulation, QuantileSimulationResult
-
-Notes
------
 The estimator requires an independent experiment with uniform weights.
 Stratified, quasi-Monte Carlo and importance-sampling designs are
 rejected because their blocks would not be identically distributed.
@@ -127,6 +106,27 @@ is strictly larger than :math:`Bb` for those policies.  The block-sample
 size can be smaller than the requested sample size when :math:`N` is not
 a multiple of :math:`b`.
 
+Parameters
+----------
+output : :class:`~openturns.RandomVector`
+    Scalar output random vector whose quantile is estimated.
+experiment : :class:`~openturns.WeightedExperiment`
+    Independent design of experiments with uniform weights.  Its
+    distribution must match the input distribution of ``output``.
+    When omitted, a :class:`~openturns.MonteCarloExperiment` is built
+    from the distribution of ``output``.
+alpha : float
+    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
+beta : float
+    Nominal confidence level of the interval, in :math:`(0, 1)`.
+    Default is 0.95.
+
+See also
+--------
+MonteCarloQuantileSimulation, ExactCoverageQuantileSimulation, QuantileSimulationResult
+
+Notes
+-----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 .. list-table::

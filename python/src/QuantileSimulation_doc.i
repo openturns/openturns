@@ -10,6 +10,18 @@ output random vector, the quantile and confidence levels, the sample
 size, the estimator and coverage conventions, and it returns a
 :class:`~openturns.experimental.QuantileSimulationResult`.
 
+The weighted-experiment estimator is described in
+:class:`~openturns.experimental.MonteCarloQuantileSimulation`.  The
+statistical background, the definitions of the estimators and the
+coverage guarantees are presented in :any:`quantile_theory_weighted`.
+
+The convergence controls (``maximumOuterSampling``,
+``maximumCoefficientOfVariation``, ``maximumStandardDeviation``,
+``maximumTimeDuration`` and ``convergenceStrategy``), the evaluation
+block size and the callbacks have no effect on this estimator: the
+number of evaluations is fixed by the experiment size, the replicate
+count and :meth:`setSampleSize`.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -26,23 +38,13 @@ QuantileSimulationImplementation, MonteCarloQuantileSimulation, QuantileSimulati
 
 Notes
 -----
-The weighted-experiment estimator is described in
-:class:`~openturns.experimental.MonteCarloQuantileSimulation`.  The
-statistical background, the definitions of the estimators and the
-coverage guarantees are presented in :any:`quantile_theory_weighted`.
-
-The convergence controls (``maximumOuterSampling``,
-``maximumCoefficientOfVariation``, ``maximumStandardDeviation``,
-``maximumTimeDuration`` and ``convergenceStrategy``), the evaluation
-block size and the callbacks have no effect on this estimator: the
-number of evaluations is fixed by the experiment size, the replicate
-count and :meth:`setSampleSize`.
-
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``QuantileSimulation-DefaultAlpha`` (``Scalar``, default: ``0.95``): default quantile level.
 - ``QuantileSimulation-DefaultConfidenceLevel`` (``Scalar``, default: ``0.95``): default nominal confidence level.
 - ``QuantileSimulation-DefaultSampleSize`` (``UnsignedInteger``, default: ``0``): default sample size, where ``0`` means that the sample size must be set before running.
+- ``QuantileSimulation-DefaultTrimmingFraction`` (``Scalar``, default: ``0.1``): default trimming fraction of the ``TRIMMED_MEAN`` combination rule.
+- ``QuantileSimulation-MinimumBlockCount`` (``UnsignedInteger``, default: ``30``): default minimum number of blocks for the ``MEMORY_BOUND``, ``BIAS_TARGET`` and ``ADAPTIVE`` policies.
 
 Examples
 --------

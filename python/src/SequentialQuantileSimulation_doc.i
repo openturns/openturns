@@ -38,6 +38,17 @@ the stopping time,
 :meth:`QuantileSimulationResult.getBudgetExhausted` is set to ``True``
 and a warning is logged.
 
+The coverage is distribution-free and anytime-valid: it requires
+independent and identically distributed observations and does not
+assume a bounded or sub-Gaussian output.  The price is a conservative
+interval.  The tighter Howard-Ramdas confidence sequence is not
+implemented; the result records the Dvoretzky-Kiefer-Wolfowitz-Massart
+assumption in :meth:`QuantileSimulationResult.getCoverageAssumption`.
+
+The achieved coverage is ``COVERAGE_ANYTIME_VALID`` and
+:meth:`QuantileSimulationResult.isFixedSample` is ``False``, because the
+stopping time is data-dependent.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -54,13 +65,6 @@ TwoStageQuantileSimulation, QuantileSimulationResult
 
 Notes
 -----
-The coverage is distribution-free and anytime-valid: it requires
-independent and identically distributed observations and does not
-assume a bounded or sub-Gaussian output.  The price is a conservative
-interval.  The tighter Howard-Ramdas confidence sequence is not
-implemented; the result records the Dvoretzky-Kiefer-Wolfowitz-Massart
-assumption in :meth:`QuantileSimulationResult.getCoverageAssumption`.
-
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``SequentialQuantileSimulation-DefaultTargetHalfWidth`` (``Scalar``, default: ``0.0``): default target half-width; zero means that no target is set and the run stops at the budget.
@@ -69,10 +73,6 @@ The following :class:`~openturns.ResourceMap` keys are used:
 - ``QuantileSimulation-DefaultAlpha`` (``Scalar``, default: ``0.95``): default quantile level.
 - ``QuantileSimulation-DefaultConfidenceLevel`` (``Scalar``, default: ``0.95``): default nominal confidence level.
 - ``QuantileSimulation-DefaultSampleSize`` (``UnsignedInteger``, default: ``0``): default evaluation budget, where ``0`` means that the budget must be set before running.
-
-The achieved coverage is ``COVERAGE_ANYTIME_VALID`` and
-:meth:`QuantileSimulationResult.isFixedSample` is ``False``, because the
-stopping time is data-dependent.
 
 
 Examples

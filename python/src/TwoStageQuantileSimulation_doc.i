@@ -51,6 +51,10 @@ rule, not the width of the interval actually produced: the interval
 remains exact at the achieved confirmation size, which may still meet
 the target by chance.
 
+The achieved coverage is ``COVERAGE_EXACT`` and
+:meth:`QuantileSimulationResult.isFixedSample` is ``True``, because the
+confirmation size is fixed before the confirmation sample is drawn.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -74,11 +78,6 @@ The following :class:`~openturns.ResourceMap` keys are used:
 - ``QuantileSimulation-DefaultAlpha`` (``Scalar``, default: ``0.95``): default quantile level.
 - ``QuantileSimulation-DefaultConfidenceLevel`` (``Scalar``, default: ``0.95``): default nominal confidence level.
 - ``QuantileSimulation-DefaultSampleSize`` (``UnsignedInteger``, default: ``0``): default evaluation budget shared by the two stages, where ``0`` means that the budget must be set before running.
-
-The achieved coverage is ``COVERAGE_EXACT`` and
-:meth:`QuantileSimulationResult.isFixedSample` is ``True``, because the
-confirmation size is fixed before the confirmation sample is drawn.
-
 
 Examples
 --------
