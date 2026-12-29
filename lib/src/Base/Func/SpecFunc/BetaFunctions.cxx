@@ -19,7 +19,9 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "openturns/BetaFunctions.hxx"
 #include "openturns/Exception.hxx"
@@ -162,15 +164,270 @@ Scalar RegularizedIncompleteBetaSlatec(const Scalar a,
 namespace
 {
 
-// Compute log(a * B(a, b)) = logGamma(a + 1) + logGamma(b) - logGamma(a + b).
-// For small a, shifting both gamma arguments by an integer avoids the
-// cancellation between logGamma(b) and logGamma(a + b).
-Scalar ComputeLogBetaNormalization(const Scalar a,
+// Minimal double-double arithmetic used by the small-root inverse when the
+// normalization and log(probability) nearly cancel.  Only addition,
+// subtraction, multiplication, division and logarithms of positive values are
+// needed.
+struct DoubleDouble
+{
+  Scalar high;
+  Scalar low;
+};
+
+DoubleDouble twoSumDoubleDouble(const Scalar first,
+                                const Scalar second)
+{
+  const Scalar sum = first + second;
+  const Scalar secondVirtual = sum - first;
+  const Scalar firstVirtual = sum - secondVirtual;
+  const Scalar secondRounding = second - secondVirtual;
+  const Scalar firstRounding = first - firstVirtual;
+  return {sum, firstRounding + secondRounding};
+}
+
+DoubleDouble addDoubleDouble(const DoubleDouble & first,
+                             const DoubleDouble & second)
+{
+  const DoubleDouble highSum = twoSumDoubleDouble(first.high, second.high);
+  const DoubleDouble lowSum = twoSumDoubleDouble(first.low, second.low);
+  const Scalar combinedLow = highSum.low + lowSum.high;
+  const DoubleDouble normalized = twoSumDoubleDouble(highSum.high, combinedLow);
+  return twoSumDoubleDouble(normalized.high, normalized.low + lowSum.low);
+}
+
+DoubleDouble subtractDoubleDouble(const DoubleDouble & first,
+                                  const DoubleDouble & second)
+{
+  return addDoubleDouble(first, DoubleDouble{-second.high, -second.low});
+}
+
+DoubleDouble multiplyDoubleDouble(const DoubleDouble & first,
+                                  const DoubleDouble & second)
+{
+  const Scalar product = first.high * second.high;
+  const Scalar productError = std::fma(first.high, second.high, -product);
+  const Scalar lowPart = productError + first.high * second.low
+                         + first.low * second.high;
+  return twoSumDoubleDouble(product, lowPart);
+}
+
+DoubleDouble divideDoubleDouble(const DoubleDouble & numerator,
+                                const DoubleDouble & denominator)
+{
+  const Scalar quotientHigh = numerator.high / denominator.high;
+  const DoubleDouble quotient{quotientHigh, 0.0};
+  const DoubleDouble product = multiplyDoubleDouble(denominator, quotient);
+  const DoubleDouble residual = subtractDoubleDouble(numerator, product);
+  const Scalar correction = residual.high / denominator.high;
+  return twoSumDoubleDouble(quotientHigh, correction);
+}
+
+// Natural logarithm of a positive double, accurate to double-double.
+DoubleDouble computeLogDouble(const Scalar value)
+{
+  // std::frexp requires an int exponent.
+  int binaryExponent = 0;
+  Scalar mantissa = std::frexp(value, &binaryExponent);
+  // Bring the mantissa near 1 so the atanh series converges rapidly.
+  if (mantissa < 0.70710678118654752440)
+  {
+    mantissa *= 2.0;
+    --binaryExponent;
+  }
+  const DoubleDouble offset = twoSumDoubleDouble(mantissa, -1.0);
+  const DoubleDouble denominator = twoSumDoubleDouble(mantissa, 1.0);
+  const DoubleDouble ratio = divideDoubleDouble(offset, denominator);
+  const DoubleDouble ratioSquared = multiplyDoubleDouble(ratio, ratio);
+  DoubleDouble seriesTerm = ratio;
+  DoubleDouble seriesSum = ratio;
+  for (UnsignedInteger k = 1; k <= 80; ++k)
+  {
+    seriesTerm = multiplyDoubleDouble(seriesTerm, ratioSquared);
+    const Scalar divisor = 1.0 * (2 * k + 1);
+    seriesSum = addDoubleDouble(seriesSum,
+                                DoubleDouble{seriesTerm.high / divisor,
+                                             seriesTerm.low / divisor});
+    if (std::abs(seriesTerm.high) <= 1.0e-34 * std::abs(seriesSum.high)) break;
+  }
+  const DoubleDouble mantissaLog = multiplyDoubleDouble(DoubleDouble{2.0, 0.0}, seriesSum);
+  // Split of log(2) to double-double precision.
+  const DoubleDouble logTwo{0.6931471805599453, 2.3190468138462996e-17};
+  const DoubleDouble exponentTerm{1.0 * binaryExponent, 0.0};
+  return addDoubleDouble(mantissaLog, multiplyDoubleDouble(exponentTerm, logTwo));
+}
+
+DoubleDouble logValueDoubleDouble(const DoubleDouble & value);
+
+// Natural logarithm of 1 + argument, accurate to double-double for positive
+// arguments.
+DoubleDouble log1pDoubleDouble(const DoubleDouble & argument)
+{
+  if (argument.high < 0.5)
+  {
+    const DoubleDouble denominator = addDoubleDouble(DoubleDouble{2.0, 0.0}, argument);
+    const DoubleDouble ratio = divideDoubleDouble(argument, denominator);
+    const DoubleDouble ratioSquared = multiplyDoubleDouble(ratio, ratio);
+    DoubleDouble seriesTerm = ratio;
+    DoubleDouble seriesSum = ratio;
+    for (UnsignedInteger k = 1; k <= 80; ++k)
+    {
+      seriesTerm = multiplyDoubleDouble(seriesTerm, ratioSquared);
+      const Scalar divisor = 1.0 * (2 * k + 1);
+      seriesSum = addDoubleDouble(seriesSum,
+                                  DoubleDouble{seriesTerm.high / divisor,
+                                               seriesTerm.low / divisor});
+      if (std::abs(seriesTerm.high) <= 1.0e-34 * std::abs(seriesSum.high)) break;
+    }
+    return multiplyDoubleDouble(DoubleDouble{2.0, 0.0}, seriesSum);
+  }
+  return logValueDoubleDouble(addDoubleDouble(DoubleDouble{1.0, 0.0}, argument));
+}
+
+DoubleDouble logValueDoubleDouble(const DoubleDouble & value)
+{
+  DoubleDouble result = computeLogDouble(value.high);
+  if (value.low != 0.0)
+  {
+    const DoubleDouble ratio = divideDoubleDouble(DoubleDouble{value.low, 0.0},
+                                                  DoubleDouble{value.high, 0.0});
+    result = addDoubleDouble(result, log1pDoubleDouble(ratio));
+  }
+  return result;
+}
+
+DoubleDouble computeLogBetaNormalizationDoubleDouble(const Scalar a,
+                                                     const Scalar b)
+{
+  const Scalar target = std::max(8.0, 1.0e4 * a);
+  UnsignedInteger shift = 0;
+  if (b < target) shift = static_cast<UnsignedInteger>(std::ceil(target - b));
+  const Scalar z = b + 1.0 * shift;
+  const Scalar inverseZ = 1.0 / z;
+  const Scalar inverseZ2 = inverseZ * inverseZ;
+  const Scalar inverseZ4 = inverseZ2 * inverseZ2;
+  const Scalar secondDerivative = -inverseZ2 * (1.0 + inverseZ + 0.5 * inverseZ2 - inverseZ4 / 6.0 + (inverseZ4 * inverseZ2) / 6.0);
+  const DoubleDouble linearTerm{a * SpecFunc::DiGamma(z), 0.0};
+  const DoubleDouble quadraticTerm{0.5 * a * a * SpecFunc::TriGamma(z), 0.0};
+  const DoubleDouble cubicTerm{(a * a * a / 6.0) * secondDerivative, 0.0};
+  DoubleDouble shiftSum{0.0, 0.0};
+  for (UnsignedInteger k = 0; k < shift; ++k)
+  {
+    const Scalar base = b + 1.0 * k;
+    const DoubleDouble ratio = divideDoubleDouble(DoubleDouble{a, 0.0},
+                                                  DoubleDouble{base, 0.0});
+    shiftSum = addDoubleDouble(shiftSum, log1pDoubleDouble(ratio));
+  }
+  DoubleDouble result{SpecFunc::LogGamma1p(a), 0.0};
+  result = subtractDoubleDouble(result, linearTerm);
+  result = subtractDoubleDouble(result, quadraticTerm);
+  result = subtractDoubleDouble(result, cubicTerm);
+  return addDoubleDouble(result, shiftSum);
+}
+
+// Evaluate the small-x root expansion with double-double cancellation
+// handling.  Returns true only when the short expansion is reliable to double
+// precision for this probability level.
+Bool computeSmallRootFromProbability(const Scalar firstShape,
+                                     const Scalar secondShape,
+                                     const DoubleDouble & probabilityLevel,
+                                     Scalar & root)
+{
+  if (!(probabilityLevel.high > 0.0)) return false;
+  const Scalar epsilon = SpecFunc::ScalarEpsilon;
+  const Scalar denormalLogBound = std::log(0.5 * std::numeric_limits<Scalar>::denorm_min());
+  const DoubleDouble logProbability = logValueDoubleDouble(probabilityLevel);
+  const DoubleDouble normalization = computeLogBetaNormalizationDoubleDouble(firstShape, secondShape);
+  const DoubleDouble numerator = addDoubleDouble(logProbability, normalization);
+  const DoubleDouble logRoot = divideDoubleDouble(numerator, DoubleDouble{firstShape, 0.0});
+  const Scalar logRootValue = logRoot.high + logRoot.low;
+  if (!std::isfinite(logRootValue)) return false;
+  const Scalar ddEpsilon = epsilon * epsilon;
+  const Scalar numeratorScale = std::abs(logProbability.high)
+                                + std::abs(normalization.high) + 1.0;
+  const Scalar gammaScale = std::abs(firstShape)
+                            * (1.0 + std::abs(SpecFunc::DiGamma(std::max(secondShape, std::max(8.0, 1.0e4 * firstShape)))));
+  const Scalar numeratorError = 64.0 * ddEpsilon * numeratorScale
+                                + 16.0 * epsilon * gammaScale;
+  const Scalar logRootError = numeratorError / firstShape
+                              + 2.0 * epsilon * std::abs(logRootValue);
+  if (std::abs(logRootValue) <= logRootError) return false;
+  if (logRootValue > 0.0) return false;
+  if (logRootValue + logRootError <= denormalLogBound)
+  {
+    root = 0.0;
+    return true;
+  }
+  const Scalar candidateRoot = std::exp(logRootValue);
+  if (std::abs(secondShape - 1.0) * candidateRoot <= epsilon)
+  {
+    root = candidateRoot;
+    return true;
+  }
+  return false;
+}
+
+// Absolute magnitude scale of the terms combined by LogBeta(a, b), used to
+// bound its rounding error.
+Scalar ComputeLogBetaRoundingScale(const Scalar a,
                                    const Scalar b)
 {
+  const Scalar first = std::min(a, b);
+  const Scalar second = std::max(a, b);
+  const Scalar sum = a + b;
+  if (second < 7.75)
+    return 1.0 + std::abs(std::lgamma(first)) + std::abs(std::lgamma(second))
+           + std::abs(std::lgamma(sum));
+  if (first >= 7.75)
+  {
+    if (second < 103.25 * first)
+    {
+      if (!std::isfinite(sum))
+      {
+        const Scalar ratio = second / first;
+        return 1.0 + std::abs(std::log(second))
+               + first * (1.0 + std::abs(ratio * std::log(ratio))
+                          + std::abs((1.0 + ratio) * std::log1p(ratio)));
+      }
+      return 1.0 + std::abs(std::log(second))
+             + std::abs(second * std::log(second / first))
+             + std::abs((sum - 0.5) * std::log1p(-second / sum));
+    }
+    return 1.0 + first * (1.0 + std::abs(std::log(second)))
+           + std::abs(SpecFunc::LogGamma(first));
+  }
+  if (std::isfinite(sum))
+    return 1.0 + std::abs(SpecFunc::LogGamma(first))
+           + std::abs(std::log(sum))
+           + std::abs(first * (1.0 - std::log(sum)))
+           + std::abs((second + 0.5) * std::log1p(-first / sum));
+  const Scalar ratio = first / second;
+  const Scalar logSum = std::log(second) + std::log1p(ratio);
+  return 1.0 + std::abs(SpecFunc::LogGamma(first)) + std::abs(logSum)
+         + std::abs(first * (1.0 - logSum))
+         + std::abs((second + 0.5) * std::log1p(ratio));
+}
+
+// Compute log(a * B(a, b)) = logGamma(a + 1) + logGamma(b) - logGamma(a + b).
+// For small a, shifting both gamma arguments by an integer avoids the
+// cancellation between logGamma(b) and logGamma(a + b). The absolute error
+// bound on the returned value is stored in uncertainty.
+Scalar ComputeLogBetaNormalization(const Scalar a,
+                                   const Scalar b,
+                                   Scalar & uncertainty)
+{
+  const Scalar epsilon = SpecFunc::ScalarEpsilon;
   // Above this threshold, log(a) + LogBeta(a, b) keeps enough accuracy left
   // after the division by a.
-  if (a > 1.0e-2) return std::log(a) + SpecFunc::LogBeta(a, b);
+  if (a > 1.0e-2)
+  {
+    const Scalar logA = std::log(a);
+    const Scalar logBeta = SpecFunc::LogBeta(a, b);
+    const Scalar value = logA + logBeta;
+    uncertainty = 16.0 * epsilon
+                  * (std::abs(logA) + std::abs(logBeta) + std::abs(value)
+                     + ComputeLogBetaRoundingScale(a, b));
+    return value;
+  }
   // Keep z >= 8 for the asymptotic polygamma expansion and a / z <= 1e-4 so
   // that the cubic Taylor remainder is below 1e-15 in the log root.
   const Scalar target = std::max(8.0, 1.0e4 * a);
@@ -182,9 +439,15 @@ Scalar ComputeLogBetaNormalization(const Scalar a,
   // psi''(z) = -1/z^2 - 1/z^3 - 1/(2 z^4) + 1/(6 z^6) - 1/(6 z^8) + O(1/z^10)
   const Scalar inverseZ4 = inverseZ2 * inverseZ2;
   const Scalar secondDerivative = -inverseZ2 * (1.0 + inverseZ + 0.5 * inverseZ2 - inverseZ4 / 6.0 + (inverseZ4 * inverseZ2) / 6.0);
-  const Scalar logGammaShift = a * SpecFunc::DiGamma(z) + 0.5 * a * a * SpecFunc::TriGamma(z) + (a * a * a / 6.0) * secondDerivative;
+  const Scalar linearTerm = a * SpecFunc::DiGamma(z);
+  const Scalar quadraticTerm = 0.5 * a * a * SpecFunc::TriGamma(z);
+  const Scalar cubicTerm = (a * a * a / 6.0) * secondDerivative;
+  const Scalar logGammaShift = linearTerm + quadraticTerm + cubicTerm;
+  const Scalar termScale = std::abs(linearTerm) + std::abs(quadraticTerm)
+                           + std::abs(cubicTerm);
   Scalar shiftSum = 0.0;
   Scalar compensation = 0.0;
+  Scalar shiftSumUncertainty = 0.0;
   for (UnsignedInteger k = 0; k < shift; ++k)
   {
     const Scalar base = b + 1.0 * k;
@@ -192,12 +455,27 @@ Scalar ComputeLogBetaNormalization(const Scalar a,
     // log1p is accurate for finite ratios; the difference of logarithms
     // remains the overflow-safe fallback when a / base overflows.
     const Scalar term = std::isfinite(ratio) ? std::log1p(ratio) : std::log(base + a) - std::log(base);
+    const Scalar termErrorScale = std::isfinite(ratio)
+                                  ? std::abs(term)
+                                  : std::abs(std::log(base + a)) + std::abs(std::log(base)) + std::abs(term);
+    shiftSumUncertainty += 8.0 * epsilon * termErrorScale;
     const Scalar corrected = term - compensation;
     const Scalar updated = shiftSum + corrected;
     compensation = (updated - shiftSum) - corrected;
     shiftSum = updated;
   }
-  return SpecFunc::LogGamma1p(a) - logGammaShift + shiftSum;
+  shiftSumUncertainty += 2.0 * epsilon * std::abs(shiftSum);
+  const Scalar logGamma1pValue = SpecFunc::LogGamma1p(a);
+  const Scalar value = logGamma1pValue - logGammaShift + shiftSum;
+  // Omitted Taylor term |a^4/24 psi'''(z)| <= |a| (a / z)^3 / 4 for z >= 8.
+  const Scalar scaledOrder = a / z;
+  const Scalar remainderBound = 0.25 * std::abs(a) * scaledOrder * scaledOrder * scaledOrder;
+  const Scalar accumulationScale = std::abs(logGamma1pValue) + std::abs(logGammaShift) + std::abs(shiftSum);
+  uncertainty = remainderBound
+                + 16.0 * epsilon * (std::abs(a) + termScale + std::abs(logGamma1pValue))
+                + shiftSumUncertainty
+                + 4.0 * epsilon * accumulationScale;
+  return value;
 }
 
 } // anonymous namespace
@@ -211,25 +489,82 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
   if (!(b > 0.0)) throw InvalidArgumentException(HERE) << "Error: b must be positive, here b=" << b;
   if (x <= 0.0) return (tail ? 1.0 : 0.0);
   if (x >= 1.0) return (tail ? 0.0 : 1.0);
+  // Exact symmetry of Beta(a, a) around its median, valid for both tails.
+  if ((a == b) && (x == 0.5)) return 0.5;
+  const Scalar epsilon = SpecFunc::ScalarEpsilon;
+  const Scalar denormalLogBound = std::log(0.5 * std::numeric_limits<Scalar>::denorm_min());
   if (!tail && (x > 0.0) && ((a < 1.0) || (x <= SpecFunc::MinScalar)))
   {
     // For a small root, the small-x expansion
     // I_x(a, b) = x^a / (a B(a, b)) * (1 + O((b - 1) x)) is exact to double precision
-    const Scalar logRoot = (std::log(x) + ComputeLogBetaNormalization(a, b)) / a;
+    Scalar normalizationUncertainty = 0.0;
+    const Scalar logX = std::log(x);
+    const Scalar normalization = ComputeLogBetaNormalization(a, b, normalizationUncertainty);
+    const Scalar numerator = logX + normalization;
+    const Scalar numeratorUncertainty = normalizationUncertainty
+                                        + 2.0 * epsilon * (std::abs(logX) + std::abs(numerator));
+    const Scalar logRoot = numerator / a;
+    const Scalar logRootUncertainty = numeratorUncertainty / a
+                                      + 2.0 * epsilon * std::abs(logRoot);
     if (logRoot <= 0.0)
     {
-      const Scalar root = std::exp(logRoot);
-      if (std::abs(b - 1.0) * root <= SpecFunc::ScalarEpsilon) return root;
+      // If even the upper bound is in the underflow range, the root rounds to
+      // zero regardless of the normalization rounding.
+      if (logRoot + logRootUncertainty <= denormalLogBound) return 0.0;
+      if (logRootUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logRoot)))
+      {
+        const Scalar root = std::exp(logRoot);
+        if (std::abs(b - 1.0) * root <= epsilon) return root;
+      }
+    }
+    // Resolve a cancelled normalization with double-double arithmetic.
+    if (a <= 1.0e-2)
+    {
+      Scalar smallRoot = 0.0;
+      if (computeSmallRootFromProbability(a, b, DoubleDouble{x, 0.0}, smallRoot))
+        return smallRoot;
+    }
+    if (b <= 1.0e-2)
+    {
+      const DoubleDouble complementProbability = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, DoubleDouble{x, 0.0});
+      Scalar complementRoot = 0.0;
+      if (computeSmallRootFromProbability(b, a, complementProbability, complementRoot))
+        return 1.0 - complementRoot;
     }
   }
   if (tail && (x > 0.0) && ((b < 1.0) || (x <= SpecFunc::MinScalar)))
   {
     // Same expansion for the complementary root y = 1 - x, with I_y(b, a)
-    const Scalar logTail = (std::log(x) + ComputeLogBetaNormalization(b, a)) / b;
+    Scalar normalizationUncertainty = 0.0;
+    const Scalar logX = std::log(x);
+    const Scalar normalization = ComputeLogBetaNormalization(b, a, normalizationUncertainty);
+    const Scalar numerator = logX + normalization;
+    const Scalar numeratorUncertainty = normalizationUncertainty
+                                        + 2.0 * epsilon * (std::abs(logX) + std::abs(numerator));
+    const Scalar logTail = numerator / b;
+    const Scalar logTailUncertainty = numeratorUncertainty / b
+                                      + 2.0 * epsilon * std::abs(logTail);
     if (logTail <= 0.0)
     {
-      const Scalar complement = std::exp(logTail);
-      if (std::abs(a - 1.0) * complement <= SpecFunc::ScalarEpsilon) return 1.0 - complement;
+      if (logTail + logTailUncertainty <= denormalLogBound) return 1.0;
+      if (logTailUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logTail)))
+      {
+        const Scalar complement = std::exp(logTail);
+        if (std::abs(a - 1.0) * complement <= epsilon) return 1.0 - complement;
+      }
+    }
+    if (b <= 1.0e-2)
+    {
+      Scalar tailRoot = 0.0;
+      if (computeSmallRootFromProbability(b, a, DoubleDouble{x, 0.0}, tailRoot))
+        return 1.0 - tailRoot;
+    }
+    if (a <= 1.0e-2)
+    {
+      const DoubleDouble complementProbability = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, DoubleDouble{x, 0.0});
+      Scalar lowerRoot = 0.0;
+      if (computeSmallRootFromProbability(a, b, complementProbability, lowerRoot))
+        return lowerRoot;
     }
   }
 #ifdef OPENTURNS_HAVE_BOOST

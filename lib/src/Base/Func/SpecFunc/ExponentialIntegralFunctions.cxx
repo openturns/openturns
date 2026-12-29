@@ -19,6 +19,7 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
 
 #include "openturns/ExponentialIntegralFunctions.hxx"
@@ -45,13 +46,37 @@ inline Scalar sign(const Scalar x)
   return (x > 0.0) - (x < 0.0);
 }
 
+// Complex quotient with the numerator and denominator scaled by their largest
+// component, so that neither the product nor the denominator magnitude can
+// overflow before the division.
+Complex divideComplex(const Complex & numerator,
+                      const Complex & denominator)
+{
+  const Scalar a = std::real(numerator);
+  const Scalar b = std::imag(numerator);
+  const Scalar c = std::real(denominator);
+  const Scalar d = std::imag(denominator);
+  const Scalar numeratorScale = std::max(std::abs(a), std::abs(b));
+  const Scalar denominatorScale = std::max(std::abs(c), std::abs(d));
+  if (numeratorScale == 0.0) return Complex(0.0);
+  if (denominatorScale == 0.0) return Complex(SpecFunc::Infinity);
+  const Scalar ar = a / numeratorScale;
+  const Scalar br = b / numeratorScale;
+  const Scalar cr = c / denominatorScale;
+  const Scalar dr = d / denominatorScale;
+  const Scalar scaledSquared = cr * cr + dr * dr;
+  const Complex normalized((ar * cr + br * dr) / scaledSquared,
+                           (br * cr - ar * dr) / scaledSquared);
+  return normalized * (numeratorScale / denominatorScale);
+}
+
 Complex Ei(const Complex & z)
 {
   if (!std::isfinite(std::real(z)) || !std::isfinite(std::imag(z)))
     throw InvalidArgumentException(HERE) << "Error: the argument of the complex exponential integral must be finite, here z=" << z;
   // exp(z) only overflows or underflows through its real part: a large
   // pure imaginary argument must keep the full asymptotic expansion.
-  if (std::abs(std::real(z)) >= SpecFunc::LogMaxScalar) return std::exp(z) / z + Complex(0.0, sign(std::imag(z)) * M_PI);
+  if (std::abs(std::real(z)) >= SpecFunc::LogMaxScalar) return divideComplex(std::exp(z), z) + Complex(0.0, sign(std::imag(z)) * M_PI);
   const Scalar absZ = std::abs(z);
   if (absZ > 2.0 - 1.035 * std::log(SpecFunc::Precision)) return EiAsymptoticSeries(z);
   if ((absZ > 1.0) && ((std::real(z) < 0.0) || (std::abs(std::imag(z)) > 1.0))) return EiContinuedFractionForward(z);
@@ -87,7 +112,11 @@ Complex EiAsymptoticSeries(const Complex & z)
 {
   // The asymptotic expansion of Ei misses the branch jump i*pi*sign(Im z)
   Complex ei(0.0, sign(std::imag(z)) * M_PI);
-  Complex tmp(std::exp(z) / z);
+  Complex tmp = divideComplex(std::exp(z), z);
+  // If even the leading term is not representable, do not return the bare
+  // branch offset as if it were a converged result.
+  if (!std::isfinite(std::real(tmp)) || !std::isfinite(std::imag(tmp)))
+    return tmp + ei;
   const Scalar absZ = std::abs(z);
   // A non-finite argument or term must not turn the loop bound or the
   // convergence test into an infinite loop.
@@ -104,7 +133,7 @@ Complex EiAsymptoticSeries(const Complex & z)
       break;
     }
     if (hasConverged(ei, old)) break;
-    tmp *= (1.0 * k) / z;
+    tmp = divideComplex(tmp * (1.0 * k), z);
   }
   return ei;
 }

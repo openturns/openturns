@@ -155,3 +155,9 @@ ott.assert_almost_equal(ot.DistFunc.qBeta(1.0e-300, 1.0e-300, 0.5), 0.5, 0.0, 1e
 ott.assert_almost_equal(
     ot.DistFunc.qBeta(1.0e-300, 1.0e-300, 0.5, True), 0.5, 0.0, 1e-12
 )
+# A level above the flat central plateau rounds to the upper endpoint.
+assert ot.DistFunc.qBeta(1.0e-20, 7.343451690939231e-21, 0.4234135062500669) == 1.0
+assert (
+    ot.DistFunc.qBeta(1.0e-20, 7.343451690939231e-21, 0.4234135062500669, True)
+    == 1.0
+)
