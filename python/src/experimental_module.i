@@ -99,6 +99,7 @@
 %include MultivariateHypergeometricFactory.i
 %include MultivariatePolya.i
 %include MultivariatePolyaFactory.i
+%include Nelsen1Copula.i
 %include PiecewiseLinearDistribution.i
 %include TruncatedDistributionFactory.i
 %include SquaredNormalFactory.i

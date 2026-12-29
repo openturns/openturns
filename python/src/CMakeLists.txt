@@ -230,6 +230,7 @@ ot_add_python_module(experimental experimental_module.i
                      MultivariatePolya.i MultivariatePolya_doc.i
                      MultivariatePolyaFactory.i MultivariatePolyaFactory_doc.i
                      MultivariateUniform.i MultivariateUniform_doc.i
+                     Nelsen1Copula.i Nelsen1Copula_doc.i
                      MultivariateUniformFactory.i MultivariateUniformFactory_doc.i
                      PiecewiseLinearDistribution.i PiecewiseLinearDistribution_doc.i
                      TruncatedDistributionFactory.i TruncatedDistributionFactory_doc.i
