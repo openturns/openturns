@@ -336,3 +336,49 @@ ott.assert_almost_equal(
     1e-10,
     1e-12,
 )
+
+# Narrow interval: the endpoint densities round equal, so the closed forms
+# lose both the mean offset and the variance; the midpoint expansion keeps
+# the width, the mean and the variance representable
+narrow = ot.TruncatedNormal(0.0, 1.0, 0.0, 1.0e-17)
+ott.assert_almost_equal(narrow.getMean(), [5.0e-18], 1e-6, 0.0)
+ott.assert_almost_equal(
+    narrow.getCovariance()[0, 0], (1.0e-17) ** 2 / 12.0, 1e-6, 0.0
+)
+ott.assert_almost_equal(narrow.computePDF([0.5e-17]), 1.0e17, 1e-6, 0.0)
+ott.assert_almost_equal(narrow.computeCDF([0.25e-17]), 0.25, 1e-6, 0.0)
+ott.assert_almost_equal(
+    narrow.computeComplementaryCDF([0.25e-17]), 0.75, 1e-6, 0.0
+)
+ott.assert_almost_equal(narrow.computeLogPDF([0.5e-17]), math.log(1.0e17), 1e-6, 0.0)
+
+# A narrow standardized interval with a huge sigma: the physical width is
+# one, while the standardized half-width squared underflows; combining the
+# deviation with the half-width before squaring keeps the variance
+huge = ot.TruncatedNormal(0.0, 1.0e170, 0.0, 1.0)
+ott.assert_almost_equal(huge.getMean(), [0.5], 1e-6, 0.0)
+ott.assert_almost_equal(huge.getCovariance()[0, 0], 1.0 / 12.0, 1e-6, 0.0)
+
+# Large bounds and a tiny interval: the conditional CDF/CCDF ratios must
+# cancel the common Gaussian density before forming any large logarithm
+large = ot.TruncatedNormal(0.0, 1.0, 1.0e7, 1.0e7 + 1.0e-8)
+lower = large.getRange().getLowerBound()[0]
+upper = large.getRange().getUpperBound()[0]
+x = lower + 0.25 * (upper - lower)
+wide = upper - lower
+position = (x - lower) / wide
+decay = lower * wide
+expected = math.expm1(-decay * position) / math.expm1(-decay)
+cdf = large.computeCDF([x])
+ccdf = large.computeComplementaryCDF([x])
+ott.assert_almost_equal(cdf, expected, 1e-10, 0.0)
+ott.assert_almost_equal(cdf + ccdf, 1.0, 1e-12, 0.0)
+
+# The standard deviation uses the same narrow-interval expansion as the
+# covariance instead of cancelling two CDF values
+narrow_std = ot.TruncatedNormal(0.0, 1.0, 1.0, 1.0 + 5.0e-6)
+std = narrow_std.getStandardDeviation()[0]
+ott.assert_almost_equal(std, 5.0e-6 / math.sqrt(12.0), 1e-6, 0.0)
+ott.assert_almost_equal(
+    std, math.sqrt(narrow_std.getCovariance()[0, 0]), 1e-12, 0.0
+)
