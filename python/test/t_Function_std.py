@@ -832,6 +832,119 @@ ott.assert_almost_equal(listMutatingFunc1([1.0]), [2.0])
 ott.assert_almost_equal(listMutatingFunc2([1.0]), [3.0])
 
 
+# An attribute probe on a later state item can run user hooks that mutate an
+# already compared shared item, so previously completed pairs must be dropped.
+attributeMutationTarget = None
+attributeMutationArmed = False
+attributeMutationDone = False
+
+
+class AttributeArmingMarker:
+    def __eq__(self, other):
+        global attributeMutationArmed
+        if not isinstance(other, AttributeArmingMarker):
+            return NotImplemented
+        attributeMutationArmed = True
+        return True
+
+
+class AttributeMutatingMarker:
+    def __getattribute__(self, name):
+        global attributeMutationDone
+        if (
+            attributeMutationArmed
+            and not attributeMutationDone
+            and attributeMutationTarget is not None
+        ):
+            attributeMutationTarget[0] = 3.0
+            attributeMutationDone = True
+        return object.__getattribute__(self, name)
+
+    def __eq__(self, other):
+        return isinstance(other, AttributeMutatingMarker)
+
+
+class AttributeStateCallback:
+    def __init__(self, items):
+        self.items = items
+
+    def __call__(self, x):
+        return [self.items[1][0] * x[0]]
+
+
+firstAttributeList = [2.0]
+secondAttributeList = [2.0]
+attributeMutationTarget = secondAttributeList
+firstAttributeFunc = ot.PythonFunction(
+    1,
+    1,
+    AttributeStateCallback(
+        [
+            AttributeArmingMarker(),
+            firstAttributeList,
+            AttributeMutatingMarker(),
+            firstAttributeList,
+        ]
+    ),
+)
+secondAttributeFunc = ot.PythonFunction(
+    1,
+    1,
+    AttributeStateCallback(
+        [
+            AttributeArmingMarker(),
+            secondAttributeList,
+            AttributeMutatingMarker(),
+            secondAttributeList,
+        ]
+    ),
+)
+attributeMutationArmed = False
+attributeMutationDone = False
+assert (
+    firstAttributeFunc.getMarginal(0).getEvaluation()
+    != secondAttributeFunc.getMarginal(0).getEvaluation()
+)
+ott.assert_almost_equal(firstAttributeFunc([1.0]), [2.0])
+ott.assert_almost_equal(secondAttributeFunc([1.0]), [3.0])
+
+
+# Shared subgraphs built from hook-free built-in values must remain memoized:
+# float leaves and string-key dictionary lookups must not drop completed pairs.
+def makeSharedFloatStateCallback():
+    state = float("1.25")
+    for _ in range(30):
+        state = [state, state]
+    namespace = {"__name__": "shared_state_scope", "state": state}
+    exec("def evaluate(x):\n    return [len(state) * x[0]]\n", namespace)
+    return namespace["evaluate"]
+
+
+sharedFloatFunc1 = ot.PythonFunction(1, 1, makeSharedFloatStateCallback())
+sharedFloatFunc2 = ot.PythonFunction(1, 1, makeSharedFloatStateCallback())
+assert (
+    sharedFloatFunc1.getMarginal(0).getEvaluation()
+    == sharedFloatFunc2.getMarginal(0).getEvaluation()
+)
+
+
+def makeSharedDictStateCallback():
+    state = float("1.25")
+    for _ in range(30):
+        state = {"left": state, "right": state}
+    namespace = {"__name__": "shared_state_scope", "state": state}
+    exec("def evaluate(x):\n    return [len(state) * x[0]]\n", namespace)
+    return namespace["evaluate"]
+
+
+sharedDictFunc1 = ot.PythonFunction(1, 1, makeSharedDictStateCallback())
+sharedDictFunc2 = ot.PythonFunction(1, 1, makeSharedDictStateCallback())
+assert (
+    sharedDictFunc1.getMarginal(0).getEvaluation()
+    == sharedDictFunc2.getMarginal(0).getEvaluation()
+)
+
+
 def makeExceptionTableCode():
     namespace = {"__name__": "callback_scope"}
     exec(
