@@ -34,22 +34,6 @@ replicate estimates and the MCMC acceptance rate are available through
 :meth:`QuantileSimulationResult.getReplicateEstimates` and
 :meth:`QuantileSimulationResult.getAcceptanceRate`.
 
-Parameters
-----------
-output : :class:`~openturns.RandomVector`
-    Scalar output random vector whose quantile is estimated.
-alpha : float
-    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
-beta : float
-    Nominal confidence level of the interval, in :math:`(0, 1)`.
-    Default is 0.95.
-
-See also
---------
-LastParticleQuantile, CrossEntropyQuantile, QuantileSimulationResult
-
-Notes
------
 The conditional probability and the particle count must satisfy
 :math:`p_0 N \ge 1`; otherwise the algorithm cannot retain a particle
 at every level.  The conditional probability is also constrained by the
@@ -73,6 +57,22 @@ acceptance rate.  The reported acceptance rate is the fraction of
 proposed transitions that produced a point satisfying the conditional
 event.
 
+Parameters
+----------
+output : :class:`~openturns.RandomVector`
+    Scalar output random vector whose quantile is estimated.
+alpha : float
+    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
+beta : float
+    Nominal confidence level of the interval, in :math:`(0, 1)`.
+    Default is 0.95.
+
+See also
+--------
+LastParticleQuantile, CrossEntropyQuantile, QuantileSimulationResult
+
+Notes
+-----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``SubsetSampling-DefaultConditionalProbability`` (``Scalar``, default: ``0.1``): default conditional probability :math:`p_0`.

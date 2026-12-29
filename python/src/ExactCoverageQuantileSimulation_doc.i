@@ -39,6 +39,20 @@ estimate and the interval are exactly the order statistics of the full
 sample, with no approximation.  The derivation, the coverage formula and
 the memory analysis are presented in :any:`quantile_theory_block`.
 
+The estimator is intended for extreme quantile levels, where
+:math:`N\min(\alpha, 1-\alpha)` is small compared with :math:`N`.  At
+:math:`\alpha = 0.5` it retains about half of the sample, and the block
+estimator is preferable.
+
+Only the empirical-inverse estimator is supported.  The interpolated
+estimator is rejected because its value is not an order statistic and
+the exact binomial interval would no longer apply.
+
+The sample size must be large enough for :class:`~openturns.QuantileConfidence`
+to find exact ranks at the requested levels.  Otherwise the algorithm
+raises an exception and suggests increasing the sample size or
+decreasing the confidence level.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -60,20 +74,6 @@ MonteCarloQuantileSimulation, BatchQuantileSimulation, QuantileSimulationResult
 
 Notes
 -----
-The estimator is intended for extreme quantile levels, where
-:math:`N\min(\alpha, 1-\alpha)` is small compared with :math:`N`.  At
-:math:`\alpha = 0.5` it retains about half of the sample, and the block
-estimator is preferable.
-
-Only the empirical-inverse estimator is supported.  The interpolated
-estimator is rejected because its value is not an order statistic and
-the exact binomial interval would no longer apply.
-
-The sample size must be large enough for :class:`~openturns.QuantileConfidence`
-to find exact ranks at the requested levels.  Otherwise the algorithm
-raises an exception and suggests increasing the sample size or
-decreasing the confidence level.
-
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``ExactCoverageQuantileSimulation-MinimumChunkSize`` (``UnsignedInteger``, default: ``4096``): minimum number of observations drawn and processed per chunk, where the effective chunk size is the maximum of this value and the evaluation block size.

@@ -26,6 +26,15 @@ The particle count must be at least 10.  The sample size is an alias
 for the particle count: :meth:`setSampleSize` and
 :meth:`setParticleCount` are equivalent.
 
+The algorithm is intended for continuous outputs.  With a discrete
+output, ties can leave no particle strictly beyond the current extreme
+value; the algorithm then raises ``NotDefinedException`` rather than
+changing the conditional event.
+
+The two tails are handled symmetrically by reversing the extreme
+selection and the comparison operator.  The threshold sequence is
+nondecreasing for the upper tail and nonincreasing for the lower tail.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -42,15 +51,6 @@ SubsetSamplingQuantile, CrossEntropyQuantile, QuantileSimulationResult
 
 Notes
 -----
-The algorithm is intended for continuous outputs.  With a discrete
-output, ties can leave no particle strictly beyond the current extreme
-value; the algorithm then raises ``NotDefinedException`` rather than
-changing the conditional event.
-
-The two tails are handled symmetrically by reversing the extreme
-selection and the comparison operator.  The threshold sequence is
-nondecreasing for the upper tail and nonincreasing for the lower tail.
-
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``LastParticleQuantile-DefaultParticleCount`` (``UnsignedInteger``, default: ``1000``): default number of particles.

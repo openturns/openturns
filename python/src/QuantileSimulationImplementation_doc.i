@@ -10,22 +10,6 @@ scalar output random vector, the quantile level :math:`\alpha`, the
 nominal confidence level :math:`\beta`, the sample size, the estimator
 convention, the required coverage, and the result of the last run.
 
-Parameters
-----------
-output : :class:`~openturns.RandomVector`
-    Scalar output random vector whose quantile is estimated.
-alpha : float
-    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
-beta : float
-    Nominal confidence level of the interval, in :math:`(0, 1)`.
-    Default is 0.95.
-
-See also
---------
-QuantileSimulation, MonteCarloQuantileSimulation, QuantileSimulationResult
-
-Notes
------
 The estimator convention is either
 ``QuantileSimulationResultImplementation.EMPIRICAL_INVERSE`` or
 ``QuantileSimulationResultImplementation.INTERPOLATED``.  It determines
@@ -49,6 +33,22 @@ have no effect on the weighted-experiment estimator: the number of
 evaluations is fixed by the experiment size, the replicate count and
 :meth:`setSampleSize`.
 
+Parameters
+----------
+output : :class:`~openturns.RandomVector`
+    Scalar output random vector whose quantile is estimated.
+alpha : float
+    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
+beta : float
+    Nominal confidence level of the interval, in :math:`(0, 1)`.
+    Default is 0.95.
+
+See also
+--------
+QuantileSimulation, MonteCarloQuantileSimulation, QuantileSimulationResult
+
+Notes
+-----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``QuantileSimulation-DefaultAlpha`` (``Scalar``, default: ``0.95``): default quantile level.

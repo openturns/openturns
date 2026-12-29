@@ -31,22 +31,6 @@ The coverage guarantee is reported through :meth:`getCoverageType`:
 - ``QuantileSimulationResultImplementation.COVERAGE_NONE``: no
   confidence guarantee is claimed.
 
-Parameters
-----------
-output : :class:`~openturns.RandomVector`
-    Scalar output random vector whose quantile is estimated.
-alpha : float
-    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
-beta : float
-    Nominal confidence level of the interval, in :math:`(0, 1)`.
-    Default is 0.95.
-
-See also
---------
-QuantileSimulationResult, MonteCarloQuantileSimulation, BatchQuantileSimulation, ExactCoverageQuantileSimulation
-
-Notes
------
 The reported interval is the one returned by the algorithm.  Its
 meaning is given by :meth:`getCoverageType`: an exact interval and an
 asymptotic interval are not interchangeable, even when they have the
@@ -79,6 +63,22 @@ Exact-tail algorithms use :meth:`getTailType`, :meth:`getRetainedCount`,
 order-statistic indices: the exact interval is
 :math:`[Y_{(r_1+1)}, Y_{(r_2+1)}]` in one-based notation.
 
+Parameters
+----------
+output : :class:`~openturns.RandomVector`
+    Scalar output random vector whose quantile is estimated.
+alpha : float
+    Quantile level, in :math:`(0, 1)`.  Default is 0.95.
+beta : float
+    Nominal confidence level of the interval, in :math:`(0, 1)`.
+    Default is 0.95.
+
+See also
+--------
+QuantileSimulationResult, MonteCarloQuantileSimulation, BatchQuantileSimulation, ExactCoverageQuantileSimulation
+
+Notes
+-----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``QuantileSimulation-DefaultAlpha`` (``Scalar``, default: ``0.95``): default quantile level.

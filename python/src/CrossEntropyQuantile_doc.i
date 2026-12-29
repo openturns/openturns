@@ -30,6 +30,20 @@ evaluations.  The intermediate quantile level is a tuning parameter of
 the cross-entropy sequence and is distinct from the target quantile
 level :math:`\alpha`.
 
+The pilot sample is used only to place the cross-entropy event.  A
+pilot threshold that is too far in the tail makes the event rarer than
+the target and wastes auxiliary draws; a pilot threshold that is too
+close to the centre makes the event too frequent and reduces the
+resolution near the target quantile.  The default pilot size is a
+compromise that is adequate for smooth outputs.
+
+The auxiliary distribution returned in the result is the defensive
+proposal :math:`q`, whose mean is the cross-entropy mean and whose
+standard deviations are floored at
+:meth:`getMinimumProposalStandardDeviation`.  The result also stores
+the threshold sequence of the cross-entropy run through
+:meth:`QuantileSimulationResult.getThresholdSequence`.
+
 Parameters
 ----------
 output : :class:`~openturns.RandomVector`
@@ -46,20 +60,6 @@ SubsetSamplingQuantile, LastParticleQuantile, QuantileSimulationResult
 
 Notes
 -----
-The pilot sample is used only to place the cross-entropy event.  A
-pilot threshold that is too far in the tail makes the event rarer than
-the target and wastes auxiliary draws; a pilot threshold that is too
-close to the centre makes the event too frequent and reduces the
-resolution near the target quantile.  The default pilot size is a
-compromise that is adequate for smooth outputs.
-
-The auxiliary distribution returned in the result is the defensive
-proposal :math:`q`, whose mean is the cross-entropy mean and whose
-standard deviations are floored at
-:meth:`getMinimumProposalStandardDeviation`.  The result also stores
-the threshold sequence of the cross-entropy run through
-:meth:`QuantileSimulationResult.getThresholdSequence`.
-
 The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``CrossEntropyImportanceSampling-DefaultQuantileLevel`` (``Scalar``, default: ``0.25``): default intermediate quantile level of the cross-entropy sequence.
