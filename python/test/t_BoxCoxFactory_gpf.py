@@ -53,6 +53,10 @@ ott.assert_almost_equal(
     result.getCovarianceModel().getAmplitude(), [0.00460823], 1.0e-6, 1.0e-6
 )
 
+# The scale is outside the default bounds of the fitter, which are not accessible here
+covarianceModelScale = ot.SquaredExponential([1e6], [1.0])
+factory.buildWithGPF(inputSample, outputSample, covarianceModelScale, basis, shift)
+
 # Coverage for GPF/GLM error paths
 with ott.assert_raises(Exception):
     factory.buildWithGPF(ot.Sample(), outputSample, covarianceModel, basis, shift)

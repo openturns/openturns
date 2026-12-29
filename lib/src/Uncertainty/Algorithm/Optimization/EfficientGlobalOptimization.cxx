@@ -356,6 +356,8 @@ void EfficientGlobalOptimization::run()
         GaussianProcessFitter fitter(inputSample, outputSample, gprResult.getCovarianceModel(), gprResult.getBasis());
         if (hasNoise)
           fitter.setNoise(noise);
+        // The starting point is the previous estimate, not a choice of the user
+        fitter.moveStartingPointInsideBounds();
         fitter.run();
         algo = GaussianProcessRegression(fitter.getResult());
       }

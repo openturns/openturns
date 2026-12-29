@@ -116,9 +116,6 @@ basis = ot.LinearBasisFactory(dimension).build()
 x_range = X_train.computeRange()
 print("x_range:")
 print(x_range)
-scale_max_factor = 4.0  # Must be > 1, tune this to match your problem
-scale_min_factor = 0.1  # Must be < 1, tune this to match your problem
-maximum_scale_bounds = scale_max_factor * x_range
 
 covarianceModel = ot.SquaredExponential([1.0] * dimension, [1.0])
 algo = ot.GaussianProcessFitter(X_train, Y_train, covarianceModel, basis)
@@ -192,7 +189,8 @@ print(isOptimize)
 
 # %%
 # The starting point of the optimization is based on the parameters of the covariance model.
-covarianceModel = ot.SquaredExponential(maximum_scale_bounds, [1.0])
+# It must lie within the optimization bounds. The range of the input sample is always inside the default bounds.
+covarianceModel = ot.SquaredExponential(x_range, [1.0])
 algo = ot.GaussianProcessFitter(X_train, Y_train, covarianceModel, basis)
 
 # %%
@@ -269,7 +267,7 @@ result.getTrendCoefficients()
 # Step 1: Run a first Gaussian process fitter algorithm.
 dimension = myDistribution.getDimension()
 basis = ot.ConstantBasisFactory(dimension).build()
-covarianceModel = ot.SquaredExponential(maximum_scale_bounds, [1.0])
+covarianceModel = ot.SquaredExponential(x_range, [1.0])
 algo = ot.GaussianProcessFitter(X_train, Y_train, covarianceModel, basis)
 algo.run()
 result = algo.getResult()
@@ -332,7 +330,7 @@ printCovarianceParameterChange(covarianceModel, notUpdatedCovarianceModel)
 # We choose the `SLSQP` algorithm from :class:`~openturns.NLopt`.
 problem = solver.getProblem()
 local_solver = ot.NLopt(problem, "LD_SLSQP")
-covarianceModel = ot.SquaredExponential(maximum_scale_bounds, [1.0])
+covarianceModel = ot.SquaredExponential(x_range, [1.0])
 algo = ot.GaussianProcessFitter(X_train, Y_train, covarianceModel, basis)
 algo.setOptimizationAlgorithm(local_solver)
 algo.run()
@@ -395,6 +393,7 @@ multiStartSolver = ot.MultiStart(solver, starting_points)
 # algorithm. The bounds of the algorithm are set to match the range of the distribution used to
 # generate the starting points.
 algo = ot.GaussianProcessFitter(X_train, Y_train, covarianceModel, basis)
+algo.setOptimizationBounds(bounds)
 algo.setOptimizationAlgorithm(multiStartSolver)
 algo.run()
 result = algo.getResult()

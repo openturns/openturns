@@ -98,6 +98,12 @@ public:
   void setNoise(const Point & noise);
   CovarianceMatrixCollection getNoise() const;
 
+#ifndef SWIG
+  /** Use the center of the bounds as starting point if the covariance model parameters are outside.
+      Meant for the algorithms that choose the starting point themselves, as run() rejects the ones set by the user. */
+  void moveStartingPointInsideBounds();
+#endif
+
   /** Method save() stores the object through the StorageManager */
   void save(Advocate & adv) const override;
 
@@ -107,6 +113,9 @@ public:
 protected:
   // Maximize the reduced log-likelihood
   Scalar maximizeReducedLogLikelihood();
+
+  // Check the starting point set by the user through the covariance model
+  void checkStartingPoint() const;
 
   // Compute the output log-likelihood function
   Point computeReducedLogLikelihood(const Point & parameters);

@@ -264,6 +264,116 @@ def bugfix_optim_no_feasible():
     ott.assert_almost_equal(squared_epsilon, [7.248e-06, 298.4, 0.9051], 5e-1, 1e-3)
 
 
+def bugfix_starting_point_out_of_bounds():
+    ot.RandomGenerator.SetSeed(0)
+    ot.ResourceMap.Reset()
+
+    size = 30
+    x = ot.Sample([[i / (size - 1)] for i in range(size)])
+    y = ot.SymbolicFunction(["x"], ["sin(6*x)"])(x)
+    basis = ot.ConstantBasisFactory(1).build()
+
+    def build(covarianceModel, startingSample=None):
+        algo = ot.GaussianProcessFitter(x, y, covarianceModel, basis)
+        if startingSample is not None:
+            algo.setOptimizationAlgorithm(ot.MultiStart(ot.Cobyla(), startingSample))
+        return algo
+
+    def check_message(algo, expected):
+        try:
+            algo.run()
+        except TypeError as exc:
+            assert expected in str(exc), str(exc)
+        else:
+            raise AssertionError("expected an exception")
+
+    for normalization in [True, False]:
+        ot.ResourceMap.SetAsBool(
+            "GaussianProcessFitter-OptimizationNormalization", normalization
+        )
+
+        # multi-start, the point is given in the original space
+        startingSample = ot.Sample([[0.3], [5.0], [6.0]])
+        algo = build(ot.SquaredExponential(1), startingSample)
+        message = "[5] of index 1 is outside the optimization bounds [0.001, 2]"
+        check_message(algo, message)
+        for point in [[float("nan")], [2.1], [1e-4]]:
+            with ott.assert_raises(TypeError):
+                build(ot.SquaredExponential(1), [[0.3], point]).run()
+
+        # the algorithm is left unchanged, so it can run with larger bounds
+        solver = algo.getOptimizationAlgorithm()
+        assert solver.getStartingSample() == startingSample
+        algo.setOptimizationBounds(ot.Interval(1e-3, 10.0))
+        algo.run()
+
+        # the starting points are still the ones of the user for a new run
+        solver = algo.getOptimizationAlgorithm()
+        assert solver.getStartingSample() == startingSample
+        algo.setOptimizationBounds(ot.Interval(0.2, 6.0))
+        algo.run()
+        algo.setOptimizationBounds(ot.Interval(1e-3, 5.5))
+        check_message(algo, "[6] of index 2 is outside")
+
+        # single start
+        algo = build(ot.SquaredExponential([5.0], [1.0]))
+        message = "[5] given by the covariance model parameters [scale_0] is outside the optimization bounds [0.001, 2]"
+        check_message(algo, message)
+        algo.setOptimizationBounds(ot.Interval(1e-3, 10.0))
+        algo.run()
+
+        # the bounds are included
+        build(ot.SquaredExponential(1), [[1e-3], [2.0]]).run()
+        build(ot.SquaredExponential([2.0], [1.0])).run()
+
+        # the covariance model is not a starting point with multi-start
+        build(ot.SquaredExponential([5.0], [1.0]), [[0.3]]).run()
+
+        # neither the default parameters nor the ones of a previous run are set by the user
+        algo = build(ot.SquaredExponential(1))
+        for lower in [1.5, 5.0]:
+            algo.setOptimizationBounds(ot.Interval(lower, 2.0 * lower))
+            algo.run()
+        algo = build(ot.SquaredExponential([0.5], [1.0]))
+        algo.run()
+        algo.setOptimizationBounds(ot.Interval(0.5, 1.0))
+        algo.run()
+    ot.ResourceMap.Reset()
+
+    # default value of the other parameters
+    xLevel = ot.Sample([[i % 3] for i in range(size)])
+    covarianceModel = ot.LatentVariableModel(3, 1)
+    ot.GaussianProcessFitter(xLevel, y, covarianceModel, basis).run()
+    for value in [-1.0, float("nan")]:
+        covarianceModel.setLatentVariables([1.0, value])
+        with ott.assert_raises(TypeError):
+            ot.GaussianProcessFitter(xLevel, y, covarianceModel, basis).run()
+    bounds = ot.Interval([1e-3, 2.0], [2.0, 3.0])
+    for nu, isDefault in [(1.5, True), (1.0, False)]:
+        covarianceModel = ot.MaternModel([1.0], nu)
+        covarianceModel.setActiveParameter([0, 2, 3])
+        algo = ot.GaussianProcessFitter(x, y, covarianceModel, basis)
+        algo.setOptimizationBounds(bounds)
+        solver = algo.getOptimizationAlgorithm()
+        solver.setMaximumCallsNumber(5)
+        algo.setOptimizationAlgorithm(solver)
+        if isDefault:
+            algo.run()
+        else:
+            check_message(algo, "[1,1] given by the covariance model parameters")
+    covarianceModel = ot.SquaredExponential([0.5], [1.0])
+    covarianceModel.activateNuggetFactor(True)
+    for nuggetFactor, isDefault in [(None, True), (1e-3, False)]:
+        if nuggetFactor is not None:
+            covarianceModel.setNuggetFactor(nuggetFactor)
+        algo = ot.GaussianProcessFitter(x, y, covarianceModel, basis)
+        algo.setOptimizationBounds(ot.Interval([1e-3, 1e-2], [2.0, 1.0]))
+        if isDefault:
+            algo.run()
+        else:
+            check_message(algo, "[0.5,0.001] given by the covariance model parameters")
+
+
 def test_hmat_missing():
     # Without HMat support, HMAT backend must raise, not crash
     if ot.PlatformInfo.HasFeature("hmat"):
@@ -312,4 +422,6 @@ if __name__ == "__main__":
     use_case_8(X, Y)
     # fix https://github.com/openturns/openturns/issues/2953
     bugfix_optim_no_feasible()
+    # fix https://github.com/openturns/openturns/issues/3527
+    bugfix_starting_point_out_of_bounds()
     test_hmat_missing()

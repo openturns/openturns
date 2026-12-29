@@ -340,6 +340,44 @@ void GaussianProcessFitter::run()
   hasRun_ = true;
 }
 
+/* Use the center of the bounds as starting point if the covariance model parameters are outside */
+void GaussianProcessFitter::moveStartingPointInsideBounds()
+{
+  const Point startingPoint(reducedCovarianceModel_.getParameter());
+  if ((startingPoint.getSize() > 0) && !optimizationBounds_.contains(startingPoint))
+    reducedCovarianceModel_.setParameter(0.5 * (optimizationBounds_.getLowerBound() + optimizationBounds_.getUpperBound()));
+}
+
+/* Default value of a covariance model parameter wrt its description */
+static Scalar GetDefaultParameterValue(const String & description)
+{
+  const String name(description.substr(0, description.find("_")));
+  if (name == "nuggetFactor") return ResourceMap::GetAsScalar("CovarianceModel-DefaultNuggetFactor");
+  if (name == "nu") return ResourceMap::GetAsScalar("MaternModel-DefaultNu");
+  if (name == "H") return 0.25;
+  // correlations and latent variables
+  if ((name == "R") || (name == "eta") || (name == "activeLatentVariable")) return 0.0;
+  return 1.0;
+}
+
+/* Check that the starting point set by the user through the covariance model is inside the bounds */
+void GaussianProcessFitter::checkStartingPoint() const
+{
+  const Point startingPoint(reducedCovarianceModel_.getParameter());
+  if (optimizationBounds_.contains(startingPoint)) return;
+  // The parameters may come from a previous evaluation of the likelihood instead of the user
+  CovarianceModel initialCovarianceModel(covarianceModel_);
+  initialCovarianceModel.setActiveParameter(reducedCovarianceModel_.getActiveParameter());
+  if (!SpecFunc::HasNaN(startingPoint) && (startingPoint != initialCovarianceModel.getParameter())) return;
+  // The covariance model does not know which parameters were set by the user,
+  // so the ones which have their default value are considered as not set
+  const Description description(reducedCovarianceModel_.getParameterDescription());
+  for (UnsignedInteger i = 0; i < startingPoint.getSize(); ++ i)
+    if (!optimizationBounds_.getMarginal(i).contains(Point(1, startingPoint[i])) && (startingPoint[i] != GetDefaultParameterValue(description[i])))
+      throw InvalidArgumentException(HERE) << "The starting point " << startingPoint.__str__() << " given by the covariance model parameters " << description.__str__()
+                                           << " is outside the optimization bounds " << optimizationBounds_.__str__();
+}
+
 // Maximize the log-likelihood of the Gaussian process model wrt the observations
 // If the covariance model has no active parameter, no numerical optimization
 // is done. There are two cases:
@@ -369,6 +407,7 @@ Scalar GaussianProcessFitter::maximizeReducedLogLikelihood()
   }
   // Thus here we perform an optimization. First let us check the initial point is inside the
   // optimization bounds search, otherwise define one arbitrary inside these bounds
+  // (see checkStartingPoint() for the initial points set by the user)
   if (!optimizationBounds_.contains(initialParameters))
   {
     // Define starting point for the optimization as the center of the bounds
@@ -399,38 +438,43 @@ Scalar GaussianProcessFitter::maximizeReducedLogLikelihood()
   OptimizationProblem problem(reducedLogLikelihoodFunction);
   problem.setMinimization(false);
   problem.setBounds(bounds);
-  solver_.setProblem(problem);
+  // Work on a copy in order to leave the solver unchanged if the starting points are rejected
+  OptimizationAlgorithm solver(solver_);
+  solver.setProblem(problem);
+  Sample startingSample;
   try
   {
     // If the solver is single start, we can use its setStartingPoint method
-    solver_.setStartingPoint(initialParameters);
+    solver.setStartingPoint(initialParameters);
+    checkStartingPoint();
   }
   catch (const NotDefinedException &) // setStartingPoint is not defined for the solver
   {
-    // Define starting point for the optimization as the center of the bounds if necessary
-    Sample initialPoints(solver_.getStartingSample());
-    const Point center(0.5 * (optimizationBounds_.getUpperBound() + optimizationBounds_.getLowerBound()));
-    for (UnsignedInteger i = 0; i < initialPoints.getSize(); ++ i)
-    {
-      if (!optimizationBounds_.contains(initialPoints[i]))
-        initialPoints[i] = center;
-    }
-    solver_.setStartingSample(initialPoints);
+    // The starting points are set by the user
+    startingSample = solver.getStartingSample();
+    for (UnsignedInteger i = 0; i < startingSample.getSize(); ++ i)
+      if (!optimizationBounds_.contains(startingSample[i]))
+        throw InvalidArgumentException(HERE) << "The starting point " << Point(startingSample[i]).__str__() << " of index " << i
+                                             << " is outside the optimization bounds " << optimizationBounds_.__str__();
 
     if (normalization)
     {
+      Sample initialPoints(startingSample);
       Point linear(parameterDimension);
       for (UnsignedInteger j = 0; j < parameterDimension; ++ j)
         linear[j] = (optimizationBounds_.getUpperBound()[j] - optimizationBounds_.getLowerBound()[j]);
       for (UnsignedInteger i = 0; i < initialPoints.getSize(); ++ i)
         for (UnsignedInteger j = 0; j < parameterDimension; ++ j)
           initialPoints(i, j) = (initialPoints(i, j) - optimizationBounds_.getLowerBound()[j]) / linear[j];
-      solver_.setStartingSample(initialPoints);
+      solver.setStartingSample(initialPoints);
     }
   }
-  LOGDEBUG(OSS(false) << "Solve problem=" << problem << " using solver=" << solver_);
-  solver_.run();
-  const OptimizationAlgorithm::Result result(solver_.getResult());
+  LOGDEBUG(OSS(false) << "Solve problem=" << problem << " using solver=" << solver);
+  solver.run();
+  const OptimizationAlgorithm::Result result(solver.getResult());
+  // Restore the starting points set by the user, as run() may be called again
+  if (startingSample.getSize() > 0) solver.setStartingSample(startingSample);
+  solver_ = solver;
   const Point optimalLogLikelihoodPoint = result.getOptimalValue();
   if (!optimalLogLikelihoodPoint.getSize())
     throw InvalidArgumentException(HERE) << "optimization in GaussianProcessFitter did not yield feasible points";

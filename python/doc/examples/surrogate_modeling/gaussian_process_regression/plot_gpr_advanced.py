@@ -74,6 +74,8 @@ algogpfitter = ot.GaussianProcessFitter(x, y, cov, basis)
 
 # 4. Optimization
 # algogpr.setOptimizationAlgorithm(ot.NLopt('GN_DIRECT'))
+# The starting points must lie within the optimization bounds
+algogpfitter.setOptimizationBounds(ot.Interval(1e-1, 1e2))
 lhsExperiment = ot.LHSExperiment(ot.Uniform(1e-1, 1e2), 50)
 algogpfitter.setOptimizationAlgorithm(ot.MultiStart(ot.TNC(), lhsExperiment.generate()))
 
