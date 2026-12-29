@@ -1238,18 +1238,7 @@ void PushForwardDistribution::computeRangeByOptimization()
       OptimizationAlgorithm solver(OptimizationAlgorithm::GetByName(solverName));
       solver.setProblem(problem);
       MultiStart multiStart(solver, normalizedStartingSample);
-      try
-      {
-        multiStart.run();
-      }
-      catch (const InterruptionException &)
-      {
-        throw;
-      }
-      catch (const Exception & ex)
-      {
-        throw InternalException(HERE) << "Error: the range optimization failed for output marginal " << outputIndex << " in " << (side == 0 ? "minimization" : "maximization") << " mode: " << ex;
-      }
+      multiStart.run();
       if (!state->hasFiniteValue_)
         throw InternalException(HERE) << "Error: the range optimization found no finite value for output marginal " << outputIndex;
       const Scalar bound = sign * state->bestFiniteObjective_;
