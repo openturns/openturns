@@ -1,0 +1,148 @@
+#! /usr/bin/env python
+
+import math as m
+import openturns as ot
+import openturns.experimental as otexp
+import openturns.testing as ott
+
+ot.TESTPREAMBLE()
+
+# Instantiate one distribution object
+dim = 2
+copula = otexp.Joe93Copula(2.0)
+print("Copula ", repr(copula))
+print("Copula ", copula)
+print("Theta ", copula.getTheta())
+print("Mean ", repr(copula.getMean()))
+print("Covariance ", repr(copula.getCovariance()))
+
+print("Elliptical distribution= ", copula.isElliptical())
+print("Elliptical copula= ", copula.hasEllipticalCopula())
+print("Independent copula= ", copula.hasIndependentCopula())
+
+# Test for realization of distribution
+oneRealization = copula.getRealization()
+print("oneRealization=", repr(oneRealization))
+
+# Test for sampling
+size = 20000
+oneSample = copula.getSample(size)
+print("oneSample=", repr(oneSample[:2]))
+assert oneSample.getMin()[0] >= 0.0 and oneSample.getMax()[0] <= 1.0
+assert oneSample.getMin()[1] >= 0.0 and oneSample.getMax()[1] <= 1.0
+
+# CDF must match the book formula
+# C = 1-[(1-u)^theta+(1-v)^theta-((1-u)(1-v))^theta]^{1/theta}
+for theta in [1.0, 2.0, 5.0, 50.0]:
+    c = otexp.Joe93Copula(theta)
+    for u, v in [
+        (0.3, 0.4),
+        (0.5, 0.5),
+        (0.9, 0.95),
+        (0.05, 0.1),
+        (0.0, 0.5),
+        (1.0, 0.5),
+    ]:
+        A = (1.0 - u) ** theta
+        B = (1.0 - v) ** theta
+        ref = (
+            0.0
+            if (u <= 0.0 or v <= 0.0)
+            else (
+                1.0
+                if (u >= 1.0 and v >= 1.0)
+                else (
+                    v
+                    if u >= 1.0
+                    else u if v >= 1.0 else 1.0 - (A + B - A * B) ** (1.0 / theta)
+                )
+            )
+        )
+        ott.assert_almost_equal(c.computeCDF([u, v]), ref, 1e-12, 1e-12)
+
+# PDF must match a finite-difference estimate of the CDF (independent check)
+for theta in [1.5, 2.0, 5.0]:
+    c = otexp.Joe93Copula(theta)
+    h = 1e-5
+    for u, v in [(0.3, 0.4), (0.5, 0.5), (0.9, 0.95)]:
+        fd = (
+            c.computeCDF([u + h, v + h])
+            - c.computeCDF([u + h, v - h])
+            - c.computeCDF([u - h, v + h])
+            + c.computeCDF([u - h, v - h])
+        ) / (4.0 * h * h)
+        ott.assert_almost_equal(c.computePDF([u, v]), fd, 1e-5, 1e-5)
+        ott.assert_almost_equal(c.computeDDF([u, v]), [fd, fd], 1e-5, 1e-5)
+        ott.assert_almost_equal(
+            c.computeLogPDF([u, v]), m.log(c.computePDF([u, v])), 1e-12, 1e-12
+        )
+
+# Tail dependence: lambdaU = 2-2^{1/theta}, lambdaL = 0
+for theta in [2.0, 5.0]:
+    c = otexp.Joe93Copula(theta)
+    ott.assert_almost_equal(
+        c.computeUpperTailDependenceMatrix()[0, 1],
+        2.0 - 2.0 ** (1.0 / theta),
+        1e-6,
+        1e-6,
+    )
+    ott.assert_almost_equal(c.computeLowerTailDependenceMatrix()[0, 1], 0.0, 1e-6, 1e-6)
+
+# Kendall tau: the default numerical value must match the empirical one
+for theta in [2.0, 5.0]:
+    c = otexp.Joe93Copula(theta)
+    sample = c.getSample(20000)
+    ott.assert_almost_equal(
+        c.getKendallTau()[0, 1], sample.computeKendallTau()[0, 1], 0.02, 0.02
+    )
+
+# theta=1 gives the product copula
+c = otexp.Joe93Copula(1.0)
+for u, v in [(0.3, 0.4), (0.5, 0.5), (0.9, 0.95)]:
+    ott.assert_almost_equal(c.computeCDF([u, v]), u * v, 1e-12, 1e-12)
+sample = c.getSample(1000)
+ott.assert_almost_equal(sample.computeKendallTau()[0, 1], 0.0, 0.05, 0.05)
+
+# Quantile round trip on the diagonal:
+# C(u,u)=q with u = 1-(1-(1-q)^{theta/2})^{1/theta}
+for theta in [1.0, 2.0, 5.0]:
+    c = otexp.Joe93Copula(theta)
+    for p in [0.1, 0.5, 0.9]:
+        q = c.computeQuantile(p)
+        ott.assert_almost_equal(c.computeCDF(q), p, 1e-9, 1e-9)
+        ott.assert_almost_equal(q[0], q[1], 1e-12, 1e-12)
+        ott.assert_almost_equal(
+            q[0],
+            1.0 - (1.0 - m.sqrt(1.0 - (1.0 - p) ** theta)) ** (1.0 / theta),
+            1e-12,
+            1e-12,
+        )
+
+# Conditional CDF/quantile round trip (strict generator, no atom)
+for theta in [2.0, 5.0]:
+    c = otexp.Joe93Copula(theta)
+    for u in [0.0, 0.2, 0.5, 0.8, 1.0]:
+        for p in [0.0, 0.25, 0.5, 0.75, 1.0]:
+            q = c.computeConditionalQuantile(p, [u])
+            assert 0.0 <= q <= 1.0 and m.isfinite(q)
+            if 0.0 < p < 1.0:
+                ott.assert_almost_equal(c.computeConditionalCDF(q, [u]), p, 1e-9, 1e-9)
+
+# nan theta is rejected, not silently accepted
+with ott.assert_raises(TypeError):
+    otexp.Joe93Copula(float("nan"))
+with ott.assert_raises(TypeError):
+    otexp.Joe93Copula(2.0).setTheta(float("nan"))
+# theta<1 is outside the parameter range
+with ott.assert_raises(TypeError):
+    otexp.Joe93Copula(0.5)
+with ott.assert_raises(TypeError):
+    otexp.Joe93Copula(2.0).setTheta(0.5)
+
+validation = ott.DistributionValidation(copula)
+# Skip the DDF check: its finite-difference estimate of the DDF straddles the
+# support boundary of the copula, where the density jumps from 0 to a positive
+# value (same reason as Bingham/MatrixFisher skip it); the DDF is checked above
+# against a finite-difference estimate of the CDF at interior points
+validation.skipDDF()
+validation.run()
