@@ -8,6 +8,13 @@ import openturns as ot
 import openturns.experimental as otexp
 import openturns.testing as ott
 
+# The Genz moment references below are converged well within the asserted
+# tolerances with this Sobol' sample size, which keeps the test fast enough
+# for the coverage job
+defaultGenzSampleSize = ot.ResourceMap.GetAsUnsignedInteger("Genz-DefaultSampleSize")
+testGenzSampleSize = 2**18
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", testGenzSampleSize)
+
 # Truncation of a univariate normal: the truncated distribution must agree with
 # the closed-form TruncatedNormal reference
 univariateCases = [
@@ -968,7 +975,9 @@ assert covariance[0, 0] > 0.0
 
 # With a still smaller standardized interval, the standardized second
 # moment underflows while the covariance after rescaling by the marginal
-# deviation is representable: the scaling is applied before rounding
+# deviation is representable: the scaling is applied before rounding. Keep the
+# default sample size for these tight relative tolerances.
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", defaultGenzSampleSize)
 correlation = ot.CorrelationMatrix(2)
 correlation[1, 0] = 0.5
 normal = ot.Normal([0.0, 0.0], [1.0e100, 1.0e100], correlation)
@@ -977,6 +986,7 @@ truncated = ot.TruncatedDistribution(
 )
 ott.assert_almost_equal(truncated.getMean()[0], 5.0e-71, 1e-6, 0.0)
 ott.assert_almost_equal(truncated.getCovariance()[0, 0], 1.0e-140 / 12.0, 1e-6, 0.0)
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", testGenzSampleSize)
 
 # A narrow single-active-coordinate truncation goes through the simplified
 # TruncatedNormal representation and keeps its mean offset
@@ -993,7 +1003,9 @@ ott.assert_almost_equal(covariance[0, 1], 0.0, 0.0, 0.0)
 ott.assert_almost_equal(covariance[1, 1], 0.0, 0.0, 0.0)
 
 # A tail box is estimated with the same weighted Genz pass, with a probability
-# of 4.1e-5: the reference values are computed with the Gauss-Legendre rule
+# of 4.1e-5: the reference values are computed with the Gauss-Legendre rule.
+# The cross-covariance is tiny, so keep the default sample size here too.
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", defaultGenzSampleSize)
 correlation = ot.CorrelationMatrix(2)
 correlation[1, 0] = 0.4
 normal = ot.Normal([0.0, 0.0], [1.0, 1.0], correlation)
@@ -1006,3 +1018,4 @@ ott.assert_almost_equal(covariance[0, 0], 0.06027468010048942, 5e-3, 5e-3)
 ott.assert_almost_equal(covariance[0, 1], 0.0017452711331529258, 3e-4, 3e-4)
 ott.assert_almost_equal(covariance[1, 1], 0.06027468010048764, 5e-3, 5e-3)
 assert 0.0 < covariance[0, 1] <= m.sqrt(covariance[0, 0] * covariance[1, 1])
+ot.ResourceMap.SetAsUnsignedInteger("Genz-DefaultSampleSize", defaultGenzSampleSize)
