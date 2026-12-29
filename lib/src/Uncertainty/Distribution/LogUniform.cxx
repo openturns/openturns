@@ -251,18 +251,14 @@ Point LogUniform::getSkewness() const
 /* Get the kurtosis of the distribution */
 Point LogUniform::getKurtosis() const
 {
-  Scalar t5 = a_ * a_;
-  Scalar t7 = b_ * b_;
-  Scalar t9 = bLog_ * aLog_;
-  Scalar t12 = bLog_ * bLog_;
-  Scalar t17 = aLog_ * aLog_;
-  Scalar t33 = a_ * b_;
-  Scalar t42 = 12.0 * t5 + 12.0 * t7 - 4.0 * t7 * t9 + 2.0 * t7 * t12 - 9.0 * t7 * bLog_ + 2.0 * t7 * t17 + 9.0 * t7 *
-               aLog_ - 9.0 * t5 * aLog_ + 2.0 * t5 * t12 + 2.0 * b_ * a_ * t12 + 9.0 * t5 * bLog_ - 4.0 * t5 * t9 - 4.0 * t33 * t9 + 2.0 * b_ *
-               a_ * t17 - 24.0 * t33 + 2.0 * t5 * t17;
-  Scalar t50 = std::pow(-2.0 * a_ + aLog_ * b_ + 2.0 * b_ + aLog_ * a_ - bLog_ * b_ - bLog_ * a_, 2.0);
-  Scalar t54 = 2.0 / 3.0 / t50 * t42 * (-bLog_ + aLog_) / (-b_ + a_);
-  return Point(1, t54);
+  // Kurtosis does not depend on the scale, so center log(X) on 0 to avoid overflow.
+  // Both moments are integrated: the closed-form variance cancels when b is close to a.
+  const Scalar halfWidth = 0.5 * (bLog_ - aLog_);
+  const LogUniform centered(-halfWidth, halfWidth);
+  const Point mean(centered.getMean());
+  const Scalar variance = centered.computeShiftedMomentContinuous(2, mean)[0];
+  const Scalar fourthMoment = centered.computeShiftedMomentContinuous(4, mean)[0];
+  return Point(1, fourthMoment / std::pow(variance, 2.0));
 }
 
 /* Compute the covariance of the distribution */

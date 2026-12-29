@@ -50,7 +50,7 @@ entropy (MC)=1.19261
 mean=class=Point name=Unnamed dimension=1 values=[1.93758]
 standard deviation=class=Point name=Unnamed dimension=1 values=[1.08407]
 skewness=class=Point name=Unnamed dimension=1 values=[0.67539]
-kurtosis=class=Point name=Unnamed dimension=1 values=[0.623015]
+kurtosis=class=Point name=Unnamed dimension=1 values=[2.30042]
 covariance=class=CovarianceMatrix dimension=1 implementation=class=MatrixImplementation name=Unnamed rows=1 columns=1 values=[1.1752]
 correlation=class=CovarianceMatrix dimension=1 implementation=class=MatrixImplementation name=Unnamed rows=1 columns=1 values=[1]
 spearman=class=CovarianceMatrix dimension=1 implementation=class=MatrixImplementation name=Unnamed rows=1 columns=1 values=[1]

@@ -106,7 +106,7 @@ ott.assert_almost_equal(standardDeviation, [1.08407], 1e-5, 0.0)
 skewness = distribution.getSkewness()
 ott.assert_almost_equal(skewness, [0.67539], 1e-5, 0.0)
 kurtosis = distribution.getKurtosis()
-ott.assert_almost_equal(kurtosis, [0.623015], 1e-5, 0.0)
+ott.assert_almost_equal(kurtosis, [2.300422], 1e-5, 0.0)
 covariance = distribution.getCovariance()
 ott.assert_almost_equal(covariance, ot.CovarianceMatrix(1, [1.1752]), 1e-4, 0.0)
 parameters = distribution.getParametersCollection()
@@ -139,3 +139,15 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+
+# Kurtosis: compare with values from the exact raw moments, narrow to wide ranges
+for aLog, bLog, ref in [
+    (0.0, 1.0, 1.929749968),
+    (-10.0, 10.0, 18.81069958),
+    (0.0, 1e-3, 1.800000131),
+    (5.0, 5.001, 1.800000131),
+    (200.0, 201.0, 1.929749968),
+]:
+    narrow = ot.LogUniform(aLog, bLog)
+    narrow.getCovariance()  # the result must not depend on the cached covariance
+    ott.assert_almost_equal(narrow.getKurtosis(), [ref], 1e-8, 0.0)
