@@ -563,6 +563,48 @@ ott.assert_almost_equal(
     0.25,
 )
 
+# setParameter() must refresh the non-finite bound placeholder from the new
+# inner distribution range, see issue #3540
+truncated_scaled = ot.TruncatedDistribution(
+    ot.Normal(30.0, 7.5), 0.0, ot.TruncatedDistribution.LOWER
+)
+truncated_scaled.setParameter([2721.15, 680.287, 0.0])
+fresh_scaled = ot.TruncatedDistribution(
+    ot.Normal(2721.15, 680.287), 0.0, ot.TruncatedDistribution.LOWER
+)
+ott.assert_almost_equal(
+    truncated_scaled.getRange().getLowerBound(),
+    fresh_scaled.getRange().getLowerBound(),
+)
+ott.assert_almost_equal(
+    truncated_scaled.getRange().getUpperBound(),
+    fresh_scaled.getRange().getUpperBound(),
+)
+f = ot.SymbolicFunction("t", "t^(-0.6)")
+composite_scaled = ot.CompositeDistribution(f, truncated_scaled)
+composite_fresh = ot.CompositeDistribution(f, fresh_scaled)
+ott.assert_almost_equal(
+    composite_scaled.getRange().getLowerBound(),
+    composite_fresh.getRange().getLowerBound(),
+)
+for h in [0.005, 0.01, 0.05]:
+    ott.assert_almost_equal(
+        composite_scaled.computePDF(h), composite_fresh.computePDF(h)
+    )
+
+# Same check for the upper-unbounded side
+truncated_upper = ot.TruncatedDistribution(
+    ot.Normal(30.0, 7.5), 80.0, ot.TruncatedDistribution.UPPER
+)
+truncated_upper.setParameter([2721.15, 680.287, 80.0])
+fresh_upper = ot.TruncatedDistribution(
+    ot.Normal(2721.15, 680.287), 80.0, ot.TruncatedDistribution.UPPER
+)
+ott.assert_almost_equal(
+    truncated_upper.getRange().getLowerBound(),
+    fresh_upper.getRange().getLowerBound(),
+)
+
 # Moments of a multivariate normal distribution truncated to a box: the
 # correlated case has no closed form, TruncatedDistribution estimates them with
 # the weighted Genz algorithm. The reference values below are computed

@@ -844,6 +844,8 @@ void TruncatedDistribution::setParameter(const Point & parameter)
 
   Point lowerBound(bounds_.getLowerBound());
   Point upperBound(bounds_.getUpperBound());
+  const Point newLowerBound(newDistribution.getRange().getLowerBound());
+  const Point newUpperBound(newDistribution.getRange().getUpperBound());
   // First the lower bound
   for (UnsignedInteger k = 0; k < dimension; ++ k)
     if (bounds_.getFiniteLowerBound()[k])
@@ -851,6 +853,8 @@ void TruncatedDistribution::setParameter(const Point & parameter)
       lowerBound[k] = parameter[parametersSize + index];
       ++ index;
     }
+    else
+      lowerBound[k] = newLowerBound[k];
   // Second the upper bound
   for (UnsignedInteger k = 0; k < dimension; ++ k)
     if (bounds_.getFiniteUpperBound()[k])
@@ -858,6 +862,8 @@ void TruncatedDistribution::setParameter(const Point & parameter)
       upperBound[k] = parameter[parametersSize + index];
       ++ index;
     }
+    else
+      upperBound[k] = newUpperBound[k];
   Interval bounds(lowerBound, upperBound, bounds_.getFiniteLowerBound(), bounds_.getFiniteUpperBound());
   *this = TruncatedDistribution(newDistribution, bounds);
 }
