@@ -56,7 +56,7 @@ view = otv.View(g)
 
 # %%
 # Distribution of :math:`(Q,H)` using conditioning
-# ---------------------------------------------------------------------------------------
+# ------------------------------------------------
 # The distribution of :math:`(Q, H)` can be computed exactly using the
 # :class:`~openturns.JointByConditioningDistribution` class. Indeed, if
 # :math:`X` follows a Normal distribution :math:`(\mu, \sigma)`, then
@@ -95,7 +95,10 @@ g.setYTitle("rank(H)")
 view = otv.View(g)
 
 
+
 # %%
+# Distribution of :math:`(K_s,H)` using conditioning
+# --------------------------------------------------
 # We do the same to get the distribution of :math:`(K_s, H)`. Indeed, if
 # :math:`X` follows a Gumbel distribution :math:`(\beta, \gamma)`, then
 # :math:`\lambda X` follows a Gumbel distribution
@@ -133,7 +136,10 @@ g.setYTitle("rank(H)")
 view = otv.View(g)
 
 
+
 # %%
+# Distribution of :math:`H` as margin of :math:`(Q, H)` or :math:`(K_s, H)`
+# -------------------------------------------------------------------------
 # We can extract the distribution of :math:`H` as the second marginal of either
 # :math:`(Q, H)` or :math:`(K_s, H)`. We illustrate that the marginal extracted
 # from :math:`(Q, H)` is less accurate than the marginal extracted from
