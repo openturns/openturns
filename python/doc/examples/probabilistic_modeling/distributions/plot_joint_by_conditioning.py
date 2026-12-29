@@ -83,7 +83,7 @@ view = otv.View(g)
 # %%
 # We draw the copula of :math:`(Q, H)`.
 copula_QH = dist_QH.getCopula()
-g = copula_QH.drawPDF()
+g = copula_QH.drawPDF([0.0, 0.0], [1.0, 1.0], [51] * 2)
 contour = g.getDrawable(0).getImplementation()
 contour.buildDefaultLevels(50)
 contour.setColorMapNorm("rank")
@@ -122,7 +122,7 @@ view = otv.View(g)
 # %%
 # We draw the copula of :math:`(K_s, H)`.
 copula_KsH = dist_KsH.getCopula()
-g = copula_KsH.drawPDF()
+g = copula_KsH.drawPDF([0.0, 0.0], [1.0, 1.0], [51] * 2)
 contour = g.getDrawable(0).getImplementation()
 contour.buildDefaultLevels(50)
 contour.setColorMapNorm("rank")
