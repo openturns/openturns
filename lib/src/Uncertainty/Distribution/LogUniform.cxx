@@ -251,14 +251,29 @@ Point LogUniform::getSkewness() const
 /* Get the kurtosis of the distribution */
 Point LogUniform::getKurtosis() const
 {
-  // Kurtosis does not depend on the scale, so center log(X) on 0 to avoid overflow.
-  // Both moments are integrated: the closed-form variance cancels when b is close to a.
-  const Scalar halfWidth = 0.5 * (bLog_ - aLog_);
-  const LogUniform centered(-halfWidth, halfWidth);
-  const Point mean(centered.getMean());
-  const Scalar variance = centered.computeShiftedMomentContinuous(2, mean)[0];
-  const Scalar fourthMoment = centered.computeShiftedMomentContinuous(4, mean)[0];
-  return Point(1, fourthMoment / std::pow(variance, 2.0));
+  // Kurtosis does not depend on the scale, so shift log(X) to [-width, 0], ie X in (0, 1], to avoid overflow
+  const Scalar width = bLog_ - aLog_;
+  Scalar variance = 0.0;
+  Scalar fourthMoment = 0.0;
+  if (width < 1.0)
+  {
+    // Integrate the central moments as the closed forms cancel for narrow ranges
+    const LogUniform shifted(-width, 0.0);
+    const Point mean(shifted.getMean());
+    variance = shifted.computeShiftedMomentContinuous(2, mean)[0];
+    fourthMoment = shifted.computeShiftedMomentContinuous(4, mean)[0];
+  }
+  else
+  {
+    // The raw moments are exact for wide ranges, where the integration loses accuracy
+    const Scalar m1 = -std::expm1(-width) / width;
+    const Scalar m2 = -std::expm1(-2.0 * width) / (2.0 * width);
+    const Scalar m3 = -std::expm1(-3.0 * width) / (3.0 * width);
+    const Scalar m4 = -std::expm1(-4.0 * width) / (4.0 * width);
+    variance = m2 - m1 * m1;
+    fourthMoment = m4 - 4.0 * m1 * m3 + 6.0 * m1 * m1 * m2 - 3.0 * m1 * m1 * m1 * m1;
+  }
+  return Point(1, fourthMoment / (variance * variance));
 }
 
 /* Compute the covariance of the distribution */
