@@ -569,6 +569,38 @@ else:
     assert retainedFunc2([1.0]) == [4.0]
 
 
+# Nested code objects created by a callback use the current globals
+# __builtins__ mapping rather than the enclosing callback's retained mapping
+def makeNestedRetainedBuiltinsCallback():
+    sharedBuiltins = {"scale": 2}
+    firstNamespace = {"__name__": "callback_scope", "__builtins__": sharedBuiltins}
+    secondNamespace = {"__name__": "callback_scope", "__builtins__": sharedBuiltins}
+    source = (
+        "def evaluate(x):\n"
+        "    def inner(value):\n"
+        "        return [scale * value[0]]\n"
+        "    return inner(x)\n"
+    )
+    exec(source, firstNamespace)
+    exec(source, secondNamespace)
+    firstFunction = firstNamespace["evaluate"]
+    secondFunction = secondNamespace["evaluate"]
+    firstNamespace["__builtins__"] = {"scale": 3}
+    secondNamespace["__builtins__"] = {"scale": 4}
+    return firstFunction, secondFunction
+
+
+nestedRetainedFunction1, nestedRetainedFunction2 = makeNestedRetainedBuiltinsCallback()
+nestedRetainedFunc1 = ot.PythonFunction(1, 1, nestedRetainedFunction1)
+nestedRetainedFunc2 = ot.PythonFunction(1, 1, nestedRetainedFunction2)
+assert nestedRetainedFunc1([1.0]) == [3.0]
+assert nestedRetainedFunc2([1.0]) == [4.0]
+assert (
+    nestedRetainedFunc1.getMarginal(0).getEvaluation()
+    != nestedRetainedFunc2.getMarginal(0).getEvaluation()
+)
+
+
 # Deeply nested acyclic callback state is rejected at the recursion bound
 # instead of exhausting the native stack
 def makeNestedStateCallback(depth):
@@ -935,6 +967,25 @@ interruptingTypeFunc1 = ot.PythonFunction(1, 1, TypeStateCallback(InterruptingTy
 interruptingTypeFunc2 = ot.PythonFunction(1, 1, TypeStateCallback(InterruptingTypeB()))
 with ott.assert_raises(KeyboardInterrupt):
     interruptingTypeFunc1.getEvaluation() == interruptingTypeFunc2.getEvaluation()
+
+
+class InterruptingSequence(list):
+    def __getitem__(self, index):
+        raise KeyboardInterrupt("interrupted sequence lookup")
+
+
+class InterruptingSequenceState:
+    def __init__(self):
+        self.items = InterruptingSequence([1.0])
+
+    def __call__(self, x):
+        return [x[0]]
+
+
+interruptingSequenceFunc1 = ot.PythonFunction(1, 1, InterruptingSequenceState())
+interruptingSequenceFunc2 = ot.PythonFunction(1, 1, InterruptingSequenceState())
+with ott.assert_raises(KeyboardInterrupt):
+    interruptingSequenceFunc1.getEvaluation() == interruptingSequenceFunc2.getEvaluation()
 
 
 def makeFactoryCallable(scale):

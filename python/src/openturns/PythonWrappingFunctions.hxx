@@ -2643,7 +2643,10 @@ Bool pythonCodeGlobalsEqual(PyObject * code,
       return false;
     }
     const Bool isCode = pythonHasAttribute(constant.get(), "co_code");
-    if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, firstBuiltins, secondGlobals, secondBuiltins, comparisonCache))
+    // Nested code objects are materialized into functions at call time and
+    // bind their builtins from the globals' current __builtins__ entry, not
+    // from the enclosing function's retained mapping.
+    if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, nullptr, secondGlobals, nullptr, comparisonCache))
       return false;
   }
   return true;
@@ -3354,8 +3357,13 @@ Bool pythonStateObjectsEqualImpl(PyObject * first,
     for (Py_ssize_t i = 0; i < size; ++i)
     {
       ScopedPyObjectPointer firstItem(PySequence_GetItem(first, i));
+      if (firstItem.isNull())
+      {
+        pythonClearComparisonError();
+        return false;
+      }
       ScopedPyObjectPointer secondItem(PySequence_GetItem(second, i));
-      if (firstItem.isNull() || secondItem.isNull())
+      if (secondItem.isNull())
       {
         pythonClearComparisonError();
         return false;
