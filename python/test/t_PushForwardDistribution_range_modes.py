@@ -310,6 +310,51 @@ ott.assert_almost_equal(
 )
 os.remove(savedSearchFile)
 
+# An antecedent whose support is not the full bounding box needs starting
+# points drawn from the antecedent: for a simplex antecedent both box corners
+# are outside the support, so the deterministic low-discrepancy starts find no
+# finite value and the range optimization falls back to sampled starts.
+simplexAntecedent = ot.Dirichlet([2.0] * 4)
+
+
+def simplexFunction(x):
+    return [math.log(x[0]) + math.log(1.0 - sum(x))]
+
+
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 2)
+simplexDistribution = otexp.PushForwardDistribution(
+    ot.PythonFunction(simplexAntecedent.getDimension(), 1, simplexFunction),
+    simplexAntecedent,
+)
+simplexRange = simplexDistribution.getRange()
+assert math.isfinite(simplexRange.getLowerBound()[0])
+assert math.isfinite(simplexRange.getUpperBound()[0])
+assert simplexRange.getLowerBound()[0] <= simplexRange.getUpperBound()[0]
+assert list(simplexRange.getFiniteLowerBound()) == [0]
+assert list(simplexRange.getFiniteUpperBound()) == [0]
+ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart", 16)
+
+# When every local search fails after recording finite evaluations, the best
+# finite candidates are kept and the bounds are flagged as not proven finite.
+previousMaximumCalls = ot.ResourceMap.GetAsUnsignedInteger(
+    "OptimizationAlgorithm-DefaultMaximumCallsNumber"
+)
+ot.ResourceMap.SetAsUnsignedInteger(
+    "OptimizationAlgorithm-DefaultMaximumCallsNumber", 1
+)
+failedSearchDistribution = otexp.PushForwardDistribution(
+    ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(0.0, 1.0)
+)
+failedSearchRange = failedSearchDistribution.getRange()
+assert math.isfinite(failedSearchRange.getLowerBound()[0])
+assert math.isfinite(failedSearchRange.getUpperBound()[0])
+assert failedSearchRange.getLowerBound()[0] <= failedSearchRange.getUpperBound()[0]
+assert list(failedSearchRange.getFiniteLowerBound()) == [0]
+assert list(failedSearchRange.getFiniteUpperBound()) == [0]
+ot.ResourceMap.SetAsUnsignedInteger(
+    "OptimizationAlgorithm-DefaultMaximumCallsNumber", previousMaximumCalls
+)
+
 # Above the Sobol maximum dimension the starting points fall back to Halton
 # instead of rejecting the distribution, and the default Cobyla solver hands
 # over to TNC above its maximum dimension.

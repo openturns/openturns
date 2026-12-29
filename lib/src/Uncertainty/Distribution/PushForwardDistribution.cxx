@@ -22,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <exception>
 #include <iomanip>
 #include <memory>
 #include <set>
@@ -923,6 +924,32 @@ private:
   std::shared_ptr<RangeOptimizationState> state_;
 };
 
+/* Draw starting points from the antecedent and map them into the unit search
+   box, to reach the support of an antecedent whose support is not the full
+   bounding box (for example a simplex). */
+Sample buildSampledNormalizedStartingSample(const Distribution & antecedent,
+                                            const Interval & searchInterval,
+                                            const UnsignedInteger sampleSize)
+{
+  const UnsignedInteger dimension = searchInterval.getDimension();
+  const Point lowerBound(searchInterval.getLowerBound());
+  const Point upperBound(searchInterval.getUpperBound());
+  const Sample sampledPoints(antecedent.getSample(sampleSize));
+  Sample normalizedSample(0, dimension);
+  for (UnsignedInteger i = 0; i < sampledPoints.getSize(); ++i)
+  {
+    Point normalizedPoint(dimension);
+    for (UnsignedInteger j = 0; j < dimension; ++j)
+    {
+      const Scalar width = upperBound[j] - lowerBound[j];
+      const Scalar parameter = (width > 0.0) ? (sampledPoints(i, j) - lowerBound[j]) / width : 0.5;
+      normalizedPoint[j] = std::min(1.0, std::max(0.0, parameter));
+    }
+    normalizedSample.add(normalizedPoint);
+  }
+  return normalizedSample;
+}
+
 String rangeModeToString(const PushForwardDistribution::RangeMode rangeMode)
 {
   switch (rangeMode)
@@ -1214,6 +1241,8 @@ void PushForwardDistribution::computeRangeByOptimization()
     normalizedStartingSample.add(normalizedPoint);
   }
 
+  Sample sampledStartingSample(0, inputDimension);
+  Bool hasSampledStartingSample = false;
   Point lowerBound(outputDimension);
   Point upperBound(outputDimension);
   Interval::BoolCollection finiteLowerBound(outputDimension, true);
@@ -1238,11 +1267,50 @@ void PushForwardDistribution::computeRangeByOptimization()
       OptimizationAlgorithm solver(OptimizationAlgorithm::GetByName(solverName));
       solver.setProblem(problem);
       MultiStart multiStart(solver, normalizedStartingSample);
-      multiStart.run();
+      Bool localSearchFailed = false;
+      std::exception_ptr optimizationFailure;
+      try
+      {
+        multiStart.run();
+      }
+      catch (const InternalException &)
+      {
+        localSearchFailed = true;
+        if (!state->hasFiniteValue_)
+          optimizationFailure = std::current_exception();
+      }
       if (!state->hasFiniteValue_)
+      {
+        if (!hasSampledStartingSample)
+        {
+          sampledStartingSample = PushForwardDistributionFunctions::buildSampledNormalizedStartingSample(antecedent_, searchInterval, maximumMultiStart);
+          hasSampledStartingSample = true;
+        }
+        multiStart.setStartingSample(sampledStartingSample);
+        localSearchFailed = false;
+        try
+        {
+          multiStart.run();
+        }
+        catch (const InternalException &)
+        {
+          localSearchFailed = true;
+          if (!state->hasFiniteValue_)
+          {
+            if (optimizationFailure)
+              std::rethrow_exception(optimizationFailure);
+            throw;
+          }
+        }
+      }
+      if (!state->hasFiniteValue_)
+      {
+        if (optimizationFailure)
+          std::rethrow_exception(optimizationFailure);
         throw InternalException(HERE) << "Error: the range optimization found no finite value for output marginal " << outputIndex;
+      }
       const Scalar bound = sign * state->bestFiniteObjective_;
-      Bool isUnbounded = state->nonFiniteValue_;
+      Bool isUnbounded = state->nonFiniteValue_ || localSearchFailed;
       // Use the point that realized the best finite objective rather than the
       // solver result, which may come from a different start when some starts
       // failed or ended on the penalty value

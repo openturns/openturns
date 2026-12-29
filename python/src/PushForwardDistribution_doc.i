@@ -197,7 +197,11 @@ by :meth:`~openturns.experimental.PushForwardDistribution.getRangeMode`:
   last two points are replaced by the two opposite corners of the box when at
   least two starts are requested. The Sobol sequence supports dimensions up to
   ``SobolSequence.MaximumDimension``; above this limit a Halton sequence
-  provides the interior starting points. The local solver is
+  provides the interior starting points. If none of these starts yields a
+  finite value, a new starting sample of the same size is drawn from the
+  antecedent and mapped into the search box, so that antecedents whose support
+  is not the full bounding box (such as a simplex) remain usable. The local
+  solver is
   ``PushForwardDistribution-OptimizationAlgorithm`` applied to coordinates
   rescaled to the unit box; when that algorithm is ``Cobyla`` and the input
   dimension exceeds ``PushForwardDistribution-CobylaMaximumDimension``,
@@ -208,7 +212,9 @@ by :meth:`~openturns.experimental.PushForwardDistribution.getRangeMode`:
   the support of the antecedent, within
   ``PushForwardDistribution-RangeBoundaryTolerance`` in normalized
   coordinates, or when a non-finite value of the function is encountered; the
-  numerical bound is then the best finite value found.
+  numerical bound is then the best finite value found. If every local search
+  fails while finite values have been recorded, those best finite values are
+  kept and the corresponding bounds are flagged as not proven finite.
   This check is a numerical indication, not a proof: a local solver can miss
   the global extremum, so a bound flagged as finite may still belong to an
   unbounded support. Increasing ``PushForwardDistribution-MaximumMultiStart``
