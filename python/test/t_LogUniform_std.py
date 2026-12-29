@@ -277,6 +277,57 @@ ott.assert_almost_equal(
     0.0,
 )
 
+# A narrow support with a detuning beyond half a radian uses the inverse-power
+# expansion; check both the branch close to one and the fully decayed one.
+detunedNarrowLogUniform = ot.LogUniform(0.0, 0.009)
+for x, cf_reference, log_cf_reference in [
+    (
+        115.0,
+        complex(-0.7184718092468402270631, 0.6300044292938277244893),
+        complex(-0.04545092848984583111976, 2.421706051176272384074),
+    ),
+    (
+        300.0,
+        complex(0.6999785269785987264548, -0.1706574579776390225735),
+        complex(-0.3278352376961777895792, -0.2391385419766493087684),
+    ),
+    (
+        800.0,
+        complex(-0.1025752030045458338605, 0.07384398493666424102975),
+        complex(-2.068377459299778728338, 2.517634844219074241547),
+    ),
+]:
+    cf = detunedNarrowLogUniform.computeCharacteristicFunction(x)
+    log_cf = detunedNarrowLogUniform.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, cf_reference, 1e-12, 1e-15)
+    ott.assert_almost_equal(log_cf, log_cf_reference, 1e-12, 1e-14)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-15)
+    ott.assert_almost_equal(
+        detunedNarrowLogUniform.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-12,
+        1e-14,
+    )
+
+# A narrow support just above the endpoint-Ei threshold keeps the small phase
+# correction through the logarithm of the characteristic function.
+nearOriginLogUniform = ot.LogUniform(0.0, 0.011)
+nearOriginLogCf = nearOriginLogUniform.computeLogCharacteristicFunction(0.01)
+nearOriginCf = nearOriginLogUniform.computeCharacteristicFunction(0.01)
+ott.assert_almost_equal(
+    nearOriginLogCf,
+    complex(-5.09747226225629e-10, 0.010055202222472304),
+    1e-9,
+    1e-12,
+)
+ott.assert_almost_equal(
+    nearOriginCf,
+    complex(0.9999494463703532, 0.010055032776161113),
+    1e-12,
+    1e-14,
+)
+ott.assert_almost_equal(cmath.exp(nearOriginLogCf), nearOriginCf, 1e-12, 1e-14)
+
 # Endpoint phase products that overflow double precision are reported
 # explicitly instead of looping in the exponential integral.
 for overflowDistribution, overflowX in [

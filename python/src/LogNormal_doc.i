@@ -28,6 +28,9 @@ Its first moments are:
                       \left(\exp(\sigma_\ell^2) - 1\right)
     \end{eqnarray*}
 
+The characteristic function is computed with the representation of
+[gubner2006]_.
+
 Parameters
 ----------
 muLog : float
@@ -53,9 +56,6 @@ The following :class:`~openturns.ResourceMap` keys are used:
 
 - ``LogNormal-CharacteristicFunctionIntegrationNodes`` (``UnsignedInteger``, default: ``256``): number of points of the numerical integration used to compute the characteristic function.
 - ``LogNormal-CharacteristicFunctionSmallSigmaThreshold`` (``Scalar``, default: ``0.2``): threshold on :math:`\sigma_\ell` below which an analytic approximation of the characteristic function is used.
-
-The characteristic function is computed with the representation of
-[gubner2006]_.
 
 Examples
 --------
