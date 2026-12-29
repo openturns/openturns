@@ -28,15 +28,15 @@ BEGIN_NAMESPACE_OPENTURNS
 
 namespace BetaFunctions
 {
-Scalar IncompleteBeta(const Scalar a,
-                      const Scalar b,
-                      const Scalar x,
-                      const Bool tail = false);
-
-Scalar IncompleteBetaInverse(const Scalar a,
+OT_API Scalar IncompleteBeta(const Scalar a,
                              const Scalar b,
                              const Scalar x,
                              const Bool tail = false);
+
+OT_API Scalar IncompleteBetaInverse(const Scalar a,
+                                    const Scalar b,
+                                    const Scalar x,
+                                    const Bool tail = false);
 
 Scalar IncompleteBetaP(const Scalar a,
                        const Scalar b,
@@ -46,32 +46,32 @@ Scalar IncompleteBetaQ(const Scalar a,
                        const Scalar b,
                        const Scalar x);
 
-Scalar RegularizedIncompleteBeta(const Scalar a,
-                                 const Scalar b,
-                                 const Scalar x,
-                                 const Bool tail = false);
-
-Scalar RegularizedIncompleteBetaSlatec(const Scalar a,
-                                       const Scalar b,
-                                       const Scalar x,
-                                       const Bool tail);
-
-Scalar RegularizedIncompleteBetaInverse(const Scalar a,
+OT_API Scalar RegularizedIncompleteBeta(const Scalar a,
                                         const Scalar b,
                                         const Scalar x,
                                         const Bool tail = false);
 
-Scalar RegularizedIncompleteBetaP(const Scalar a,
-                                  const Scalar b,
-                                  const Scalar x);
+OT_API Scalar RegularizedIncompleteBetaSlatec(const Scalar a,
+                                              const Scalar b,
+                                              const Scalar x,
+                                              const Bool tail);
 
-Scalar RegularizedIncompleteBetaQ(const Scalar a,
-                                  const Scalar b,
-                                  const Scalar x);
+OT_API Scalar RegularizedIncompleteBetaInverse(const Scalar a,
+                                               const Scalar b,
+                                               const Scalar x,
+                                               const Bool tail = false);
 
-Scalar RegularizedIncompleteBetaContinuedFraction(const Scalar a,
-    const Scalar b,
-    const Scalar x);
+OT_API Scalar RegularizedIncompleteBetaP(const Scalar a,
+                                         const Scalar b,
+                                         const Scalar x);
+
+OT_API Scalar RegularizedIncompleteBetaQ(const Scalar a,
+                                         const Scalar b,
+                                         const Scalar x);
+
+OT_API Scalar RegularizedIncompleteBetaContinuedFraction(const Scalar a,
+                                                         const Scalar b,
+                                                         const Scalar x);
 
 Scalar BRATIO(const Scalar a,
               const Scalar b,
