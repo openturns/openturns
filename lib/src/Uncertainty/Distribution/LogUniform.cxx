@@ -259,7 +259,7 @@ Point LogUniform::getKurtosis() const
   {
     // Integrate the central moments as the closed forms cancel for narrow ranges
     const LogUniform shifted(-width, 0.0);
-    const Point mean(shifted.getMean());
+    const Point mean(1, -std::expm1(-width) / width); // getMean cancels here
     variance = shifted.computeShiftedMomentContinuous(2, mean)[0];
     fourthMoment = shifted.computeShiftedMomentContinuous(4, mean)[0];
   }
@@ -267,13 +267,13 @@ Point LogUniform::getKurtosis() const
   {
     // The raw moments are exact for wide ranges, where the integration loses accuracy
     const Scalar m1 = -std::expm1(-width) / width;
-    const Scalar m2 = -std::expm1(-2.0 * width) / (2.0 * width);
-    const Scalar m3 = -std::expm1(-3.0 * width) / (3.0 * width);
-    const Scalar m4 = -std::expm1(-4.0 * width) / (4.0 * width);
+    const Scalar m2 = -std::expm1(-2.0 * width) / 2.0 / width;
+    const Scalar m3 = -std::expm1(-3.0 * width) / 3.0 / width;
+    const Scalar m4 = -std::expm1(-4.0 * width) / 4.0 / width;
     variance = m2 - m1 * m1;
     fourthMoment = m4 - 4.0 * m1 * m3 + 6.0 * m1 * m1 * m2 - 3.0 * m1 * m1 * m1 * m1;
   }
-  return Point(1, fourthMoment / (variance * variance));
+  return Point(1, (fourthMoment / variance) / variance);
 }
 
 /* Compute the covariance of the distribution */

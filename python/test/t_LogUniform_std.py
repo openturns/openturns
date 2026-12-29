@@ -149,6 +149,8 @@ for aLog, bLog, ref in [
     (200.0, 201.0, 1.929749968),
     (-360.0, 0.0, 358.6741051),
     (-100.0, 100.0, 198.6801007),
+    (0.0, 2.281e-8, 1.8),
+    (-1e162, 0.0, 1e162),
 ]:
     narrow = ot.LogUniform(aLog, bLog)
     narrow.getCovariance()  # the result must not depend on the cached covariance
