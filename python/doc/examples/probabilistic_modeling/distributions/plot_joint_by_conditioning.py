@@ -80,6 +80,20 @@ g.setXTitle(r"Q $(m^3.s^{-1})$")
 g.setYTitle("H (m)")
 view = otv.View(g)
 
+# %%
+# We draw the copula of :math:`(Q, H)`.
+copula_QH = dist_QH.getCopula()
+g = copula_QH.drawPDF()
+contour = g.getDrawable(0).getImplementation()
+contour.buildDefaultLevels(50)
+contour.setColorMapNorm("rank")
+contour.setIsFilled(True)
+g.setDrawable(0, contour)
+g.setTitle(r"Copula of $(Q,H)$")
+g.setXTitle("rank (Q)")
+g.setYTitle("rank(H)")
+view = otv.View(g)
+
 
 # %%
 # We do the same to get the distribution of :math:`(K_s, H)`. Indeed, if
@@ -103,6 +117,21 @@ g.setTitle(r"Distribution of $(K_s,H)$")
 g.setXTitle(r"$K_s \quad(m^{1/3}.s^{-1})$")
 g.setYTitle("H (m)")
 view = otv.View(g)
+
+# %%
+# We draw the copula of :math:`(K_s, H)`.
+copula_KsH = dist_KsH.getCopula()
+g = copula_KsH.drawPDF()
+contour = g.getDrawable(0).getImplementation()
+contour.buildDefaultLevels(50)
+contour.setColorMapNorm("rank")
+contour.setIsFilled(True)
+g.setDrawable(0, contour)
+g.setTitle(r"Copula of $(K_s,H)$")
+g.setXTitle(r"rank ($K_s$)")
+g.setYTitle("rank(H)")
+view = otv.View(g)
+
 
 # %%
 # We can extract the distribution of :math:`H` as the second marginal of either
