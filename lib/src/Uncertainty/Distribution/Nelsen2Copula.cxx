@@ -32,9 +32,7 @@ CLASSNAMEINIT(Nelsen2Copula)
 static const Factory<Nelsen2Copula> Factory_Nelsen2Copula;
 
 /* Default constructor */
-Nelsen2Copula::Nelsen2Copula()
-  : ArchimedeanCopula()
-  , theta_(0.5)
+Nelsen2Copula::Nelsen2Copula() : ArchimedeanCopula(), theta_(0.5)
 {
   setName("Nelsen2Copula");
   setDimension(2);
@@ -42,9 +40,7 @@ Nelsen2Copula::Nelsen2Copula()
 }
 
 /* Parameters constructor */
-Nelsen2Copula::Nelsen2Copula(const Scalar theta)
-  : ArchimedeanCopula()
-  , theta_(0.0)
+Nelsen2Copula::Nelsen2Copula(const Scalar theta) : ArchimedeanCopula(), theta_(0.0)
 {
   setName("Nelsen2Copula");
   // We set the dimension of the Nelsen2Copula distribution
@@ -148,12 +144,14 @@ Point Nelsen2Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  // The density is the constant theta on the unclipped region; the copula
-  // measure has a singular component on the curve expr=0, follow the Clayton W
-  // convention (Infinity on the curve, 0 where the CDF vanishes)
+  // The density is the constant theta on the unclipped region and 0 on the
+  // clipped one, so its gradient (OT's DDF convention, see ClaytonCopula)
+  // vanishes; the copula measure has a singular component on the curve expr=0,
+  // follow the Clayton W convention (Infinity on the curve)
   const Scalar expr = theta_ * u * v + (1.0 - theta_) * (u + v - 1.0);
-  const Scalar density = (std::abs(expr) <= 1.0e-12) ? SpecFunc::Infinity : ((expr > 0.0) ? theta_ : 0.0);
-  return Point(2, density);
+  if (std::abs(expr) <= 1.0e-12)
+    return Point(2, SpecFunc::Infinity);
+  return Point(2, 0.0);
 }
 
 /* Get the PDF of the distribution */
@@ -246,7 +244,12 @@ Point Nelsen2Copula::computeQuantile(const Scalar prob, const Bool tail) const
   if (prob == 1.0)
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
   // Diagonal quantile: theta u^2 + (1-theta)(2u-1) = q, positive root
-  return Point(2, (theta_ - 1.0 + std::sqrt(1.0 - theta_ + q * theta_)) / theta_);
+  // u = (theta-1+sqrt(1-theta(1-q)))/theta. The numerator subtracts two nearly
+  // equal quantities when theta is small, so rationalize
+  // sqrt(1-x)-(1-theta) = (x'-(1-theta)^2)/(sqrt(1-x)+(1-theta)) with
+  // x=theta(1-q), which gives the stable form below.
+  const Scalar oneMinusTheta = 1.0 - theta_;
+  return Point(2, (1.0 + q - theta_) / (std::sqrt(1.0 - theta_ * (1.0 - q)) + oneMinusTheta));
 }
 
 /* Compute the CDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */

@@ -144,13 +144,20 @@ Point Nelsen3Copula::computeDDF(const Point &point) const
   // curve num=0, follow the Clayton W convention (Infinity on the curve, 0
   // where the CDF vanishes)
   const Scalar num = theta_ * theta_ * u * v - (1.0 - u) * (1.0 - v);
+  if (std::abs(num) <= 1.0e-12)
+    return Point(2, SpecFunc::Infinity);
+  if (num <= 0.0)
+    return Point(2, 0.0);
   const Scalar den = theta_ * theta_ - (theta_ - 1.0) * (theta_ - 1.0) * (1.0 - u) * (1.0 - v);
-  const Scalar density = (std::abs(num) <= 1.0e-12) ? SpecFunc::Infinity
-                                                    : ((num > 0.0) ? 2.0 * theta_ * theta_ * theta_ * (theta_ - 1.0) *
-                                                                         (1.0 + (theta_ - 1.0) * u) *
-                                                                         (1.0 + (theta_ - 1.0) * v) / (den * den * den)
-                                                                   : 0.0);
-  return Point(2, density);
+  const Scalar density = 2.0 * theta_ * theta_ * theta_ * (theta_ - 1.0) * (1.0 + (theta_ - 1.0) * u) *
+                         (1.0 + (theta_ - 1.0) * v) / (den * den * den);
+  // OT's DDF convention is the gradient of the PDF (ClaytonCopula::computeDDF):
+  // d log c/du = (theta-1)/(1+(theta-1)u)-3*(theta-1)*(1-v)/den, symmetrically
+  // for d log c/dv
+  Point ddf(2);
+  ddf[0] = density * (theta_ - 1.0) * (1.0 / (1.0 + (theta_ - 1.0) * u) - 3.0 * (theta_ - 1.0) * (1.0 - v) / den);
+  ddf[1] = density * (theta_ - 1.0) * (1.0 / (1.0 + (theta_ - 1.0) * v) - 3.0 * (theta_ - 1.0) * (1.0 - u) / den);
+  return ddf;
 }
 
 /* Get the PDF of the distribution */
@@ -322,10 +329,13 @@ Scalar Nelsen3Copula::computeConditionalQuantile(const Scalar p, const Point &xc
   }
   else
   {
+    // Stable quadratic roots: q = -0.5*(B + copysign(sqrt(discriminant), B)),
+    // the two roots being q/A and C/q (0 and -B/A when C=0), so that no
+    // cancellation occurs and a zero q cannot produce 0/0
     const Scalar discriminant = std::max(0.0, B * B - 4.0 * A * C);
-    const Scalar sqrtDiscriminant = std::sqrt(discriminant);
-    const Scalar root1 = (-B + sqrtDiscriminant) / (2.0 * A);
-    const Scalar root2 = (-B - sqrtDiscriminant) / (2.0 * A);
+    const Scalar rootFactor = -0.5 * (B + std::copysign(std::sqrt(discriminant), B));
+    const Scalar root1 = (C == 0.0) ? 0.0 : rootFactor / A;
+    const Scalar root2 = (C == 0.0) ? -B / A : C / rootFactor;
     // The conditional CDF is increasing on [v0, 1], so the equation has a
     // unique root there; pick it
     const Scalar tolerance = 1.0e-12;

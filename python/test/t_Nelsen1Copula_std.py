@@ -66,6 +66,10 @@ for theta in [2.0, 5.0]:
             * S ** (1.0 / theta - 2.0)
         )
         ott.assert_almost_equal(c.computePDF([u, v]), ref, 1e-12, 1e-12)
+        # OT's DDF convention is the gradient of the PDF
+        ddfU = ref * ((2.0 * theta - 1.0) * a ** (theta - 1.0) / S - (theta - 1.0) / a)
+        ddfV = ref * ((2.0 * theta - 1.0) * b ** (theta - 1.0) / S - (theta - 1.0) / b)
+        ott.assert_almost_equal(c.computeDDF([u, v]), [ddfU, ddfV], 1e-12, 1e-12)
         ott.assert_almost_equal(
             c.computeLogPDF([u, v]), m.log(c.computePDF([u, v])), 1e-12, 1e-12
         )

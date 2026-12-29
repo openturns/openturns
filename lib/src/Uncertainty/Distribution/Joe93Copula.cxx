@@ -31,9 +31,7 @@ CLASSNAMEINIT(Joe93Copula)
 static const Factory<Joe93Copula> Factory_Joe93Copula;
 
 /* Default constructor */
-Joe93Copula::Joe93Copula()
-  : ArchimedeanCopula()
-  , theta_(2.0)
+Joe93Copula::Joe93Copula() : ArchimedeanCopula(), theta_(2.0)
 {
   setName("Joe93Copula");
   setDimension(2);
@@ -41,9 +39,7 @@ Joe93Copula::Joe93Copula()
 }
 
 /* Parameters constructor */
-Joe93Copula::Joe93Copula(const Scalar theta)
-  : ArchimedeanCopula()
-  , theta_(0.0)
+Joe93Copula::Joe93Copula(const Scalar theta) : ArchimedeanCopula(), theta_(0.0)
 {
   setName("Joe93Copula");
   // We set the dimension of the Joe93Copula distribution
@@ -189,8 +185,15 @@ Point Joe93Copula::computeQuantile(const Scalar prob, const Bool tail) const
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
   // Diagonal quantile: C(u,u)=1-[2(1-u)^theta-(1-u)^{2theta}]^{1/theta}=q
   // with z=(1-u)^theta: 2z-z^2=1-(1-z)^2, hence (1-z)^2=1-(1-q)^theta and
-  // u = 1-(1-sqrt(1-(1-q)^theta))^{1/theta}
-  return Point(2, 1.0 - std::pow(1.0 - std::sqrt(1.0 - std::pow(1.0 - q, theta_)), 1.0 / theta_));
+  // u = 1-(1-sqrt(1-(1-q)^theta))^{1/theta}. The differences 1-sqrt(1-x) and
+  // 1-(1-q)^theta cancel catastrophically in the tails, so use the stable
+  // complementary forms 1-sqrt(1-x) = x/(1+sqrt(1-x)) and
+  // 1-(1-q)^theta = -expm1(theta*log1p(-q)).
+  const Scalar logTerm = std::log1p(-q);
+  const Scalar x = std::exp(theta_ * logTerm);
+  const Scalar oneMinusX = -std::expm1(theta_ * logTerm);
+  const Scalar oneMinusSqrt = oneMinusX == 0.0 ? 0.0 : x / (1.0 + std::sqrt(oneMinusX));
+  return Point(2, 1.0 - std::pow(oneMinusSqrt, 1.0 / theta_));
 }
 
 /* Compute the CDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */

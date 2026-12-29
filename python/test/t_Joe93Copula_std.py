@@ -107,13 +107,18 @@ ott.assert_almost_equal(sample.computeKendallTau()[0, 1], 0.0, 0.05, 0.05)
 # C(u,u)=q with u = 1-(1-(1-q)^{theta/2})^{1/theta}
 for theta in [1.0, 2.0, 5.0]:
     c = otexp.Joe93Copula(theta)
-    for p in [0.1, 0.5, 0.9]:
+    for p in [1e-12, 0.1, 0.5, 0.9, m.nextafter(1.0, 0.0)]:
         q = c.computeQuantile(p)
         ott.assert_almost_equal(c.computeCDF(q), p, 1e-9, 1e-9)
         ott.assert_almost_equal(q[0], q[1], 1e-12, 1e-12)
         ott.assert_almost_equal(
             q[0],
-            1.0 - (1.0 - m.sqrt(1.0 - (1.0 - p) ** theta)) ** (1.0 / theta),
+            1.0
+            - (
+                m.exp(theta * m.log1p(-p))
+                / (1.0 + m.sqrt(-m.expm1(theta * m.log1p(-p))))
+            )
+            ** (1.0 / theta),
             1e-12,
             1e-12,
         )

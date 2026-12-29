@@ -69,9 +69,7 @@ for theta in [0.1, 0.5]:
         ott.assert_almost_equal(
             c.computePDF([u, v]), theta if unclipped else 0.0, 1e-12, 1e-12
         )
-        ott.assert_almost_equal(
-            c.computeDDF([u, v]), [theta if unclipped else 0.0] * 2, 1e-12, 1e-12
-        )
+        ott.assert_almost_equal(c.computeDDF([u, v]), [0.0, 0.0], 1e-12, 1e-12)
         if unclipped:
             ott.assert_almost_equal(c.computeLogPDF([u, v]), m.log(theta), 1e-12, 0.0)
 
@@ -112,9 +110,9 @@ for theta in [0.5]:
         ott.assert_almost_equal(empirical, c.computeCDF([u0, v0]), 0.02, 0.02)
 
 # Quantile round trip on the diagonal
-for theta in [0.5, 0.9]:
+for theta in [1e-8, 0.5, 0.9]:
     c = otexp.Nelsen2Copula(theta)
-    for p in [0.1, 0.5, 0.9]:
+    for p in [1e-12, 0.1, 0.5, 0.9, m.nextafter(1.0, 0.0)]:
         q = c.computeQuantile(p)
         ott.assert_almost_equal(c.computeCDF(q), p, 1e-9, 1e-9)
         ott.assert_almost_equal(q[0], q[1], 1e-12, 1e-12)

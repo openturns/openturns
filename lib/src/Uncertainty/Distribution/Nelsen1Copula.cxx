@@ -32,9 +32,7 @@ CLASSNAMEINIT(Nelsen1Copula)
 static const Factory<Nelsen1Copula> Factory_Nelsen1Copula;
 
 /* Default constructor */
-Nelsen1Copula::Nelsen1Copula()
-  : ArchimedeanCopula()
-  , theta_(2.0)
+Nelsen1Copula::Nelsen1Copula() : ArchimedeanCopula(), theta_(2.0)
 {
   setName("Nelsen1Copula");
   setDimension(2);
@@ -42,9 +40,7 @@ Nelsen1Copula::Nelsen1Copula()
 }
 
 /* Parameters constructor */
-Nelsen1Copula::Nelsen1Copula(const Scalar theta)
-  : ArchimedeanCopula()
-  , theta_(0.0)
+Nelsen1Copula::Nelsen1Copula(const Scalar theta) : ArchimedeanCopula(), theta_(0.0)
 {
   setName("Nelsen1Copula");
   // We set the dimension of the Nelsen1Copula distribution
@@ -155,7 +151,13 @@ Point Nelsen1Copula::computeDDF(const Point &point) const
   // S^{1/theta-2}
   const Scalar density =
       (theta_ - 1.0) * std::pow(a, theta_ - 1.0) * std::pow(b, theta_ - 1.0) * std::pow(S, 1.0 / theta_ - 2.0);
-  return Point(2, density);
+  // OT's DDF convention is the gradient of the PDF (ClaytonCopula::computeDDF):
+  // dc/du = density*((2*theta-1)*a^{theta-1}/S-(theta-1)/a) and symmetrically
+  // for dc/dv
+  Point ddf(2);
+  ddf[0] = density * ((2.0 * theta_ - 1.0) * std::pow(a, theta_ - 1.0) / S - (theta_ - 1.0) / a);
+  ddf[1] = density * ((2.0 * theta_ - 1.0) * std::pow(b, theta_ - 1.0) / S - (theta_ - 1.0) / b);
+  return ddf;
 }
 
 /* Get the PDF of the distribution */

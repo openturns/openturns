@@ -74,8 +74,22 @@ for theta in [1.5, 2.0, 5.0]:
             * (1.0 + (theta - 1.0) * v)
             / den**3
         )
+        ddfU = (
+            0.0
+            if num <= 0.0
+            else ref
+            * (theta - 1.0)
+            * (1.0 / (1.0 + (theta - 1.0) * u) - 3.0 * (theta - 1.0) * (1.0 - v) / den)
+        )
+        ddfV = (
+            0.0
+            if num <= 0.0
+            else ref
+            * (theta - 1.0)
+            * (1.0 / (1.0 + (theta - 1.0) * v) - 3.0 * (theta - 1.0) * (1.0 - u) / den)
+        )
         ott.assert_almost_equal(c.computePDF([u, v]), ref, 1e-12, 1e-12)
-        ott.assert_almost_equal(c.computeDDF([u, v]), [ref] * 2, 1e-12, 1e-12)
+        ott.assert_almost_equal(c.computeDDF([u, v]), [ddfU, ddfV], 1e-12, 1e-12)
         if num > 0.0:
             ott.assert_almost_equal(c.computeLogPDF([u, v]), m.log(ref), 1e-12, 0.0)
     # On the clip curve theta^2*u*v=(1-u)(1-v) the PDF follows the Clayton W
@@ -144,7 +158,7 @@ for u, v in [(0.3, 0.4), (0.5, 0.5), (0.9, 0.95)]:
 # Conditional quantile/CDF round trip above the atom
 for theta in [1.5, 2.0]:
     c = otexp.Nelsen3Copula(theta)
-    for u in [0.0, 0.2, 0.5, 0.8, 1.0]:
+    for u in [1e-12, 0.0, 0.2, 0.5, 0.8, 1.0, m.nextafter(1.0, 0.0)]:
         v0 = (1.0 - u) / (theta**2 * u + 1.0 - u)
         den = theta**2 - (theta - 1.0) ** 2 * (1.0 - u) * (1.0 - v0)
         atom = (1.0 + (theta**2 - 1.0) * v0) / den
