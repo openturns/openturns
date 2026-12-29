@@ -5,6 +5,7 @@
 ==== Major changes ====
 
 ==== New classes ====
+ * SteplemanWinarsky, SteplemanWinarskyResult (openturns.experimental)
 
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
