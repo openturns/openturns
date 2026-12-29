@@ -11,6 +11,7 @@ except ImportError:
 import os
 import pickle
 import threading
+import types
 
 ot.TESTPREAMBLE()
 
@@ -601,6 +602,114 @@ assert (
 )
 
 
+# A nested code object with no globals __builtins__ entry inherits the
+# enclosing callback's retained builtins mapping
+def makeInheritedBuiltinsCallback(scale):
+    namespace = {
+        "__name__": "callback_scope",
+        "__builtins__": {"scale": scale},
+    }
+    exec(
+        "def evaluate(x):\n"
+        "    def inner(value):\n"
+        "        return [scale * value[0]]\n"
+        "    return inner(x)\n",
+        namespace,
+    )
+    callback = namespace["evaluate"]
+    del namespace["__builtins__"]
+    return callback
+
+
+inheritedCallback1 = makeInheritedBuiltinsCallback(2.0)
+inheritedCallback2 = makeInheritedBuiltinsCallback(2.0)
+inheritedCallback3 = makeInheritedBuiltinsCallback(3.0)
+inheritedFunc1 = ot.PythonFunction(1, 1, inheritedCallback1)
+inheritedFunc2 = ot.PythonFunction(1, 1, inheritedCallback2)
+inheritedFunc3 = ot.PythonFunction(1, 1, inheritedCallback3)
+if hasattr(inheritedCallback1, "__builtins__"):
+    assert inheritedFunc1([1.0]) == [2.0]
+    assert inheritedFunc2([1.0]) == [2.0]
+    assert inheritedFunc3([1.0]) == [3.0]
+    assert (
+        inheritedFunc1.getMarginal(0).getEvaluation()
+        == inheritedFunc2.getMarginal(0).getEvaluation()
+    )
+    assert (
+        inheritedFunc1.getMarginal(0).getEvaluation()
+        != inheritedFunc3.getMarginal(0).getEvaluation()
+    )
+
+
+def makePositionalOnlyCallback(source):
+    namespace = {"__name__": "callback_scope"}
+    exec(source, namespace)
+    return ot.PythonFunction(1, 1, namespace["evaluate"])
+
+
+positionalOnlyFunc1 = makePositionalOnlyCallback(
+    "def evaluate(x, /, **kwargs):\n    return [x[0]]\n"
+)
+positionalOnlyFunc2 = makePositionalOnlyCallback(
+    "def evaluate(x, /, **kwargs):\n    return [x[0]]\n"
+)
+keywordCapableFunc = makePositionalOnlyCallback(
+    "def evaluate(x, **kwargs):\n    return [x[0]]\n"
+)
+assert (
+    positionalOnlyFunc1.getMarginal(0).getEvaluation()
+    == positionalOnlyFunc2.getMarginal(0).getEvaluation()
+)
+assert (
+    positionalOnlyFunc1.getMarginal(0).getEvaluation()
+    != keywordCapableFunc.getMarginal(0).getEvaluation()
+)
+
+
+def makeSharedCodeFunction(code, scale):
+    namespace = {
+        "__name__": "callback_scope",
+        "__builtins__": {"__name__": "builtins"},
+        "scale": scale,
+    }
+    return ot.PythonFunction(1, 1, types.FunctionType(code, namespace))
+
+
+def makeCodeChain(levelCount):
+    baseCode = makeGlobalScaled(2.0).__code__
+    baseConstants = baseCode.co_consts
+    code = baseCode
+    for _ in range(levelCount):
+        code = baseCode.replace(co_consts=baseConstants + (code,))
+    return code
+
+
+def makeCodeDag(levelCount):
+    baseCode = makeGlobalScaled(2.0).__code__
+    baseConstants = baseCode.co_consts
+    code = baseCode
+    for _ in range(levelCount):
+        code = baseCode.replace(co_consts=baseConstants + (code, code))
+    return code
+
+
+shallowCodeChain = makeCodeChain(100)
+assert (
+    makeSharedCodeFunction(shallowCodeChain, 2.0).getMarginal(0).getEvaluation()
+    == makeSharedCodeFunction(shallowCodeChain, 2.0).getMarginal(0).getEvaluation()
+)
+deepCodeChain = makeCodeChain(3000)
+assert (
+    makeSharedCodeFunction(deepCodeChain, 2.0).getMarginal(0).getEvaluation()
+    != makeSharedCodeFunction(deepCodeChain, 2.0).getMarginal(0).getEvaluation()
+)
+sharedCodeDag = makeCodeDag(30)
+assert (
+    makeSharedCodeFunction(sharedCodeDag, 2.0).getMarginal(0).getEvaluation()
+    == makeSharedCodeFunction(sharedCodeDag, 2.0).getMarginal(0).getEvaluation()
+)
+
+
 # Deeply nested acyclic callback state is rejected at the recursion bound
 # instead of exhausting the native stack
 def makeNestedStateCallback(depth):
@@ -986,6 +1095,39 @@ interruptingSequenceFunc1 = ot.PythonFunction(1, 1, InterruptingSequenceState())
 interruptingSequenceFunc2 = ot.PythonFunction(1, 1, InterruptingSequenceState())
 with ott.assert_raises(KeyboardInterrupt):
     interruptingSequenceFunc1.getEvaluation() == interruptingSequenceFunc2.getEvaluation()
+
+
+lengthInterruptCall = 0
+lengthInterruptCallToRaise = 0
+
+
+class InterruptingLengthSequence(list):
+    def __len__(self):
+        global lengthInterruptCall
+        lengthInterruptCall += 1
+        if lengthInterruptCall == lengthInterruptCallToRaise:
+            raise KeyboardInterrupt("interrupted sequence length")
+        return list.__len__(self)
+
+
+class LengthSequenceState:
+    def __init__(self):
+        self.items = InterruptingLengthSequence([1.0])
+
+    def __call__(self, x):
+        return [x[0]]
+
+
+lengthSequenceFunc1 = ot.PythonFunction(1, 1, LengthSequenceState())
+lengthSequenceFunc2 = ot.PythonFunction(1, 1, LengthSequenceState())
+lengthInterruptCall = 0
+lengthInterruptCallToRaise = 1
+with ott.assert_raises(KeyboardInterrupt):
+    lengthSequenceFunc1.getEvaluation() == lengthSequenceFunc2.getEvaluation()
+lengthInterruptCall = 0
+lengthInterruptCallToRaise = 2
+with ott.assert_raises(KeyboardInterrupt):
+    lengthSequenceFunc1.getEvaluation() == lengthSequenceFunc2.getEvaluation()
 
 
 def makeFactoryCallable(scale):
