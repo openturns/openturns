@@ -235,7 +235,7 @@ Notes
 -----
 The method estimates a GEV distribution parameterized by :math:`\vect{\theta} = (\mu, \sigma, \xi)` from a given sample.
 
-The estimator :math:`\hat{\vect{\theta}}` is defined using the profile log-likelihood  as detailed in
+The estimator :math:`\hat{\vect{\theta}}` is defined using the log-likelihood  as detailed in
 :meth:`buildMethodOfLikelihoodMaximization`.
 
 The result class produced by the method provides:
