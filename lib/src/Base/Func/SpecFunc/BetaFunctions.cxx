@@ -245,8 +245,7 @@ DoubleDouble computeLogDouble(const Scalar value)
     seriesTerm = multiplyDoubleDouble(seriesTerm, ratioSquared);
     const Scalar divisor = 1.0 * (2 * k + 1);
     seriesSum = addDoubleDouble(seriesSum,
-                                DoubleDouble{seriesTerm.high / divisor,
-                                             seriesTerm.low / divisor});
+                                divideDoubleDouble(seriesTerm, DoubleDouble{divisor, 0.0}));
     if (std::abs(seriesTerm.high) <= 1.0e-34 * std::abs(seriesSum.high)) break;
   }
   const DoubleDouble mantissaLog = multiplyDoubleDouble(DoubleDouble{2.0, 0.0}, seriesSum);
@@ -274,8 +273,7 @@ DoubleDouble log1pDoubleDouble(const DoubleDouble & argument)
       seriesTerm = multiplyDoubleDouble(seriesTerm, ratioSquared);
       const Scalar divisor = 1.0 * (2 * k + 1);
       seriesSum = addDoubleDouble(seriesSum,
-                                  DoubleDouble{seriesTerm.high / divisor,
-                                               seriesTerm.low / divisor});
+                                divideDoubleDouble(seriesTerm, DoubleDouble{divisor, 0.0}));
       if (std::abs(seriesTerm.high) <= 1.0e-34 * std::abs(seriesSum.high)) break;
     }
     return multiplyDoubleDouble(DoubleDouble{2.0, 0.0}, seriesSum);
@@ -334,7 +332,7 @@ Bool computeSmallRootFromProbability(const Scalar firstShape,
 {
   if (!(probabilityLevel.high > 0.0)) return false;
   const Scalar epsilon = SpecFunc::ScalarEpsilon;
-  const Scalar denormalLogBound = std::log(0.5 * std::numeric_limits<Scalar>::denorm_min());
+  const Scalar denormalLogBound = std::log(std::numeric_limits<Scalar>::denorm_min()) - M_LN2;
   const DoubleDouble logProbability = logValueDoubleDouble(probabilityLevel);
   const DoubleDouble normalization = computeLogBetaNormalizationDoubleDouble(firstShape, secondShape);
   const DoubleDouble numerator = addDoubleDouble(logProbability, normalization);
@@ -492,7 +490,7 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
   // Exact symmetry of Beta(a, a) around its median, valid for both tails.
   if ((a == b) && (x == 0.5)) return 0.5;
   const Scalar epsilon = SpecFunc::ScalarEpsilon;
-  const Scalar denormalLogBound = std::log(0.5 * std::numeric_limits<Scalar>::denorm_min());
+  const Scalar denormalLogBound = std::log(std::numeric_limits<Scalar>::denorm_min()) - M_LN2;
   if (!tail && (x > 0.0) && ((a < 1.0) || (x <= SpecFunc::MinScalar)))
   {
     // For a small root, the small-x expansion
@@ -511,10 +509,19 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
       // If even the upper bound is in the underflow range, the root rounds to
       // zero regardless of the normalization rounding.
       if (logRoot + logRootUncertainty <= denormalLogBound) return 0.0;
-      if (logRootUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logRoot)))
+      const Scalar root = std::exp(logRoot);
+      if (std::abs(b - 1.0) * root <= epsilon)
       {
-        const Scalar root = std::exp(logRoot);
-        if (std::abs(b - 1.0) * root <= epsilon) return root;
+        if (logRootUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logRoot)))
+          return root;
+        // Keep relative accuracy for a representable small root when the
+        // scalar uncertainty estimate rejects the shortcut.
+        if (a > 1.0e-2)
+        {
+          Scalar smallRoot = 0.0;
+          if (computeSmallRootFromProbability(a, b, DoubleDouble{x, 0.0}, smallRoot))
+            return smallRoot;
+        }
       }
     }
     // Resolve a cancelled normalization with double-double arithmetic.
@@ -547,10 +554,17 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
     if (logTail <= 0.0)
     {
       if (logTail + logTailUncertainty <= denormalLogBound) return 1.0;
-      if (logTailUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logTail)))
+      const Scalar complement = std::exp(logTail);
+      if (std::abs(a - 1.0) * complement <= epsilon)
       {
-        const Scalar complement = std::exp(logTail);
-        if (std::abs(a - 1.0) * complement <= epsilon) return 1.0 - complement;
+        if (logTailUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logTail)))
+          return 1.0 - complement;
+        if (b > 1.0e-2)
+        {
+          Scalar tailRoot = 0.0;
+          if (computeSmallRootFromProbability(b, a, DoubleDouble{x, 0.0}, tailRoot))
+            return 1.0 - tailRoot;
+        }
       }
     }
     if (b <= 1.0e-2)

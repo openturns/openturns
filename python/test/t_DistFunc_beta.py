@@ -62,6 +62,10 @@ for q in q_values:
     ott.assert_almost_equal(
         ot.DistFunc.qBeta(2.5, 1.0, q), q ** (1.0 / 2.5), 1e-13, 0.0
     )
+    ott.assert_almost_equal(ot.DistFunc.qBeta(0.5, 1.0, q), q**2.0, 1e-13, 0.0)
+ott.assert_almost_equal(
+    ot.DistFunc.qBeta(0.5, 1.0, 1.0e-100), 1.0e-200, 1e-12, 0.0
+)
 
 # dBeta and logdBeta: consistency and closed-form values
 for p1 in p1_values:

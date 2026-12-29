@@ -846,6 +846,20 @@ Bool isFiniteComplex(const Complex & value)
   return std::isfinite(value.real()) && std::isfinite(value.imag());
 }
 
+// Principal complex logarithm that scales subnormal arguments into the normal
+// range before evaluation, so that the modulus is rounded independently of the
+// platform's subnormal handling in hypot.
+Complex computeComplexLog(const Complex & z)
+{
+  const Scalar largest = std::max(std::abs(z.real()), std::abs(z.imag()));
+  if ((largest > 0.0) && (largest < std::numeric_limits<Scalar>::min()))
+  {
+    const Scalar scale = std::ldexp(1.0, 60);
+    return std::log(z * scale) - Complex(60.0 * M_LN2);
+  }
+  return std::log(z);
+}
+
 // Principal logarithm of positiveNumerator / z without overflowing the
 // quotient for tiny |z|.  For finite nonzero quotients the rounded quotient
 // gives the expected branch; otherwise log(numerator) - log(z) keeps the same
@@ -855,7 +869,7 @@ Complex computeLogPositiveOverZ(const Scalar numerator, const Complex & z)
   const Complex quotient = Complex(numerator) / z;
   if (isFiniteComplex(quotient) && (std::abs(quotient) > 0.0))
     return std::log(quotient);
-  return Complex(std::log(numerator)) - std::log(z);
+  return Complex(std::log(numerator)) - computeComplexLog(z);
 }
 
 // Reduce a phase to (-pi, pi], matching the principal complex logarithm.
@@ -972,13 +986,13 @@ Bool computeTemmeLogBesselKPair(const Scalar dnu, const Complex & z, Complex & l
 
 void computeHalfIntegerLogBesselKPair(const Complex & z, Complex & logK0, Complex & logK1)
 {
-  logK0 = 0.5 * (Complex(std::log(M_PI / 2.0)) - std::log(z)) - z;
+  logK0 = 0.5 * (Complex(std::log(M_PI / 2.0)) - computeComplexLog(z)) - z;
   // For tiny right-half-plane arguments 1/z overflows before its logarithm
   // is formed; log(1+z)-log(z) has the same branch there and stays finite.
   if (std::abs(z) < 0.5)
-    logK1 = logK0 + SpecFunc::Log1p(z) - std::log(z);
+    logK1 = logK0 + SpecFunc::Log1p(z) - computeComplexLog(z);
   else
-    logK1 = logK0 + std::log(Complex(1.0) + Complex(1.0) / z);
+    logK1 = logK0 + computeComplexLog(Complex(1.0) + Complex(1.0) / z);
 }
 
 // Miller's backward recurrence for K_dnu(z) and K_{dnu+1}(z), evaluated in
@@ -1013,15 +1027,15 @@ Bool computeMillerLogBesselKPair(const Scalar dnu, const Complex & z, const Unsi
     }
   }
   if (!(std::abs(seriesSum) > 0.0) || !(std::abs(currentTerm) > 0.0)) return false;
-  const Complex logCoef = 0.5 * (Complex(std::log(M_PI / 2.0)) - std::log(z)) - z;
+  const Complex logCoef = 0.5 * (Complex(std::log(M_PI / 2.0)) - computeComplexLog(z)) - z;
   logK0 = logCoef + std::log(currentTerm / seriesSum);
   const Scalar currentTermAbs = std::abs(currentTerm);
   const Complex conjugateRatio = (previousTerm / currentTermAbs) * std::conj(currentTerm / currentTermAbs);
   Complex logNextOrderFactor;
   if (std::abs(z) < 0.5)
-    logNextOrderFactor = std::log(Complex(dnu + 0.5) - conjugateRatio + z) - std::log(z);
+    logNextOrderFactor = computeComplexLog(Complex(dnu + 0.5) - conjugateRatio + z) - computeComplexLog(z);
   else
-    logNextOrderFactor = std::log((Complex(dnu + 0.5) - conjugateRatio) / z + Complex(1.0));
+    logNextOrderFactor = computeComplexLog((Complex(dnu + 0.5) - conjugateRatio) / z + Complex(1.0));
   logK1 = logK0 + logNextOrderFactor;
   return isFiniteComplex(logK0) && isFiniteComplex(logK1);
 }
@@ -1069,7 +1083,7 @@ Bool computeHankelLogBesselK(const Scalar nu, const Complex & z, Complex & logK)
     if (termAbs <= 1.0e-17 * std::abs(seriesSum)) break;
   }
   if (!decreasing || !(std::abs(seriesSum) > 0.0) || (lastAbs > tolerance * std::abs(seriesSum))) return false;
-  const Complex correction = 0.5 * (Complex(std::log(M_PI / 2.0)) - std::log(z)) + std::log(seriesSum);
+  const Complex correction = 0.5 * (Complex(std::log(M_PI / 2.0)) - computeComplexLog(z)) + std::log(seriesSum);
   // Keep the exponential phase separate from the bounded correction:
   // adding Im(correction) to the huge Im(-z) would discard it.  Combine the
   // two unit phases through accurately reduced trigonometric values.
@@ -1272,7 +1286,7 @@ Bool computePowerLogBesselI(const Scalar nu, const Complex & w, Complex & logI)
     }
   }
   if (!converged || !(std::abs(seriesSum) > 0.0)) return false;
-  const Complex logPrefactor = nu * (std::log(w) - Complex(M_LN2)) - Complex(SpecFunc::LogGamma(nu + 1.0));
+  const Complex logPrefactor = nu * (computeComplexLog(w) - Complex(M_LN2)) - Complex(SpecFunc::LogGamma(nu + 1.0));
   logI = logPrefactor + std::log(seriesSum);
   return isFiniteComplex(logI);
 }
@@ -1318,7 +1332,7 @@ Bool computeHankelLogBesselI(const Scalar nu, const Complex & w, Complex & logI)
   const Complex secondTerm = std::exp(-2.0 * w) * phase * seriesMinus;
   const Complex value = seriesPlus + secondTerm;
   if (!(std::abs(value) > 0.0)) return false;
-  const Complex correction = -0.5 * std::log(Complex(2.0 * M_PI) * w) + std::log(value);
+  const Complex correction = -0.5 * computeComplexLog(Complex(2.0 * M_PI) * w) + std::log(value);
   // Keep the exponential phase exp(i Im(w)) separate from the bounded
   // correction so that adding a large Im(w) does not discard the correction.
   const Scalar cosCorrection = std::cos(correction.imag());

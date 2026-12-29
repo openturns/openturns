@@ -1119,7 +1119,7 @@ Scalar SpecFunc::LogHyperGeom_1_1(const Scalar p1,
   {
     Complex asymptoticLog;
     if (computeHyperGeom1F1LogAsymptotic(p1, q1, Complex(x, 0.0), asymptoticLog)
-        && (std::abs(asymptoticLog.imag()) <= Precision * std::max(1.0, std::abs(asymptoticLog.real()))))
+        && (std::abs(asymptoticLog.imag()) <= Precision))
       return asymptoticLog.real();
   }
   // Kummer transform, exact: 1F1(p;q;x) = exp(x) 1F1(q-p;q;-x), evaluated in
