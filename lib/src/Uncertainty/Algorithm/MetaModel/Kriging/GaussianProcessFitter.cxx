@@ -454,13 +454,19 @@ Scalar GaussianProcessFitter::maximizeReducedLogLikelihood()
   }
   catch (const NotDefinedException &) // setStartingPoint is not defined for the solver
   {
-    // Keep the starting points set by the user for the next runs, as the solver is stored with the normalized ones
-    if (!startingSample_.getSize()) startingSample_ = solver.getStartingSample();
-    Sample initialPoints(startingSample_);
+    // Keep user-provided points in their original units for subsequent runs.
+    // Older studies only stored the solver's sample, which may already be normalized.
+    if (!useLegacyStartingSample_ && !startingSample_.getSize())
+      startingSample_ = solver.getStartingSample();
+    Sample initialPoints(useLegacyStartingSample_ ? solver.getStartingSample() : startingSample_);
     for (UnsignedInteger i = 0; i < initialPoints.getSize(); ++ i)
-      if (!optimizationBounds_.contains(initialPoints[i]))
+    {
+      if (optimizationBounds_.contains(initialPoints[i])) continue;
+      if (!useLegacyStartingSample_)
         throw InvalidArgumentException(HERE) << "The starting point " << Point(initialPoints[i]).__str__() << " of index " << i
                                              << " is outside the optimization bounds " << optimizationBounds_.__str__();
+      initialPoints[i] = 0.5 * (optimizationBounds_.getUpperBound() + optimizationBounds_.getLowerBound());
+    }
 
     if (normalization)
     {
@@ -792,6 +798,7 @@ void GaussianProcessFitter::setOptimizationAlgorithm(const OptimizationAlgorithm
 {
   solver_ = solver;
   startingSample_ = Sample();
+  useLegacyStartingSample_ = false;
   reset();
 }
 
@@ -973,7 +980,9 @@ void GaussianProcessFitter::save(Advocate & adv) const
   adv.saveAttribute( "lastReducedLogLikelihood_", lastReducedLogLikelihood_ );
   adv.saveAttribute( "noise_", noise_ );
   adv.saveAttribute( "isUserStartingPoint_", isUserStartingPoint_ );
-  adv.saveAttribute( "startingSample_", startingSample_ );
+  // Keep the legacy fallback across save and load until a new solver is set.
+  if (!useLegacyStartingSample_)
+    adv.saveAttribute( "startingSample_", startingSample_ );
 }
 
 
@@ -1003,7 +1012,8 @@ void GaussianProcessFitter::load(Advocate & adv)
     adv.loadAttribute( "noise_", noise_ );
   if (adv.hasAttribute("isUserStartingPoint_"))
     adv.loadAttribute( "isUserStartingPoint_", isUserStartingPoint_ );
-  if (adv.hasAttribute("startingSample_"))
+  useLegacyStartingSample_ = !adv.hasAttribute("startingSample_");
+  if (!useLegacyStartingSample_)
     adv.loadAttribute( "startingSample_", startingSample_ );
 }
 

@@ -274,6 +274,9 @@ private:
   /** Flag to tell if the optimization starts from the covariance model parameters set by the user */
   Bool isUserStartingPoint_ = false;
 
+  /** The loaded solver is the only source of starting points in a legacy study */
+  Bool useLegacyStartingSample_ = false;
+
   /** Starting points set by the user in the solver */
   Sample startingSample_;
 

@@ -2,6 +2,8 @@ import openturns as ot
 import openturns.testing as ott
 from openturns.usecases.fire_satellite import FireSatelliteModel
 import os
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree
 
 ot.TESTPREAMBLE()
 
@@ -405,6 +407,45 @@ def bugfix_starting_point_out_of_bounds():
         study.fillObject("single", algo)
         check_message(algo, "[5] given by the covariance model parameters")
         os.remove(fileName)
+
+        with TemporaryDirectory() as directory:
+            fileName = os.path.join(directory, "legacy_multistart.xml")
+            bounds = ot.Interval(10.0, 20.0)
+            algo = build(ot.AbsoluteExponential(1), [[12.5], [17.5]])
+            algo.setOptimizationBounds(bounds)
+            algo.run()
+            ott.assert_almost_equal(
+                algo.getOptimizationAlgorithm().getStartingSample(),
+                ot.Sample([[0.25], [0.75]]),
+            )
+            # Reset the fitted study before saving it, leaving the solver's normalized sample.
+            algo.setOptimizationBounds(bounds)
+            study = ot.Study(fileName)
+            study.add("multi", algo)
+            study.save()
+
+            # Legacy fitters stored the solver without either starting-point attribute.
+            tree = ElementTree.parse(fileName)
+            fitter = tree.find("./object[@class='GaussianProcessFitter']")
+            del fitter.attrib["isUserStartingPoint_"]
+            fitter.remove(fitter.find("./object[@member='startingSample_']"))
+            tree.write(fileName, encoding="utf-8", xml_declaration=True)
+
+            for lower, upper, center in [(10.0, 20.0, 15.0), (20.0, 40.0, 30.0)]:
+                study = ot.Study(fileName)
+                study.load()
+                algo = ot.GaussianProcessFitter()
+                study.fillObject("multi", algo)
+                algo.setOptimizationBounds(ot.Interval(lower, upper))
+                algo.run()
+                check_starting_sample(algo, [[center], [center]])
+                # A resaved legacy study still has no original-unit starting sample.
+                study = ot.Study(fileName)
+                study.add("multi", algo)
+                study.save()
+
+            algo.setOptimizationAlgorithm(ot.MultiStart(ot.Cobyla(), [[0.5]]))
+            check_message(algo, "[0.5] of index 0 is outside")
 
     # default value of the other parameters
     xLevel = ot.Sample([[i % 3] for i in range(size)])
