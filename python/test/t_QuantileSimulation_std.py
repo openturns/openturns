@@ -1011,6 +1011,87 @@ assert staging_algo.getInputSample() == previous_input
 assert staging_algo.getOutputSample() == previous_output
 assert staging_algo.getWeights() == previous_weights
 
+# ---------------------------------------------------------------------
+# 12. Numerical stability
+# ---------------------------------------------------------------------
+# The exact rational boundary of the third atom must include that atom even
+# though the naive sum of the three normalized weights rounds one ulp down.
+weights_boundary = [583, 868, 822, 783, 65]
+values_boundary = [0.0, 10.0, 20.0, 30.0, 40.0]
+alpha_boundary = sum(weights_boundary[:3]) / sum(weights_boundary)
+boundary_fixed = ot.FixedExperiment(
+    ot.Sample([[value] for value in values_boundary]),
+    ot.Point([float(weight) for weight in weights_boundary]))
+algo = otexp.MonteCarloQuantileSimulation(
+    output, boundary_fixed, alpha_boundary, 0.5)
+algo.run()
+assert algo.getResult().getQuantileEstimate() == 20.0
+algo.setAlpha(math.nextafter(alpha_boundary, 1.0))
+algo.run()
+assert algo.getResult().getQuantileEstimate() == 30.0
+
+# A confidence level one ulp below one must use the complementary normal
+# and Student tails instead of evaluating the quantile at a rounded p = 1.
+beta_tail = math.nextafter(1.0, 0.0)
+tail_sample = ot.FixedExperiment(ot.Sample([[float(i)] for i in range(5)]))
+algo = otexp.MonteCarloQuantileSimulation(output, tail_sample, 0.5, beta_tail)
+algo.run()
+tail_result = algo.getResult()
+stable_z = ot.DistFunc.qNormal(0.5 * (1.0 - beta_tail), True)
+assert tail_result.getConfidenceInterval() == ot.Interval(0.0, 4.0)
+ott.assert_almost_equal(
+    tail_result.getStandardError(), 4.0 / (2.0 * stable_z), 1.0e-12, 1.0e-12)
+
+ot.RandomGenerator.SetSeed(20260424)
+lhs_tail = ot.LHSExperiment(ot.Normal(), 20, True, True)
+algo = otexp.MonteCarloQuantileSimulation(output, lhs_tail, 0.5, beta_tail)
+algo.setReplicateCount(5)
+algo.run()
+tail_result = algo.getResult()
+assert tail_result.getStandardError() > 0.0
+stable_t = ot.DistFunc.qStudent(4.0, 0.5 * (1.0 - beta_tail), True)
+tail_estimate = tail_result.getQuantileEstimate()
+tail_interval = tail_result.getConfidenceInterval()
+ott.assert_almost_equal(
+    tail_interval.getUpperBound()[0] - tail_estimate,
+    stable_t * tail_result.getStandardError(), 1.0e-12, 1.0e-12)
+
+# Replicate moments at a large offset with changes far below the spacing of
+# their sum: the centered recurrence keeps the variance of the two values.
+large_offset = 2.0 ** 50
+step_function = ot.PythonFunction(
+    1, 1,
+    lambda x: [large_offset + 0.5 if x[0] > 0.25 else large_offset])
+step_output = ot.CompositeRandomVector(
+    step_function, ot.RandomVector(ot.Uniform(0.0, 1.0)))
+step_lhs = ot.LHSExperiment(ot.Uniform(0.0, 1.0), 2, True, True)
+step_replicates = 200
+algo = otexp.MonteCarloQuantileSimulation(step_output, step_lhs, 0.5, 0.5)
+algo.setReplicateCount(step_replicates)
+seed_steps = 20260425
+ot.RandomGenerator.SetSeed(seed_steps)
+algo.run()
+step_result = algo.getResult()
+oracle_lhs = ot.LHSExperiment(ot.Uniform(0.0, 1.0), 2, True, True)
+ot.RandomGenerator.SetSeed(seed_steps)
+step_estimates = []
+for _ in range(step_replicates):
+    step_input = oracle_lhs.generate()
+    minimum_input = min(step_input[i, 0] for i in range(2))
+    step_estimates.append(
+        large_offset + 0.5 if minimum_input > 0.25 else large_offset)
+assert large_offset in step_estimates
+assert large_offset + 0.5 in step_estimates
+step_reference = step_estimates[0]
+step_deltas = [value - step_reference for value in step_estimates]
+step_mean_delta = math.fsum(step_deltas) / step_replicates
+step_variance = math.fsum(
+    (delta - step_mean_delta) ** 2 for delta in step_deltas
+) / (step_replicates - 1)
+ott.assert_almost_equal(
+    step_result.getStandardError(),
+    math.sqrt(step_variance / step_replicates), 1.0e-12, 1.0e-12)
+
 # The public setters reject invalid values.
 with ott.assert_raises(TypeError):
     algo.setOutput(ot.RandomVector(ot.RandomVectorImplementation()))
