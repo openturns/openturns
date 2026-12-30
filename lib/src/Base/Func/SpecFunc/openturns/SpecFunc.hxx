@@ -255,6 +255,28 @@ OT_API Complex Log1p(const Complex & z);
 OT_API Complex Expm1(const Complex & z);
 // Accurate value of log(1-exp(-x)) for all x
 OT_API Complex Log1MExp(const Scalar x);
+// Phase exp(i*x) = cos(x) + i*sin(x), reduced by a Payne-Hanek bit window
+// when |x| exceeds the exact binary64 product range.
+OT_API Complex SinCos(const Scalar x);
+// Same phase for an exact product first*second, keeping its fma residual and
+// reducing overflowing products without a wider exponent range.
+OT_API Complex SinCos(const Scalar first,
+                      const Scalar second);
+// Same phase for a double-double first argument (firstHigh + firstLow).
+OT_API Complex SinCos(const Scalar firstHigh,
+                      const Scalar firstLow,
+                      const Scalar second);
+// Unnormalized sinc function sinc(x) = sin(x)/x, with its Taylor expansion
+// near zero.
+OT_API Scalar Sinc(const Scalar x);
+// Unnormalized sinc function for an exact product first*second.
+OT_API Scalar Sinc(const Scalar first,
+                   const Scalar second);
+// Unnormalized sinc function for a double-double first argument
+// (firstHigh + firstLow).
+OT_API Scalar Sinc(const Scalar firstHigh,
+                   const Scalar firstLow,
+                   const Scalar second);
 // MarcumQ- function
 //      Scalar MarcumQFunction(const Scalar a,const Scalar b);
 

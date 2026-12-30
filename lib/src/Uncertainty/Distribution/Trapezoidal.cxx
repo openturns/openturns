@@ -228,17 +228,6 @@ CompensatedScalar divideCompensated(const CompensatedScalar & numerator,
   return {high, low};
 }
 
-// sinc(x) = sin(x) / x with its Taylor expansion near zero
-Scalar computeSinc(const Scalar x)
-{
-  if (std::abs(x) < 1.0e-4)
-  {
-    const Scalar square = x * x;
-    return 1.0 - square / 6.0 + square * square / 120.0;
-  }
-  return std::sin(x) / x;
-}
-
 // (sinc(x) - cos(x)) / x with its Taylor expansion near zero
 Scalar computeSincMinusCosOverX(const Scalar x)
 {
@@ -249,262 +238,7 @@ Scalar computeSincMinusCosOverX(const Scalar x)
                + square * (-1.0 / 45360.0 + square * (1.0 / 3991680.0
                + square * (-1.0 / 518918400.0 + square / 93405312000.0))))));
   }
-  return (computeSinc(x) - std::cos(x)) / x;
-}
-
-// Binary digits of 1/(2*pi) after the binary point, stored most significant
-// word first. 2304 bits cover the largest product of two binary64 values: a
-// 106-bit significand shifted by at most 1942 bits, plus the 192-bit window
-// extracted by the Payne-Hanek reduction below. The reduction follows M. Payne
-// and R. Hanek, "Radian reduction for trigonometric functions", SIGNUM
-// Newsletter, 18(1), 19-24, 1983, and the fdlibm __kernel_rem_pio2 layout.
-const Unsigned64BitsInteger InvTwoPiWords[36] = {
-  0x28be60db9391054aULL, 0x7f09d5f47d4d3770ULL, 0x36d8a5664f10e410ULL,
-  0x7f9458eaf7aef158ULL, 0x6dc91b8e909374b8ULL, 0x01924bba82746487ULL,
-  0x3f877ac72c4a69cfULL, 0xba208d7d4baed121ULL, 0x3a671c09ad17df90ULL,
-  0x4e64758e60d4ce7dULL, 0x272117e2ef7e4a0eULL, 0xc7fe25fff7816603ULL,
-  0xfbcbc462d6829b47ULL, 0xdb4d9fb3c9f2c26dULL, 0xd3d18fd9a797fa8bULL,
-  0x5d49eeb1faf97c5eULL, 0xcf41ce7de294a4baULL, 0x9afed7ec47e35742ULL,
-  0x1580cc11bf1edaeaULL, 0xfc33ef0826bd0d87ULL, 0x6a78e45857b986c2ULL,
-  0x19666157c5281a10ULL, 0x237ff620135cc9ccULL, 0x41818555b29cea32ULL,
-  0x58389ef0231ad1f1ULL, 0x0670d9f3773a024aULL, 0xa0d6711da2e58729ULL,
-  0xb76bd13455c6414fULL, 0xa97fc1c14fdf8cfaULL, 0x0cb0b793e60c9f6eULL,
-  0xf0cf49bbdac797beULL, 0x27ce87cd72bc9fc7ULL, 0x61fc48641f1f091aULL,
-  0xbe9bb55dcb4c10ceULL, 0xc571852d674670f0ULL, 0xb12b50534b174003ULL,
-};
-
-// Reduce |first * second| modulo 2*pi when the product overflows the scalar
-// range, without requiring a wider exponent range. The exact product is
-// written as M * 2^productShift with a 106-bit integer M; a Payne-Hanek bit
-// window of 1/(2*pi) starting at productShift gives the fractional part of
-// product/(2*pi), which is mapped back to a phase in [0, 2*pi). On return
-// reduced.high + reduced.low is that phase and |first * second| = mantissa *
-// 2^exponent.
-CompensatedScalar reduceOverflowingProduct(const Scalar first,
-                                           const Scalar second,
-                                           Scalar & mantissa,
-                                           SignedInteger & exponent)
-{
-  // The int exponents are required by std::frexp.
-  int firstExponent = 0;
-  int secondExponent = 0;
-  const Scalar firstMantissa = std::frexp(std::abs(first), &firstExponent);
-  const Scalar secondMantissa = std::frexp(std::abs(second), &secondExponent);
-  const Scalar mantissaProduct = firstMantissa * secondMantissa;
-  mantissa = mantissaProduct + std::fma(firstMantissa, secondMantissa, -mantissaProduct);
-  const SignedInteger totalExponent = static_cast<SignedInteger>(firstExponent)
-                                      + static_cast<SignedInteger>(secondExponent);
-  exponent = totalExponent;
-  // Both factors are normal here: a product overflows only when both factors
-  // exceed one. Their 53-bit significands form a 106-bit integer product.
-  const Unsigned64BitsInteger firstSignificand =
-      static_cast<Unsigned64BitsInteger>(std::ldexp(firstMantissa, 53));
-  const Unsigned64BitsInteger secondSignificand =
-      static_cast<Unsigned64BitsInteger>(std::ldexp(secondMantissa, 53));
-  const Unsigned64BitsInteger mask = 0xffffffffULL;
-  const Unsigned64BitsInteger firstLow = firstSignificand & mask;
-  const Unsigned64BitsInteger firstHigh = firstSignificand >> 32;
-  const Unsigned64BitsInteger secondLow = secondSignificand & mask;
-  const Unsigned64BitsInteger secondHigh = secondSignificand >> 32;
-  const Unsigned64BitsInteger lowProduct = firstLow * secondLow;
-  const Unsigned64BitsInteger middleProduct = firstHigh * secondLow + firstLow * secondHigh;
-  const Unsigned64BitsInteger highProduct = firstHigh * secondHigh;
-  Unsigned64BitsInteger mantissaLimbs[4] = {0, 0, 0, 0};
-  mantissaLimbs[0] = lowProduct & mask;
-  Unsigned64BitsInteger carry = lowProduct >> 32;
-  Unsigned64BitsInteger current = middleProduct + carry;
-  mantissaLimbs[1] = current & mask;
-  carry = current >> 32;
-  current = highProduct + carry;
-  mantissaLimbs[2] = current & mask;
-  mantissaLimbs[3] = current >> 32;
-
-  const SignedInteger productShift = totalExponent - 106;
-  const UnsignedInteger skippedBits = static_cast<UnsignedInteger>(productShift);
-  const UnsignedInteger wordIndex = skippedBits / 64;
-  const UnsignedInteger bitOffset = skippedBits % 64;
-  Unsigned64BitsInteger window[3] = {0, 0, 0};
-  if (bitOffset == 0)
-  {
-    window[0] = InvTwoPiWords[wordIndex];
-    window[1] = InvTwoPiWords[wordIndex + 1];
-    window[2] = InvTwoPiWords[wordIndex + 2];
-  }
-  else
-  {
-    const UnsignedInteger inverseOffset = 64 - bitOffset;
-    window[0] = (InvTwoPiWords[wordIndex] << bitOffset)
-                | (InvTwoPiWords[wordIndex + 1] >> inverseOffset);
-    window[1] = (InvTwoPiWords[wordIndex + 1] << bitOffset)
-                | (InvTwoPiWords[wordIndex + 2] >> inverseOffset);
-    window[2] = (InvTwoPiWords[wordIndex + 2] << bitOffset)
-                | (InvTwoPiWords[wordIndex + 3] >> inverseOffset);
-  }
-  const Unsigned64BitsInteger windowLimbs[6] = {
-    window[2] & mask, window[2] >> 32,
-    window[1] & mask, window[1] >> 32,
-    window[0] & mask, window[0] >> 32
-  };
-  // Low 192 bits of M times the 192-bit bit window.
-  Unsigned64BitsInteger fractionLimbs[6] = {0, 0, 0, 0, 0, 0};
-  for (UnsignedInteger i = 0; i < 4; ++i)
-  {
-    Unsigned64BitsInteger productCarry = 0;
-    for (UnsignedInteger j = 0; i + j < 6; ++j)
-    {
-      const Unsigned64BitsInteger total = productCarry
-                                          + mantissaLimbs[i] * windowLimbs[j]
-                                          + fractionLimbs[i + j];
-      fractionLimbs[i + j] = total & mask;
-      productCarry = total >> 32;
-    }
-  }
-  CompensatedScalar fraction{0.0, 0.0};
-  for (UnsignedInteger index = 0; index < 6; ++index)
-  {
-    const UnsignedInteger limb = 5 - index;
-    const SignedInteger scale = 32 * static_cast<SignedInteger>(limb) - 192;
-    const Scalar term = std::ldexp(1.0 * fractionLimbs[limb], static_cast<int>(scale));
-    fraction = addCompensated(fraction, CompensatedScalar{term, 0.0});
-  }
-  static const CompensatedScalar twoPi{6.283185307179586, 2.4492935982947064e-16};
-  return multiplyCompensated(fraction, twoPi);
-}
-
-// exp(i * first * second) for a product beyond the scalar range. The exact
-// product and its fma residual are formed in the wider long double range, so
-// the trigonometric argument reduction still sees finite arguments.
-Complex computeWideProductPhase(const Scalar first,
-                                const Scalar second)
-{
-  const long double wideFirst = first;
-  const long double wideSecond = second;
-  const long double wideProduct = wideFirst * wideSecond;
-  if (!std::isfinite(wideProduct))
-  {
-    if (!std::isfinite(first) || !std::isfinite(second)) return Complex(0.0);
-    if ((first == 0.0) || (second == 0.0)) return Complex(1.0);
-    Scalar mantissa = 0.0;
-    SignedInteger exponent = 0;
-    const CompensatedScalar reduced = reduceOverflowingProduct(first, second, mantissa, exponent);
-    const Complex direction = Complex(std::cos(reduced.high), std::sin(reduced.high))
-                              * Complex(std::cos(reduced.low), std::sin(reduced.low));
-    return ((first < 0.0) != (second < 0.0)) ? std::conj(direction) : direction;
-  }
-  const long double wideError = std::fma(wideFirst, wideSecond, -wideProduct);
-  const Complex productDirection(std::cos(wideProduct), std::sin(wideProduct));
-  if (wideError == 0.0L)
-    return productDirection;
-  return productDirection * Complex(std::cos(wideError), std::sin(wideError));
-}
-
-// exp(i * first * second) with the exact product split into its rounded value
-// and fma residual, avoiding a large phase rounding before trigonometric
-// argument reduction.
-Complex computeExactProductPhase(const Scalar first,
-                                 const Scalar second)
-{
-  const Scalar product = first * second;
-  if (!std::isfinite(product))
-    return computeWideProductPhase(first, second);
-  const Scalar productError = std::fma(first, second, -product);
-  const Complex productDirection(std::cos(product), std::sin(product));
-  if (productError == 0.0)
-    return productDirection;
-  return productDirection * Complex(std::cos(productError), std::sin(productError));
-}
-
-// exp(i * first * second) for a compensated first argument.
-Complex computeExactProductPhase(const CompensatedScalar & first,
-                                 const Scalar second)
-{
-  if (first.low == 0.0)
-    return computeExactProductPhase(first.high, second);
-  return computeExactProductPhase(first.high, second)
-         * computeExactProductPhase(first.low, second);
-}
-
-// sinc(first * second) for a product beyond the scalar range. The exact
-// product and its fma residual stay finite in the wider long double range.
-Scalar computeWideProductSinc(const Scalar first,
-                              const Scalar second)
-{
-  const long double wideFirst = first;
-  const long double wideSecond = second;
-  const long double wideProduct = wideFirst * wideSecond;
-  if (!std::isfinite(wideProduct))
-  {
-    if (!std::isfinite(first) || !std::isfinite(second)) return 0.0;
-    if ((first == 0.0) || (second == 0.0)) return 1.0;
-    Scalar mantissa = 0.0;
-    SignedInteger exponent = 0;
-    const CompensatedScalar reduced = reduceOverflowingProduct(first, second, mantissa, exponent);
-    const Complex direction = Complex(std::cos(reduced.high), std::sin(reduced.high))
-                              * Complex(std::cos(reduced.low), std::sin(reduced.low));
-    return std::ldexp(direction.imag() / mantissa, -static_cast<int>(exponent));
-  }
-  const long double wideError = std::fma(wideFirst, wideSecond, -wideProduct);
-  const long double sine = (wideError == 0.0L)
-                           ? std::sin(wideProduct)
-                           : std::sin(wideProduct) * std::cos(wideError)
-                             + std::cos(wideProduct) * std::sin(wideError);
-  return sine / wideProduct;
-}
-
-// sinc(first * second) with the exact product phase when the argument is not
-// near zero.
-Scalar computeExactProductSinc(const Scalar first,
-                               const Scalar second)
-{
-  const Scalar product = first * second;
-  if (!std::isfinite(product))
-    return computeWideProductSinc(first, second);
-  if (std::abs(product) < 1.0e-4)
-    return computeSinc(product);
-  const Scalar productError = std::fma(first, second, -product);
-  const Scalar sine = (productError == 0.0)
-                      ? std::sin(product)
-                      : std::sin(product) * std::cos(productError)
-                        + std::cos(product) * std::sin(productError);
-  return sine / product;
-}
-
-Scalar computeExactProductSinc(const CompensatedScalar & first,
-                               const Scalar second)
-{
-  if (first.low == 0.0)
-    return computeExactProductSinc(first.high, second);
-  const Scalar product = first.high * second;
-  if (!std::isfinite(product))
-  {
-    if (!std::isfinite(first.high) || !std::isfinite(second)) return 0.0;
-    const Complex direction = computeExactProductPhase(first.high, second)
-                              * computeExactProductPhase(first.low, second);
-    const Bool negativeProduct = (first.high < 0.0) != (second < 0.0);
-    const Scalar sine = negativeProduct ? -direction.imag() : direction.imag();
-    // The int exponents are required by std::frexp.
-    int firstExponent = 0;
-    int secondExponent = 0;
-    const Scalar firstMantissa = std::frexp(std::abs(first.high), &firstExponent);
-    const Scalar secondMantissa = std::frexp(std::abs(second), &secondExponent);
-    Scalar mantissa = firstMantissa * secondMantissa * (1.0 + first.low / first.high);
-    int normalizationExponent = 0;
-    mantissa = std::frexp(mantissa, &normalizationExponent);
-    const SignedInteger exponent = static_cast<SignedInteger>(firstExponent)
-                                   + static_cast<SignedInteger>(secondExponent)
-                                   + static_cast<SignedInteger>(normalizationExponent);
-    return std::ldexp(sine / mantissa, -static_cast<int>(exponent));
-  }
-  const Scalar productError = std::fma(first.high, second, -product)
-                              + first.low * second;
-  const Scalar total = product + productError;
-  if (std::abs(total) < 1.0e-4)
-    return computeSinc(total);
-  const Scalar sine = (productError == 0.0)
-                      ? std::sin(product)
-                      : std::sin(product) * std::cos(productError)
-                        + std::cos(product) * std::sin(productError);
-  return sine / total;
+  return (SpecFunc::Sinc(x) - SpecFunc::SinCos(x).real()) / x;
 }
 
 Scalar computeSincMinusCosOverX(const CompensatedScalar & first,
@@ -516,15 +250,8 @@ Scalar computeSincMinusCosOverX(const CompensatedScalar & first,
   const Scalar total = product + productError;
   if (std::abs(total) <= 0.5)
     return computeSincMinusCosOverX(total);
-  const Scalar sine = (productError == 0.0)
-                      ? std::sin(product)
-                      : std::sin(product) * std::cos(productError)
-                        + std::cos(product) * std::sin(productError);
-  const Scalar cosine = (productError == 0.0)
-                        ? std::cos(product)
-                        : std::cos(product) * std::cos(productError)
-                          - std::sin(product) * std::sin(productError);
-  return (sine / total - cosine) / total;
+  const Complex direction = SpecFunc::SinCos(first.high, first.low, second);
+  return (direction.imag() / total - direction.real()) / total;
 }
 
 // Combined boundary expression for large arguments: the derivative of the
@@ -538,15 +265,15 @@ Complex computeTrapezoidalBoundaryValue(const CompensatedScalar & leftLength,
 {
   const CompensatedScalar leftThetaFactor{0.5 * leftLength.high, 0.5 * leftLength.low};
   const CompensatedScalar rightThetaFactor{0.5 * rightLength.high, 0.5 * rightLength.low};
-  const Scalar leftSinc = computeExactProductSinc(leftThetaFactor, u);
-  const Scalar rightSinc = computeExactProductSinc(rightThetaFactor, u);
+  const Scalar leftSinc = SpecFunc::Sinc(leftThetaFactor.high, leftThetaFactor.low, u);
+  const Scalar rightSinc = SpecFunc::Sinc(rightThetaFactor.high, rightThetaFactor.low, u);
   // The right-to-left midpoint offset in local coordinates is
   // (leftLength + rightLength) / 2 + plateauLength.
   const CompensatedScalar midpointOffset = addCompensated(addCompensated(leftThetaFactor, plateauLength), rightThetaFactor);
-  const Complex relativeDirection = computeExactProductPhase(midpointOffset, u);
+  const Complex relativeDirection = SpecFunc::SinCos(midpointOffset.high, midpointOffset.low, u);
   const Complex difference = Complex(leftSinc, 0.0)
                              - relativeDirection * rightSinc;
-  const Complex midpointDirection = computeExactProductPhase(leftThetaFactor, u);
+  const Complex midpointDirection = SpecFunc::SinCos(leftThetaFactor.high, leftThetaFactor.low, u);
   // The amplitudes and prefactors both carry u * width; cancel that common
   // factor before multiplying so that the phase product may overflow the
   // width times the frequency without producing an infinity.
@@ -571,7 +298,7 @@ Complex computeTrapezoidalShiftedValue(const CompensatedScalar & leftLength,
   {
     // When width * frequency overflows, keep the segmented phases if each
     // segment product is finite; otherwise use the boundary expression. The
-    // boundary also handles a zero-length ramp, and its wide product phases
+    // boundary also handles a zero-length ramp, and its reduced product phases
     // stay finite even when the combined midpoint product overflows.
     const Scalar largestSegment = std::max(leftLength.high, std::max(plateauLength.high, rightLength.high));
     if (!std::isfinite(largestSegment * absArgument))
@@ -581,8 +308,8 @@ Complex computeTrapezoidalShiftedValue(const CompensatedScalar & leftLength,
   if (leftLength.high > 0.0)
   {
     const CompensatedScalar halfLeft{0.5 * leftLength.high, 0.5 * leftLength.low};
-    const Complex midpointPhase = computeExactProductPhase(halfLeft, u);
-    const Complex ramp = midpointPhase * Complex(computeExactProductSinc(halfLeft, u),
+    const Complex midpointPhase = SpecFunc::SinCos(halfLeft.high, halfLeft.low, u);
+    const Complex ramp = midpointPhase * Complex(SpecFunc::Sinc(halfLeft.high, halfLeft.low, u),
                                                  computeSincMinusCosOverX(halfLeft, u));
     localValue += ramp * halfLeft.high;
     localValue += ramp * halfLeft.low;
@@ -592,19 +319,19 @@ Complex computeTrapezoidalShiftedValue(const CompensatedScalar & leftLength,
   if (plateauLength.high > 0.0)
   {
     const CompensatedScalar halfPlateau{0.5 * plateauLength.high, 0.5 * plateauLength.low};
-    const Complex midpointPhase = computeExactProductPhase(leftLength, u)
-                                  * computeExactProductPhase(halfPlateau, u);
-    const Scalar plateauSinc = computeExactProductSinc(halfPlateau, u);
+    const Complex midpointPhase = SpecFunc::SinCos(leftLength.high, leftLength.low, u)
+                                  * SpecFunc::SinCos(halfPlateau.high, halfPlateau.low, u);
+    const Scalar plateauSinc = SpecFunc::Sinc(halfPlateau.high, halfPlateau.low, u);
     localValue += midpointPhase * (plateauLength.high * plateauSinc);
     localValue += midpointPhase * (plateauLength.low * plateauSinc);
   }
   if (rightLength.high > 0.0)
   {
     const CompensatedScalar halfRight{0.5 * rightLength.high, 0.5 * rightLength.low};
-    const Complex midpointPhase = computeExactProductPhase(leftLength, u)
-                                  * computeExactProductPhase(plateauLength, u)
-                                  * computeExactProductPhase(halfRight, u);
-    const Complex ramp = midpointPhase * Complex(computeExactProductSinc(halfRight, u),
+    const Complex midpointPhase = SpecFunc::SinCos(leftLength.high, leftLength.low, u)
+                                  * SpecFunc::SinCos(plateauLength.high, plateauLength.low, u)
+                                  * SpecFunc::SinCos(halfRight.high, halfRight.low, u);
+    const Complex ramp = midpointPhase * Complex(SpecFunc::Sinc(halfRight.high, halfRight.low, u),
                                                  -computeSincMinusCosOverX(halfRight, u));
     localValue += ramp * halfRight.high;
     localValue += ramp * halfRight.low;
@@ -735,7 +462,7 @@ Complex Trapezoidal::computeCharacteristicFunction(const Scalar u) const
   const CompensatedScalar plateauLength = subtractExact(c_, b_);
   const CompensatedScalar rightLength = subtractExact(d_, c_);
   const Complex normalizedValue = computeTrapezoidalShiftedValue(leftLength, plateauLength, rightLength, h_, u);
-  return normalizedValue * computeExactProductPhase(a_, u);
+  return normalizedValue * SpecFunc::SinCos(a_, u);
 }
 
 /* Get the logarithm of the characteristic function of the distribution */
@@ -753,7 +480,7 @@ Complex Trapezoidal::computeLogCharacteristicFunction(const Scalar u) const
   const CompensatedScalar meanOffset = computeTrapezoidalMeanOffset(leftLength, plateauLength, rightLength);
   const Scalar mean = a_ + (meanOffset.high + meanOffset.low);
   const Scalar localWidth = width.high + width.low;
-  const Complex offsetDirection = computeExactProductPhase(meanOffset, u);
+  const Complex offsetDirection = SpecFunc::SinCos(meanOffset.high, meanOffset.low, u);
   Complex logCentered;
   if (std::abs(u) * localWidth < 1.0e-4)
     logCentered = computeTrapezoidalSmallArgumentLogValue(leftLength.high, plateauLength.high, rightLength.high, h_, u);
@@ -768,7 +495,7 @@ Complex Trapezoidal::computeLogCharacteristicFunction(const Scalar u) const
   Scalar phase = mean * u + logCentered.imag();
   // Detect a local mean offset rounded away from a and use the principal
   // phase of the separately multiplied factors.
-  const Complex direction = computeExactProductPhase(a_, u)
+  const Complex direction = SpecFunc::SinCos(a_, u)
                             * offsetDirection
                             * std::exp(Complex(0.0, logCentered.imag()));
   if (!std::isfinite(phase)

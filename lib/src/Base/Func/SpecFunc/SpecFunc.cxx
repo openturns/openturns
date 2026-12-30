@@ -1077,4 +1077,302 @@ Bool SpecFunc::HasNaN(const Sample & sample)
   return false;
 }
 
+namespace
+{
+// A double-double value high + low used to carry the rounding residual of an
+// argument reduction.
+struct CompensatedScalar
+{
+  Scalar high;
+  Scalar low;
+};
+
+CompensatedScalar addCompensated(const CompensatedScalar & first,
+                                 const CompensatedScalar & second)
+{
+  const Scalar highSum = first.high + second.high;
+  const Scalar secondVirtual = highSum - first.high;
+  const Scalar firstVirtual = highSum - secondVirtual;
+  const Scalar secondRounding = second.high - secondVirtual;
+  const Scalar firstRounding = first.high - firstVirtual;
+  const Scalar lowSum = firstRounding + secondRounding + first.low + second.low;
+  const Scalar high = highSum + lowSum;
+  const Scalar lowVirtual = high - highSum;
+  const Scalar highVirtual = high - lowVirtual;
+  const Scalar low = (highSum - highVirtual) + (lowSum - lowVirtual);
+  return {high, low};
+}
+
+CompensatedScalar multiplyCompensated(const CompensatedScalar & first,
+                                      const CompensatedScalar & second)
+{
+  const Scalar product = first.high * second.high;
+  const Scalar productError = std::fma(first.high, second.high, -product);
+  const Scalar lowSum = productError + first.high * second.low
+                        + first.low * second.high;
+  const Scalar high = product + lowSum;
+  const Scalar lowVirtual = high - product;
+  const Scalar highVirtual = high - lowVirtual;
+  const Scalar low = (product - highVirtual) + (lowSum - lowVirtual);
+  return {high, low};
+}
+
+// Binary digits of 1/(2*pi) after the binary point, stored most significant
+// word first. 2304 bits cover the largest product of two binary64 values: a
+// 106-bit significand shifted by at most 1942 bits, plus the 192-bit window
+// extracted by the Payne-Hanek reduction below. The reduction follows M. Payne
+// and R. Hanek, "Radian reduction for trigonometric functions", SIGNUM
+// Newsletter, 18(1), 19-24, 1983, and the fdlibm __kernel_rem_pio2 layout.
+const Unsigned64BitsInteger InvTwoPiWords[36] = {
+  0x28be60db9391054aULL, 0x7f09d5f47d4d3770ULL, 0x36d8a5664f10e410ULL,
+  0x7f9458eaf7aef158ULL, 0x6dc91b8e909374b8ULL, 0x01924bba82746487ULL,
+  0x3f877ac72c4a69cfULL, 0xba208d7d4baed121ULL, 0x3a671c09ad17df90ULL,
+  0x4e64758e60d4ce7dULL, 0x272117e2ef7e4a0eULL, 0xc7fe25fff7816603ULL,
+  0xfbcbc462d6829b47ULL, 0xdb4d9fb3c9f2c26dULL, 0xd3d18fd9a797fa8bULL,
+  0x5d49eeb1faf97c5eULL, 0xcf41ce7de294a4baULL, 0x9afed7ec47e35742ULL,
+  0x1580cc11bf1edaeaULL, 0xfc33ef0826bd0d87ULL, 0x6a78e45857b986c2ULL,
+  0x19666157c5281a10ULL, 0x237ff620135cc9ccULL, 0x41818555b29cea32ULL,
+  0x58389ef0231ad1f1ULL, 0x0670d9f3773a024aULL, 0xa0d6711da2e58729ULL,
+  0xb76bd13455c6414fULL, 0xa97fc1c14fdf8cfaULL, 0x0cb0b793e60c9f6eULL,
+  0xf0cf49bbdac797beULL, 0x27ce87cd72bc9fc7ULL, 0x61fc48641f1f091aULL,
+  0xbe9bb55dcb4c10ceULL, 0xc571852d674670f0ULL, 0xb12b50534b174003ULL,
+};
+
+// Reduce a nonnegative exact value M * 2^shift modulo 2*pi, where M is given
+// by four little-endian 32-bit limbs and shift is nonnegative. The low 192
+// bits of M times the Payne-Hanek window of 1/(2*pi) give the fractional part
+// of M * 2^shift / (2*pi), which is scaled back to a phase in [0, 2*pi).
+CompensatedScalar reduceBinaryMantissaModuloTwoPi(const Unsigned64BitsInteger * mantissaLimbs,
+                                                   const UnsignedInteger shift)
+{
+  const UnsignedInteger wordIndex = shift / 64;
+  const UnsignedInteger bitOffset = shift % 64;
+  Unsigned64BitsInteger reductionWindow[3] = {0, 0, 0};
+  if (bitOffset == 0)
+  {
+    reductionWindow[0] = InvTwoPiWords[wordIndex];
+    reductionWindow[1] = InvTwoPiWords[wordIndex + 1];
+    reductionWindow[2] = InvTwoPiWords[wordIndex + 2];
+  }
+  else
+  {
+    const UnsignedInteger inverseOffset = 64 - bitOffset;
+    reductionWindow[0] = (InvTwoPiWords[wordIndex] << bitOffset)
+                         | (InvTwoPiWords[wordIndex + 1] >> inverseOffset);
+    reductionWindow[1] = (InvTwoPiWords[wordIndex + 1] << bitOffset)
+                         | (InvTwoPiWords[wordIndex + 2] >> inverseOffset);
+    reductionWindow[2] = (InvTwoPiWords[wordIndex + 2] << bitOffset)
+                         | (InvTwoPiWords[wordIndex + 3] >> inverseOffset);
+  }
+  const Unsigned64BitsInteger lowWordMask = 0xffffffffULL;
+  const Unsigned64BitsInteger windowLimbs[6] = {
+    reductionWindow[2] & lowWordMask, reductionWindow[2] >> 32,
+    reductionWindow[1] & lowWordMask, reductionWindow[1] >> 32,
+    reductionWindow[0] & lowWordMask, reductionWindow[0] >> 32
+  };
+  Unsigned64BitsInteger fractionLimbs[6] = {0, 0, 0, 0, 0, 0};
+  for (UnsignedInteger mantissaIndex = 0; mantissaIndex < 4; ++mantissaIndex)
+  {
+    Unsigned64BitsInteger productCarry = 0;
+    for (UnsignedInteger windowIndex = 0; mantissaIndex + windowIndex < 6; ++windowIndex)
+    {
+      const Unsigned64BitsInteger total = productCarry
+                                          + mantissaLimbs[mantissaIndex] * windowLimbs[windowIndex]
+                                          + fractionLimbs[mantissaIndex + windowIndex];
+      fractionLimbs[mantissaIndex + windowIndex] = total & lowWordMask;
+      productCarry = total >> 32;
+    }
+  }
+  CompensatedScalar fraction{0.0, 0.0};
+  for (UnsignedInteger reverseIndex = 0; reverseIndex < 6; ++reverseIndex)
+  {
+    const UnsignedInteger limbIndex = 5 - reverseIndex;
+    const SignedInteger scale = 32 * static_cast<SignedInteger>(limbIndex) - 192;
+    // The int exponent is required by std::ldexp.
+    const Scalar term = std::ldexp(1.0 * fractionLimbs[limbIndex], static_cast<int>(scale));
+    fraction = addCompensated(fraction, CompensatedScalar{term, 0.0});
+  }
+  const CompensatedScalar twoPi{6.283185307179586, 2.4492935982947064e-16};
+  return multiplyCompensated(fraction, twoPi);
+}
+
+// Reduce |first * second| modulo 2*pi when the product overflows the scalar
+// range, without requiring a wider exponent range. The exact product is
+// written as M * 2^productShift with a 106-bit integer M; a Payne-Hanek bit
+// window of 1/(2*pi) starting at productShift gives its phase in [0, 2*pi).
+// On return magnitudeMantissa * 2^magnitudeExponent is |first * second|.
+CompensatedScalar reduceOverflowingProduct(const Scalar first,
+                                           const Scalar second,
+                                           Scalar & magnitudeMantissa,
+                                           SignedInteger & magnitudeExponent)
+{
+  // The int exponents are required by std::frexp.
+  int firstExponent = 0;
+  int secondExponent = 0;
+  const Scalar firstMantissa = std::frexp(std::abs(first), &firstExponent);
+  const Scalar secondMantissa = std::frexp(std::abs(second), &secondExponent);
+  const Scalar mantissaProduct = firstMantissa * secondMantissa;
+  magnitudeMantissa = mantissaProduct + std::fma(firstMantissa, secondMantissa, -mantissaProduct);
+  const SignedInteger totalExponent = static_cast<SignedInteger>(firstExponent)
+                                      + static_cast<SignedInteger>(secondExponent);
+  magnitudeExponent = totalExponent;
+  // Both factors exceed one when their product overflows, so their shifted
+  // 53-bit significands form a 106-bit integer product.
+  const Unsigned64BitsInteger firstSignificand =
+      static_cast<Unsigned64BitsInteger>(std::ldexp(firstMantissa, 53));
+  const Unsigned64BitsInteger secondSignificand =
+      static_cast<Unsigned64BitsInteger>(std::ldexp(secondMantissa, 53));
+  const Unsigned64BitsInteger lowWordMask = 0xffffffffULL;
+  const Unsigned64BitsInteger firstLow = firstSignificand & lowWordMask;
+  const Unsigned64BitsInteger firstHigh = firstSignificand >> 32;
+  const Unsigned64BitsInteger secondLow = secondSignificand & lowWordMask;
+  const Unsigned64BitsInteger secondHigh = secondSignificand >> 32;
+  const Unsigned64BitsInteger lowProduct = firstLow * secondLow;
+  const Unsigned64BitsInteger middleProduct = firstHigh * secondLow + firstLow * secondHigh;
+  const Unsigned64BitsInteger highProduct = firstHigh * secondHigh;
+  Unsigned64BitsInteger mantissaLimbs[4] = {0, 0, 0, 0};
+  mantissaLimbs[0] = lowProduct & lowWordMask;
+  Unsigned64BitsInteger carry = lowProduct >> 32;
+  Unsigned64BitsInteger currentLimb = middleProduct + carry;
+  mantissaLimbs[1] = currentLimb & lowWordMask;
+  carry = currentLimb >> 32;
+  currentLimb = highProduct + carry;
+  mantissaLimbs[2] = currentLimb & lowWordMask;
+  mantissaLimbs[3] = currentLimb >> 32;
+  const SignedInteger productShift = totalExponent - 106;
+  return reduceBinaryMantissaModuloTwoPi(mantissaLimbs,
+                                         static_cast<UnsignedInteger>(productShift));
+}
+
+Complex computeSinCosOfPhase(const CompensatedScalar & phase)
+{
+  const Scalar sineHigh = std::sin(phase.high);
+  const Scalar cosineHigh = std::cos(phase.high);
+  if (phase.low == 0.0)
+    return Complex(cosineHigh, sineHigh);
+  const Scalar sineLow = std::sin(phase.low);
+  const Scalar cosineLow = std::cos(phase.low);
+  return Complex(cosineHigh * cosineLow - sineHigh * sineLow,
+                 sineHigh * cosineLow + cosineHigh * sineLow);
+}
+} // anonymous namespace
+
+Complex SpecFunc::SinCos(const Scalar x)
+{
+  const Scalar magnitude = std::abs(x);
+  if (!std::isfinite(x) || (magnitude < std::ldexp(1.0, 52)))
+    return Complex(std::cos(x), std::sin(x));
+  // The int exponent is required by std::frexp.
+  int binaryExponent = 0;
+  const Scalar binaryMantissa = std::frexp(magnitude, &binaryExponent);
+  const Unsigned64BitsInteger significand =
+      static_cast<Unsigned64BitsInteger>(std::ldexp(binaryMantissa, 53));
+  const Unsigned64BitsInteger lowWordMask = 0xffffffffULL;
+  Unsigned64BitsInteger mantissaLimbs[4] = {
+    significand & lowWordMask, significand >> 32, 0, 0
+  };
+  const UnsignedInteger shift = static_cast<UnsignedInteger>(binaryExponent - 53);
+  const CompensatedScalar phase = reduceBinaryMantissaModuloTwoPi(mantissaLimbs, shift);
+  const Complex direction = computeSinCosOfPhase(phase);
+  return (x < 0.0) ? std::conj(direction) : direction;
+}
+
+Complex SpecFunc::SinCos(const Scalar first,
+                         const Scalar second)
+{
+  const Scalar product = first * second;
+  if (!std::isfinite(product))
+  {
+    if (!std::isfinite(first) || !std::isfinite(second)) return Complex(0.0);
+    if ((first == 0.0) || (second == 0.0)) return Complex(1.0);
+    Scalar magnitudeMantissa = 0.0;
+    SignedInteger magnitudeExponent = 0;
+    const CompensatedScalar phase = reduceOverflowingProduct(first,
+                                                             second,
+                                                             magnitudeMantissa,
+                                                             magnitudeExponent);
+    const Complex direction = computeSinCosOfPhase(phase);
+    return ((first < 0.0) != (second < 0.0)) ? std::conj(direction) : direction;
+  }
+  const Complex productDirection = SinCos(product);
+  const Scalar productError = std::fma(first, second, -product);
+  if (productError == 0.0) return productDirection;
+  return productDirection * SinCos(productError);
+}
+
+Complex SpecFunc::SinCos(const Scalar firstHigh,
+                         const Scalar firstLow,
+                         const Scalar second)
+{
+  if (firstLow == 0.0) return SinCos(firstHigh, second);
+  return SinCos(firstHigh, second) * SinCos(firstLow, second);
+}
+
+Scalar SpecFunc::Sinc(const Scalar x)
+{
+  if (std::abs(x) < 1.0e-4)
+  {
+    const Scalar square = x * x;
+    return 1.0 - square / 6.0 + square * square / 120.0;
+  }
+  return SinCos(x).imag() / x;
+}
+
+Scalar SpecFunc::Sinc(const Scalar first,
+                      const Scalar second)
+{
+  const Scalar product = first * second;
+  if (!std::isfinite(product))
+  {
+    if (!std::isfinite(first) || !std::isfinite(second)) return 0.0;
+    if ((first == 0.0) || (second == 0.0)) return 1.0;
+    Scalar magnitudeMantissa = 0.0;
+    SignedInteger magnitudeExponent = 0;
+    const CompensatedScalar phase = reduceOverflowingProduct(first,
+                                                             second,
+                                                             magnitudeMantissa,
+                                                             magnitudeExponent);
+    const Complex direction = computeSinCosOfPhase(phase);
+    // The int exponent is required by std::ldexp.
+    return std::ldexp(direction.imag() / magnitudeMantissa,
+                      -static_cast<int>(magnitudeExponent));
+  }
+  if (std::abs(product) < 1.0e-4) return Sinc(product);
+  return SinCos(first, second).imag() / product;
+}
+
+Scalar SpecFunc::Sinc(const Scalar firstHigh,
+                      const Scalar firstLow,
+                      const Scalar second)
+{
+  if (firstLow == 0.0) return Sinc(firstHigh, second);
+  const Scalar product = firstHigh * second;
+  if (!std::isfinite(product))
+  {
+    if (!std::isfinite(firstHigh) || !std::isfinite(second)) return 0.0;
+    const Complex direction = SinCos(firstHigh, firstLow, second);
+    const Bool negativeProduct = ((firstHigh + firstLow) < 0.0) != (second < 0.0);
+    const Scalar sine = negativeProduct ? -direction.imag() : direction.imag();
+    // The int exponents are required by std::frexp.
+    int firstExponent = 0;
+    int secondExponent = 0;
+    int normalizationExponent = 0;
+    const Scalar firstMantissa = std::frexp(std::abs(firstHigh), &firstExponent);
+    const Scalar secondMantissa = std::frexp(std::abs(second), &secondExponent);
+    Scalar magnitudeMantissa = firstMantissa * secondMantissa * (1.0 + firstLow / firstHigh);
+    magnitudeMantissa = std::frexp(magnitudeMantissa, &normalizationExponent);
+    const SignedInteger magnitudeExponent = static_cast<SignedInteger>(firstExponent)
+                                            + static_cast<SignedInteger>(secondExponent)
+                                            + static_cast<SignedInteger>(normalizationExponent);
+    // The int exponent is required by std::ldexp.
+    return std::ldexp(sine / magnitudeMantissa,
+                      -static_cast<int>(magnitudeExponent));
+  }
+  const Scalar productError = std::fma(firstHigh, second, -product)
+                              + firstLow * second;
+  const Scalar total = product + productError;
+  if (std::abs(total) < 1.0e-4) return Sinc(total);
+  return SinCos(firstHigh, firstLow, second).imag() / total;
+}
+
 END_NAMESPACE_OPENTURNS

@@ -1290,3 +1290,75 @@ for nu, z in [
 ]:
     with ott.assert_raises(TypeError):
         ot.SpecFunc.LogBesselK(nu, z)
+
+# SinCos returns cos(x) + i*sin(x) for scalar phases and exact products.
+ott.assert_almost_equal(
+    ot.SpecFunc.SinCos(1.0),
+    complex(math.cos(1.0), math.sin(1.0)),
+    1e-15,
+    0.0,
+)
+ott.assert_almost_equal(ot.SpecFunc.SinCos(0.0), 1.0 + 0.0j, 0.0, 0.0)
+# Huge scalar phases use the binary64 Payne-Hanek reduction.
+for x, refCos, refSin in [
+    (1e308, -0.8913089376870334, 0.4533964905016491),
+    (8e307, -0.9983851342443601, -0.05680777869157559),
+    (-1e308, -0.8913089376870334, -0.4533964905016491),
+]:
+    direction = ot.SpecFunc.SinCos(x)
+    ott.assert_almost_equal(direction.real, refCos, 1e-12, 0.0)
+    ott.assert_almost_equal(direction.imag, refSin, 1e-12, 0.0)
+# Finite exact products keep their scalar phase; overflowing products use the
+# same reduction and preserve the product sign.
+for first, second, refCos, refSin in [
+    (1e308, 1.0, -0.8913089376870334, 0.4533964905016491),
+    (1e308, 2.0, 0.5888632448015760, -0.8082326886001080),
+    (1e308, -2.0, 0.5888632448015760, 0.8082326886001080),
+    (1e200, 1e150, 0.8050646217736560, 0.5931871161517589),
+]:
+    direction = ot.SpecFunc.SinCos(first, second)
+    ott.assert_almost_equal(direction.real, refCos, 1e-12, 0.0)
+    ott.assert_almost_equal(direction.imag, refSin, 1e-12, 0.0)
+# The fma residual of a product keeps a phase that rounds differently.
+direction = ot.SpecFunc.SinCos(1e10, 0.3)
+ott.assert_almost_equal(direction.real, -0.16069013304813104, 1e-12, 0.0)
+ott.assert_almost_equal(direction.imag, 0.98700490431455, 1e-12, 0.0)
+# Double-double (high, low) phases keep the low part of the product.
+for firstHigh, firstLow, second, refCos, refSin in [
+    (1e308, 1e292, 2.0, -0.9961356041970285, 0.08782857195139255),
+    (1e308, 1e292, -2.0, -0.9961356041970285, -0.08782857195139255),
+    (1e308, 1e292, 1.5, -0.6589648751772913, 0.7521737121719802),
+]:
+    direction = ot.SpecFunc.SinCos(firstHigh, firstLow, second)
+    ott.assert_almost_equal(direction.real, refCos, 1e-12, 0.0)
+    ott.assert_almost_equal(direction.imag, refSin, 1e-12, 0.0)
+ott.assert_almost_equal(
+    ot.SpecFunc.SinCos(1e308, 0.0, 2.0),
+    ot.SpecFunc.SinCos(1e308, 2.0),
+    0.0,
+    0.0,
+)
+# Sinc uses the same reduced phases for scalar, exact product and
+# double-double arguments.
+ott.assert_almost_equal(ot.SpecFunc.Sinc(0.0), 1.0, 0.0, 0.0)
+for value, ref in [
+    (1e308, 4.533964905016491e-309),
+    (8e307, -7.100972336446949e-310),
+]:
+    ott.assert_almost_equal(ot.SpecFunc.Sinc(value), ref, 1e-9, 0.0)
+for first, second, ref in [
+    (1e10, 0.3, 3.290016347715167e-10),
+    (1e308, 1.0, 4.533964905016491e-309),
+    (1e308, 2.0, -4.041163443000540e-309),
+    (1e308, -2.0, -4.041163443000540e-309),
+    (1e308, 8.0, 7.293285691281633e-310),
+]:
+    ott.assert_almost_equal(ot.SpecFunc.Sinc(first, second), ref, 1e-9, 0.0)
+for firstHigh, firstLow, second, ref in [
+    (1e308, 1e292, 2.0, 4.391428597569627e-310),
+    (1e308, 1e292, -2.0, 4.391428597569627e-310),
+]:
+    ott.assert_almost_equal(
+        ot.SpecFunc.Sinc(firstHigh, firstLow, second), ref, 1e-9, 0.0
+    )
+assert ot.SpecFunc.Sinc(1e308, 1e308) == 0.0

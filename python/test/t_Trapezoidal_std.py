@@ -461,8 +461,8 @@ ott.assert_almost_equal(
     1e-12,
 )
 
-# An overflowing boundary product keeps its phase when long double has
-# binary64 range.
+# An overflowing boundary product keeps its phase through the binary64
+# Payne-Hanek reduction.
 extremeBoundaryTrapezoid = ot.Trapezoidal(-1.0, -1.0, 1.0, 1.0)
 for x, refReal, refLogReal, refLogImag in [
     (1e308, 4.53396490501649e-309, -709.987196923507, 0.0),

@@ -1617,6 +1617,98 @@ Examples
 
 // ---------------------------------------------------------------------
 
+%feature("docstring") OT::SpecFunc::SinCos
+R"RAW(Phase exponential :math:`\exp(i x)` returned as :math:`\cos(x) + i \sin(x)`.
+
+Available usages:
+    SinCos(*x*)
+
+    SinCos(*first*, *second*)
+
+    SinCos(*firstHigh*, *firstLow*, *second*)
+
+The product forms evaluate the phase of the exact product
+:math:`first \times second` or :math:`(firstHigh + firstLow) \times second`,
+keeping the fma residual of the rounded product. Huge and overflowing
+arguments are reduced modulo :math:`2\pi` with a binary64 Payne-Hanek bit
+window, without relying on the platform trigonometric range reduction or on
+an extended precision type.
+
+Parameters
+----------
+x : float
+    Phase argument.
+first : float
+    First factor of the product phase.
+firstHigh : float
+    High part of the double-double first factor.
+firstLow : float
+    Low part of the double-double first factor.
+second : float
+    Second factor of the product phase.
+
+Returns
+-------
+direction : complex
+    The value :math:`\cos(x) + i \sin(x)` for the scalar or exact product phase.
+
+Examples
+--------
+>>> import openturns as ot
+>>> direction = ot.SpecFunc.SinCos(1.0)
+>>> round(direction.real, 6)
+0.540302
+>>> round(direction.imag, 6)
+0.841471
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::SpecFunc::Sinc
+R"RAW(Unnormalized sinc function :math:`\sin(x) / x`.
+
+Available usages:
+    Sinc(*x*)
+
+    Sinc(*first*, *second*)
+
+    Sinc(*firstHigh*, *firstLow*, *second*)
+
+The product forms evaluate :math:`\sin(first \times second) / (first \times
+second)` or :math:`\sin((firstHigh + firstLow) \times second) /
+((firstHigh + firstLow) \times second)` with the exact product residual and
+the same binary64 phase reduction as :func:`~openturns.SpecFunc.SinCos`.
+The value is 1 at zero through a Taylor expansion.
+
+Parameters
+----------
+x : float
+    Function argument.
+first : float
+    First factor of the product argument.
+firstHigh : float
+    High part of the double-double first factor.
+firstLow : float
+    Low part of the double-double first factor.
+second : float
+    Second factor of the product argument.
+
+Returns
+-------
+value : float
+    The value :math:`\sin(x)/x`.
+
+Examples
+--------
+>>> import openturns as ot
+>>> round(ot.SpecFunc.Sinc(1.0), 6)
+0.841471
+>>> ot.SpecFunc.Sinc(0.0)
+1.0
+)RAW"
+
+// ---------------------------------------------------------------------
+
 %feature("docstring") OT::SpecFunc::HasNaN
 R"RAW(Check whether a point or a sample contains a NaN component.
 

@@ -288,6 +288,8 @@ as Python functions.
     SpecFunc.RegularizedIncompleteBetaInverse
     SpecFunc.RegularizedIncompleteGamma
     SpecFunc.RegularizedIncompleteGammaInverse
+    SpecFunc.SinCos
+    SpecFunc.Sinc
     SpecFunc.Stirlerr
     SpecFunc.TriGamma
 
