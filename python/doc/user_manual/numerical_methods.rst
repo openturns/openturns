@@ -88,6 +88,15 @@ Integration
 
     NestedQuadrature
 
+Linear algebra
+==============
+
+.. autosummary::
+    :toctree: _generated/
+    :template: class.rst_t
+
+    AlgebraEngine
+
 Transformations
 ===============
 
