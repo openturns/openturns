@@ -23,7 +23,8 @@ same nominal level ``beta``.
 Fields that are irrelevant to a given algorithm keep their default
 value: for example, the bias estimate is only present when
 :meth:`hasBiasEstimate` returns ``True``, and the convergence history is
-empty when the algorithm is not iterative.
+empty when the algorithm is not iterative; a fixed-sample result can
+still contain one summary row.
 
 Examples
 --------
@@ -445,23 +446,31 @@ outerSampling : int
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::QuantileSimulationResult::getBlockSize
-R"RAW(Accessor to the evaluation block size.
+R"RAW(Accessor to the configured evaluation block size.
 
 Returns
 -------
 blockSize : int
-    Number of model evaluations performed in a single call.
+    Configured number of model evaluations per block.  This records the
+    configuration value: for an estimator that evaluates the complete
+    experiment in a single call, such as
+    :class:`~openturns.experimental.MonteCarloQuantileSimulation`, it does
+    not describe the actual number of evaluations performed in that call.
 )RAW"
 
 // ---------------------------------------------------------------------
 
 %feature("docstring") OT::QuantileSimulationResult::setBlockSize
-R"RAW(Accessor to the evaluation block size.
+R"RAW(Accessor to the configured evaluation block size.
 
 Parameters
 ----------
 blockSize : int
-    Number of model evaluations performed in a single call.
+    Configured number of model evaluations per block.  For an estimator
+    that evaluates the complete experiment in a single call, such as
+    :class:`~openturns.experimental.MonteCarloQuantileSimulation`, this
+    value is configuration metadata and does not describe the actual
+    number of evaluations performed in that call.
 )RAW"
 
 // ---------------------------------------------------------------------

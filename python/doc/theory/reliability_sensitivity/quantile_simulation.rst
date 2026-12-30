@@ -559,8 +559,13 @@ conditional sample at level :math:`1-p_{\mathrm{cond}}` (respectively
 
 The whole procedure is repeated :math:`R` times with independent
 streams.  The reported estimate is the mean of the replicate estimates
-and the interval is the Student interval :eq:`eq-replicate-t`, whose
-coverage is asymptotic in :math:`R`.  The conditional samples are
+and the interval is the Student interval :eq:`eq-replicate-t`.  Its
+coverage is asymptotic only when the conditional sample size is large
+enough for the finite-sample bias of each replicate estimate to be
+negligible relative to the replicate standard error: increasing
+:math:`R` alone concentrates the interval on the biased expectation of
+the replicate estimator.  For a fixed replicate size the interval is a
+diagnostic for that expectation.  The conditional samples are
 produced by a Markov chain and the thresholds are data-dependent, so
 the exact conditional rank interval is not an unconditional exact
 interval for :math:`q_\alpha`; the result carries
@@ -622,10 +627,17 @@ level :math:`(1+\beta)/2`:
 
 The one-based rank convention clamps :math:`L` to one, whereas the exact
 lower endpoint would be :math:`-\infty` when the lower Poisson quantile
-is zero or one.  The supported range :math:`N\ge 10` and
-:math:`p\le 1/2` keeps the lower Poisson quantile at least two, so the
-clamp is not active.  For the lower tail, the interval endpoints are
-reversed.  The coverage is exact for the idealized process with
+is zero or one.  The clamp is inactive only when the lower-tail
+probability :math:`(1-\beta)/2` strictly exceeds
+:math:`\Pois(\lambda)`'s mass at zero and one, i.e. when
+:math:`Q_{\Pois(\lambda)}((1-\beta)/2)\ge 2`.  The supported range
+:math:`N\ge 10` and :math:`p\le 1/2` alone does not guarantee this: for
+:math:`N=10` and :math:`p=1/2` the clamp is inactive only for
+:math:`\beta` below approximately :math:`0.9845`.  For larger confidence
+levels the clamp is active, :math:`L=1`, and the reported interval
+coverage is strictly below :math:`\beta`.  For the lower tail, the
+interval endpoints are reversed.  The coverage is exact for the idealized
+process with
 independent conditional draws; the finite-burn-in Markov chain makes the
 achieved coverage asymptotic, so the result carries
 ``COVERAGE_ASYMPTOTIC``.

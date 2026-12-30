@@ -700,21 +700,25 @@ assert handle.getMaximumTimeDuration() == 12.0
 assert str(handle.getConvergenceStrategy()) == str(ot.Full())
 
 progress_calls = []
-handle.setProgressCallback(lambda percent: progress_calls.append(percent))
-handle.setStopCallback(lambda: False)
+stop_calls = []
+progress_callback = lambda percent: progress_calls.append(percent)
+stop_callback = lambda: stop_calls.append(True) or False
+handle.setProgressCallback(progress_callback)
+handle.setStopCallback(stop_callback)
 with ott.assert_raises(TypeError):
     handle.setProgressCallback(17)
 with ott.assert_raises(TypeError):
     handle.setStopCallback(17)
-# Passing None clears the callback, as in the other simulation algorithms.
-handle.setProgressCallback(None)
-handle.setStopCallback(None)
 
 ot.RandomGenerator.SetSeed(12)
 handle.run()
 hresult = handle.getResult()
 assert hresult.getCoverageType() == COVERAGE_EXACT
 assert progress_calls == [], "callbacks are not invoked by the fixed-sample algorithm"
+assert stop_calls == [], "callbacks are not invoked by the fixed-sample algorithm"
+# Passing None clears the callback, as in the other simulation algorithms.
+handle.setProgressCallback(None)
+handle.setStopCallback(None)
 
 handle_copy = otexp.QuantileSimulation(handle)
 handle_copy.setAlpha(0.4)

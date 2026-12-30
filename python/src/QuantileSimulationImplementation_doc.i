@@ -40,7 +40,7 @@ interval satisfies an asymptotic requirement.
 
 Calling :meth:`run` on a directly constructed
 :class:`~openturns.experimental.QuantileSimulationImplementation` raises
-``NotYetImplementedException``.  Use
+``RuntimeError``.  Use
 :class:`~openturns.experimental.MonteCarloQuantileSimulation` for the
 weighted-experiment algorithm.
 
@@ -240,6 +240,10 @@ TypeError
     If the output is not scalar, if the levels are outside
     :math:`(0, 1)`, if the sample size is not set, or if the achieved
     coverage does not satisfy the required coverage.
+RuntimeError
+    If called directly on
+    :class:`~openturns.experimental.QuantileSimulationImplementation`,
+    whose base implementation does not perform a simulation.
 )RAW"
 
 // ---------------------------------------------------------------------

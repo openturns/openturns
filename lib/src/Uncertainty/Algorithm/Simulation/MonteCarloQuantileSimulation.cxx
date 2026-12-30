@@ -68,36 +68,54 @@ struct CompensatedSum
   }
 };
 
-/** Centered Welford moments, keeping differences free of large offsets. */
+/** Centered Welford moments, keeping differences free of large offsets.
+    The deviations are normalized by their largest magnitude so that neither
+    their squares nor the variance overflow or underflow before the standard
+    error is formed. */
 struct CenteredMoments
 {
   Scalar reference = 0.0;
-  Scalar meanDelta = 0.0;
-  Scalar sumSquareDelta = 0.0;
+  Scalar scale = 0.0;
+  Scalar meanScaled = 0.0;
+  Scalar sumSquareScaled = 0.0;
   UnsignedInteger count = 0;
 
   void add(const Scalar value)
   {
     if (count == 0)
+    {
       reference = value;
+      count = 1;
+      return;
+    }
     const Scalar delta = value - reference;
+    const Scalar absoluteDelta = std::abs(delta);
+    if (absoluteDelta > scale)
+    {
+      const Scalar ratio = (scale == 0.0) ? 0.0 : scale / absoluteDelta;
+      meanScaled *= ratio;
+      sumSquareScaled *= ratio * ratio;
+      scale = absoluteDelta;
+    }
+    const Scalar scaledDelta = (scale > 0.0) ? delta / scale : 0.0;
     ++count;
     const Scalar countScalar = 1.0 * count;
-    const Scalar previousMeanDelta = meanDelta;
-    meanDelta += (delta - previousMeanDelta) / countScalar;
-    sumSquareDelta += (delta - previousMeanDelta) * (delta - meanDelta);
+    const Scalar previousMeanScaled = meanScaled;
+    meanScaled += (scaledDelta - previousMeanScaled) / countScalar;
+    sumSquareScaled += (scaledDelta - previousMeanScaled) * (scaledDelta - meanScaled);
   }
 
   Scalar mean() const
   {
-    return reference + meanDelta;
+    return reference + scale * meanScaled;
   }
 
-  Scalar variance() const
+  Scalar standardErrorOfMean() const
   {
     if (count < 2)
       return 0.0;
-    return std::max(0.0, sumSquareDelta) / (1.0 * (count - 1));
+    const Scalar varianceScaled = std::max(0.0, sumSquareScaled) / (1.0 * (count - 1));
+    return scale * std::sqrt(varianceScaled / (1.0 * count));
   }
 };
 
@@ -425,6 +443,14 @@ Interval exactInterval(const Sample & sample,
   if (size == 0)
     throw InvalidArgumentException(HERE) << "The sample must not be empty";
 
+  // Reject NaN outputs before sorting: comparisons with NaN do not define
+  // a strict weak ordering, so the sorted order (and the estimate) would be
+  // implementation-dependent.
+  for (UnsignedInteger i = 0; i < size; ++i)
+    if (std::isnan(sample(i, 0)))
+      throw InvalidArgumentException(HERE)
+          << "The output sample contains a NaN value at index " << i;
+
   const Sample sortedSample(sample.sort());
   Point values(size);
   for (UnsignedInteger i = 0; i < size; ++i)
@@ -490,8 +516,7 @@ Interval replicateInterval(const Point & estimates,
   for (UnsignedInteger i = 0; i < size; ++i)
     moments.add(estimates[i]);
   const Scalar mean = moments.mean();
-  const Scalar variance = moments.variance();
-  standardError = std::sqrt(variance / (1.0 * size));
+  standardError = moments.standardErrorOfMean();
   // Evaluate the upper tail directly: 0.5 * (1 + beta) rounds to 1 when beta
   // is close to 1.
   const Scalar t = DistFunc::qStudent(1.0 * (size - 1), 0.5 * (1.0 - beta), true);
@@ -941,7 +966,7 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
       }
       else
       {
-        const Scalar standardError = std::sqrt(moments.variance() / (1.0 * (r + 1)));
+        const Scalar standardError = moments.standardErrorOfMean();
         // Evaluate the upper tail directly: 0.5 * (1 + beta_) rounds to 1
         // when beta_ is close to 1.
         const Scalar t = DistFunc::qStudent(1.0 * r, 0.5 * (1.0 - beta_), true);
