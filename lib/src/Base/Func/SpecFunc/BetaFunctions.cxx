@@ -211,23 +211,62 @@ DoubleDouble multiplyDoubleDouble(const DoubleDouble & first,
   return twoSumDoubleDouble(product, lowPart);
 }
 
+// Split a positive finite double as value = mantissa * 2^exponent with
+// |mantissa| in [0.5, 1).  Subnormal values are pre-scaled before std::frexp
+// so that C libraries that flush subnormal inputs still return the exact
+// exponent.
+void splitBinaryExponent(const Scalar value,
+                         Scalar & mantissa,
+                         int & exponent)
+{
+  Scalar scaledValue = value;
+  int scaleExponent = 0;
+  if (value < std::numeric_limits<Scalar>::min())
+  {
+    scaledValue = value * 18446744073709551616.0;
+    scaleExponent = -64;
+  }
+  int binaryExponent = 0;
+  mantissa = std::frexp(scaledValue, &binaryExponent);
+  exponent = binaryExponent + scaleExponent;
+}
+
 DoubleDouble divideDoubleDouble(const DoubleDouble & numerator,
                                 const DoubleDouble & denominator)
 {
-  const Scalar quotientHigh = numerator.high / denominator.high;
+  // Scale both operands by the same exact power of two so that subnormal
+  // components keep their full multiplication residual in the compensated
+  // product.  The ratio is unchanged; the larger component stays bounded.
+  const Scalar numeratorScale = std::max(std::abs(numerator.high), std::abs(numerator.low));
+  const Scalar denominatorScale = std::max(std::abs(denominator.high), std::abs(denominator.low));
+  const Scalar maxMagnitude = std::max(numeratorScale, denominatorScale);
+  DoubleDouble scaledNumerator = numerator;
+  DoubleDouble scaledDenominator = denominator;
+  if ((maxMagnitude > 0.0) && std::isfinite(maxMagnitude))
+  {
+    Scalar mantissa = 0.0;
+    int binaryExponent = 0;
+    splitBinaryExponent(maxMagnitude, mantissa, binaryExponent);
+    const int shift = -binaryExponent;
+    scaledNumerator.high = std::ldexp(numerator.high, shift);
+    scaledNumerator.low = std::ldexp(numerator.low, shift);
+    scaledDenominator.high = std::ldexp(denominator.high, shift);
+    scaledDenominator.low = std::ldexp(denominator.low, shift);
+  }
+  const Scalar quotientHigh = scaledNumerator.high / scaledDenominator.high;
   const DoubleDouble quotient{quotientHigh, 0.0};
-  const DoubleDouble product = multiplyDoubleDouble(denominator, quotient);
-  const DoubleDouble residual = subtractDoubleDouble(numerator, product);
-  const Scalar correction = residual.high / denominator.high;
+  const DoubleDouble product = multiplyDoubleDouble(scaledDenominator, quotient);
+  const DoubleDouble residual = subtractDoubleDouble(scaledNumerator, product);
+  const Scalar correction = residual.high / scaledDenominator.high;
   return twoSumDoubleDouble(quotientHigh, correction);
 }
 
 // Natural logarithm of a positive double, accurate to double-double.
 DoubleDouble computeLogDouble(const Scalar value)
 {
-  // std::frexp requires an int exponent.
+  Scalar mantissa = 0.0;
   int binaryExponent = 0;
-  Scalar mantissa = std::frexp(value, &binaryExponent);
+  splitBinaryExponent(value, mantissa, binaryExponent);
   // Bring the mantissa near 1 so the atanh series converges rapidly.
   if (mantissa < 0.70710678118654752440)
   {
@@ -615,6 +654,80 @@ Scalar ComputeLogBetaNormalization(const Scalar a,
   return value;
 }
 
+#ifndef OPENTURNS_HAVE_BOOST
+// Continued fraction of the regularized incomplete beta integral evaluated in
+// double-double arithmetic, so that the residual of the inverse root finder is
+// not limited by the scalar rounding of the beta value.
+DoubleDouble regularizedIncompleteBetaContinuedFractionDoubleDouble(const Scalar a,
+                                                                    const Scalar b,
+                                                                    const Scalar x)
+{
+  const Scalar epsilon = SpecFunc::Precision * SpecFunc::Precision;
+  const DoubleDouble aValue{a, 0.0};
+  const DoubleDouble bValue{b, 0.0};
+  const DoubleDouble xValue{x, 0.0};
+  const DoubleDouble aPb = addDoubleDouble(aValue, bValue);
+  const DoubleDouble aP1 = addDoubleDouble(aValue, DoubleDouble{1.0, 0.0});
+  const DoubleDouble aM1 = addDoubleDouble(aValue, DoubleDouble{-1.0, 0.0});
+  DoubleDouble c{1.0, 0.0};
+  DoubleDouble d = subtractDoubleDouble(DoubleDouble{1.0, 0.0},
+                                        divideDoubleDouble(multiplyDoubleDouble(aPb, xValue), aP1));
+  if (std::abs(d.high) + std::abs(d.low) < epsilon) d = DoubleDouble{epsilon, 0.0};
+  DoubleDouble value = divideDoubleDouble(c, d);
+  for (UnsignedInteger k = 1; k <= SpecFunc::MaximumIteration; ++k)
+  {
+    const Scalar kScalar = 1.0 * k;
+    const Scalar k2Scalar = 2.0 * kScalar;
+    const DoubleDouble kValue{kScalar, 0.0};
+    const DoubleDouble k2Value{k2Scalar, 0.0};
+    DoubleDouble aK = divideDoubleDouble(
+        multiplyDoubleDouble(multiplyDoubleDouble(kValue, subtractDoubleDouble(kValue, bValue)), xValue),
+        multiplyDoubleDouble(addDoubleDouble(aM1, k2Value), addDoubleDouble(aValue, k2Value)));
+    d = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, divideDoubleDouble(aK, d));
+    if (std::abs(d.high) + std::abs(d.low) < epsilon) d = DoubleDouble{epsilon, 0.0};
+    c = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, divideDoubleDouble(aK, c));
+    if (std::abs(c.high) + std::abs(c.low) < epsilon) c = DoubleDouble{epsilon, 0.0};
+    DoubleDouble delta = divideDoubleDouble(c, d);
+    value = multiplyDoubleDouble(value, delta);
+    const DoubleDouble firstDifference = subtractDoubleDouble(delta, DoubleDouble{1.0, 0.0});
+    if (std::abs(firstDifference.high) + std::abs(firstDifference.low) <= epsilon) break;
+    aK = divideDoubleDouble(
+        multiplyDoubleDouble(multiplyDoubleDouble(addDoubleDouble(aValue, kValue),
+                                                  addDoubleDouble(aPb, kValue)), xValue),
+        multiplyDoubleDouble(addDoubleDouble(aValue, k2Value), addDoubleDouble(aP1, k2Value)));
+    d = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, divideDoubleDouble(aK, d));
+    if (std::abs(d.high) + std::abs(d.low) < epsilon) d = DoubleDouble{epsilon, 0.0};
+    c = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, divideDoubleDouble(aK, c));
+    if (std::abs(c.high) + std::abs(c.low) < epsilon) c = DoubleDouble{epsilon, 0.0};
+    delta = divideDoubleDouble(c, d);
+    value = multiplyDoubleDouble(value, delta);
+    const DoubleDouble secondDifference = subtractDoubleDouble(delta, DoubleDouble{1.0, 0.0});
+    if (std::abs(secondDifference.high) + std::abs(secondDifference.low) <= epsilon) break;
+  }
+  return value;
+}
+
+// Logarithm of the direct continued-fraction representation
+//   CF(a, b, x) * exp(a log(x) + b log(1 - x) - log(a B(a, b)))
+// where a B(a, b) is the beta normalization.  Evaluating the logarithm rather
+// than the value keeps absolute accuracy even when the value is close to one.
+DoubleDouble logDirectRegularizedIncompleteBeta(const Scalar a,
+                                                const Scalar b,
+                                                const Scalar x)
+{
+  const DoubleDouble continuedFraction = regularizedIncompleteBetaContinuedFractionDoubleDouble(a, b, x);
+  const DoubleDouble logContinuedFraction = logValueDoubleDouble(continuedFraction);
+  const DoubleDouble logX = logValueDoubleDouble(DoubleDouble{x, 0.0});
+  const DoubleDouble oneMinusX = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, DoubleDouble{x, 0.0});
+  const DoubleDouble logOneMinusX = logValueDoubleDouble(oneMinusX);
+  const DoubleDouble logKernel = addDoubleDouble(
+      multiplyDoubleDouble(DoubleDouble{a, 0.0}, logX),
+      multiplyDoubleDouble(DoubleDouble{b, 0.0}, logOneMinusX));
+  return subtractDoubleDouble(addDoubleDouble(logContinuedFraction, logKernel),
+                              computeLogBetaNormalizationDoubleDouble(a, b));
+}
+#endif
+
 } // anonymous namespace
 
 Scalar RegularizedIncompleteBetaInverse(const Scalar a,
@@ -748,6 +861,9 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
   Scalar betaLower = tail ? 1.0 : 0.0;
   Scalar upper = 1.0;
   const Bool lowerLessThanX = betaLower < x;
+  const DoubleDouble logProbability = logValueDoubleDouble(DoubleDouble{x, 0.0});
+  const DoubleDouble complementProbability = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, DoubleDouble{x, 0.0});
+  const DoubleDouble logComplementProbability = logValueDoubleDouble(complementProbability);
   for (UnsignedInteger k = 0; k < SpecFunc::MaximumIteration; ++k)
   {
     const Scalar scale = std::max(upper, lower);
@@ -756,8 +872,39 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
     // Stop once the bracket has no representable interior point, which also
     // bounds the loop for subnormal roots.
     if ((middle == lower) || (middle == upper)) break;
-    const Scalar betaMiddle = RegularizedIncompleteBeta(a, b, middle, tail);
-    const Bool middleLessThanX = betaMiddle < x;
+    const Bool directBranch = middle * (a + b + 2.0) < a + 1.0;
+    Bool middleLessThanX = false;
+    if (!tail)
+    {
+      if (directBranch)
+      {
+        const DoubleDouble logP = logDirectRegularizedIncompleteBeta(a, b, middle);
+        const DoubleDouble difference = subtractDoubleDouble(logP, logProbability);
+        middleLessThanX = (difference.high < 0.0)
+                          || ((difference.high == 0.0) && (difference.low < 0.0));
+      }
+      else
+      {
+        const DoubleDouble logQ = logDirectRegularizedIncompleteBeta(b, a, 1.0 - middle);
+        const DoubleDouble difference = subtractDoubleDouble(logQ, logComplementProbability);
+        middleLessThanX = (difference.high > 0.0)
+                          || ((difference.high == 0.0) && (difference.low > 0.0));
+      }
+    }
+    else if (directBranch)
+    {
+      const DoubleDouble logP = logDirectRegularizedIncompleteBeta(a, b, middle);
+      const DoubleDouble difference = subtractDoubleDouble(logP, logComplementProbability);
+      middleLessThanX = (difference.high > 0.0)
+                        || ((difference.high == 0.0) && (difference.low > 0.0));
+    }
+    else
+    {
+      const DoubleDouble logQ = logDirectRegularizedIncompleteBeta(b, a, 1.0 - middle);
+      const DoubleDouble difference = subtractDoubleDouble(logQ, logProbability);
+      middleLessThanX = (difference.high < 0.0)
+                        || ((difference.high == 0.0) && (difference.low < 0.0));
+    }
     if (middleLessThanX == lowerLessThanX) lower = middle;
     else upper = middle;
   } // Bisection loop
