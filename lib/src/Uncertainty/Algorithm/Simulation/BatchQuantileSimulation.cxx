@@ -115,13 +115,6 @@ UnsignedInteger computeAsymptoticBlockLength(const UnsignedInteger sampleSize)
   return static_cast<UnsignedInteger>(std::ceil(std::pow(1.0 * sampleSize, 2.0 / 3.0)));
 }
 
-UnsignedInteger combinationScratchSize(const QuantileSimulationResultImplementation::CombinationType type)
-{
-  // combine() sorts a copy of the block quantiles for the median and the
-  // trimmed mean.
-  return (type == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
-}
-
 UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
                                   const UnsignedInteger blockLength,
                                   const UnsignedInteger blockCount,
@@ -133,8 +126,10 @@ UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
   // quantiles and the four-column history: one sorted copy for the median
   // and trimmed mean, plus a second winsorized copy for the trimmed-mean
   // standard error.  The mean needs no extra vector.
+  const UnsignedInteger combinationScratch =
+      (combinationType == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
   const UnsignedInteger combinationPhase =
-      (5 + combinationScratchSize(combinationType)
+      (5 + combinationScratch
        + ((combinationType == QuantileSimulationResultImplementation::TRIMMED_MEAN) ? 1 : 0)) * blockCount;
   const UnsignedInteger noBootstrapPhase = std::max(blockPhase, combinationPhase);
   if (bootstrapSize == 0)
@@ -145,7 +140,7 @@ UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
   // sorted copy made by combine() are allocated.  After the resampling
   // loop, the bootstrap estimates are sorted into a second vector.
   const UnsignedInteger bootstrapLoopPhase =
-      (6 + combinationScratchSize(combinationType)) * blockCount + bootstrapSize;
+      (6 + combinationScratch) * blockCount + bootstrapSize;
   const UnsignedInteger bootstrapSortPhase = 6 * blockCount + 2 * bootstrapSize;
   return std::max(noBootstrapPhase, std::max(bootstrapLoopPhase, bootstrapSortPhase));
 }
