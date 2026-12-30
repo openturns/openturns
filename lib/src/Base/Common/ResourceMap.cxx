@@ -820,6 +820,10 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("OptimizationAlgorithm-DefaultMaximumIterationNumber", 100);
   addAsBool("OptimizationAlgorithm-DefaultCheckStatus", true);
 
+  // SCIP parameters //
+  addAsUnsignedInteger("SCIP-DefaultMaximumCallsNumber", 1000000);
+  addAsUnsignedInteger("SCIP-DefaultMaximumIterationNumber", 10000);
+
   // Pagmo parameters //
   addAsUnsignedInteger("Pagmo-InitialSeed", 0);
   addAsString("Pagmo-UnconstrainMethod", "death penalty");
@@ -1438,6 +1442,7 @@ void ResourceMap::loadDefaultConfiguration()
 
   // TruncatedDistribution parameters //
   addAsScalar("TruncatedDistribution-DefaultThresholdRealization", 0.5);
+  addAsUnsignedInteger("TruncatedDistribution-MinimumEffectiveSampleSize", 100);
 
   // TruncatedNormalFactory parameters //
   addAsScalar("TruncatedNormalFactory-SigmaLowerBound", 1.0e-4);

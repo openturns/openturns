@@ -184,6 +184,14 @@ public:
     coll__.clear();
   }
 
+  /** Swap the contents with another collection, releasing the storage when the
+      other collection is empty */
+  inline
+  void swap(Collection<T> & other)
+  {
+    coll__.swap(other.coll__);
+  }
+
   /** Assign elements to the collection */
   template <typename InputIterator>
   inline

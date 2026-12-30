@@ -6,6 +6,8 @@
 
 ==== New classes ====
 
+ * SCIP mixed-integer nonlinear solver (openturns.experimental)
+
 ==== API changes ====
 
  * HiGHS moved out of experimental
@@ -37,6 +39,8 @@
  * Dirichlet: dedicated computeProbability integrating the box inside the simplex and summing the CDF corners across its boundary (Dirichlet-CDFMaximumTensorNodes)
  * Normal: non-finite Genz or Ridgway value replaced by the tensor quadrature only where it is affordable and reliable
  * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
+ * Support vector-valued Gaussian processes in the Gibbs sampler
+ * TruncatedDistribution computes the mean and the covariance of a truncated multivariate Normal distribution with correlated components in a single weighted Genz quasi-Monte Carlo pass; dimension 1 and independent components are computed exactly (new TruncatedDistribution-MinimumEffectiveSampleSize ResourceMap key)
 
 
 == 1.28 release (2026-11-18) == #release-1.28

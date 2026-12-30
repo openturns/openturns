@@ -74,6 +74,9 @@ The following :class:`~openturns.ResourceMap` key is used:
   if the modulus of the argument of the characteristic function is larger than
   this threshold, the factor characteristic function is integrated with an
   increased number of Gauss-Kronrod sub-intervals.
+
+The cumulative distribution function is evaluated with the quadrant
+quadrature formulation of [springer1979]_ (Chapter 4).
 )RAW"
 
 // ---------------------------------------------------------------------

@@ -33,7 +33,8 @@ Its first moments are:
     \end{eqnarray*}
 
 It is possible to evaluate its density probability function once the
-characteristic function evaluated, using the Poisson summation formula:
+characteristic function evaluated, using the Poisson summation formula
+[abate1992]_:
 
 .. math::
 
