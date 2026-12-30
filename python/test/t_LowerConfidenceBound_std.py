@@ -41,6 +41,23 @@ defaultFactor = ot.ResourceMap.GetAsScalar(
     "LowerConfidenceBound-DefaultConservativeFactor"
 )
 assert defaultFactor == 1.0
+key = "LowerConfidenceBound-DefaultConservativeFactor"
+try:
+    ot.ResourceMap.SetAsScalar(key, 2.5)
+    overridden = otexp.LowerConfidenceBound()
+    assert overridden.getConservativeFactor() == 2.5
+    for badDefault in [-1.0, float("nan"), float("inf")]:
+        ot.ResourceMap.SetAsScalar(key, badDefault)
+        try:
+            otexp.LowerConfidenceBound()
+        except Exception as exc:
+            assert "nonnegative" in str(exc), (badDefault, exc)
+        else:
+            raise RuntimeError(
+                "a non-negative finite default factor must be refused: %s" % badDefault
+            )
+finally:
+    ot.ResourceMap.SetAsScalar(key, defaultFactor)
 criterion = otexp.LowerConfidenceBound()
 assert criterion.getConservativeFactor() == defaultFactor
 assert criterion.getMinimization() is True
