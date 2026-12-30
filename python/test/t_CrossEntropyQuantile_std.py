@@ -9,6 +9,8 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 EMPIRICAL_INVERSE = otexp.QuantileSimulationResultImplementation.EMPIRICAL_INVERSE
 INTERPOLATED = otexp.QuantileSimulationResultImplementation.INTERPOLATED
 COVERAGE_ASYMPTOTIC = otexp.QuantileSimulationResultImplementation.COVERAGE_ASYMPTOTIC
@@ -41,6 +43,29 @@ assert algo.getPilotSize() == 500
 assert algo.getMinimumProposalStandardDeviation() == 1.5
 algo.setSampleSize(2000)
 assert algo.getSampleSize() == 2000
+
+# The ResourceMap keys configure the default pilot size and defensive floor
+savedPilotSize = ot.ResourceMap.GetAsUnsignedInteger(
+    "CrossEntropyQuantile-DefaultPilotSize"
+)
+savedMinimumSigma = ot.ResourceMap.GetAsScalar(
+    "CrossEntropyQuantile-MinimumProposalStandardDeviation"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("CrossEntropyQuantile-DefaultPilotSize", 300)
+    ot.ResourceMap.SetAsScalar(
+        "CrossEntropyQuantile-MinimumProposalStandardDeviation", 1.7
+    )
+    configured = otexp.CrossEntropyQuantile(output)
+    assert configured.getPilotSize() == 300
+    assert configured.getMinimumProposalStandardDeviation() == 1.7
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "CrossEntropyQuantile-DefaultPilotSize", savedPilotSize
+    )
+    ot.ResourceMap.SetAsScalar(
+        "CrossEntropyQuantile-MinimumProposalStandardDeviation", savedMinimumSigma
+    )
 
 # ---------------------------------------------------------------------
 # 2. Upper-tail estimate and diagnostics
@@ -159,46 +184,47 @@ algo.setMinimumProposalStandardDeviation(1.5)
 algo.run()
 result = algo.getResult()
 
-path = "cross_entropy_quantile.xml"
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.add("result", result)
-study.add("algo", algo)
-study.save()
+if HAVE_LIBXML2:
+    path = "cross_entropy_quantile.xml"
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.add("result", result)
+    study.add("algo", algo)
+    study.save()
 
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.load()
-loaded_algo = otexp.CrossEntropyQuantile()
-study.fillObject("algo", loaded_algo)
-loaded_result = otexp.QuantileSimulationResult()
-study.fillObject("result", loaded_result)
-os.remove(path)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.load()
+    loaded_algo = otexp.CrossEntropyQuantile()
+    study.fillObject("algo", loaded_algo)
+    loaded_result = otexp.QuantileSimulationResult()
+    study.fillObject("result", loaded_result)
+    os.remove(path)
 
-assert loaded_algo.getIntermediateQuantileLevel() == 0.2
-assert loaded_algo.getPilotSize() == 500
-assert loaded_algo.getSampleSize() == 2000
-assert loaded_algo.getMinimumProposalStandardDeviation() == 1.5
-assert loaded_algo.getResult().getQuantileEstimate() == result.getQuantileEstimate()
-assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
-assert loaded_result.getStandardError() == result.getStandardError()
-assert loaded_result.getConfidenceInterval() == result.getConfidenceInterval()
-assert loaded_result.getIntermediateQuantileLevel() == result.getIntermediateQuantileLevel()
-assert loaded_result.getThresholdSequence() == result.getThresholdSequence()
-assert loaded_result.getStepCount() == result.getStepCount()
-assert loaded_result.hasAuxiliaryDistribution()
-ott.assert_almost_equal(
-    loaded_result.getAuxiliaryDistribution().getMean(),
-    result.getAuxiliaryDistribution().getMean(),
-    1.0e-12,
-    1.0e-12,
-)
-ott.assert_almost_equal(
-    loaded_result.getAuxiliaryDistribution().getStandardDeviation(),
-    result.getAuxiliaryDistribution().getStandardDeviation(),
-    1.0e-12,
-    1.0e-12,
-)
+    assert loaded_algo.getIntermediateQuantileLevel() == 0.2
+    assert loaded_algo.getPilotSize() == 500
+    assert loaded_algo.getSampleSize() == 2000
+    assert loaded_algo.getMinimumProposalStandardDeviation() == 1.5
+    assert loaded_algo.getResult().getQuantileEstimate() == result.getQuantileEstimate()
+    assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
+    assert loaded_result.getStandardError() == result.getStandardError()
+    assert loaded_result.getConfidenceInterval() == result.getConfidenceInterval()
+    assert loaded_result.getIntermediateQuantileLevel() == result.getIntermediateQuantileLevel()
+    assert loaded_result.getThresholdSequence() == result.getThresholdSequence()
+    assert loaded_result.getStepCount() == result.getStepCount()
+    assert loaded_result.hasAuxiliaryDistribution()
+    ott.assert_almost_equal(
+        loaded_result.getAuxiliaryDistribution().getMean(),
+        result.getAuxiliaryDistribution().getMean(),
+        1.0e-12,
+        1.0e-12,
+    )
+    ott.assert_almost_equal(
+        loaded_result.getAuxiliaryDistribution().getStandardDeviation(),
+        result.getAuxiliaryDistribution().getStandardDeviation(),
+        1.0e-12,
+        1.0e-12,
+    )
 
 copied = otexp.CrossEntropyQuantile(algo)
 assert copied.getIntermediateQuantileLevel() == 0.2

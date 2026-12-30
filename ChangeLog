@@ -192,6 +192,7 @@
  * Analytic partialHessian and parameterGradient for covariance models, with thirdOrderPartial, fourthOrderPartial, parameterHessian in CovarianceModelImplementation
  * Analytic partialGradient and exact stationary operator for CurlFreeModel, DivFreeModel (openturns.experimental), analytic parameterGradient for LatentVariableModel
  * KDTree: new method getOrdering() returns a deterministic space-filling ordering of the points
+ * QuantileSimulation, MonteCarloQuantileSimulation, BatchQuantileSimulation, ExactCoverageQuantileSimulation, SubsetSamplingQuantile, LastParticleQuantile and CrossEntropyQuantile ResourceMap keys for the default quantile level, confidence level, sample size, trimming fraction, minimum block count, replicate count, block-length policy and tolerances, bootstrap size, pilot sizes and fraction, minimum chunk size, burn-in, particle count and minimum proposal standard deviation
 
 === Documentation ===
  * Theory: add interpolation page

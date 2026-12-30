@@ -9,6 +9,8 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 EMPIRICAL_INVERSE = otexp.QuantileSimulationResultImplementation.EMPIRICAL_INVERSE
 INTERPOLATED = otexp.QuantileSimulationResultImplementation.INTERPOLATED
 COVERAGE_ASYMPTOTIC = otexp.QuantileSimulationResultImplementation.COVERAGE_ASYMPTOTIC
@@ -63,6 +65,31 @@ assert algo.getSampleSize() == 400
 algo.setSampleSize(600)
 assert algo.getParticleCount() == 600
 assert algo.getSampleSize() == 600
+
+# The ResourceMap keys configure the default burn-in and replicate count
+savedBurnIn = ot.ResourceMap.GetAsUnsignedInteger(
+    "SubsetSamplingQuantile-DefaultBurnIn"
+)
+savedReplicateCount = ot.ResourceMap.GetAsUnsignedInteger(
+    "SubsetSamplingQuantile-DefaultReplicateCount"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "SubsetSamplingQuantile-DefaultBurnIn", 7
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "SubsetSamplingQuantile-DefaultReplicateCount", 11
+    )
+    configured = otexp.SubsetSamplingQuantile(output)
+    assert configured.getBurnIn() == 7
+    assert configured.getReplicateCount() == 11
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "SubsetSamplingQuantile-DefaultBurnIn", savedBurnIn
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "SubsetSamplingQuantile-DefaultReplicateCount", savedReplicateCount
+    )
 
 # ---------------------------------------------------------------------
 # 2. Upper-tail estimate and diagnostics
@@ -189,41 +216,42 @@ algo.setBurnIn(5)
 algo.run()
 result = algo.getResult()
 
-path = "subset_sampling_quantile.xml"
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.add("result", result)
-study.add("algo", algo)
-study.save()
+if HAVE_LIBXML2:
+    path = "subset_sampling_quantile.xml"
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.add("result", result)
+    study.add("algo", algo)
+    study.save()
 
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.load()
-loaded_algo = otexp.SubsetSamplingQuantile()
-study.fillObject("algo", loaded_algo)
-loaded_result = otexp.QuantileSimulationResult()
-study.fillObject("result", loaded_result)
-os.remove(path)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.load()
+    loaded_algo = otexp.SubsetSamplingQuantile()
+    study.fillObject("algo", loaded_algo)
+    loaded_result = otexp.QuantileSimulationResult()
+    study.fillObject("result", loaded_result)
+    os.remove(path)
 
-assert loaded_algo.getSampleSize() == 600
-assert loaded_algo.getReplicateCount() == 12
-assert loaded_algo.getConditionalProbability() == 0.2
-assert loaded_algo.getProposalRange() == 1.5
-assert loaded_algo.getBurnIn() == 5
-assert loaded_algo.getResult().getQuantileEstimate() == result.getQuantileEstimate()
-assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
-assert loaded_result.getStandardError() == result.getStandardError()
-assert loaded_result.getConfidenceInterval() == result.getConfidenceInterval()
-assert loaded_result.getCoverageType() == COVERAGE_ASYMPTOTIC
-assert loaded_result.getTailType() == UPPER_TAIL
-assert loaded_result.getStepCount() == result.getStepCount()
-assert loaded_result.getThresholdSequence() == result.getThresholdSequence()
-assert loaded_result.getLevelProbabilitySequence() == result.getLevelProbabilitySequence()
-assert loaded_result.getAcceptanceRate() == result.getAcceptanceRate()
-assert loaded_result.getParticleCount() == result.getParticleCount()
-assert loaded_result.getReplicateCount() == result.getReplicateCount()
-assert loaded_result.getReplicateEstimates() == result.getReplicateEstimates()
-assert loaded_result.getConditionalProbability() == result.getConditionalProbability()
+    assert loaded_algo.getSampleSize() == 600
+    assert loaded_algo.getReplicateCount() == 12
+    assert loaded_algo.getConditionalProbability() == 0.2
+    assert loaded_algo.getProposalRange() == 1.5
+    assert loaded_algo.getBurnIn() == 5
+    assert loaded_algo.getResult().getQuantileEstimate() == result.getQuantileEstimate()
+    assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
+    assert loaded_result.getStandardError() == result.getStandardError()
+    assert loaded_result.getConfidenceInterval() == result.getConfidenceInterval()
+    assert loaded_result.getCoverageType() == COVERAGE_ASYMPTOTIC
+    assert loaded_result.getTailType() == UPPER_TAIL
+    assert loaded_result.getStepCount() == result.getStepCount()
+    assert loaded_result.getThresholdSequence() == result.getThresholdSequence()
+    assert loaded_result.getLevelProbabilitySequence() == result.getLevelProbabilitySequence()
+    assert loaded_result.getAcceptanceRate() == result.getAcceptanceRate()
+    assert loaded_result.getParticleCount() == result.getParticleCount()
+    assert loaded_result.getReplicateCount() == result.getReplicateCount()
+    assert loaded_result.getReplicateEstimates() == result.getReplicateEstimates()
+    assert loaded_result.getConditionalProbability() == result.getConditionalProbability()
 
 copied = otexp.SubsetSamplingQuantile(algo)
 assert copied.getSampleSize() == 600
