@@ -21,6 +21,7 @@
 #include "openturns/Nelsen6Copula.hxx"
 #include "openturns/Exception.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include "openturns/RandomGenerator.hxx"
 #include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -268,6 +269,38 @@ Scalar Nelsen6Copula::computeArchimedeanGeneratorThirdDerivative(const Scalar t)
 {
   const Scalar factor = -theta_ * std::exp(-(theta_ + 3.0) * std::log(t) + (theta_ - 3.0) * std::log1p(-t));
   return factor * (6.0 * t * t - 6.0 * t * theta_ - 6.0 * t + theta_ * theta_ + 3.0 * theta_ + 2.0);
+}
+
+/* Sample accessor
+ *
+ * Wu-Valdez-Sherris (Kendall distribution) sampler: K(t)=t+t*(1-t)/theta is
+ * the CDF of T=C(U,V) on [0,1] for this family, so t=K^{-1}(w1) solves the
+ * quadratic t^2-(theta+1)*t+theta*w1=0. The smaller root is taken in the
+ * rationalized (stable) form t=2*theta*w1/((theta+1)+sqrt((theta+1)^2-4*theta*w1)),
+ * which suffers no cancellation as w1->0; then (U,V)=(psi(s*phi(t)),
+ * psi((1-s)*phi(t))) with s~Uniform(0,1) independent of w1.
+ */
+Sample Nelsen6Copula::getSample(const UnsignedInteger size) const
+{
+  const Scalar theta = theta_;
+  Sample result(size, 2);
+  const Point uniforms = RandomGenerator::Generate(2 * size);
+  auto data = result.getImplementation()->data_begin();
+  for (UnsignedInteger i = 0; i < size; ++i)
+  {
+    const Scalar w1 = uniforms[2 * i];
+    const Scalar s = uniforms[2 * i + 1];
+    const Scalar D = std::sqrt((theta + 1.0) * (theta + 1.0) - 4.0 * theta * w1);
+    // stable root of t^2-(theta+1)*t+theta*w1=0 (rationalized numerator)
+    const Scalar t = 2.0 * theta * w1 / ((theta + 1.0) + D);
+    const Scalar phiT = computeArchimedeanGenerator(t);
+    data[0] = computeInverseArchimedeanGenerator(s * phiT);
+    data[1] = computeInverseArchimedeanGenerator((1.0 - s) * phiT);
+    data += 2;
+  }
+  result.setName(getName());
+  result.setDescription(getDescription());
+  return result;
 }
 
 /* Compute the upper tail dependence matrix */

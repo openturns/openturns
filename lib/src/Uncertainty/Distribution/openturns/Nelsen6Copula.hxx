@@ -94,6 +94,14 @@ public:
    */
   Scalar computeArchimedeanGeneratorThirdDerivative(const Scalar t) const;
 
+  /** Sample accessor
+   *
+   * Overridden with the exact Wu-Valdez-Sherris sampler: the Kendall
+   * distribution K(t)=t+t*(1-t)/theta of row 12 has a closed-form inverse, so
+   * sampling avoids the Brent root-finding of the base Rosenblatt inversion.
+   */
+  Sample getSample(const UnsignedInteger size) const override;
+
   /** Compute the upper tail dependence matrix */
   CorrelationMatrix computeUpperTailDependenceMatrix() const override;
 
