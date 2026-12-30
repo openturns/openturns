@@ -32,6 +32,8 @@
 #include "openturns/DistFunc.hxx"
 #include "openturns/ResourceMap.hxx"
 
+#include "QuantileRank.hxx"
+
 BEGIN_NAMESPACE_OPENTURNS
 
 CLASSNAMEINIT(ExactCoverageQuantileSimulation)
@@ -188,11 +190,7 @@ QuantileSimulationResult ExactCoverageQuantileSimulation::runFixedSample()
 
   UnsignedInteger lowerRank = ranks[0];
   UnsignedInteger upperRank = ranks[1];
-  UnsignedInteger estimateIndex = static_cast<UnsignedInteger>(std::ceil(1.0 * sampleSize_ * alpha_));
-  if (estimateIndex > 0)
-    --estimateIndex;
-  if (estimateIndex >= sampleSize_)
-    estimateIndex = sampleSize_ - 1;
+  const UnsignedInteger estimateIndex = QuantileRank::UniformEmpiricalRank(sampleSize_, alpha_);
 
   // The reported interval always contains the point estimate.
   lowerRank = std::min(lowerRank, estimateIndex);
@@ -314,16 +312,23 @@ QuantileSimulationResult ExactCoverageQuantileSimulation::runFixedSample()
     const Scalar width = retainedValues[localUpper] - retainedValues[localLower];
     if (width > 0.0)
     {
-      const Scalar density = (1.0 * (localUpper - localLower)) / (1.0 * sampleSize_ * width);
-      standardError = std::sqrt(alpha_ * (1.0 - alpha_) / (1.0 * sampleSize_)) / density;
+      const Scalar scaledWidth = width / (1.0 * (localUpper - localLower));
+      const Scalar factor = std::sqrt(alpha_ * (1.0 - alpha_) * (1.0 * sampleSize_));
+      standardError = scaledWidth * factor;
     }
   }
   if (!(standardError > 0.0) || !std::isfinite(standardError))
   {
-    const Scalar z = DistFunc::qNormal(0.5 * (1.0 + beta_));
-    standardError = (upperBound - lowerBound) / (2.0 * z);
-    if (!(standardError >= 0.0) || !std::isfinite(standardError))
-      standardError = 0.0;
+    // Evaluate the upper tail directly: 0.5 * (1 + beta_) rounds to 1 when
+    // beta_ is close to 1.
+    const Scalar z = DistFunc::qNormal(0.5 * (1.0 - beta_), true);
+    standardError = 0.0;
+    if (z > 0.0)
+    {
+      const Scalar fallback = (upperBound - lowerBound) / (2.0 * z);
+      if ((fallback >= 0.0) && std::isfinite(fallback))
+        standardError = fallback;
+    }
   }
 
   Sample history(1, 4);

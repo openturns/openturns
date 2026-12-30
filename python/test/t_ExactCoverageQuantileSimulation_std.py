@@ -441,4 +441,45 @@ try:
 finally:
     ot.ResourceMap.SetAsUnsignedInteger(chunk_key, saved_chunk)
 
+# ---------------------------------------------------------------------
+# 8. Numerical stability
+# ---------------------------------------------------------------------
+# A level one ulp above a rank boundary must select the next order statistic
+# even when sampleSize * alpha rounds to the boundary value.
+boundary_alpha = math.nextafter(1.0 / 3.0, 1.0)
+boundary_size = 384
+assert boundary_size * boundary_alpha == boundary_size / 3.0
+ot.RandomGenerator.SetSeed(20260427)
+sample = distribution.getSample(boundary_size)
+values = sorted_values(sample)
+ot.RandomGenerator.SetSeed(20260427)
+algo = otexp.ExactCoverageQuantileSimulation(
+    output, boundary_alpha, 0.95)
+algo.setSampleSize(boundary_size)
+algo.run()
+result = algo.getResult()
+assert result.getQuantileEstimate() == values[boundary_size // 3]
+
+# A confidence level one ulp below one must use the complementary normal
+# tail in the degenerate-spacing fallback.
+step_output = ot.CompositeRandomVector(
+    ot.PythonFunction(
+        1, 1,
+        lambda x: [0.0 if x[0] < 0.1 else (20.0 if x[0] > 0.9 else 10.0)]),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
+beta_tail = math.nextafter(1.0, 0.0)
+ot.RandomGenerator.SetSeed(20260426)
+algo = otexp.ExactCoverageQuantileSimulation(step_output, 0.5, beta_tail)
+algo.setSampleSize(1000)
+algo.run()
+result = algo.getResult()
+interval = result.getConfidenceInterval()
+assert interval.getUpperBound()[0] > interval.getLowerBound()[0]
+stable_z = ot.DistFunc.qNormal(0.5 * (1.0 - beta_tail), True)
+ott.assert_almost_equal(
+    result.getStandardError(),
+    (interval.getUpperBound()[0] - interval.getLowerBound()[0]) / (2.0 * stable_z),
+    1.0e-12, 1.0e-12)
+assert result.getStandardError() > 0.0
+
 print("OK")

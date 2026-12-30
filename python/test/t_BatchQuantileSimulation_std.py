@@ -893,4 +893,55 @@ algo.setBlockLengthPolicy(ASYMPTOTIC)
 algo.run()
 assert algo.getResult().getCoverageType() == COVERAGE_NONE
 
+# ---------------------------------------------------------------------
+# Numerical stability
+# ---------------------------------------------------------------------
+# Centered moments at a large offset keep the variance of values that differ
+# far below the spacing of their sum.
+large_offset = 2.0 ** 50
+step_output = ot.CompositeRandomVector(
+    ot.PythonFunction(
+        1, 1,
+        lambda x: [large_offset + 0.5 if x[0] < 0.5 else large_offset]),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
+ot.RandomGenerator.SetSeed(20260428)
+algo = otexp.BatchQuantileSimulation(step_output, 0.5, 0.95)
+algo.setSampleSize(200)
+algo.setBlockLength(1)
+algo.setCombinationType(MEAN)
+algo.run()
+result = algo.getResult()
+block_sample = result.getBlockQuantileSample()
+step_values = [block_sample[i] for i in range(block_sample.getSize())]
+step_reference = step_values[0]
+step_deltas = [value - step_reference for value in step_values]
+step_mean_delta = math.fsum(step_deltas) / len(step_values)
+step_variance = math.fsum(
+    (delta - step_mean_delta) ** 2 for delta in step_deltas
+) / (len(step_values) - 1)
+ott.assert_almost_equal(
+    result.getStandardError(),
+    math.sqrt(step_variance / len(step_values)), 1.0e-12, 1.0e-12)
+
+# A confidence level one ulp below one must use the complementary Student
+# tail instead of evaluating the quantile at a rounded p = 1.
+beta_tail = math.nextafter(1.0, 0.0)
+ot.RandomGenerator.SetSeed(20260429)
+algo = otexp.BatchQuantileSimulation(output, 0.5, beta_tail)
+algo.setSampleSize(100)
+algo.setBlockLength(1)
+algo.setCombinationType(MEAN)
+algo.run()
+result = algo.getResult()
+history = result.getConvergenceHistory()
+stable_t = ot.DistFunc.qStudent(99.0, 0.5 * (1.0 - beta_tail), True)
+assert result.getStandardError() > 0.0
+ott.assert_almost_equal(
+    0.5 * (history[99, 3] - history[99, 2]),
+    stable_t * result.getStandardError(), 1.0e-12, 1.0e-12)
+interval = result.getConfidenceInterval()
+ott.assert_almost_equal(
+    0.5 * (interval.getUpperBound()[0] - interval.getLowerBound()[0]),
+    stable_t * result.getStandardError(), 1.0e-12, 1.0e-12)
+
 print("OK")
