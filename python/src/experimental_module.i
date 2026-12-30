@@ -105,6 +105,7 @@
 %include Nelsen3Copula.i
 %include Nelsen4Copula.i
 %include Nelsen5Copula.i
+%include Nelsen6Copula.i
 %include GumbelBarnettCopula.i
 %include PiecewiseLinearDistribution.i
 %include TruncatedDistributionFactory.i
