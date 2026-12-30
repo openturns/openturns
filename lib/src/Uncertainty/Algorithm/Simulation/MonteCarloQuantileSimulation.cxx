@@ -101,21 +101,6 @@ struct CenteredMoments
   }
 };
 
-/** Stable upper quantile of the standard normal law. */
-Scalar normalUpperQuantile(const Scalar beta)
-{
-  // 0.5 * (1 + beta) rounds to one when beta is close to one, so evaluate
-  // the equivalent complementary tail instead.
-  return DistFunc::qNormal(0.5 * (1.0 - beta), true);
-}
-
-/** Stable upper quantile of a symmetric Student law. */
-Scalar studentUpperQuantile(const Scalar degreesOfFreedom, const Scalar beta)
-{
-  // Same complementary-tail evaluation as normalUpperQuantile.
-  return DistFunc::qStudent(degreesOfFreedom, 0.5 * (1.0 - beta), true);
-}
-
 /*
  * The helpers below implement standard quantile estimators.  The exact
  * interval follows Wilks, S. S., Order statistics, Bulletin of the
@@ -410,7 +395,9 @@ Interval woodruffInterval(const WeightedSample & data,
                           Scalar & standardError)
 {
   const Scalar variance = std::max(0.0, weightedVariance(data, estimate));
-  const Scalar z = normalUpperQuantile(beta);
+  // Evaluate the upper tail directly: 0.5 * (1 + beta) rounds to 1 when beta
+  // is close to 1.
+  const Scalar z = DistFunc::qNormal(0.5 * (1.0 - beta), true);
   if (!(z > 0.0))
   {
     standardError = 0.0;
@@ -474,7 +461,9 @@ Interval exactInterval(const Sample & sample,
   }
   if (!(standardError > 0.0) || !std::isfinite(standardError))
   {
-    const Scalar z = normalUpperQuantile(beta);
+    // Evaluate the upper tail directly: 0.5 * (1 + beta) rounds to 1 when
+    // beta is close to 1.
+    const Scalar z = DistFunc::qNormal(0.5 * (1.0 - beta), true);
     standardError = 0.0;
     if (z > 0.0)
     {
@@ -503,7 +492,9 @@ Interval replicateInterval(const Point & estimates,
   const Scalar mean = moments.mean();
   const Scalar variance = moments.variance();
   standardError = std::sqrt(variance / (1.0 * size));
-  const Scalar t = studentUpperQuantile(1.0 * (size - 1), beta);
+  // Evaluate the upper tail directly: 0.5 * (1 + beta) rounds to 1 when beta
+  // is close to 1.
+  const Scalar t = DistFunc::qStudent(1.0 * (size - 1), 0.5 * (1.0 - beta), true);
   estimate = mean;
   const Scalar halfWidth = t * standardError;
   return Interval(mean - halfWidth, mean + halfWidth);
@@ -951,7 +942,9 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
       else
       {
         const Scalar standardError = std::sqrt(moments.variance() / (1.0 * (r + 1)));
-        const Scalar t = studentUpperQuantile(1.0 * r, beta_);
+        // Evaluate the upper tail directly: 0.5 * (1 + beta_) rounds to 1
+        // when beta_ is close to 1.
+        const Scalar t = DistFunc::qStudent(1.0 * r, 0.5 * (1.0 - beta_), true);
         history(r, 2) = runningMean - t * standardError;
         history(r, 3) = runningMean + t * standardError;
       }
