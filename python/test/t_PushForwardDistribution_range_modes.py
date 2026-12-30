@@ -9,6 +9,8 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 OPTIMIZATION = otexp.PushForwardDistribution.OPTIMIZATION
 SAMPLING = otexp.PushForwardDistribution.SAMPLING
 USER = otexp.PushForwardDistribution.USER
@@ -169,26 +171,27 @@ sampledReference.setRangeMode(SAMPLING)
 assert reference == sameReference
 assert reference != sampledReference
 
-studyFile = "t_PushForwardDistribution_range_modes.xml"
-if os.path.exists(studyFile):
+if HAVE_LIBXML2:
+    studyFile = "t_PushForwardDistribution_range_modes.xml"
+    if os.path.exists(studyFile):
+        os.remove(studyFile)
+    saved = otexp.PushForwardDistribution(
+        ot.SymbolicFunction(["x"], ["2.0 * x"]), ot.Uniform(-1.0, 1.0)
+    )
+    saved.setRange(ot.Interval([-2.5], [2.5]))
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(studyFile))
+    study.add("distribution", saved)
+    study.save()
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager(studyFile))
+    loadedStudy.load()
+    loaded = otexp.PushForwardDistribution()
+    loadedStudy.fillObject("distribution", loaded)
+    assert loaded == saved
+    assert loaded.getRangeMode() == USER
+    assert loaded.getRange() == ot.Interval([-2.5], [2.5])
     os.remove(studyFile)
-saved = otexp.PushForwardDistribution(
-    ot.SymbolicFunction(["x"], ["2.0 * x"]), ot.Uniform(-1.0, 1.0)
-)
-saved.setRange(ot.Interval([-2.5], [2.5]))
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(studyFile))
-study.add("distribution", saved)
-study.save()
-loadedStudy = ot.Study()
-loadedStudy.setStorageManager(ot.XMLStorageManager(studyFile))
-loadedStudy.load()
-loaded = otexp.PushForwardDistribution()
-loadedStudy.fillObject("distribution", loaded)
-assert loaded == saved
-assert loaded.getRangeMode() == USER
-assert loaded.getRange() == ot.Interval([-2.5], [2.5])
-os.remove(studyFile)
 
 # The multi-start strategy explicitly includes both corners of the search box:
 # a linear sum reaches its extrema at two opposite corners whatever the
@@ -287,31 +290,32 @@ ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart",
 
 # The search box is rebuilt from the loaded antecedent, so switching modes after
 # a load still searches the support of the antecedent.
-savedSearchFile = "t_PushForwardDistribution_search_interval.xml"
-if os.path.exists(savedSearchFile):
+if HAVE_LIBXML2:
+    savedSearchFile = "t_PushForwardDistribution_search_interval.xml"
+    if os.path.exists(savedSearchFile):
+        os.remove(savedSearchFile)
+    savedOptimization = otexp.PushForwardDistribution(
+        ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(10.0, 20.0)
+    )
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(savedSearchFile))
+    study.add("distribution", savedOptimization)
+    study.save()
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager(savedSearchFile))
+    loadedStudy.load()
+    loadedOptimization = otexp.PushForwardDistribution()
+    loadedStudy.fillObject("distribution", loadedOptimization)
+    assert loadedOptimization == savedOptimization
+    loadedOptimization.setRangeMode(SAMPLING)
+    loadedOptimization.setRangeMode(OPTIMIZATION)
+    ott.assert_almost_equal(
+        loadedOptimization.getRange().getLowerBound(), [10.0], 0.0, 1e-8
+    )
+    ott.assert_almost_equal(
+        loadedOptimization.getRange().getUpperBound(), [20.0], 0.0, 1e-8
+    )
     os.remove(savedSearchFile)
-savedOptimization = otexp.PushForwardDistribution(
-    ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(10.0, 20.0)
-)
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(savedSearchFile))
-study.add("distribution", savedOptimization)
-study.save()
-loadedStudy = ot.Study()
-loadedStudy.setStorageManager(ot.XMLStorageManager(savedSearchFile))
-loadedStudy.load()
-loadedOptimization = otexp.PushForwardDistribution()
-loadedStudy.fillObject("distribution", loadedOptimization)
-assert loadedOptimization == savedOptimization
-loadedOptimization.setRangeMode(SAMPLING)
-loadedOptimization.setRangeMode(OPTIMIZATION)
-ott.assert_almost_equal(
-    loadedOptimization.getRange().getLowerBound(), [10.0], 0.0, 1e-8
-)
-ott.assert_almost_equal(
-    loadedOptimization.getRange().getUpperBound(), [20.0], 0.0, 1e-8
-)
-os.remove(savedSearchFile)
 
 # An antecedent whose support is not the full bounding box needs starting
 # points drawn from the antecedent: for a simplex antecedent both box corners
@@ -433,4 +437,33 @@ configured = otexp.PushForwardDistribution(
 )
 ott.assert_almost_equal(configured.getRange().getLowerBound(), [-2.0], 0.0, 1e-8)
 ott.assert_almost_equal(configured.getRange().getUpperBound(), [2.0], 0.0, 1e-8)
+
+# Cobyla is used up to the configured input dimension and TNC takes over above
+# it: both settings keep the exact range of a linear sum
+assert (
+    ot.ResourceMap.GetAsUnsignedInteger(
+        "PushForwardDistribution-CobylaMaximumDimension"
+    )
+    == 100
+)
+twoDimensionFunction = ot.SymbolicFunction(["x0", "x1"], ["x0 + x1"])
+twoDimensionAntecedent = ot.JointDistribution([ot.Uniform(-1.0, 1.0)] * 2)
+ot.ResourceMap.SetAsUnsignedInteger(
+    "PushForwardDistribution-CobylaMaximumDimension", 2
+)
+atThreshold = otexp.PushForwardDistribution(
+    twoDimensionFunction, twoDimensionAntecedent
+)
+thresholdRange = atThreshold.getRange()
+ott.assert_almost_equal(thresholdRange.getLowerBound(), [-2.0], 0.0, 1e-8)
+ott.assert_almost_equal(thresholdRange.getUpperBound(), [2.0], 0.0, 1e-8)
+ot.ResourceMap.SetAsUnsignedInteger(
+    "PushForwardDistribution-CobylaMaximumDimension", 1
+)
+aboveThreshold = otexp.PushForwardDistribution(
+    twoDimensionFunction, twoDimensionAntecedent
+)
+aboveRange = aboveThreshold.getRange()
+ott.assert_almost_equal(aboveRange.getLowerBound(), [-2.0], 0.0, 1e-8)
+ott.assert_almost_equal(aboveRange.getUpperBound(), [2.0], 0.0, 1e-8)
 ot.ResourceMap.Reset()
