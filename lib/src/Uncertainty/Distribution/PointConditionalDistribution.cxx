@@ -28,8 +28,8 @@
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/ResourceMap.hxx"
 #include "openturns/RandomGenerator.hxx"
+#include "openturns/CuhreIntegration.hxx"
 #include "openturns/SimplicialCubature.hxx"
-#include "openturns/CubaIntegration.hxx"
 #include "openturns/Tuples.hxx"
 #include "openturns/ArchimedeanCopula.hxx"
 #include "openturns/Beta.hxx"
@@ -43,7 +43,6 @@
 #include "openturns/NormalCopula.hxx"
 #include "openturns/Student.hxx"
 #include "openturns/DomainEvent.hxx"
-#include "openturns/PlatformInfo.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/DistFunc.hxx"
 #include "openturns/SobolSequence.hxx"
@@ -141,20 +140,20 @@ PointConditionalDistribution::PointConditionalDistribution(const Distribution & 
 
   if (fullDimension == conditioningIndices.getSize() + 1)
   {
-    // avoid Cuba in dimension 1
+    // avoid cubature in dimension 1
     integrationAlgorithm_ = GaussKronrod();
   }
   else
   {
-    if (PlatformInfo::HasFeature("cuba"))
-    {
-      const String algo(ResourceMap::GetAsString("PointConditionalDistribution-CubaAlgorithm"));
-      integrationAlgorithm_ = CubaIntegration(algo);
-    }
+    const UnsignedInteger unconditionedDimension = fullDimension - conditioningIndices.getSize();
+    // The native Cuhre cubature is always available and replaces the
+    // Cuba cuhre routine, unless the maximum number of calls of the
+    // default-constructed algorithm cannot run its default rule
+    const CuhreIntegration cuhreAlgorithm;
+    if (cuhreAlgorithm.getMaximumCallsNumber() >= CuhreIntegration::GetMinimumCallsNumber(unconditionedDimension))
+      integrationAlgorithm_ = cuhreAlgorithm;
     else
-    {
       integrationAlgorithm_ = SimplicialCubature();
-    }
   }
   update();
 }

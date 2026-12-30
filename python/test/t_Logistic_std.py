@@ -137,7 +137,9 @@ for x in [100.0, 500.0, 1000.0, -100.0, -500.0, -1000.0]:
     assert logcf.imag == logcf.imag
     assert logcf.real < 0.0
 
-for x in [1.0, 10.0, 50.0]:
+for x in [1.0, 10.0, 50.0, -1.0, -10.0, -50.0]:
     cf = distribution0.computeCharacteristicFunction(x)
     logcf = distribution0.computeLogCharacteristicFunction(x)
+    assert logcf.real == logcf.real
+    assert logcf.imag == logcf.imag
     ott.assert_almost_equal(abs(cf), math.exp(logcf.real), 1e-12, 0.0)

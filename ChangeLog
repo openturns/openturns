@@ -5,10 +5,12 @@
 ==== Major changes ====
 
 ==== New classes ====
+ * CuhreIntegration (openturns.experimental): native Cuhre adaptive cubature rule for multidimensional integration
  * EfficientGlobalOptimizationCriterion, EfficientGlobalOptimizationCriterionImplementation, ExpectedImprovement, LowerConfidenceBound, ProbabilityImprovement, PythonEfficientGlobalOptimizationCriterion, WatsonBarnesCriterion (openturns.experimental)
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
+ * CubaIntegration is deprecated, use CuhreIntegration instead
  * EfficientGlobalOptimization: the enrichment criterion is now a parameter (setCriterion/getCriterion), the expected improvement by default; added getCriterionValues and getHasConverged, kept getExpectedImprovement and the AEI tradeoff accessors as forwarders
  * Deprecated EfficientGlobalOptimization.getExpectedImprovement in favor of getCriterionValues: with a pluggable criterion the values are no longer necessarily an expected improvement
  * HiGHS moved out of experimental
@@ -31,6 +33,7 @@
 
  * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
  * Support vector-valued Gaussian processes in the Gibbs sampler
+ * TruncatedDistribution computes the mean and the covariance of a truncated multivariate Normal distribution with correlated components in a single weighted Genz quasi-Monte Carlo pass; dimension 1 and independent components are computed exactly (new TruncatedDistribution-MinimumEffectiveSampleSize ResourceMap key)
 
 
 == 1.28 release (2026-11-18) == #release-1.28
