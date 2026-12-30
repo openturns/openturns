@@ -2,8 +2,12 @@
 
 import openturns as ot
 import openturns.testing as ott
+import os
 
 ot.TESTPREAMBLE()
+
+# A file-backed Study needs a libxml2-enabled build
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
 
 # Left hand side of the composition
 left = ot.SymbolicFunction(
@@ -123,10 +127,12 @@ with ott.assert_raises(Exception):
         f2.getEvaluation(),
         ot.SymbolicFunction(["a"], ["a", "2*a", "3*a"]).getEvaluation(),
     )
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager("composed_eval.xml"))
-study.add("ev", ot.Function(ev))
-study.save()
+if HAVE_LIBXML2:
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager("composed_eval.xml"))
+    study.add("ev", ot.Function(ev))
+    study.save()
+    os.remove("composed_eval.xml")
 
 # ComposedGradient direct coverage
 cfRef = ot.ComposedFunction(f2, h1)

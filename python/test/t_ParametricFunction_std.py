@@ -4,6 +4,9 @@ import openturns as ot
 import openturns.testing as ott
 import os
 
+# A file-backed Study needs a libxml2-enabled build
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 f = ot.SymbolicFunction(
     ot.Description.BuildDefault(5, "x"),
     [
@@ -310,15 +313,16 @@ hessOther = ot.ParametricFunction(hessFunc, [2], [4.0]).getHessian()
 assert hess == hessSame
 assert hess != hessOther
 assert not (hess == hessOther)
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager("parametric_hessian.xml"))
-study.add("h", hess)
-study.save()
-loadedStudy = ot.Study()
-loadedStudy.setStorageManager(ot.XMLStorageManager("parametric_hessian.xml"))
-loadedStudy.load()
-loadedHess = ot.Hessian()
-loadedStudy.fillObject("h", loadedHess)
-assert loadedHess == hess
-ott.assert_almost_equal(loadedHess.hessian([1.0, 2.0])[0, 0, 0], 6.0)
-os.remove("parametric_hessian.xml")
+if HAVE_LIBXML2:
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager("parametric_hessian.xml"))
+    study.add("h", hess)
+    study.save()
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager("parametric_hessian.xml"))
+    loadedStudy.load()
+    loadedHess = ot.Hessian()
+    loadedStudy.fillObject("h", loadedHess)
+    assert loadedHess == hess
+    ott.assert_almost_equal(loadedHess.hessian([1.0, 2.0])[0, 0, 0], 6.0)
+    os.remove("parametric_hessian.xml")
