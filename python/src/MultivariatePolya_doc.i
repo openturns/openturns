@@ -93,7 +93,8 @@ summation-based generating function approach [lebrun2013]_. Their accuracy is
 controlled by two parameters:
 
 - *eta*, the maximum absolute error of the Poisson summation-based
-  computation;
+  computation; a value of 0 turns the damping and the error control off while
+  the CDF and the interval probabilities are still computed;
 
 - *a_min*, the threshold below which the generating function of a truncated
   negative binomial distribution is computed with its polynomial form rather
@@ -253,7 +254,8 @@ Parameters
 eta : float, :math:`0 \leq eta < 1`
     The maximum absolute error in the Poisson summation-based CDF computation.
 
-A value of 0 turns the error control off.
+A value of 0 turns the damping and the error control off; the CDF and the
+interval probabilities are still computed.
 )RAW"
 
 // ---------------------------------------------------------------------

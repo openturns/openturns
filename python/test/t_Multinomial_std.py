@@ -370,6 +370,31 @@ for x, _ in [(a, pdf_formula(100, [0.2, 0.3, 0.5], a)) for a in iter_atoms(100, 
 ott.assert_almost_equal(
     dist_eta0.computeCDF([20.0, 31.0, 100.0]), 0.3040963588265413, 1e-12, 1e-12
 )
+# The interval probabilities follow the same route, and the eta accessor keeps
+# the eta = 0 convention the ResourceMap path uses
+interval_eta = ot.Interval([15.0, 25.0, 45.0], [25.0, 35.0, 55.0])
+prob_eta = dist_eta.computeProbability(interval_eta)
+assert prob_eta > 0.0
+ott.assert_almost_equal(
+    dist_eta0.computeProbability(interval_eta), prob_eta, 1e-10, 1e-10
+)
+default_eta = dist_eta.getEta()
+dist_eta.setEta(0.0)
+assert dist_eta.getEta() == 0.0
+ott.assert_almost_equal(
+    dist_eta.computeProbability(interval_eta), prob_eta, 1e-10, 1e-10
+)
+ott.assert_almost_equal(
+    dist_eta.computeCDF([20.0, 31.0, 100.0]),
+    dist_eta0.computeCDF([20.0, 31.0, 100.0]),
+    1e-12,
+    1e-12,
+)
+dist_eta.setEta(default_eta)
+assert dist_eta.getEta() == default_eta
+ott.assert_almost_equal(
+    dist_eta.computeProbability(interval_eta), prob_eta, 1e-12, 1e-12
+)
 
 # Regression: when the probabilities sum to one every atom satisfies
 # sum(x) = n, so a point whose coordinates sum to less than n contains no atom
