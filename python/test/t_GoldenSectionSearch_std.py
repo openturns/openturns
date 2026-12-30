@@ -1,6 +1,8 @@
 #! /usr/bin/env python
 
 import math
+import os
+import pickle
 import time
 
 import openturns as ot
@@ -8,6 +10,8 @@ import openturns.experimental as otexp
 import openturns.testing as ott
 
 ot.TESTPREAMBLE()
+
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
 ot.Log.Show(ot.Log.NONE)
 
 # The minimum of exp(x) + exp(-2x) is located at log(2) / 3
@@ -457,3 +461,47 @@ nan_result = nan_search.getResult()
 assert nan_result.getStatus() == ot.OptimizationResult.INTERRUPTION
 assert nan_result.getCallsNumber() == 3
 assert "1 evaluations failed" in nan_result.getStatusMessage()
+
+
+# The search reports its class and configuration, and its copy is independent
+persistingSearch = otexp.GoldenSectionSearch(problem)
+persistingSearch.setMaximumAbsoluteError(1.0e-9)
+persistingSearch.setMaximumRelativeError(1.0e-8)
+persistingSearch.setMaximumIterationNumber(77)
+persistingSearch.setMaximumCallsNumber(123)
+assert "class=GoldenSectionSearch" in repr(persistingSearch)
+assert "class=GoldenSectionSearch" in str(persistingSearch)
+copiedSearch = otexp.GoldenSectionSearch(persistingSearch)
+assert copiedSearch is not persistingSearch
+assert repr(copiedSearch) == repr(persistingSearch)
+copiedSearch.setMaximumAbsoluteError(1.0e-3)
+assert persistingSearch.getMaximumAbsoluteError() == 1.0e-9
+
+# The search round-trips through pickle
+unpickledSearch = pickle.loads(pickle.dumps(persistingSearch))
+assert repr(unpickledSearch) == repr(persistingSearch)
+assert unpickledSearch.getMaximumCallsNumber() == 123
+assert unpickledSearch.getMaximumIterationNumber() == 77
+
+# The search is saved and loaded under its own name by a study
+if HAVE_LIBXML2:
+    filename = "golden_section_search_study.xml"
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(filename))
+    study.add("search", persistingSearch)
+    study.save()
+    with open(filename) as file:
+        assert 'class="GoldenSectionSearch"' in file.read()
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager(filename))
+    loadedStudy.load()
+    assert loadedStudy.hasObject("search")
+    loadedAlgorithm = ot.OptimizationAlgorithm()
+    loadedStudy.fillObject("search", loadedAlgorithm)
+    loadedSearch = loadedAlgorithm.getImplementation()
+    assert repr(loadedSearch) == repr(persistingSearch)
+    assert loadedSearch.getMaximumAbsoluteError() == 1.0e-9
+    assert loadedSearch.getMaximumRelativeError() == 1.0e-8
+    assert loadedSearch.getMaximumIterationNumber() == 77
+    assert loadedSearch.getMaximumCallsNumber() == 123
+    os.remove(filename)
