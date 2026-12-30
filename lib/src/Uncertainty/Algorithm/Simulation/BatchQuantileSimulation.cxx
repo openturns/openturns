@@ -271,35 +271,28 @@ UnsignedInteger computeAsymptoticBlockLength(const UnsignedInteger sampleSize)
   return static_cast<UnsignedInteger>(std::ceil(std::pow(1.0 * sampleSize, 2.0 / 3.0)));
 }
 
-UnsignedInteger combinationScratchSize(const QuantileSimulationResultImplementation::CombinationType type)
-{
-  // combine() sorts a copy of the block quantiles for the median and the
-  // trimmed mean.
-  return (type == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
-}
-
-UnsignedInteger prefixStatisticsSize(const QuantileSimulationResultImplementation::CombinationType type)
-{
-  // BlockPrefixStatistics retains one scalar per block in its multisets
-  // for the median and the trimmed mean.  The mean keeps a single moment.
-  return (type == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
-}
-
 UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
                                   const UnsignedInteger blockLength,
                                   const UnsignedInteger blockCount,
                                   const UnsignedInteger bootstrapSize,
                                   const QuantileSimulationResultImplementation::CombinationType combinationType)
 {
-  const UnsignedInteger retainedPrefix = prefixStatisticsSize(combinationType);
+  // BlockPrefixStatistics retains one scalar per block in its multisets
+  // for the median and the trimmed mean.  The mean keeps a single moment.
+  const UnsignedInteger retainedPrefix =
+      (combinationType == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
   const UnsignedInteger blockPhase = (inputDimension + 2) * blockLength + (5 + retainedPrefix) * blockCount;
   // The combination and interval workspace is live beside the block
   // quantiles, the four-column history and the retained prefix
   // statistics: one sorted copy for the median and trimmed mean, plus a
   // second winsorized copy for the trimmed-mean standard error.  The mean
   // needs no extra vector.
+  // combine() sorts a copy of the block quantiles for the median and
+  // trimmed mean.
+  const UnsignedInteger combinationScratch =
+      (combinationType == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
   const UnsignedInteger combinationPhase =
-      (5 + retainedPrefix + combinationScratchSize(combinationType)
+      (5 + retainedPrefix + combinationScratch
        + ((combinationType == QuantileSimulationResultImplementation::TRIMMED_MEAN) ? 1 : 0)) * blockCount;
   const UnsignedInteger noBootstrapPhase = std::max(blockPhase, combinationPhase);
   if (bootstrapSize == 0)
@@ -311,7 +304,7 @@ UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
   // allocated.  After the resampling loop, the bootstrap estimates are
   // sorted into a second vector.
   const UnsignedInteger bootstrapLoopPhase =
-      (6 + retainedPrefix + combinationScratchSize(combinationType)) * blockCount + bootstrapSize;
+      (6 + retainedPrefix + combinationScratch) * blockCount + bootstrapSize;
   const UnsignedInteger bootstrapSortPhase = (6 + retainedPrefix) * blockCount + 2 * bootstrapSize;
   return std::max(noBootstrapPhase, std::max(bootstrapLoopPhase, bootstrapSortPhase));
 }
