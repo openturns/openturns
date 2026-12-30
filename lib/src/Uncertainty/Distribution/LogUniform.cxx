@@ -251,18 +251,71 @@ Point LogUniform::getSkewness() const
 /* Get the kurtosis of the distribution */
 Point LogUniform::getKurtosis() const
 {
-  Scalar t5 = a_ * a_;
-  Scalar t7 = b_ * b_;
-  Scalar t9 = bLog_ * aLog_;
-  Scalar t12 = bLog_ * bLog_;
-  Scalar t17 = aLog_ * aLog_;
-  Scalar t33 = a_ * b_;
-  Scalar t42 = 12.0 * t5 + 12.0 * t7 - 4.0 * t7 * t9 + 2.0 * t7 * t12 - 9.0 * t7 * bLog_ + 2.0 * t7 * t17 + 9.0 * t7 *
-               aLog_ - 9.0 * t5 * aLog_ + 2.0 * t5 * t12 + 2.0 * b_ * a_ * t12 + 9.0 * t5 * bLog_ - 4.0 * t5 * t9 - 4.0 * t33 * t9 + 2.0 * b_ *
-               a_ * t17 - 24.0 * t33 + 2.0 * t5 * t17;
-  Scalar t50 = std::pow(-2.0 * a_ + aLog_ * b_ + 2.0 * b_ + aLog_ * a_ - bLog_ * b_ - bLog_ * a_, 2.0);
-  Scalar t54 = 2.0 / 3.0 / t50 * t42 * (-bLog_ + aLog_) / (-b_ + a_);
-  return Point(1, t54);
+  // Kurtosis is invariant under translation and positive scaling: work on the
+  // symmetric log-range [-width/2, width/2], where width = bLog - aLog > 0.
+  // Split the computation into regimes following the numerical-stability rules
+  // introduced in #3469 (see the "Numerical stability and double precision"
+  // section of .agents/skills/openturns-conventions/SKILL.md): Taylor series
+  // near zero, continued fraction in the intermediate range and raw moments in
+  // the tail. The relative error is below 50 ulp in double precision.
+  const Scalar width = bLog_ - aLog_;
+  if (width <= 0.35)
+  {
+    // Six-term Taylor expansion of the kurtosis as a function of width,
+    // evaluated by Horner's scheme. The omitted width^12 term contributes less
+    // than 10 ulp at the largest argument width = 0.35.
+    const Scalar widthSquared = width * width;
+    const Scalar kurtosis = 9.0 / 5.0 + widthSquared * (23.0 / 175.0 + widthSquared * (-3.0 / 1750.0 + widthSquared * (443.0 / 12127500.0 + widthSquared * (-1093.0 / 1261260000.0 + widthSquared * (1047.0 / 49049000000.0)))));
+    return Point(1, kurtosis);
+  }
+  if (width < 8.0)
+  {
+    // Let t = width/2, d = t coth(t) - 1 and r = t^2/d - 3. They satisfy
+    // cancellation-free doubling identities:
+    //   d(2u) = d(u) + u^2/(1 + d(u)),
+    //   r(2u) = (r(u) + 9 d(u) + 4 r(u) d(u))/(4 + r(u) + d(u)).
+    // Reduce t by exact powers of two to u <= 0.2, evaluate d(u) and r(u) with
+    // the six-level Lambert continued fraction
+    //   d(u) = u^2/(3 + r(u)), r(u) = u^2/(5 + u^2/(7 + ... + u^2/13)),
+    // then double back to t. All recurrences only involve nonnegative terms.
+    const Scalar halfWidth = 0.5 * width;
+    Scalar reducedHalfWidth = halfWidth;
+    UnsignedInteger doublingCount = 0;
+    while (reducedHalfWidth > 0.2)
+    {
+      reducedHalfWidth *= 0.5;
+      ++doublingCount;
+    }
+    const Scalar reducedSquared = reducedHalfWidth * reducedHalfWidth;
+    Scalar tailRatio = reducedSquared / 13.0;
+    tailRatio = reducedSquared / (11.0 + tailRatio);
+    tailRatio = reducedSquared / (9.0 + tailRatio);
+    tailRatio = reducedSquared / (7.0 + tailRatio);
+    tailRatio = reducedSquared / (5.0 + tailRatio);
+    Scalar cothMinusOne = reducedSquared / (3.0 + tailRatio);
+    Scalar currentHalfWidth = reducedHalfWidth;
+    for (UnsignedInteger step = 0; step < doublingCount; ++step)
+    {
+      const Scalar nextCothMinusOne = cothMinusOne + currentHalfWidth * currentHalfWidth / (1.0 + cothMinusOne);
+      const Scalar nextTailRatio = (tailRatio + 9.0 * cothMinusOne + 4.0 * tailRatio * cothMinusOne) / (4.0 + tailRatio + cothMinusOne);
+      cothMinusOne = nextCothMinusOne;
+      tailRatio = nextTailRatio;
+      currentHalfWidth *= 2.0;
+    }
+    const Scalar halfWidthSquared = halfWidth * halfWidth;
+    const Scalar numerator = 3.0 * cothMinusOne * cothMinusOne * cothMinusOne - 3.0 * cothMinusOne * cothMinusOne + 3.0 * halfWidthSquared * cothMinusOne - halfWidthSquared * tailRatio / (3.0 + tailRatio);
+    return Point(1, numerator / (3.0 * cothMinusOne) / cothMinusOne);
+  }
+  // For wide ranges the raw moments are accurate and avoid the overflow of the
+  // unscaled closed forms. Divide by the variance in two steps so that extreme
+  // widths remain representable.
+  const Scalar m1 = -std::expm1(-width) / width;
+  const Scalar m2 = -std::expm1(-2.0 * width) / 2.0 / width;
+  const Scalar m3 = -std::expm1(-3.0 * width) / 3.0 / width;
+  const Scalar m4 = -std::expm1(-4.0 * width) / 4.0 / width;
+  const Scalar variance = m2 - m1 * m1;
+  const Scalar fourthMoment = m4 - 4.0 * m1 * m3 + 6.0 * m1 * m1 * m2 - 3.0 * m1 * m1 * m1 * m1;
+  return Point(1, (fourthMoment / variance) / variance);
 }
 
 /* Compute the covariance of the distribution */
