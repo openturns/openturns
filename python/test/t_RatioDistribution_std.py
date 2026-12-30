@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math
 
 import openturns as ot
@@ -290,3 +291,104 @@ with ott.assert_raises(TypeError):
     bounded.setLeft(ot.Poisson())
 with ott.assert_raises(TypeError):
     bounded.setRight(ot.Normal(2))
+
+# --- RatioDistribution: direct logarithmic characteristic function ---
+assert ratio.computeLogCharacteristicFunction(0.0) == 0.0
+for t in [1.0e-4, 1.0e-3, 0.01, 0.1, 0.5, 1.0, 2.0]:
+    log_cf = ratio.computeLogCharacteristicFunction(t)
+    cf = ratio.computeCharacteristicFunction(t)
+    # The standard Cauchy characteristic function is exp(-|t|).
+    ott.assert_almost_equal(log_cf.real, -t, 1e-8, 1e-10)
+    ott.assert_almost_equal(log_cf.imag, 0.0, 0.0, 1e-8)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-8, 1e-10)
+    ott.assert_almost_equal(
+        ratio.computeLogCharacteristicFunction(-t), log_cf.conjugate(), 1e-12, 1e-12
+    )
+# A non-symmetric bounded ratio exercises the generic quadrature branch.
+for t in [0.5, -0.5]:
+    log_cf = bounded.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(
+        cmath.exp(log_cf), bounded.computeCharacteristicFunction(t), 1e-9, 1e-10
+    )
+
+# --- RatioDistribution: Cauchy tails, zero-crossing denominator and oscillatory
+# numerator characteristic functions ---
+# The standard normal ratio is cauchy: phi(t) = exp(-|t|).  The relative
+# tolerance checks the exponentially small tail at large arguments, where an
+# absolute tolerance would return the quadrature noise floor instead.
+for t in [0.5, 1.0, 2.0, 10.0, 50.0, 100.0]:
+    reference = math.exp(-t)
+    cf = ratio.computeCharacteristicFunction(t)
+    log_cf = ratio.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12 * reference)
+    ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14 * reference)
+    ott.assert_almost_equal(log_cf.real, -t, 1e-12, 1e-12)
+    ott.assert_almost_equal(log_cf.imag, 0.0, 0.0, 1e-12)
+    ott.assert_almost_equal(
+        ratio.computeLogCharacteristicFunction(-t),
+        log_cf.conjugate(),
+        1e-12,
+        1e-12,
+    )
+    ott.assert_almost_equal(
+        cmath.exp(log_cf), cf, 1e-12, 1e-12 * reference
+    )
+
+# A denominator whose finite support crosses zero exercises the split at the
+# pole.  The references integrate the uniform density (denominator) against
+# the normal CF: int_{-1}^{1} (1/2) exp(-t^2 / (2 u^2)) du.
+normal_over_uniform = otexp.RatioDistribution(ot.Normal(), ot.Uniform(-1.0, 1.0))
+for t, reference in {
+    0.5: 0.49580244340678738540,
+    1.0: 0.20884091428928197557,
+    2.0: 0.021283035250828595341,
+    10.0: 1.8735944074586699191e-24,
+}.items():
+    cf = normal_over_uniform.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12 * reference)
+    ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14 * reference)
+    log_cf = normal_over_uniform.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(
+        cmath.exp(log_cf), cf, 1e-12, 1e-12 * reference
+    )
+
+# An unbounded denominator with a numerator whose CF oscillates with zero
+# limiting magnitude (uniform) exercises the transformed integral near u = 0.
+# The independent references use the substitution v = t / u and integrate the
+# resulting oscillatory integral by a high-precision quadrature.
+uniform_over_normal = otexp.RatioDistribution(ot.Uniform(0.0, 1.0), ot.Normal())
+assert not uniform_over_normal.getRange().getFiniteLowerBound()[0]
+assert not uniform_over_normal.getRange().getFiniteUpperBound()[0]
+for t, reference in {
+    0.5: 0.7252413066066788920000196,
+    1.0: 0.5164716806302984656154394,
+    2.0: 0.2427183816667783101517371,
+    5.0: -0.009501421915708663402110537,
+    10.0: -0.005263492238070287776810201,
+}.items():
+    cf = uniform_over_normal.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cf.real, reference, 1e-6, 1e-6)
+    ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-10)
+    log_cf = uniform_over_normal.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-6, 1e-10)
+    ott.assert_almost_equal(
+        uniform_over_normal.computeCharacteristicFunction(-t),
+        cf.conjugate(),
+        1e-6,
+        1e-10,
+    )
+
+# A bounded denominator away from zero with an unbounded normal numerator
+# keeps the bounded quadrature branch and uses the exact normal CF.
+normal_over_positive_uniform = otexp.RatioDistribution(
+    ot.Normal(), ot.Uniform(0.5, 1.0)
+)
+for t, reference in {
+    0.5: 0.78276397252429279524,
+    1.0: 0.3963987933277353558,
+    2.0: 0.042548159994840977058,
+    10.0: 3.7471888149173398382e-24,
+}.items():
+    cf = normal_over_positive_uniform.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cf.real, reference, 1e-12, 1e-12 * reference)
+    ott.assert_almost_equal(cf.imag, 0.0, 0.0, 1e-14 * reference)
