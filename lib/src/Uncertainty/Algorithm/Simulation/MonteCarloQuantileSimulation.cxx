@@ -343,6 +343,10 @@ Scalar interpolatedQuantile(const WeightedSample & data, const Scalar alpha)
       return data.values[0];
     const UnsignedInteger index = static_cast<UnsignedInteger>(std::floor(scalarIndex));
     const Scalar fraction = scalarIndex - 1.0 * index;
+    if (fraction == 0.0)
+      return data.values[index];
+    if (fraction == 1.0)
+      return data.values[index + 1];
     return (1.0 - fraction) * data.values[index] + fraction * data.values[index + 1];
   }
   // Zero-weight observations carry no probability mass: they must not
@@ -368,6 +372,10 @@ Scalar interpolatedQuantile(const WeightedSample & data, const Scalar alpha)
     const Scalar lowerWeight = data.cumulative[lower];
     const Scalar upperWeight = data.cumulative[i];
     const Scalar fraction = (alpha - lowerWeight) / (upperWeight - lowerWeight);
+    if (fraction == 0.0)
+      return data.values[lower];
+    if (fraction == 1.0)
+      return data.values[i];
     return (1.0 - fraction) * data.values[lower] + fraction * data.values[i];
   }
   return data.values[lower];
@@ -954,6 +962,9 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
       const Scalar replicateEstimate = (estimatorType_ == QuantileSimulationResultImplementation::EMPIRICAL_INVERSE)
                                        ? weightedQuantile(data, alpha_)
                                        : interpolatedQuantile(data, alpha_);
+      if (!std::isfinite(replicateEstimate))
+        throw InvalidArgumentException(HERE)
+            << "The replicate estimate is not finite at replicate " << r;
       estimates[r] = replicateEstimate;
       moments.add(replicateEstimate);
       const Scalar runningMean = moments.mean();

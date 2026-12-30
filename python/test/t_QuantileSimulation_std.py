@@ -701,8 +701,17 @@ assert str(handle.getConvergenceStrategy()) == str(ot.Full())
 
 progress_calls = []
 stop_calls = []
-progress_callback = lambda percent: progress_calls.append(percent)
-stop_callback = lambda: stop_calls.append(True) or False
+
+
+def progress_callback(percent):
+    progress_calls.append(percent)
+
+
+def stop_callback():
+    stop_calls.append(True)
+    return False
+
+
 handle.setProgressCallback(progress_callback)
 handle.setStopCallback(stop_callback)
 with ott.assert_raises(TypeError):
@@ -866,6 +875,17 @@ assert dirac_result.getStandardError() == 0.0
 assert dirac_result.getConfidenceInterval() == ot.Interval(0.0, 0.0)
 assert algo.getInputSample().getSize() == 20
 assert algo.getWeights().getSize() == 20
+
+# A non-finite replicate estimate must be rejected before entering the
+# moment accumulator instead of producing a zero-width interval.
+inf_output = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, lambda x: [float("inf")]),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
+algo = otexp.MonteCarloQuantileSimulation(
+    inf_output, ot.LHSExperiment(ot.Uniform(0.0, 1.0), 20, True, True), 0.5, 0.5)
+algo.setReplicateCount(2)
+with ott.assert_raises(TypeError):
+    algo.run()
 
 # ---------------------------------------------------------------------
 # 11. Required coverage combinations
