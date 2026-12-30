@@ -35,6 +35,28 @@
 
 BEGIN_NAMESPACE_OPENTURNS
 
+namespace
+{
+// Some C libraries flush subnormal arguments to zero in logarithms.  Scale
+// positive subnormal values into the normal range before calling the
+// library, preserving the exact scaling in the result.
+Scalar betaLogPositive(const Scalar value)
+{
+  if ((value > 0.0) && (value < std::numeric_limits<Scalar>::min()))
+    return std::log(value * 18446744073709551616.0) - 64.0 * M_LN2;
+  return std::log(value);
+}
+
+// For subnormal arguments log(1 + x) rounds to x exactly, while a library
+// that flushes subnormal inputs would return zero.
+Scalar betaLog1p(const Scalar value)
+{
+  if ((value != 0.0) && (std::abs(value) < std::numeric_limits<Scalar>::min()))
+    return value;
+  return std::log1p(value);
+}
+} // anonymous namespace
+
 namespace BetaFunctions
 {
 
@@ -71,7 +93,7 @@ Scalar IncompleteBeta(const Scalar a,
   // Evaluate the requested integral directly from its own continued
   // fraction: forming it as beta minus the complementary integral would
   // subtract two overflowing quantities (inf - inf = nan) here.
-  const Scalar f = std::exp(a * std::log(x) + b * std::log1p(-x));
+  const Scalar f = std::exp(a * betaLogPositive(x) + b * betaLog1p(-x));
   if (!tail) return RegularizedIncompleteBetaContinuedFraction(a, b, x) * f / a;
   return RegularizedIncompleteBetaContinuedFraction(b, a, 1.0 - x) * f / b;
 }
@@ -327,7 +349,7 @@ DoubleDouble log1pDoubleDouble(const DoubleDouble & argument)
 DoubleDouble logValueDoubleDouble(const DoubleDouble & value)
 {
   if (!(value.high > 0.0) || !std::isfinite(value.high) || !std::isfinite(value.low))
-    return {std::log(value.high + value.low), 0.0};
+    return {betaLogPositive(value.high + value.low), 0.0};
   DoubleDouble result = computeLogDouble(value.high);
   if (value.low != 0.0)
   {
@@ -472,7 +494,7 @@ Bool computeSmallRootFromProbability(const Scalar firstShape,
 {
   if (!(probabilityLevel.high > 0.0)) return false;
   const Scalar epsilon = SpecFunc::ScalarEpsilon;
-  const Scalar denormalLogBound = std::log(std::numeric_limits<Scalar>::denorm_min()) - M_LN2;
+  const Scalar denormalLogBound = betaLogPositive(std::numeric_limits<Scalar>::denorm_min()) - M_LN2;
   const DoubleDouble logProbability = logValueDoubleDouble(probabilityLevel);
   const DoubleDouble normalization = computeLogBetaNormalizationDoubleDouble(firstShape, secondShape);
   const DoubleDouble numerator = addDoubleDouble(logProbability, normalization);
@@ -541,8 +563,8 @@ Scalar ComputeLogBetaRoundingScale(const Scalar a,
   const Scalar second = std::max(a, b);
   const Scalar sum = a + b;
   if (second < 7.75)
-    return 1.0 + std::abs(std::lgamma(first)) + std::abs(std::lgamma(second))
-           + std::abs(std::lgamma(sum));
+    return 1.0 + std::abs(SpecFunc::LogGamma(first)) + std::abs(SpecFunc::LogGamma(second))
+           + std::abs(SpecFunc::LogGamma(sum));
   if (first >= 7.75)
   {
     if (second < 103.25 * first)
@@ -565,12 +587,12 @@ Scalar ComputeLogBetaRoundingScale(const Scalar a,
     return 1.0 + std::abs(SpecFunc::LogGamma(first))
            + std::abs(std::log(sum))
            + std::abs(first * (1.0 - std::log(sum)))
-           + std::abs((second + 0.5) * std::log1p(-first / sum));
+           + std::abs((second + 0.5) * betaLog1p(-first / sum));
   const Scalar ratio = first / second;
-  const Scalar logSum = std::log(second) + std::log1p(ratio);
+  const Scalar logSum = std::log(second) + betaLog1p(ratio);
   return 1.0 + std::abs(SpecFunc::LogGamma(first)) + std::abs(logSum)
          + std::abs(first * (1.0 - logSum))
-         + std::abs((second + 0.5) * std::log1p(ratio));
+         + std::abs((second + 0.5) * betaLog1p(ratio));
 }
 
 // Compute log(a * B(a, b)) = logGamma(a + 1) + logGamma(b) - logGamma(a + b).
@@ -629,10 +651,10 @@ Scalar ComputeLogBetaNormalization(const Scalar a,
     const Scalar ratio = a / base;
     // log1p is accurate for finite ratios; the difference of logarithms
     // remains the overflow-safe fallback when a / base overflows.
-    const Scalar term = std::isfinite(ratio) ? std::log1p(ratio) : std::log(base + a) - std::log(base);
+    const Scalar term = std::isfinite(ratio) ? betaLog1p(ratio) : betaLogPositive(base + a) - betaLogPositive(base);
     const Scalar termErrorScale = std::isfinite(ratio)
                                   ? std::abs(term)
-                                  : std::abs(std::log(base + a)) + std::abs(std::log(base)) + std::abs(term);
+                                  : std::abs(betaLogPositive(base + a)) + std::abs(betaLogPositive(base)) + std::abs(term);
     shiftSumUncertainty += 8.0 * epsilon * termErrorScale;
     const Scalar corrected = term - compensation;
     const Scalar updated = shiftSum + corrected;
@@ -747,25 +769,25 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
   {
     if (tail)
     {
-      const Scalar logX = (x > 0.5) ? std::log1p(x - 1.0) : std::log(x);
+      const Scalar logX = (x > 0.5) ? betaLog1p(x - 1.0) : betaLogPositive(x);
       return -std::expm1(logX / b);
     }
-    return -std::expm1(std::log1p(-x) / b);
+    return -std::expm1(betaLog1p(-x) / b);
   }
   if (b == 1.0)
   {
-    if (tail) return std::exp(std::log1p(-x) / a);
-    const Scalar logX = (x > 0.5) ? std::log1p(x - 1.0) : std::log(x);
+    if (tail) return std::exp(betaLog1p(-x) / a);
+    const Scalar logX = (x > 0.5) ? betaLog1p(x - 1.0) : betaLogPositive(x);
     return std::exp(logX / a);
   }
   const Scalar epsilon = SpecFunc::ScalarEpsilon;
-  const Scalar denormalLogBound = std::log(std::numeric_limits<Scalar>::denorm_min()) - M_LN2;
+  const Scalar denormalLogBound = betaLogPositive(std::numeric_limits<Scalar>::denorm_min()) - M_LN2;
   if (!tail && (x > 0.0) && ((a < 1.0) || (x <= SpecFunc::MinScalar)))
   {
     // For a small root, the small-x expansion
     // I_x(a, b) = x^a / (a B(a, b)) * (1 + O((b - 1) x)) is exact to double precision
     Scalar normalizationUncertainty = 0.0;
-    const Scalar logX = std::log(x);
+    const Scalar logX = betaLogPositive(x);
     const Scalar normalization = ComputeLogBetaNormalization(a, b, normalizationUncertainty);
     const Scalar numerator = logX + normalization;
     const Scalar numeratorUncertainty = normalizationUncertainty
@@ -814,7 +836,7 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
   {
     // Same expansion for the complementary root y = 1 - x, with I_y(b, a)
     Scalar normalizationUncertainty = 0.0;
-    const Scalar logX = std::log(x);
+    const Scalar logX = betaLogPositive(x);
     const Scalar normalization = ComputeLogBetaNormalization(b, a, normalizationUncertainty);
     const Scalar numerator = logX + normalization;
     const Scalar numeratorUncertainty = normalizationUncertainty
@@ -923,7 +945,7 @@ Scalar RegularizedIncompleteBetaP(const Scalar a,
   if (x >= 1.0) return 1.0;
   if (a == 0.0) return 1.0;
   if (b == 0.0) return 0.0;
-  const Scalar logKernel = a * std::log(x) + b * std::log1p(-x);
+  const Scalar logKernel = a * betaLogPositive(x) + b * betaLog1p(-x);
   if (x * (a + b + 2) < a + 1.0)
   {
     Scalar normalizationUncertainty = 0.0;
@@ -946,7 +968,7 @@ Scalar RegularizedIncompleteBetaQ(const Scalar a,
   if (x <= 0.0) return 1.0;
   if (a == 0.0) return 0.0;
   if (b == 0.0) return 1.0;
-  const Scalar logKernel = a * std::log(x) + b * std::log1p(-x);
+  const Scalar logKernel = a * betaLogPositive(x) + b * betaLog1p(-x);
   if (x * (a + b + 2) < a + 1.0)
   {
     Scalar normalizationUncertainty = 0.0;
