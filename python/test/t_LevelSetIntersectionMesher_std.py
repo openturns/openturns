@@ -1,11 +1,15 @@
 #! /usr/bin/env python
 
 import math as m
+import os
+import pickle
 
 import openturns as ot
 import openturns.testing as ott
 
 ot.TESTPREAMBLE()
+
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
 
 ot.ResourceMap.SetAsBool("LevelSetMesher-SolveEquation", True)
 
@@ -615,3 +619,63 @@ with ott.assert_raises(Exception):
     )
 with ott.assert_raises(Exception):
     ot.LevelSetIntersectionMesher().build(lens, lensBox)
+
+
+# Feature tolerance is read at build time: a large tolerance accepts coarse
+# feature points and changes the mesh, while the documented default is restored
+defaultFeatureTolerance = ot.ResourceMap.GetAsScalar(
+    "LevelSetIntersectionMesher-FeatureTolerance"
+)
+assert defaultFeatureTolerance == 1.0e-8
+try:
+    toleranceMesher = ot.LevelSetIntersectionMesher([16] * 2)
+    defaultToleranceMesh = toleranceMesher.build(lens, lensBox)
+    ot.ResourceMap.SetAsScalar("LevelSetIntersectionMesher-FeatureTolerance", 0.5)
+    coarseToleranceMesh = toleranceMesher.build(lens, lensBox)
+    assert coarseToleranceMesh.isValid()
+    assert coarseToleranceMesh.getVolume() > defaultToleranceMesh.getVolume() + 1.0e-2
+finally:
+    ot.ResourceMap.SetAsScalar(
+        "LevelSetIntersectionMesher-FeatureTolerance", defaultFeatureTolerance
+    )
+
+# The mesher reports its class and configuration, and its copy is independent
+persistingMesher = ot.LevelSetIntersectionMesher([6, 5])
+persistingMesher.setUseQEF(False)
+persistingMesher.setUseFeatureGraph(False)
+persistingMesher.setOptimizationAlgorithm(ot.Cobyla())
+assert "class=LevelSetIntersectionMesher" in repr(persistingMesher)
+assert "discretization=[6,5]" in repr(persistingMesher)
+assert "class=LevelSetIntersectionMesher" in str(persistingMesher)
+copiedMesher = ot.LevelSetIntersectionMesher(persistingMesher)
+assert copiedMesher is not persistingMesher
+assert repr(copiedMesher) == repr(persistingMesher)
+copiedMesher.setUseQEF(True)
+assert not persistingMesher.getUseQEF()
+
+# The mesher round-trips through pickle
+unpickledMesher = pickle.loads(pickle.dumps(persistingMesher))
+assert repr(unpickledMesher) == repr(persistingMesher)
+assert list(unpickledMesher.getDiscretization()) == [6, 5]
+assert not unpickledMesher.getUseFeatureGraph()
+
+# The mesher serializes its configuration and solver in a study
+if HAVE_LIBXML2:
+    filename = "t_LevelSetIntersectionMesher.xml"
+    if os.path.exists(filename):
+        os.remove(filename)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(filename))
+    study.add("mesher", persistingMesher)
+    study.save()
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager(filename))
+    loadedStudy.load()
+    loadedMesher = ot.LevelSetIntersectionMesher()
+    loadedStudy.fillObject("mesher", loadedMesher)
+    assert repr(loadedMesher) == repr(persistingMesher)
+    assert list(loadedMesher.getDiscretization()) == [6, 5]
+    assert not loadedMesher.getUseQEF()
+    assert not loadedMesher.getUseFeatureGraph()
+    assert "Cobyla" in repr(loadedMesher.getOptimizationAlgorithm())
+    os.remove(filename)
