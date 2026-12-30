@@ -6,6 +6,9 @@ import openturns as ot
 import openturns.experimental as otexp
 import openturns.testing as ott
 
+# A file-backed Study needs a libxml2-enabled build
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 # Bounded monotone map: Y = 2 X with X ~ U(-1, 1) is U(-2, 2).
 increasing = otexp.PushForwardDistribution(
     ot.SymbolicFunction(["x"], ["2.0 * x"]), ot.Uniform(-1.0, 1.0)
@@ -181,40 +184,42 @@ class ProbeUniform(ot.PythonDistribution):
 probed = otexp.PushForwardDistribution(
     ot.SymbolicFunction(["x"], ["x * x"]), ot.Distribution(ProbeUniform(-1.0, 1.0))
 )
-probedFile = "t_PushForwardDistribution_cdf_probe.xml"
-if os.path.exists(probedFile):
+if HAVE_LIBXML2:
+    probedFile = "t_PushForwardDistribution_cdf_probe.xml"
+    if os.path.exists(probedFile):
+        os.remove(probedFile)
+    probedStudy = ot.Study()
+    probedStudy.setStorageManager(ot.XMLStorageManager(probedFile))
+    probedStudy.add("distribution", probed)
+    probedStudy.save()
+    ProbeUniform.getMeanCalls = 0
+    loadedProbedStudy = ot.Study()
+    loadedProbedStudy.setStorageManager(ot.XMLStorageManager(probedFile))
+    loadedProbedStudy.load()
+    loadedProbed = otexp.PushForwardDistribution()
+    loadedProbedStudy.fillObject("distribution", loadedProbed)
+    assert ProbeUniform.getMeanCalls == 0
+    ott.assert_almost_equal(loadedProbed.computeCDF([0.25]), 0.5, 1e-8, 1e-12)
+    assert ProbeUniform.getMeanCalls == 0
+    ott.assert_almost_equal(loadedProbed.computePDF([0.25]), 1.0, 1e-8, 1e-12)
+    assert ProbeUniform.getMeanCalls > 0
     os.remove(probedFile)
-probedStudy = ot.Study()
-probedStudy.setStorageManager(ot.XMLStorageManager(probedFile))
-probedStudy.add("distribution", probed)
-probedStudy.save()
-ProbeUniform.getMeanCalls = 0
-loadedProbedStudy = ot.Study()
-loadedProbedStudy.setStorageManager(ot.XMLStorageManager(probedFile))
-loadedProbedStudy.load()
-loadedProbed = otexp.PushForwardDistribution()
-loadedProbedStudy.fillObject("distribution", loadedProbed)
-assert ProbeUniform.getMeanCalls == 0
-ott.assert_almost_equal(loadedProbed.computeCDF([0.25]), 0.5, 1e-8, 1e-12)
-assert ProbeUniform.getMeanCalls == 0
-ott.assert_almost_equal(loadedProbed.computePDF([0.25]), 1.0, 1e-8, 1e-12)
-assert ProbeUniform.getMeanCalls > 0
-os.remove(probedFile)
 
-studyFile = "t_PushForwardDistribution_cdf.xml"
-if os.path.exists(studyFile):
+if HAVE_LIBXML2:
+    studyFile = "t_PushForwardDistribution_cdf.xml"
+    if os.path.exists(studyFile):
+        os.remove(studyFile)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(studyFile))
+    study.add("distribution", normalAntecedent)
+    study.save()
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager(studyFile))
+    loadedStudy.load()
+    loaded = otexp.PushForwardDistribution()
+    loadedStudy.fillObject("distribution", loaded)
+    ott.assert_almost_equal(loaded.computeCDF([1.0]), reference.computeCDF([1.0]), 1e-8, 1e-12)
     os.remove(studyFile)
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(studyFile))
-study.add("distribution", normalAntecedent)
-study.save()
-loadedStudy = ot.Study()
-loadedStudy.setStorageManager(ot.XMLStorageManager(studyFile))
-loadedStudy.load()
-loaded = otexp.PushForwardDistribution()
-loadedStudy.fillObject("distribution", loaded)
-ott.assert_almost_equal(loaded.computeCDF([1.0]), reference.computeCDF([1.0]), 1e-8, 1e-12)
-os.remove(studyFile)
 
 # A scalar map with two-dimensional antecedent uses the generic adaptive
 # antecedent-space integrator; the exact triangular CDF is checked here and

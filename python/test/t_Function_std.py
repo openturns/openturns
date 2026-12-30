@@ -15,6 +15,9 @@ import types
 
 ot.TESTPREAMBLE()
 
+# A file-backed Study needs a libxml2-enabled build
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 # Instance creation
 myFunc = ot.SymbolicFunction(
     ["x1", "x2"], ["x1*sin(x2)", "cos(x1+x2)", "(x2+1)*exp(x1-2*x2)"]
@@ -372,10 +375,12 @@ with ott.assert_raises(Exception):
     productFunc.getGradient().gradient([1.0])
 with ott.assert_raises(Exception):
     productFunc.getHessian().hessian([1.0])
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager("product_func.xml"))
-study.add("prod", prod)
-study.save()
+if HAVE_LIBXML2:
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager("product_func.xml"))
+    study.add("prod", prod)
+    study.save()
+    os.remove("product_func.xml")
 
 # ProductFunction: parameterGradient error branch and persistence roundtrip
 
@@ -393,17 +398,18 @@ pProd = pLeft * pRight
 ott.assert_almost_equal(
     pProd.parameterGradient([1.0, 2.0]), ot.Matrix([[8.0], [8.0], [10.0]]), 1e-12, 1e-12
 )
-persistenceStudy = ot.Study()
-persistenceStudy.setStorageManager(ot.XMLStorageManager("product_function.xml"))
-persistenceStudy.add("productFunc", productFunc)
-persistenceStudy.save()
-loadedStudy = ot.Study()
-loadedStudy.setStorageManager(ot.XMLStorageManager("product_function.xml"))
-loadedStudy.load()
-loadedFunc = ot.Function()
-loadedStudy.fillObject("productFunc", loadedFunc)
-ott.assert_almost_equal(loadedFunc(x), [-3.0, 6.0], 1e-14, 1e-14)
-os.remove("product_function.xml")
+if HAVE_LIBXML2:
+    persistenceStudy = ot.Study()
+    persistenceStudy.setStorageManager(ot.XMLStorageManager("product_function.xml"))
+    persistenceStudy.add("productFunc", productFunc)
+    persistenceStudy.save()
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager("product_function.xml"))
+    loadedStudy.load()
+    loadedFunc = ot.Function()
+    loadedStudy.fillObject("productFunc", loadedFunc)
+    ott.assert_almost_equal(loadedFunc(x), [-3.0, 6.0], 1e-14, 1e-14)
+    os.remove("product_function.xml")
 
 # cross-implementation comparison returns False instead of raising bad_cast
 assert ot.Function() != ot.SymbolicFunction(["x"], ["x"])

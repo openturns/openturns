@@ -9,6 +9,9 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+# A file-backed Study needs a libxml2-enabled build
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 OPTIMIZATION = otexp.PushForwardDistribution.OPTIMIZATION
 SAMPLING = otexp.PushForwardDistribution.SAMPLING
 USER = otexp.PushForwardDistribution.USER
@@ -364,77 +367,79 @@ assert marginal_hessian != ot.MarginalHessian(
     other_function.getHessian().getImplementation(), [1, 2]
 )
 
-study_file = "t_PushForwardDistribution_marginal_eval.xml"
-if os.path.exists(study_file):
+if HAVE_LIBXML2:
+    study_file = "t_PushForwardDistribution_marginal_eval.xml"
+    if os.path.exists(study_file):
+        os.remove(study_file)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(study_file))
+    study.add("evaluation", marginal_evaluation)
+    study.add("gradient", marginal_gradient)
+    study.add("hessian", marginal_hessian)
+    study.save()
+    loaded_evaluation = ot.MarginalEvaluation()
+    loaded_gradient = ot.MarginalGradient()
+    loaded_hessian = ot.MarginalHessian()
+    loaded_study = ot.Study()
+    loaded_study.setStorageManager(ot.XMLStorageManager(study_file))
+    loaded_study.load()
+    loaded_study.fillObject("evaluation", loaded_evaluation)
+    loaded_study.fillObject("gradient", loaded_gradient)
+    loaded_study.fillObject("hessian", loaded_hessian)
     os.remove(study_file)
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(study_file))
-study.add("evaluation", marginal_evaluation)
-study.add("gradient", marginal_gradient)
-study.add("hessian", marginal_hessian)
-study.save()
-loaded_evaluation = ot.MarginalEvaluation()
-loaded_gradient = ot.MarginalGradient()
-loaded_hessian = ot.MarginalHessian()
-loaded_study = ot.Study()
-loaded_study.setStorageManager(ot.XMLStorageManager(study_file))
-loaded_study.load()
-loaded_study.fillObject("evaluation", loaded_evaluation)
-loaded_study.fillObject("gradient", loaded_gradient)
-loaded_study.fillObject("hessian", loaded_hessian)
-os.remove(study_file)
-assert list(loaded_evaluation.getIndices()) == [2, 0]
-ott.assert_almost_equal(
-    loaded_evaluation(point), marginal_evaluation(point), 1e-12, 1e-12
-)
-assert list(loaded_gradient.getIndices()) == [2, 0]
-ott.assert_almost_equal(
-    loaded_gradient.gradient(point), marginal_gradient.gradient(point), 1e-12, 1e-12
-)
-ott.assert_almost_equal(
-    loaded_hessian.hessian(point), marginal_hessian.hessian(point), 1e-12, 1e-12
-)
-assert loaded_evaluation == marginal_evaluation
-assert loaded_gradient == marginal_gradient
-assert loaded_hessian == marginal_hessian
+    assert list(loaded_evaluation.getIndices()) == [2, 0]
+    ott.assert_almost_equal(
+        loaded_evaluation(point), marginal_evaluation(point), 1e-12, 1e-12
+    )
+    assert list(loaded_gradient.getIndices()) == [2, 0]
+    ott.assert_almost_equal(
+        loaded_gradient.gradient(point), marginal_gradient.gradient(point), 1e-12, 1e-12
+    )
+    ott.assert_almost_equal(
+        loaded_hessian.hessian(point), marginal_hessian.hessian(point), 1e-12, 1e-12
+    )
+    assert loaded_evaluation == marginal_evaluation
+    assert loaded_gradient == marginal_gradient
+    assert loaded_hessian == marginal_hessian
 
 # Push-forward marginals serialize their restricted function and settings
-study_file = "t_PushForwardDistribution_marginal.xml"
-if os.path.exists(study_file):
+if HAVE_LIBXML2:
+    study_file = "t_PushForwardDistribution_marginal.xml"
+    if os.path.exists(study_file):
+        os.remove(study_file)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(study_file))
+    study.add("marginal", marginal_20)
+    study.add("userMarginal", user_marginal)
+    study.save()
+    loaded_marginal = otexp.PushForwardDistribution()
+    loaded_user_marginal = otexp.PushForwardDistribution()
+    loaded_study = ot.Study()
+    loaded_study.setStorageManager(ot.XMLStorageManager(study_file))
+    loaded_study.load()
+    loaded_study.fillObject("marginal", loaded_marginal)
+    loaded_study.fillObject("userMarginal", loaded_user_marginal)
     os.remove(study_file)
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(study_file))
-study.add("marginal", marginal_20)
-study.add("userMarginal", user_marginal)
-study.save()
-loaded_marginal = otexp.PushForwardDistribution()
-loaded_user_marginal = otexp.PushForwardDistribution()
-loaded_study = ot.Study()
-loaded_study.setStorageManager(ot.XMLStorageManager(study_file))
-loaded_study.load()
-loaded_study.fillObject("marginal", loaded_marginal)
-loaded_study.fillObject("userMarginal", loaded_user_marginal)
-os.remove(study_file)
-assert loaded_marginal.getDimension() == 2
-assert loaded_marginal.getClassName() == "PushForwardDistribution"
-assert list(loaded_marginal.getDescription()) == ["y2", "y0"]
-assert loaded_marginal.getAntecedent() == antecedent
-assert loaded_marginal.getRangeMode() == OPTIMIZATION
-assert loaded_marginal.getRange() == marginal_20.getRange()
-assert loaded_marginal.getFunction().isLinear()
-ott.assert_almost_equal(
-    loaded_marginal.getFunction()(point),
-    marginal_20.getFunction()(point),
-    1e-12,
-    1e-12,
-)
-ott.assert_almost_equal(
-    loaded_marginal.computePDF(marginal_20.getFunction()(mean_point)),
-    marginal_20.computePDF(marginal_20.getFunction()(mean_point)),
-    1e-7,
-    1e-8,
-)
-assert loaded_user_marginal.getRangeMode() == USER
-assert loaded_user_marginal.getRange() == user_range.getMarginal([2, 0])
-loaded_user_marginal.setRangeMode(OPTIMIZATION)
-assert loaded_user_marginal.getRangeMode() == OPTIMIZATION
+    assert loaded_marginal.getDimension() == 2
+    assert loaded_marginal.getClassName() == "PushForwardDistribution"
+    assert list(loaded_marginal.getDescription()) == ["y2", "y0"]
+    assert loaded_marginal.getAntecedent() == antecedent
+    assert loaded_marginal.getRangeMode() == OPTIMIZATION
+    assert loaded_marginal.getRange() == marginal_20.getRange()
+    assert loaded_marginal.getFunction().isLinear()
+    ott.assert_almost_equal(
+        loaded_marginal.getFunction()(point),
+        marginal_20.getFunction()(point),
+        1e-12,
+        1e-12,
+    )
+    ott.assert_almost_equal(
+        loaded_marginal.computePDF(marginal_20.getFunction()(mean_point)),
+        marginal_20.computePDF(marginal_20.getFunction()(mean_point)),
+        1e-7,
+        1e-8,
+    )
+    assert loaded_user_marginal.getRangeMode() == USER
+    assert loaded_user_marginal.getRange() == user_range.getMarginal([2, 0])
+    loaded_user_marginal.setRangeMode(OPTIMIZATION)
+    assert loaded_user_marginal.getRangeMode() == OPTIMIZATION
