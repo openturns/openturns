@@ -68,12 +68,13 @@ UnsignedInteger MixtureClassifier::classify(const Point& inP) const
 {
   if (inP.getDimension() != getDimension()) throw InvalidArgumentException(HERE) << "Error: the point to classify has dimension=" << inP.getDimension() << " but the classifier expects dimension=" << mixture_.getDimension();
   const UnsignedInteger size = mixture_.getDistributionCollection().getSize();
-  UnsignedInteger bestClass = 0;
-
-  Scalar bestGrade = std::log(mixture_.getWeights()[0]) + mixture_.getDistributionCollection()[0].computeLogPDF(inP);
-  for (UnsignedInteger classIndex = 1; classIndex < size; ++classIndex)
+  // size is the no-class index returned when the point belongs to no class
+  UnsignedInteger bestClass = size;
+  Scalar bestGrade = SpecFunc::LowestScalar;
+  for (UnsignedInteger classIndex = 0; classIndex < size; ++classIndex)
   {
     const Scalar gradeValue = std::log(mixture_.getWeights()[classIndex]) + mixture_.getDistributionCollection()[classIndex].computeLogPDF(inP);
+    // Strict comparison keeps the lowest class index in case of ties
     if (gradeValue > bestGrade)
     {
       bestClass = classIndex;
@@ -101,7 +102,8 @@ Indices MixtureClassifier::classify(const Sample & inS) const
   // The outer loop is on the classes and the inner loop on the point to
   // benefit from data locality
   Point bestGrades(size, SpecFunc::LowestScalar);
-  Indices bestClasses(size);
+  // mixtureSize is the no-class index returned when a point belongs to no class
+  Indices bestClasses(size, mixtureSize);
   for (UnsignedInteger classIndex = 0; classIndex < mixtureSize; ++classIndex)
   {
     for (UnsignedInteger i = 0; i < size; ++i)
