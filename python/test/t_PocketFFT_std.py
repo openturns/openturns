@@ -8,8 +8,14 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 fft = otexp.PocketFFT()
 print("fft = ", fft)
+assert repr(fft) == "class=PocketFFT"
+assert str(fft) == "class=PocketFFT"
+copiedFFT = otexp.PocketFFT(fft)
+assert repr(copiedFFT) == repr(fft)
 
 # 1D case with deterministic data
 size = 16
@@ -21,6 +27,9 @@ for index in range(size):
 
 transformedCollection = ot.ComplexCollection(fft.transform(collection))
 print("FFT result size = ", transformedCollection.getSize())
+copiedTransform = ot.ComplexCollection(copiedFFT.transform(collection))
+for i in range(size):
+    assert copiedTransform[i] == transformedCollection[i]
 
 inverseCollection = ot.ComplexCollection(fft.inverseTransform(transformedCollection))
 for i in range(size):
@@ -229,6 +238,20 @@ with ott.assert_raises(TypeError):
     fft.transform(ot.ComplexCollection(0), [0])
 with ott.assert_raises(TypeError):
     fft.transform(ot.ComplexCollection(0), [2, 0])
+with ott.assert_raises(TypeError):
+    fft.transform(complex2D, ot.Indices())
+with ott.assert_raises(TypeError):
+    fft.transform(data2D, ot.Indices())
+with ott.assert_raises(TypeError):
+    fft.transform(data2D, [2, 0])
+with ott.assert_raises(TypeError):
+    fft.transform(data2D, [2, 2])
+with ott.assert_raises(TypeError):
+    fft.inverseTransform(data2D, ot.Indices())
+with ott.assert_raises(TypeError):
+    fft.inverseTransform(data2D, [2, 0])
+with ott.assert_raises(TypeError):
+    fft.inverseTransform(data2D, [2, 2])
 print("size and dimension errors OK")
 
 # The algorithm can be used by a process expecting a FFT algorithm
@@ -242,26 +265,27 @@ realization = process.getRealization()
 print("realization size = ", realization.getValues().getSize())
 
 # The algorithm is saved and loaded under its own name by a study
-fname = "pocketfft_study.xml"
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(fname))
-study.add("fft", otexp.PocketFFT())
-study.save()
-with open(fname) as file:
-    assert 'class="PocketFFT"' in file.read(), "wrong class name in the saved study"
-loadedStudy = ot.Study()
-loadedStudy.setStorageManager(ot.XMLStorageManager(fname))
-loadedStudy.load()
-assert loadedStudy.hasObject("fft")
-loadedAlgorithm = ot.FFT()
-loadedStudy.fillObject("fft", loadedAlgorithm)
-restoredAlgorithm = loadedAlgorithm.getImplementation()
-print("restored class = ", restoredAlgorithm.__class__.__name__)
-assert restoredAlgorithm.__class__.__name__ == "PocketFFT"
-# The restored algorithm still transforms data
-restoredTransform = ot.ComplexCollection(restoredAlgorithm.transform(complex2D, [2, 3]))
-for i in range(6):
-    ott.assert_almost_equal(restoredTransform[i].real, transform2DComplex[i].real, 1e-14, 0.0)
-print("study roundtrip OK")
+if HAVE_LIBXML2:
+    fname = "pocketfft_study.xml"
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(fname))
+    study.add("fft", otexp.PocketFFT())
+    study.save()
+    with open(fname) as file:
+        assert 'class="PocketFFT"' in file.read(), "wrong class name in the saved study"
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager(fname))
+    loadedStudy.load()
+    assert loadedStudy.hasObject("fft")
+    loadedAlgorithm = ot.FFT()
+    loadedStudy.fillObject("fft", loadedAlgorithm)
+    restoredAlgorithm = loadedAlgorithm.getImplementation()
+    print("restored class = ", restoredAlgorithm.__class__.__name__)
+    assert restoredAlgorithm.__class__.__name__ == "PocketFFT"
+    # The restored algorithm still transforms data
+    restoredTransform = ot.ComplexCollection(restoredAlgorithm.transform(complex2D, [2, 3]))
+    for i in range(6):
+        ott.assert_almost_equal(restoredTransform[i].real, transform2DComplex[i].real, 1e-14, 0.0)
+    print("study roundtrip OK")
 
-os.remove(fname)
+    os.remove(fname)
