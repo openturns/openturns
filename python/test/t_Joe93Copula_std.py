@@ -7,6 +7,11 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+# Table 4.1 row 6: C_1=Pi at theta=1, no other theta gives the product copula
+ott.assert_almost_equal(otexp.Joe93Copula(1.0).hasIndependentCopula(), 1.0, 0, 0)
+for theta in [2.0, 5.0]:
+    assert not otexp.Joe93Copula(theta).hasIndependentCopula()
+
 # Instantiate one distribution object
 dim = 2
 copula = otexp.Joe93Copula(2.0)

@@ -7,6 +7,11 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+# Table 4.1 row 7: C_1=Pi at theta=1, no other theta gives the product copula
+ott.assert_almost_equal(otexp.Nelsen2Copula(1.0).hasIndependentCopula(), 1.0, 0, 0)
+for theta in [0.1, 0.5]:
+    assert not otexp.Nelsen2Copula(theta).hasIndependentCopula()
+
 # Instantiate one distribution object
 dim = 2
 copula = otexp.Nelsen2Copula(0.5)

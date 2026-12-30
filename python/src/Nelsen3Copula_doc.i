@@ -22,7 +22,7 @@ Since :math:`\varphi(0) = 1 < \infty`, the generator is not strict: the copula
 has a singular component on the clip curve
 :math:`\theta^2 u_1 u_2 = (1-u_1)(1-u_2)`.  Limiting cases:
 :math:`\theta=1` gives the Frechet-Hoeffding lower bound :math:`W`, and
-:math:`\theta\to +\infty` gives the product copula :math:`\Pi`.  Both tail
+:math:`\theta\to +\infty` gives :math:`\Pi/(\Sigma-\Pi)`.  Both tail
 dependence indices are 0.
 
 Parameters

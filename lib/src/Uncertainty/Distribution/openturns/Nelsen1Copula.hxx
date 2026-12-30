@@ -35,8 +35,7 @@ BEGIN_NAMESPACE_OPENTURNS
  * (1-v)^theta]^{1/theta}, 0).  Limiting cases: theta=1 gives the
  * Frechet-Hoeffding lower bound W, theta -> +inf gives M.
  */
-class OT_API Nelsen1Copula
-  : public ArchimedeanCopula
+class OT_API Nelsen1Copula : public ArchimedeanCopula
 {
   CLASSNAME
 public:

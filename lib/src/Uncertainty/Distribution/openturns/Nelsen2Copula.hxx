@@ -35,8 +35,7 @@ BEGIN_NAMESPACE_OPENTURNS
  * (1-theta)*(u+v-1), 0).  Limiting cases: theta -> 0 gives the
  * Frechet-Hoeffding lower bound W, theta=1 gives the product copula P.
  */
-class OT_API Nelsen2Copula
-  : public ArchimedeanCopula
+class OT_API Nelsen2Copula : public ArchimedeanCopula
 {
   CLASSNAME
 public:

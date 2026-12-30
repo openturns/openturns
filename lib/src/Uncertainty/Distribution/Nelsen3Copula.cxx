@@ -388,6 +388,12 @@ CorrelationMatrix Nelsen3Copula::computeLowerTailDependenceMatrix() const
   return result;
 }
 
+/* Tell if the distribution has independent copula
+ *
+ * Table 4.1 row 8: C_1=W and C_inf=Pi/(Sigma-Pi); no theta gives C=uv.
+ */
+Bool Nelsen3Copula::hasIndependentCopula() const { return false; }
+
 /* Parameters value accessors */
 void Nelsen3Copula::setParameter(const Point &parameter)
 {

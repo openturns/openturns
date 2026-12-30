@@ -272,8 +272,11 @@ CorrelationMatrix Joe93Copula::computeLowerTailDependenceMatrix() const
   return result;
 }
 
-/* Tell if the distribution has independent copula */
-Bool Joe93Copula::hasIndependentCopula() const { return false; }
+/* Tell if the distribution has independent copula
+ *
+ * Table 4.1 row 6: C_1=Pi, attained at theta=1.
+ */
+Bool Joe93Copula::hasIndependentCopula() const { return (theta_ == 1.0); }
 
 /* Parameters value accessors */
 void Joe93Copula::setParameter(const Point &parameter)

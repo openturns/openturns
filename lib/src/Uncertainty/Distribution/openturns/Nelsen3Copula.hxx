@@ -112,6 +112,9 @@ public:
   /** Compute the lower tail dependence matrix */
   CorrelationMatrix computeLowerTailDependenceMatrix() const override;
 
+  /** Tell if the distribution has independent copula */
+  Bool hasIndependentCopula() const override;
+
   /** Parameters value accessors */
   void setParameter(const Point &parameter) override;
   Point getParameter() const override;

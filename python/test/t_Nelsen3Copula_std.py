@@ -7,6 +7,10 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+# Table 4.1: no theta in the allowed range gives C=uv for this family
+for theta in [1.0, 2.0]:
+    assert not otexp.Nelsen3Copula(theta).hasIndependentCopula()
+
 # Instantiate one distribution object
 dim = 2
 copula = otexp.Nelsen3Copula(2.0)

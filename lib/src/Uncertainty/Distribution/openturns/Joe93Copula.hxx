@@ -35,8 +35,7 @@ BEGIN_NAMESPACE_OPENTURNS
  * (1-v)^theta - ((1-u)(1-v))^theta ]^{1/theta}.  Limiting cases:
  * theta=1 gives the product copula P, theta -> +inf gives M.
  */
-class OT_API Joe93Copula
-  : public ArchimedeanCopula
+class OT_API Joe93Copula : public ArchimedeanCopula
 {
   CLASSNAME
 public:

@@ -258,6 +258,12 @@ CorrelationMatrix GumbelBarnettCopula::computeLowerTailDependenceMatrix() const
   return result;
 }
 
+/* Tell if the distribution has independent copula
+ *
+ * Table 4.1 row 9: C_0=Pi is a limit as theta->0+, not attained (theta>0).
+ */
+Bool GumbelBarnettCopula::hasIndependentCopula() const { return false; }
+
 /* Parameters value accessors */
 void GumbelBarnettCopula::setParameter(const Point &parameter)
 {
