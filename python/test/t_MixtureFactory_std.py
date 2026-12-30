@@ -1524,3 +1524,134 @@ sizeFactory.setCopulaOptimizationBounds(ot.Interval([-0.95], [0.95]))
 sizeFactory.setUserPartition(ot.Indices([0, 1]))
 with ott.assert_raises(TypeError):
     sizeFactory.build(twoDimensionalSample)
+
+# The ResourceMap owns the defaults of a new factory: every key read at
+# construction is overridden here and the documented default is restored in
+# the finally block
+try:
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-DefaultMaximumIterations", 37)
+    ot.ResourceMap.SetAsScalar("MixtureFactory-DefaultEpsilon", 2.0e-3)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-DefaultNbTry", 3)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-DefaultNbTryInInit", 4)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-DefaultMaximumIterationsInInit", 7)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "MixtureFactory-DefaultMaximumIterationsInInitSem", 15
+    )
+    ot.ResourceMap.SetAsScalar("MixtureFactory-DefaultEpsilonInInit", 4.0e-3)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-MaximumReinitializations", 5)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-MaximumPartitionDraws", 8)
+    resourceFactory = otexp.MixtureFactory()
+    assert resourceFactory.getMaximumIterations() == ot.Indices([37])
+    ott.assert_almost_equal(resourceFactory.getEpsilons(), ot.Point([2.0e-3]))
+    assert resourceFactory.getNbTry() == 3
+    assert resourceFactory.getNbTryInInit() == 4
+    assert resourceFactory.getMaximumIterationsInInit() == 7
+    assert resourceFactory.getMaximumIterationsInInitSem() == 15
+    ott.assert_almost_equal(resourceFactory.getEpsilonInInit(), 4.0e-3)
+    assert resourceFactory.getMaximumReinitializations() == 5
+    assert resourceFactory.getMaximumPartitionDraws() == 8
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-DefaultMaximumIterations", 200)
+    ot.ResourceMap.SetAsScalar("MixtureFactory-DefaultEpsilon", 1.0e-3)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-DefaultNbTry", 1)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-DefaultNbTryInInit", 10)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-DefaultMaximumIterationsInInit", 5)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "MixtureFactory-DefaultMaximumIterationsInInitSem", 100
+    )
+    ot.ResourceMap.SetAsScalar("MixtureFactory-DefaultEpsilonInInit", 1.0e-3)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-MaximumReinitializations", 10)
+    ot.ResourceMap.SetAsUnsignedInteger("MixtureFactory-MaximumPartitionDraws", 10)
+
+# The inner budgets of the M-step blocks and the monotonicity tolerance are
+# read where they are used: a valid override is accepted by a one-component
+# fit, and a zero budget or tolerance is reported as a configuration error
+innerFactory = otexp.MixtureFactory(
+    ot.NormalFactory(), ot.NormalCopulaFactory(), [1]
+)
+innerFactory.setMarginalOptimizationBounds(ot.Interval([-6.0, 0.05], [6.0, 6.0]))
+innerFactory.setCopulaOptimizationBounds(ot.Interval([-0.95], [0.95]))
+innerFactory.setMaximumIterations([5])
+try:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "MixtureFactory-TightInnerMaximumCallsNumber", 50
+    )
+    ot.ResourceMap.SetAsScalar(
+        "MixtureFactory-TightInnerMaximumAbsoluteError", 1.0e-4
+    )
+    ot.ResourceMap.SetAsScalar(
+        "MixtureFactory-FastInnerMaximumAbsoluteError", 1.0e-3
+    )
+    ot.ResourceMap.SetAsScalar("MixtureFactory-MonotonicityTolerance", 1.0e-5)
+    innerFactory.setMStepMode(otexp.MixtureFactory.TIGHT)
+    tightMixture, tightDiagnostics = innerFactory.buildAsMixture(twoDimensionalSample)
+    assert tightMixture.getDimension() == 2
+    assert tightDiagnostics.getFeasible()
+    innerFactory.setMStepMode(otexp.MixtureFactory.FAST)
+    fastMixture, fastDiagnostics = innerFactory.buildAsMixture(twoDimensionalSample)
+    assert fastMixture.getDimension() == 2
+    assert fastDiagnostics.getFeasible()
+
+    innerFactory.setMStepMode(otexp.MixtureFactory.TIGHT)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "MixtureFactory-TightInnerMaximumCallsNumber", 0
+    )
+    with ott.assert_raises(TypeError):
+        innerFactory.build(twoDimensionalSample)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "MixtureFactory-TightInnerMaximumCallsNumber", 1000
+    )
+    ot.ResourceMap.SetAsScalar(
+        "MixtureFactory-TightInnerMaximumAbsoluteError", 0.0
+    )
+    with ott.assert_raises(TypeError):
+        innerFactory.build(twoDimensionalSample)
+    ot.ResourceMap.SetAsScalar(
+        "MixtureFactory-TightInnerMaximumAbsoluteError", 1.0e-8
+    )
+    innerFactory.setMStepMode(otexp.MixtureFactory.FAST)
+    ot.ResourceMap.SetAsScalar(
+        "MixtureFactory-FastInnerMaximumAbsoluteError", 0.0
+    )
+    with ott.assert_raises(TypeError):
+        innerFactory.build(twoDimensionalSample)
+    ot.ResourceMap.SetAsScalar(
+        "MixtureFactory-FastInnerMaximumAbsoluteError", 1.0e-2
+    )
+    innerFactory.setMStepMode(otexp.MixtureFactory.TIGHT)
+    ot.ResourceMap.SetAsScalar("MixtureFactory-MonotonicityTolerance", 0.0)
+    with ott.assert_raises(TypeError):
+        innerFactory.build(twoDimensionalSample)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "MixtureFactory-TightInnerMaximumCallsNumber", 1000
+    )
+    ot.ResourceMap.SetAsScalar(
+        "MixtureFactory-TightInnerMaximumAbsoluteError", 1.0e-8
+    )
+    ot.ResourceMap.SetAsScalar(
+        "MixtureFactory-FastInnerMaximumAbsoluteError", 1.0e-2
+    )
+    ot.ResourceMap.SetAsScalar("MixtureFactory-MonotonicityTolerance", 1.0e-6)
+
+# The MaximumLikelihoodFactory fallback setup is read at construction, and a
+# number of starting points of one or less is refused before any optimization
+useMultiStartKey = "MaximumLikelihoodFactory-DefaultUseMultiStart"
+multiStartNbPointsKey = "MaximumLikelihoodFactory-DefaultMultiStartNbPoints"
+assert not ot.MaximumLikelihoodFactory().getUseMultiStart()
+assert ot.MaximumLikelihoodFactory().getMultiStartNbPoints() == 10
+try:
+    ot.ResourceMap.SetAsBool(useMultiStartKey, True)
+    ot.ResourceMap.SetAsUnsignedInteger(multiStartNbPointsKey, 7)
+    resourceMLF = ot.MaximumLikelihoodFactory()
+    assert resourceMLF.getUseMultiStart()
+    assert resourceMLF.getMultiStartNbPoints() == 7
+    distributedMLF = ot.MaximumLikelihoodFactory(ot.Normal())
+    assert distributedMLF.getUseMultiStart()
+    assert distributedMLF.getMultiStartNbPoints() == 7
+    ot.ResourceMap.SetAsUnsignedInteger(multiStartNbPointsKey, 1)
+    with ott.assert_raises(TypeError):
+        ot.MaximumLikelihoodFactory()
+finally:
+    ot.ResourceMap.SetAsBool(useMultiStartKey, False)
+    ot.ResourceMap.SetAsUnsignedInteger(multiStartNbPointsKey, 10)
