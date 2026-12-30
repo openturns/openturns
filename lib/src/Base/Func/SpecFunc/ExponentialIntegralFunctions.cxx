@@ -144,9 +144,24 @@ Complex EiAsymptoticSeries(const Complex & z)
     // so that a finite value survives even when exp(z) overflows. Each
     // component is scaled independently to keep a representable component
     // when only the combined magnitude overflows.
-    const Scalar logMagnitude = realPart - std::log(absZ);
+    // Compute log|z| and z / |z| from components normalized by their maximum
+    // magnitude, so that std::abs(z) cannot overflow for huge finite inputs.
+    const Scalar maxComponent = std::max(std::abs(realPart), std::abs(imaginaryPart));
+    Scalar logModulus = 0.0;
+    Scalar realDirection = 0.0;
+    Scalar imaginaryDirection = 0.0;
+    if (maxComponent > 0.0)
+    {
+      const Scalar scaledReal = realPart / maxComponent;
+      const Scalar scaledImaginary = imaginaryPart / maxComponent;
+      const Scalar scaledModulus = std::hypot(scaledReal, scaledImaginary);
+      logModulus = std::log(maxComponent) + std::log(scaledModulus);
+      realDirection = scaledReal / scaledModulus;
+      imaginaryDirection = scaledImaginary / scaledModulus;
+    }
+    const Scalar logMagnitude = realPart - logModulus;
     const Complex phase(std::cos(imaginaryPart), std::sin(imaginaryPart));
-    const Complex inverseDirection(realPart / absZ, -imaginaryPart / absZ);
+    const Complex inverseDirection(realDirection, -imaginaryDirection);
     const Complex unitDirection = phase * inverseDirection;
     tmp = Complex(scalePhaseComponent(std::real(unitDirection), logMagnitude),
                   scalePhaseComponent(std::imag(unitDirection), logMagnitude));

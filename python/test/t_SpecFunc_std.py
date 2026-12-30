@@ -251,6 +251,32 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+# The Kummer parameter q - p must keep its exact low-order part: rounding
+# 1e-16 - 2 to -2 would select the terminating polynomial branch.
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(2.0, 1.0e-16, -49.0),
+    0.013023854613879953,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(2.0, 1.0e-16, complex(-49.0, 0.0)),
+    0.013023854613879953 + 0.0j,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(2.0, 1.0e-16, -49.0),
+    -4.340972632723451451,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(2.0, 1.0e-16, complex(-49.0, 0.0)),
+    complex(-4.340972632723451451, 0.0),
+    1e-12,
+    0.0,
+)
 # Degenerate cases
 ott.assert_almost_equal(ot.SpecFunc.LogHyperGeom_1_1(0.5, 1.5, 0.0), 0.0, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogHyperGeom_1_1(2.0, 2.0, 3.0), 3.0, 1e-15, 0.0)
@@ -387,6 +413,33 @@ ott.assert_almost_equal(
 hyperAxis = ot.SpecFunc.HyperGeom_1_1(1.0, 2.0, complex(0.0, 16.0 * math.pi))
 ott.assert_almost_equal(hyperAxis.real, -3.8981718325193755e-17, 1e-10, 0.0)
 assert abs(hyperAxis.imag) < 1e-20
+# Off-axis phases reduce the exact quarter turn before scaling by the order.
+pureLargeOrderPhase = ot.SpecFunc.LogHyperGeom_1_1(
+    2.0**54, 2.0**55, complex(0.0, 1.0e120)
+)
+perturbedLargeOrderPhase = ot.SpecFunc.LogHyperGeom_1_1(
+    2.0**54, 2.0**55, complex(1.0e-20, 1.0e120)
+)
+assert math.isfinite(pureLargeOrderPhase.imag)
+assert math.isfinite(perturbedLargeOrderPhase.imag)
+ott.assert_almost_equal(pureLargeOrderPhase.imag, 1.27303984407077, 1e-12, 0.0)
+ott.assert_almost_equal(
+    perturbedLargeOrderPhase.imag, pureLargeOrderPhase.imag, 0.0, 1e-12
+)
+# Equal-order asymptotic terms share one stable gamma ratio and combine with
+# the balanced phase of 1 + exp(i y); unequal orders keep their magnitudes.
+balancedLog = ot.SpecFunc.LogHyperGeom_1_1(1.0e16, 2.0e16, complex(0.0, 1.0e100))
+ott.assert_almost_equal(
+    balancedLog.real, -1.9303085345037994e18, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    balancedLog.imag, -0.1952429215960628, 0.0, 1e-12
+)
+unequalLog = ot.SpecFunc.LogHyperGeom_1_1(1.0e16, 3.0e16, complex(0.0, 1.0e100))
+ott.assert_almost_equal(
+    unequalLog.real, -1.9250760530661540e18, 1e-12, 0.0
+)
+ott.assert_almost_equal(unequalLog.imag, 0.0, 0.0, 1e-12)
 # The real negative-argument fallback keeps the exponential factor in the
 # log domain, including terminating and vanishing polynomials.
 ott.assert_almost_equal(
@@ -454,6 +507,10 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     subnormalHyper.imag, 3.056877501140203e-308, 1e-12, 0.0
 )
+# Values below denorm_min can still round to -denorm_min in std::exp.
+tinyHyper = ot.SpecFunc.HyperGeom_1_1(100.0, 1.0, complex(-1065.5, 0.0))
+assert tinyHyper.real == -5e-324
+assert tinyHyper.imag == 0.0
 
 # Huge orders use the uniform asymptotic expansion and saturate BesselK
 assert math.isfinite(ot.SpecFunc.LogBesselK(1e20, 2.0))
@@ -867,6 +924,10 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     largeComplexEi.imag, 1.346731650823427e308, 1e-12, 0.0
 )
+# Huge finite components must not overflow |z| into a finite zero direction.
+hugeComplexEi = ot.SpecFunc.Ei(complex(1.7e308, 1.7e308))
+assert math.isinf(hugeComplexEi.real) or math.isinf(hugeComplexEi.imag)
+assert not math.isnan(hugeComplexEi.real) and not math.isnan(hugeComplexEi.imag)
 # A non-finite argument used to leave the asymptotic series looping forever.
 for nonFiniteEi in [complex(0.0, math.inf), complex(math.inf, 0.0), complex(math.nan, 0.0)]:
     with ott.assert_raises(TypeError):

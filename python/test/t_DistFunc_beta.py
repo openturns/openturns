@@ -198,6 +198,11 @@ tinyShapeRoot = ot.DistFunc.qBeta(0.02, 1.0e-310, 1.0e-310)
 assert math.isfinite(tinyShapeRoot) and 0.0 < tinyShapeRoot < 1.0
 swappedTinyRoot = ot.DistFunc.qBeta(1.0e-310, 0.02, 0.02, True)
 assert swappedTinyRoot == 0.0
+# Subnormal shape ratio must keep its multiplication residual.
+assert (
+    ot.DistFunc.qBeta(1.0e-308, 5.022196551063736e-309, 0.33431838905796435)
+    == 1.0
+)
 
 # The small-root expansion and relative bisection agree across the handoff.
 handoffRootFirst = ot.DistFunc.qBeta(0.5, 2.0, 2.2351741790770548e-08)
@@ -219,3 +224,9 @@ tinyShiftSecond = ot.DistFunc.qBeta(0.02, 2.0, 0.49605402318026565)
 assert tinyShiftSecond >= tinyShiftFirst
 ott.assert_almost_equal(tinyShiftFirst, 2.2204460492503e-16, 1e-11, 0.0)
 ott.assert_almost_equal(tinyShiftSecond, 2.2204460492503e-16, 1e-11, 0.0)
+# Adjacent probabilities straddle the expansion acceptance cutoff.
+smallFirst = ot.DistFunc.qBeta(0.0001, 3.0, 0.9982107842032246)
+smallSecond = ot.DistFunc.qBeta(0.0001, 3.0, 0.9982107842032247)
+assert smallSecond >= smallFirst
+ott.assert_almost_equal(smallFirst, 3.725290326212318e-9, 1e-12, 0.0)
+ott.assert_almost_equal(smallSecond, 3.725290326216462e-9, 1e-12, 0.0)
