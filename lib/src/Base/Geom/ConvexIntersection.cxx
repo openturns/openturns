@@ -332,11 +332,6 @@ public:
         data_[vertex * dimension_ + k] = FieldConverter<Field>::Convert(vertexData[vertex * dimension_ + k]);
   }
 
-  UnsignedInteger GetDimension() const
-  {
-    return dimension_;
-  }
-
   UnsignedInteger GetSize() const
   {
     return dimension_ ? data_.getSize() / dimension_ : 0;
