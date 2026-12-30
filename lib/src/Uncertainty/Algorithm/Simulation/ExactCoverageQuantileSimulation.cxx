@@ -352,9 +352,13 @@ QuantileSimulationResult ExactCoverageQuantileSimulation::runFixedSample()
   result.setRetainedCount(retainedCount);
   result.setLowerRank(lowerRank);
   result.setUpperRank(upperRank);
-  // Peak storage: the retained tail plus the input and output samples of
-  // the chunk being processed.
-  result.setPeakMemory(retainedCount + (inputDimension + 1) * std::min(sampleSize_, chunkSize));
+  // Peak storage: either the retained heap plus the input, output and weight
+  // samples of the chunk being processed, or the extraction buffer allocated
+  // while the heap still holds all retained values.
+  const UnsignedInteger chunkCount = std::min(sampleSize_, chunkSize);
+  const UnsignedInteger processingPeak = retainedCount + (inputDimension + 2) * chunkCount;
+  const UnsignedInteger extractionPeak = 2 * retainedCount;
+  result.setPeakMemory(std::max(processingPeak, extractionPeak));
   result.setIsFixedSample(true);
   result.setOuterSampling(1);
   result.setBlockSize(getBlockSize());

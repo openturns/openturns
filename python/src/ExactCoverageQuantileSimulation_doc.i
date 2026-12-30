@@ -20,17 +20,25 @@ and :math:`\beta`.  With the one-based order statistics
 :math:`Y_{(1)} \le \dots \le Y_{(N)}`, the interval
 :math:`[Y_{(r_1+1)}, Y_{(r_2+1)}]` has the exact distribution-free
 coverage :math:`\Prob{r_1 + 1 \le B \le r_2} \ge \beta`.  If :math:`F`
-has an atom at :math:`q_\alpha`, the binomial parameter is
-:math:`F(q_\alpha)\ge\alpha` and the coverage is conservative.  The
-point estimate is the empirical inverse
-:math:`Y_{(\lceil N\alpha \rceil)}`.
+has an atom at :math:`q_\alpha`, let :math:`F(q_\alpha-)` and
+:math:`F(q_\alpha)` denote its left and right limits: the number of
+observations strictly below :math:`q_\alpha` follows
+:math:`\Bin(N, F(q_\alpha-))` and the number at or below it follows
+:math:`\Bin(N, F(q_\alpha))`, with
+:math:`F(q_\alpha-) \le \alpha \le F(q_\alpha)`.  The interval still
+has distribution-free coverage at least :math:`\beta`, and is
+conservative in this discrete case.  The point estimate is the empirical
+inverse :math:`Y_{(\lceil N\alpha \rceil)}`.
 
 The ranks are computed before sampling.  For an upper-tail quantile
 only the :math:`N - r_1` largest observations are needed, and for a
 lower-tail quantile only the :math:`r_2 + 1` smallest observations are
 needed.  The estimator keeps the smaller of the two tails in a bounded
 heap and updates it chunk by chunk, so its memory is bounded by the
-retained tail plus one chunk of input and output values.  The estimate and the interval are exactly the order
+retained tail plus one chunk of input, output and weight values.  The
+extraction buffer is allocated while the heap still holds all retained
+observations, so the peak memory is the larger of the processing and
+extraction phases.  The estimate and the interval are exactly the order
 statistics of the full sample, with no approximation.  The derivation,
 the coverage formula and the memory analysis are presented in
 :any:`quantile_theory_block`.

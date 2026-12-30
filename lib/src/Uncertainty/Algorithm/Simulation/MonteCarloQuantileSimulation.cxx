@@ -67,36 +67,54 @@ struct CompensatedSum
   }
 };
 
-/** Centered Welford moments, keeping differences free of large offsets. */
+/** Centered Welford moments, keeping differences free of large offsets.
+    The deviations are normalized by their largest magnitude so that neither
+    their squares nor the variance overflow or underflow before the standard
+    error is formed. */
 struct CenteredMoments
 {
   Scalar reference = 0.0;
-  Scalar meanDelta = 0.0;
-  Scalar sumSquareDelta = 0.0;
+  Scalar scale = 0.0;
+  Scalar meanScaled = 0.0;
+  Scalar sumSquareScaled = 0.0;
   UnsignedInteger count = 0;
 
   void add(const Scalar value)
   {
     if (count == 0)
+    {
       reference = value;
+      count = 1;
+      return;
+    }
     const Scalar delta = value - reference;
+    const Scalar absoluteDelta = std::abs(delta);
+    if (absoluteDelta > scale)
+    {
+      const Scalar ratio = (scale == 0.0) ? 0.0 : scale / absoluteDelta;
+      meanScaled *= ratio;
+      sumSquareScaled *= ratio * ratio;
+      scale = absoluteDelta;
+    }
+    const Scalar scaledDelta = (scale > 0.0) ? delta / scale : 0.0;
     ++count;
     const Scalar countScalar = 1.0 * count;
-    const Scalar previousMeanDelta = meanDelta;
-    meanDelta += (delta - previousMeanDelta) / countScalar;
-    sumSquareDelta += (delta - previousMeanDelta) * (delta - meanDelta);
+    const Scalar previousMeanScaled = meanScaled;
+    meanScaled += (scaledDelta - previousMeanScaled) / countScalar;
+    sumSquareScaled += (scaledDelta - previousMeanScaled) * (scaledDelta - meanScaled);
   }
 
   Scalar mean() const
   {
-    return reference + meanDelta;
+    return reference + scale * meanScaled;
   }
 
-  Scalar variance() const
+  Scalar standardErrorOfMean() const
   {
     if (count < 2)
       return 0.0;
-    return std::max(0.0, sumSquareDelta) / (1.0 * (count - 1));
+    const Scalar varianceScaled = std::max(0.0, sumSquareScaled) / (1.0 * (count - 1));
+    return scale * std::sqrt(varianceScaled / (1.0 * count));
   }
 };
 
@@ -161,11 +179,19 @@ WeightedSample prepareWeightedSample(const Sample & sample,
   if (!(maxWeight > 0.0))
     throw InvalidArgumentException(HERE) << "The sum of the weights must be finite and positive";
 
-  // Scale by the largest weight before summing so that large finite weights
-  // cannot overflow and small weights keep a common scale.
+  // Scale by a power of two so that each scaled weight is exact, and normalize
+  // cumulative totals only once.  Scaling by the largest weight instead would
+  // introduce a rounding error in every weight that can move an exactly
+  // representable cumulative-weight boundary.  The power of two is chosen in
+  // the normal range to preserve the overflow protection for large or
+  // subnormal weights.
+  int exponent = 0; // std::frexp requires int
+  std::frexp(maxWeight, &exponent);
+  const int scaleExponent = std::min(1023, std::max(-1022, exponent));
+  const Scalar binaryScale = std::ldexp(1.0, scaleExponent);
   CompensatedSum scaledWeightSum;
   for (UnsignedInteger i = 0; i < size; ++i)
-    scaledWeightSum.add(weightsIn[i] / maxWeight);
+    scaledWeightSum.add(weightsIn[i] / binaryScale);
   const Scalar scaledSum = scaledWeightSum.value();
   if (!std::isfinite(scaledSum) || !(scaledSum > 0.0))
     throw InvalidArgumentException(HERE) << "The sum of the weights must be finite and positive";
@@ -191,11 +217,12 @@ WeightedSample prepareWeightedSample(const Sample & sample,
   Scalar previousCumulative = 0.0;
   for (UnsignedInteger i = 0; i < size; ++i)
   {
-    const Scalar scaledWeight = weightsIn[order[i]] / maxWeight;
+    const Scalar scaledWeight = weightsIn[order[i]] / binaryScale;
     const Scalar weight = scaledWeight / scaledSum;
     result.weights[i] = weight;
-    cumulativeSum.add(weight);
-    previousCumulative = std::min(1.0, std::max(previousCumulative, cumulativeSum.value()));
+    cumulativeSum.add(scaledWeight);
+    const Scalar cumulative = cumulativeSum.value() / scaledSum;
+    previousCumulative = std::min(1.0, std::max(previousCumulative, cumulative));
     result.cumulative[i] = previousCumulative;
     squareSum.add(weight * weight);
   }
@@ -324,6 +351,10 @@ Scalar interpolatedQuantile(const WeightedSample & data, const Scalar alpha)
       return data.values[0];
     const UnsignedInteger index = static_cast<UnsignedInteger>(std::floor(scalarIndex));
     const Scalar fraction = scalarIndex - 1.0 * index;
+    if (fraction == 0.0)
+      return data.values[index];
+    if (fraction == 1.0)
+      return data.values[index + 1];
     return (1.0 - fraction) * data.values[index] + fraction * data.values[index + 1];
   }
   // Zero-weight observations carry no probability mass: they must not
@@ -349,6 +380,10 @@ Scalar interpolatedQuantile(const WeightedSample & data, const Scalar alpha)
     const Scalar lowerWeight = data.cumulative[lower];
     const Scalar upperWeight = data.cumulative[i];
     const Scalar fraction = (alpha - lowerWeight) / (upperWeight - lowerWeight);
+    if (fraction == 0.0)
+      return data.values[lower];
+    if (fraction == 1.0)
+      return data.values[i];
     return (1.0 - fraction) * data.values[lower] + fraction * data.values[i];
   }
   return data.values[lower];
@@ -497,8 +532,7 @@ Interval replicateInterval(const Point & estimates,
   for (UnsignedInteger i = 0; i < size; ++i)
     moments.add(estimates[i]);
   const Scalar mean = moments.mean();
-  const Scalar variance = moments.variance();
-  standardError = std::sqrt(variance / (1.0 * size));
+  standardError = moments.standardErrorOfMean();
   // Evaluate the upper tail directly: 0.5 * (1 + beta) rounds to 1 when beta
   // is close to 1.
   const Scalar t = DistFunc::qStudent(1.0 * (size - 1), 0.5 * (1.0 - beta), true);
@@ -818,6 +852,9 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
       const Scalar replicateEstimate = (estimatorType_ == QuantileSimulationResultImplementation::EMPIRICAL_INVERSE)
                                        ? weightedQuantile(data, alpha_)
                                        : interpolatedQuantile(data, alpha_);
+      if (!std::isfinite(replicateEstimate))
+        throw InvalidArgumentException(HERE)
+            << "The replicate estimate is not finite at replicate " << r;
       estimates[r] = replicateEstimate;
       moments.add(replicateEstimate);
       const Scalar runningMean = moments.mean();
@@ -830,7 +867,7 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
       }
       else
       {
-        const Scalar standardError = std::sqrt(moments.variance() / (1.0 * (r + 1)));
+        const Scalar standardError = moments.standardErrorOfMean();
         // Evaluate the upper tail directly: 0.5 * (1 + beta_) rounds to 1
         // when beta_ is close to 1.
         const Scalar t = DistFunc::qStudent(1.0 * r, 0.5 * (1.0 - beta_), true);
@@ -841,11 +878,15 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
     Scalar estimate = 0.0;
     Scalar standardError = 0.0;
     const Interval interval(replicateInterval(estimates, beta_, estimate, standardError));
-    return buildResult(output_, alpha_, beta_, estimate, standardError, interval,
-                       estimatorType_, coverageType, requiredCoverage_,
-                       1.0 * replicateCount * sampleSize_,
-                       replicateCount * sampleSize_, replicateCount,
-                       getBlockSize(), history);
+    QuantileSimulationResult result(
+        buildResult(output_, alpha_, beta_, estimate, standardError, interval,
+                    estimatorType_, coverageType, requiredCoverage_,
+                    1.0 * replicateCount * sampleSize_,
+                    replicateCount * sampleSize_, replicateCount,
+                    getBlockSize(), history));
+    result.setReplicateCount(replicateCount);
+    result.setReplicateEstimates(estimates);
+    return result;
   }
 
   // Weighted or deterministic path: one draw and the Woodruff diagnostic.

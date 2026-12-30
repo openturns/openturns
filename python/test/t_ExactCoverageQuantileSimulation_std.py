@@ -80,8 +80,9 @@ assert result.getUpperRank() == upper_rank
 assert result.getRetainedCount() == size - lower_rank
 chunk_size = max(algo.getBlockSize(),
                  ot.ResourceMap.GetAsUnsignedInteger(minimum_chunk_key))
-assert result.getPeakMemory() == (
-    result.getRetainedCount() + 2 * min(size, chunk_size))
+assert result.getPeakMemory() == max(
+    result.getRetainedCount() + 3 * min(size, chunk_size),
+    2 * result.getRetainedCount())
 assert result.getPeakMemoryInBytes() == 8 * result.getPeakMemory()
 assert not result.hasBiasEstimate()
 assert result.getBiasToStandardErrorRatio() == 0.0
@@ -167,11 +168,13 @@ algo.run()
 result = algo.getResult()
 assert result.getTailType() == UPPER_TAIL
 assert result.getRetainedCount() < 100
-assert result.getPeakMemory() == (
-    result.getRetainedCount() + 2 * min(10000, chunk_size))
+assert result.getPeakMemory() == max(
+    result.getRetainedCount() + 3 * min(10000, chunk_size),
+    2 * result.getRetainedCount())
 
-# The peak memory follows the chunk size, which bounds the live input and
-# output samples in addition to the retained tail.
+# The peak memory follows the chunk size, which bounds the live input,
+# output and weight samples in addition to the retained tail, or the
+# extraction buffer when it is larger.
 saved_chunk = ot.ResourceMap.GetAsUnsignedInteger(minimum_chunk_key)
 try:
     ot.ResourceMap.SetAsUnsignedInteger(minimum_chunk_key, 64)
@@ -180,7 +183,9 @@ try:
     algo.setSampleSize(1000)
     algo.run()
     chunk_result = algo.getResult()
-    assert chunk_result.getPeakMemory() == chunk_result.getRetainedCount() + 2 * 64
+    assert chunk_result.getPeakMemory() == max(
+        chunk_result.getRetainedCount() + 3 * 64,
+        2 * chunk_result.getRetainedCount())
 finally:
     ot.ResourceMap.SetAsUnsignedInteger(minimum_chunk_key, saved_chunk)
 
@@ -446,7 +451,7 @@ finally:
 # ---------------------------------------------------------------------
 # A level one ulp above a rank boundary must select the next order statistic
 # even when sampleSize * alpha rounds to the boundary value.
-boundary_alpha = math.nextafter(1.0 / 3.0, 1.0)
+boundary_alpha = 1.0 / 3.0 + 2.0 ** -54
 boundary_size = 384
 assert boundary_size * boundary_alpha == boundary_size / 3.0
 ot.RandomGenerator.SetSeed(20260427)
@@ -467,7 +472,7 @@ step_output = ot.CompositeRandomVector(
         1, 1,
         lambda x: [0.0 if x[0] < 0.1 else (20.0 if x[0] > 0.9 else 10.0)]),
     ot.RandomVector(ot.Uniform(0.0, 1.0)))
-beta_tail = math.nextafter(1.0, 0.0)
+beta_tail = 1.0 - 2.0 ** -53
 ot.RandomGenerator.SetSeed(20260426)
 algo = otexp.ExactCoverageQuantileSimulation(step_output, 0.5, beta_tail)
 algo.setSampleSize(1000)

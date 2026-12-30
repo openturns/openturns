@@ -93,38 +93,53 @@ struct BatchCompensatedSum
 };
 
 /** Moments accumulated relative to a reference value, keeping large offsets
-    out of the summation. */
+    out of the summation.  The deviations are normalized by their largest
+    magnitude so that their squares neither overflow nor underflow before
+    the standard deviation is restored. */
 struct BatchCenteredMoments
 {
   Scalar reference = 0.0;
-  BatchCompensatedSum sumDelta;
-  BatchCompensatedSum squareDelta;
+  Scalar scale = 0.0;
+  Scalar meanScaled = 0.0;
+  Scalar sumSquareScaled = 0.0;
   UnsignedInteger count = 0;
 
   void add(const Scalar value)
   {
     if (count == 0)
+    {
       reference = value;
+      count = 1;
+      return;
+    }
     const Scalar delta = value - reference;
-    sumDelta.add(delta);
-    squareDelta.add(delta * delta);
+    const Scalar absoluteDelta = std::abs(delta);
+    if (absoluteDelta > scale)
+    {
+      const Scalar ratio = (scale == 0.0) ? 0.0 : scale / absoluteDelta;
+      meanScaled *= ratio;
+      sumSquareScaled *= ratio * ratio;
+      scale = absoluteDelta;
+    }
+    const Scalar scaledDelta = (scale > 0.0) ? delta / scale : 0.0;
     ++count;
+    const Scalar countScalar = 1.0 * count;
+    const Scalar previousMeanScaled = meanScaled;
+    meanScaled += (scaledDelta - previousMeanScaled) / countScalar;
+    sumSquareScaled += (scaledDelta - previousMeanScaled) * (scaledDelta - meanScaled);
   }
 
   Scalar mean() const
   {
-    if (count == 0)
-      return 0.0;
-    return reference + sumDelta.value() / (1.0 * count);
+    return reference + scale * meanScaled;
   }
 
-  Scalar variance() const
+  Scalar standardDeviation() const
   {
     if (count < 2)
       return 0.0;
-    const Scalar sum = sumDelta.value();
-    const Scalar centeredSquareSum = squareDelta.value() - sum * sum / (1.0 * count);
-    return std::max(0.0, centeredSquareSum) / (1.0 * (count - 1));
+    const Scalar varianceScaled = std::max(0.0, sumSquareScaled) / (1.0 * (count - 1));
+    return scale * std::sqrt(varianceScaled);
   }
 };
 
@@ -154,18 +169,10 @@ Scalar computeBatchStandardDeviation(const Point & values)
   // Keep deviations relative to a reference value: adding the mean back
   // before subtracting would round the mean to the spacing of the offset
   // and lose the variance of values that differ below that spacing.
-  const Scalar reference = values[0];
-  BatchCompensatedSum sumDelta;
+  BatchCenteredMoments moments;
   for (UnsignedInteger i = 0; i < size; ++i)
-    sumDelta.add(values[i] - reference);
-  const Scalar meanDelta = sumDelta.value() / (1.0 * size);
-  BatchCompensatedSum sumSquare;
-  for (UnsignedInteger i = 0; i < size; ++i)
-  {
-    const Scalar delta = (values[i] - reference) - meanDelta;
-    sumSquare.add(delta * delta);
-  }
-  return std::sqrt(std::max(0.0, sumSquare.value()) / (1.0 * (size - 1)));
+    moments.add(values[i]);
+  return moments.standardDeviation();
 }
 
 Scalar computeBatchPercentile(const Point & sortedValues, const Scalar probability)
@@ -219,27 +226,38 @@ UnsignedInteger computeAsymptoticBlockLength(const UnsignedInteger sampleSize)
   return static_cast<UnsignedInteger>(std::ceil(std::pow(1.0 * sampleSize, 2.0 / 3.0)));
 }
 
+UnsignedInteger computePrefixBlockFactor(
+    const QuantileSimulationResultImplementation::CombinationType combinationType)
+{
+  return ((combinationType == QuantileSimulationResultImplementation::MEDIAN)
+          || (combinationType == QuantileSimulationResultImplementation::TRIMMED_MEAN)) ? 1 : 0;
+}
+
 UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
                                   const UnsignedInteger blockLength,
                                   const UnsignedInteger blockCount,
                                   const UnsignedInteger bootstrapSize,
                                   const QuantileSimulationResultImplementation::CombinationType combinationType)
 {
-  const UnsignedInteger blockPhase = (inputDimension + 2) * blockLength + 5 * blockCount;
+  // The median and trimmed-mean prefix statistics retain one additional
+  // value per block beside the block quantiles and history.
+  const UnsignedInteger prefixFactor = computePrefixBlockFactor(combinationType);
+  const UnsignedInteger blockPhase =
+      (inputDimension + 2) * blockLength + (5 + prefixFactor) * blockCount;
   // The combination and interval workspace is live beside the block
-  // quantiles and the four-column history: one sorted copy for the median
-  // and trimmed mean, plus a second winsorized copy for the trimmed-mean
-  // standard error.  The mean needs no extra vector.
+  // quantiles, the four-column history and the prefix statistics: one sorted
+  // copy for the median and trimmed mean, plus a second winsorized copy for
+  // the trimmed-mean standard error.  The mean needs no extra vector.
   const UnsignedInteger combinationScratch =
       (combinationType == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
   const UnsignedInteger combinationPhase =
-      (5 + combinationScratch
+      (5 + prefixFactor + combinationScratch
        + ((combinationType == QuantileSimulationResultImplementation::TRIMMED_MEAN) ? 1 : 0)) * blockCount;
   const UnsignedInteger noBootstrapPhase = std::max(blockPhase, combinationPhase);
   if (bootstrapSize == 0)
     return noBootstrapPhase;
   // During the percentile bootstrap, the block quantiles and the
-  // four-column history remain live while the resampled block vector, a
+  // convergence history remain live while the resampled block vector, a
   // bootstrap-estimate vector and, for the median and trimmed mean, the
   // sorted copy made by combine() are allocated.  After the resampling
   // loop, the bootstrap estimates are sorted into a second vector.
@@ -277,7 +295,7 @@ public:
       {
         estimate = moments_.mean();
         if (size_ >= 2)
-          standardError = std::sqrt(moments_.variance()) / std::sqrt(1.0 * size_);
+          standardError = moments_.standardDeviation() / std::sqrt(1.0 * size_);
         return;
       }
       if (lowerMedian_.empty() || (value <= *std::prev(lowerMedian_.end())))
@@ -304,7 +322,7 @@ public:
       else
         estimate = *upperMedian_.begin();
       if (size_ >= 2)
-        standardError = std::sqrt(0.5 * M_PI) * std::sqrt(moments_.variance()) / std::sqrt(1.0 * size_);
+        standardError = std::sqrt(0.5 * M_PI) * moments_.standardDeviation() / std::sqrt(1.0 * size_);
       return;
     }
     if (!hasReference_)
@@ -369,7 +387,7 @@ public:
         && (!(middleCenteredSquare > 0.0)
             || (middleSquare > 1.0e8 * middleCenteredSquare)))
     {
-      const Scalar newReference = reference_ + middleMeanDelta;
+      const Scalar newReference = reference_ + middleScale_ * middleMeanDelta;
       if (std::isfinite(newReference))
       {
         recenterMiddle(newReference);
@@ -379,13 +397,17 @@ public:
             middleSquare - middleMeanDelta * middleMeanDelta * (1.0 * middleCount_);
       }
     }
-    estimate = reference_ + middleMeanDelta;
+    estimate = reference_ + middleScale_ * middleMeanDelta;
     if (size_ >= 2)
     {
       const Scalar lowerBound = *middleTrimmed_.begin();
       const Scalar upperBound = *std::prev(middleTrimmed_.end());
-      const Scalar lowerDeviation = (lowerBound - reference_) - middleMeanDelta;
-      const Scalar upperDeviation = (upperBound - reference_) - middleMeanDelta;
+      const Scalar lowerDeviation = (middleScale_ > 0.0)
+          ? (lowerBound - reference_) / middleScale_ - middleMeanDelta
+          : 0.0;
+      const Scalar upperDeviation = (middleScale_ > 0.0)
+          ? (upperBound - reference_) / middleScale_ - middleMeanDelta
+          : 0.0;
       const Scalar trimmedCount = 1.0 * trimmed;
       const Scalar totalDeviation = trimmedCount * (lowerDeviation + upperDeviation);
       const Scalar centeredSquareSum =
@@ -395,31 +417,56 @@ public:
           centeredSquareSum - totalDeviation * totalDeviation / (1.0 * size_);
       const Scalar retainedFraction = 1.0 * middleTrimmed_.size() / (1.0 * size_);
       standardError =
-          std::sqrt(std::max(0.0, winsorizedSquareSum / (1.0 * (size_ - 1))))
+          middleScale_ * std::sqrt(std::max(0.0, winsorizedSquareSum / (1.0 * (size_ - 1))))
           / (retainedFraction * std::sqrt(1.0 * size_));
     }
   }
 
 private:
+  void rescaleMiddle(const Scalar newScale)
+  {
+    if (middleScale_ == 0.0)
+    {
+      middleSum_.reset();
+      middleSquareSum_.reset();
+    }
+    else
+    {
+      const Scalar ratio = middleScale_ / newScale;
+      const Scalar squareRatio = ratio * ratio;
+      middleSum_.sum *= ratio;
+      middleSum_.correction *= ratio;
+      middleSquareSum_.sum *= squareRatio;
+      middleSquareSum_.correction *= squareRatio;
+    }
+    middleScale_ = newScale;
+  }
+
   void addMiddle(const Scalar value)
   {
     const Scalar delta = value - reference_;
-    middleSum_.add(delta);
-    middleSquareSum_.add(delta * delta);
+    const Scalar absoluteDelta = std::abs(delta);
+    if (absoluteDelta > middleScale_)
+      rescaleMiddle(absoluteDelta);
+    const Scalar scaledDelta = (middleScale_ > 0.0) ? delta / middleScale_ : 0.0;
+    middleSum_.add(scaledDelta);
+    middleSquareSum_.add(scaledDelta * scaledDelta);
     ++middleCount_;
   }
 
   void removeMiddle(const Scalar value)
   {
     const Scalar delta = value - reference_;
-    middleSum_.add(-delta);
-    middleSquareSum_.add(-delta * delta);
+    const Scalar scaledDelta = (middleScale_ > 0.0) ? delta / middleScale_ : 0.0;
+    middleSum_.add(-scaledDelta);
+    middleSquareSum_.add(-scaledDelta * scaledDelta);
     --middleCount_;
   }
 
   void recenterMiddle(const Scalar newReference)
   {
     reference_ = newReference;
+    middleScale_ = 0.0;
     middleSum_.reset();
     middleSquareSum_.reset();
     middleCount_ = 0;
@@ -434,6 +481,7 @@ private:
   BatchCenteredMoments moments_;
   Bool hasReference_;
   Scalar reference_;
+  Scalar middleScale_ = 0.0;
   BatchCompensatedSum middleSum_;
   BatchCompensatedSum middleSquareSum_;
   UnsignedInteger middleCount_;
@@ -795,6 +843,10 @@ Scalar BatchQuantileSimulation::blockQuantile(const Sample & block) const
     return values[size - 1];
   const UnsignedInteger index = static_cast<UnsignedInteger>(std::floor(scalarIndex));
   const Scalar fraction = scalarIndex - 1.0 * index;
+  if (fraction == 0.0)
+    return values[index];
+  if (fraction == 1.0)
+    return values[index + 1];
   return (1.0 - fraction) * values[index] + fraction * values[index + 1];
 }
 
@@ -925,7 +977,10 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
   // vector alive at the same time; the block quantiles and the four-column
   // convergence history accumulate while the blocks are drawn.
   const Scalar dimensionFactor = 2.0 + 1.0 * inputDimension;
-  const Scalar retainedFactor = 5.0;
+  // The median and trimmed-mean prefix statistics retain one additional value
+  // per block beside the block quantiles and the convergence history.
+  const Scalar prefixFactor = 1.0 * computePrefixBlockFactor(combinationType_);
+  const Scalar retainedFactor = 5.0 + prefixFactor;
   UnsignedInteger blockLength = 0;
 
   switch (blockLengthPolicy_)
@@ -952,9 +1007,9 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
       const UnsignedInteger maximumBlockLength = std::max<UnsignedInteger>(1, sampleSize / blockCountFloor);
       // The continuous model replaces floor(sampleSize / b) by the larger
       // sampleSize / b, so it overestimates the memory by less than
-      // retainedFactor = 5 values.  An integer block length b can therefore
-      // fit the budget only when
-      //   (d + 2)*b + 5*sampleSize/b < budget + 5,
+      // retainedFactor values.  An integer block length b can therefore fit
+      // the budget only when
+      //   (d + 2)*b + retainedFactor*sampleSize/b < budget + retainedFactor,
       // i.e. between the roots of the shifted continuous model, whether or
       // not the unshifted discriminant is positive.  Start from the larger
       // root and scan down to the first feasible integer, which is the
@@ -1005,8 +1060,9 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
         throw InvalidArgumentException(HERE)
             << "The memory budget (" << memoryBudget_ << " values) is too small for a sample size of "
             << sampleSize << " and an input dimension of " << inputDimension
-            << ": no integer block length fits the memory model (d + 2)*b + 5*floor(N/b), "
-            << "whose continuous minimum is 2*sqrt((d + 2)*5*N) = "
+            << ": no integer block length fits the memory model (d + 2)*b + "
+            << retainedFactor << "*floor(N/b), whose continuous minimum is 2*sqrt((d + 2)*"
+            << retainedFactor << "*N) = "
             << 2.0 * std::sqrt(dimensionFactor * retainedFactor * (1.0 * sampleSize)) << " values";
       // Keep at least the minimum number of blocks requested by the user.
       if (blockLength > maximumBlockLength)

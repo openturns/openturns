@@ -12,13 +12,19 @@ coverage conventions, and the run diagnostics.
 The estimator convention is reported through :meth:`getEstimatorType`:
 
 - ``QuantileSimulationResultImplementation.EMPIRICAL_INVERSE``: each
-  replicate estimate is an order statistic of its sample; the reported
-  value is the mean of the replicate estimates when several independent
-  replicates are used, and an order statistic of the sample otherwise;
+  replicate or block estimate is an order statistic of its sample or
+  block; when several independent replicates or blocks are used, the
+  reported value combines those estimates by the algorithm's rule (the
+  mean of the replicate estimates for
+  :class:`~openturns.experimental.MonteCarloQuantileSimulation`, or the
+  configured mean, median or trimmed mean of the block quantiles for
+  :class:`~openturns.experimental.BatchQuantileSimulation`), so the final
+  estimate need not be an observed value; otherwise it is an order
+  statistic of the sample;
 - ``QuantileSimulationResultImplementation.INTERPOLATED``: each
-  replicate estimate interpolates neighbouring order statistics; the
-  reported value is the mean of the replicate estimates when several
-  independent replicates are used.
+  replicate or block estimate interpolates neighbouring order statistics;
+  when several independent replicates or blocks are used, the reported
+  value combines those estimates by the same algorithm-specific rule.
 
 The coverage guarantee is reported through :meth:`getCoverageType`:
 
@@ -562,11 +568,19 @@ Returns
 -------
 peakMemory : int
     Peak number of scalar values stored by the algorithm.  For the
-    block estimator it is :math:`(d+2)` times the block length plus
-    :math:`5` times the number of blocks (block quantiles and the
-    four-column convergence history), where :math:`d` is the input
-    dimension; for the exact-tail estimator it is the number of retained
-    order statistics plus the input and output samples of one chunk.
+    block estimator it is the maximum over storage phases: the block
+    drawing phase uses :math:`(d+2)b + (5+p)B` values, where :math:`d` is
+    the input dimension, :math:`b` the block length, :math:`B` the block
+    count and :math:`p=1` for the median and trimmed mean (:math:`p=0`
+    for the mean) to account for the prefix statistics; the combination
+    phase uses :math:`5B`, :math:`7B` or :math:`8B` values for the mean,
+    median and trimmed mean; the bootstrap phase uses
+    :math:`\max((6+s)B + n_{\mathrm{boot}}, 6B + 2n_{\mathrm{boot}})`
+    values with :math:`s=1` for the median and trimmed mean and
+    :math:`s=0` for the mean.  For the exact-tail estimator it is the
+    maximum of the retained heap plus the input, output and weight
+    samples of one chunk, and the extraction buffer allocated alongside
+    the retained heap.
 )RAW"
 
 // ---------------------------------------------------------------------

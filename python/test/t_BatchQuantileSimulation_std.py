@@ -245,15 +245,16 @@ assert result.getTrimmingFraction() == 0.2
 assert result.getCombinationDescription().startswith("Trimmed mean")
 assert_student_history(result, TRIMMED_MEAN, 0.2)
 
-# The reported peak includes the trimmed-mean interval workspace
-# (block quantiles, four history columns, sorted and winsorized copies).
+# The reported peak includes the prefix statistics and the trimmed-mean
+# interval workspace (block quantiles, four history columns, prefix values,
+# sorted and winsorized copies).
 algo.setSampleSize(40)
 algo.setBlockLength(2)
 algo.setCombinationType(TRIMMED_MEAN)
 algo.run()
 result = algo.getResult()
 assert result.getBlockCount() == 20
-assert result.getPeakMemory() == 7 * 20 == 140
+assert result.getPeakMemory() == 8 * 20 == 160
 
 # The history records the configured estimator, not the running mean:
 # block quantiles [0, 0, 3] have median 0 at every prefix while their
@@ -318,8 +319,8 @@ assert result.getPeakMemory() <= algo.getMemoryBudget()
 
 # The combination and interval workspaces are part of the same peak.
 # With scalar input, 20 blocks and budget 103, b=1 fits the mean but not
-# the median (120 values) or trimmed mean (140 values); the trimmed-mean
-# run must fail before drawing any block.
+# the median (140 values) or trimmed mean (160 values); both runs must fail
+# before drawing any block.
 for combination, trimming in [(MEDIAN, 0.1), (TRIMMED_MEAN, 0.2)]:
     algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
     algo.setSampleSize(20)
@@ -330,6 +331,16 @@ for combination, trimming in [(MEDIAN, 0.1), (TRIMMED_MEAN, 0.2)]:
     algo.setTrimmingFraction(trimming)
     with ott.assert_raises(TypeError):
         algo.run()
+
+# The median prefix statistics alone exceed a budget that would fit the mean.
+algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(20)
+algo.setMinimumBlockCount(20)
+algo.setMemoryBudget(120)
+algo.setBlockLengthPolicy(MEMORY_BOUND)
+algo.setCombinationType(MEDIAN)
+with ott.assert_raises(TypeError):
+    algo.run()
 
 algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
 algo.setSampleSize(20)
@@ -925,7 +936,7 @@ ott.assert_almost_equal(
 
 # A confidence level one ulp below one must use the complementary Student
 # tail instead of evaluating the quantile at a rounded p = 1.
-beta_tail = math.nextafter(1.0, 0.0)
+beta_tail = 1.0 - 2.0 ** -53
 ot.RandomGenerator.SetSeed(20260429)
 algo = otexp.BatchQuantileSimulation(output, 0.5, beta_tail)
 algo.setSampleSize(100)

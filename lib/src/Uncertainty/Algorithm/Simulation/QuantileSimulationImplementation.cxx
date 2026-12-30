@@ -378,23 +378,22 @@ UnsignedInteger QuantileSimulationImplementation::checkExperiment(const Weighted
     }
     if (hasInputDistribution)
     {
-      Bool sameDistribution = true;
       const TensorProductExperiment * tensorExperiment =
           dynamic_cast<const TensorProductExperiment *>(experiment.getImplementation().get());
-      if (tensorExperiment != nullptr)
-        sameDistribution = tensorProductSamplesDistribution(*tensorExperiment, inputDistribution);
-      else
+      Bool sameDistribution = false;
+      try
       {
-        try
-        {
-          sameDistribution = (experiment.getDistribution() == inputDistribution);
-        }
-        catch (const Exception &)
-        {
-          // Some distributions do not implement structural equality:
-          // keep the dimension check as the fallback.
-        }
+        sameDistribution = (experiment.getDistribution() == inputDistribution);
       }
+      catch (const Exception &)
+      {
+        // Some distributions do not implement structural equality:
+        // keep the dimension check as the fallback unless a tensor product
+        // can still be decomposed block by block.
+        sameDistribution = (tensorExperiment == nullptr);
+      }
+      if (!sameDistribution && (tensorExperiment != nullptr))
+        sameDistribution = tensorProductSamplesDistribution(*tensorExperiment, inputDistribution);
       if (!sameDistribution)
         throw InvalidArgumentException(HERE)
             << "The experiment distribution does not match the input distribution of the output random vector";

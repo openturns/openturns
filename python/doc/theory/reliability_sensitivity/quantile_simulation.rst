@@ -477,16 +477,21 @@ covers the mean block quantile, hence :math:`q_\alpha`, only when the
 bias is negligible relative to the standard error of order
 :math:`N^{-1/2}`; this requires :math:`b` to grow faster than
 :math:`\sqrt{N}`.  The choice :math:`b\asymp\sqrt{N}` balances the
-bias against the standard error and minimizes the
-:math:`(d+2)b+5B` memory, where :math:`d` is the input dimension: the
-:math:`b` input vectors, the :math:`b` scalar outputs and the :math:`b`
-weights of the current block are live at the same time, while the
-:math:`B` block quantiles and the :math:`4B` convergence-history values
-are accumulated.  This choice does not make the bias
-negligible: the result must carry ``COVERAGE_NONE`` for that policy.  Choosing :math:`b\asymp N^{2/3}`
-makes the bias :math:`o(N^{-1/2})` and is the usual choice when a
-coverage statement is wanted.  A percentile bootstrap interval is
-available as an alternative to :eq:`eq-block-t`.
+bias against the standard error and minimizes the drawing-phase memory,
+where :math:`d` is the input dimension: the :math:`b` input vectors, the
+:math:`b` scalar outputs and the :math:`b` weights of the current block
+are live at the same time, while the :math:`B` block quantiles, the
+:math:`4B` convergence-history values and, for the median and trimmed
+mean, one additional retained value per block for the prefix statistics
+are accumulated.  The combination phase adds the sorted copy used by the
+median and trimmed mean, the winsorized copy used by the trimmed-mean
+standard error, and, when enabled, the bootstrap resampling workspace; the
+reported peak memory is the largest of these phases.  This choice does not
+make the bias negligible: the result must carry ``COVERAGE_NONE`` for that
+policy.  Choosing :math:`b\asymp N^{2/3}` makes the bias
+:math:`o(N^{-1/2})` and is the usual choice when a coverage statement is
+wanted.  A percentile bootstrap interval is available as an alternative to
+:eq:`eq-block-t`.
 
 The convergence history has one row per block with the cumulative
 sample size, the configured combination estimator on the prefix and,
@@ -546,10 +551,13 @@ tail in a bounded heap gives a memory of
       + z_{(1+\beta)/2}\sqrt{N\alpha(1-\alpha)}
 
 for an upper-tail quantile.  The stream is processed by chunks of
-:math:`C` observations, so the input and output samples of the current
-chunk add :math:`(d+1)\min(N,C)` scalar values.  The estimate and the
-interval are exactly the order statistics of the full sample, with no
-approximation.  The
+:math:`C` observations, so the input, output and weight samples of the
+current chunk add :math:`(d+2)\min(N,C)` scalar values.  Extracting the
+retained values allocates a buffer of :math:`K` values while the heap
+still holds all retained observations, so that phase uses
+:math:`2K` scalar values; the reported peak memory is the larger of the
+two phases.  The estimate and the interval are exactly the order
+statistics of the full sample, with no approximation.  The
 interpolated estimator is rejected because its value is not an order
 statistic and the exact binomial interval would no longer apply.
 

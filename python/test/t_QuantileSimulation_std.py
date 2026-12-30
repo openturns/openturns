@@ -779,9 +779,9 @@ for rank_fixed in (ot.FixedExperiment(rank_sample),
 # boundary so that alpha = 0.9 stays on the lower rank below.
 boundary_sample = ot.Sample([[0.0], [10.0], [20.0]])
 for level, expected in [
-        (math.nextafter(1.0 / 3.0, 0.0), 0.0),
+        (1.0 / 3.0 - 2.0 ** -54, 0.0),
         (1.0 / 3.0, 0.0),
-        (math.nextafter(1.0 / 3.0, 1.0), 10.0)]:
+        (1.0 / 3.0 + 2.0 ** -54, 10.0)]:
     for boundary_fixed in (
             ot.FixedExperiment(boundary_sample),
             ot.FixedExperiment(boundary_sample, ot.Point(3, 1.0))):
@@ -797,7 +797,7 @@ plateau_sample = ot.Sample([[0.0], [1.0], [2.0], [3.0], [100.0]])
 plateau_fixed = ot.FixedExperiment(
     plateau_sample, ot.Point([1.0, 4.0, 1.0, 1.0, 0.0]))
 algo = otexp.MonteCarloQuantileSimulation(
-    output, plateau_fixed, math.nextafter(1.0, 0.0), 0.95)
+    output, plateau_fixed, 1.0 - 2.0 ** -53, 0.95)
 algo.run()
 assert algo.getResult().getQuantileEstimate() == 3.0
 
@@ -1158,13 +1158,13 @@ algo = otexp.MonteCarloQuantileSimulation(
     output, boundary_fixed, alpha_boundary, 0.5)
 algo.run()
 assert algo.getResult().getQuantileEstimate() == 20.0
-algo.setAlpha(math.nextafter(alpha_boundary, 1.0))
+algo.setAlpha(alpha_boundary + 2.0 ** -53)
 algo.run()
 assert algo.getResult().getQuantileEstimate() == 30.0
 
 # A confidence level one ulp below one must use the complementary normal
 # and Student tails instead of evaluating the quantile at a rounded p = 1.
-beta_tail = math.nextafter(1.0, 0.0)
+beta_tail = 1.0 - 2.0 ** -53
 tail_sample = ot.FixedExperiment(ot.Sample([[float(i)] for i in range(5)]))
 algo = otexp.MonteCarloQuantileSimulation(output, tail_sample, 0.5, beta_tail)
 algo.run()
