@@ -16,23 +16,26 @@ full sample.  The stream of :math:`N` independent outputs is split into
 quantile is computed from each block, and the :math:`B` block quantiles
 are combined into a single estimate.  Only the :math:`b` input vectors,
 the :math:`b` scalar outputs and the :math:`b` weights of one block, plus
-the :math:`B` block quantiles and the :math:`4B` convergence-history
-values, are kept in memory, so the block-drawing peak storage is
-:math:`(d+2)b + 5B` scalar values for an input dimension :math:`d`.
-The combination and interval phase adds the sorted copy used by the
-median and trimmed-mean combinations, and, for the trimmed mean, the
-winsorized copy used by its standard error: it holds :math:`5B` values
-for the mean, :math:`6B` for the median and :math:`7B` for the trimmed
-mean.  When a percentile bootstrap is enabled, its workspace keeps the
-:math:`B` block quantiles, the :math:`4B` convergence-history values,
-the :math:`B` resampled block vector, a bootstrap-estimate vector during
-resampling and two vectors of :math:`n_{\\mathrm{boot}}` bootstrap
+the :math:`B` block quantiles, the :math:`4B` convergence-history values
+and, for the median and trimmed-mean combinations, one additional
+retained value per block for the prefix statistics, are kept in memory.
+The block-drawing peak storage is therefore
+:math:`(d+2)b + (5+p)B` scalar values for an input dimension :math:`d`,
+where :math:`p=1` for the median and trimmed-mean combinations and
+:math:`p=0` for the mean.  The combination and interval phase adds the
+sorted copy used by the median and trimmed-mean combinations, and, for
+the trimmed mean, the winsorized copy used by its standard error: it
+holds :math:`5B` values for the mean, :math:`7B` for the median and
+:math:`8B` for the trimmed mean.  When a percentile bootstrap is enabled,
+its workspace keeps the :math:`B` block quantiles, the convergence-history
+values, the :math:`B` resampled block vector, a bootstrap-estimate vector
+during resampling and two vectors of :math:`n_{\mathrm{boot}}` bootstrap
 estimates after the final sort, for a bootstrap-phase peak of
-:math:`\\max(6B + n_{\\mathrm{boot}}, 6B + 2n_{\\mathrm{boot}})`
-scalar values plus the sorted combination copy for the median and
-trimmed mean.  The reported peak memory is the largest of all phases,
-and the ``MEMORY_BOUND`` budget check uses the same complete peak before
-any block is drawn.
+:math:`\max((6+s)B + n_{\mathrm{boot}}, 6B + 2n_{\mathrm{boot}})`
+scalar values, where :math:`s=1` for the median and trimmed mean and
+:math:`s=0` for the mean.  The reported peak memory is the largest of all
+phases, and the ``MEMORY_BOUND`` budget check uses the same complete peak
+before any block is drawn.
 
 The combination rule is selected by :meth:`setCombinationType`: mean,
 median or trimmed mean.  The mean is the default because it has the

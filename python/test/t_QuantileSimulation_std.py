@@ -785,9 +785,9 @@ for rank_fixed in (ot.FixedExperiment(rank_sample),
 # boundary so that alpha = 0.9 stays on the lower rank below.
 boundary_sample = ot.Sample([[0.0], [10.0], [20.0]])
 for level, expected in [
-        (math.nextafter(1.0 / 3.0, 0.0), 0.0),
+        (1.0 / 3.0 - 2.0 ** -54, 0.0),
         (1.0 / 3.0, 0.0),
-        (math.nextafter(1.0 / 3.0, 1.0), 10.0)]:
+        (1.0 / 3.0 + 2.0 ** -54, 10.0)]:
     for boundary_fixed in (
             ot.FixedExperiment(boundary_sample),
             ot.FixedExperiment(boundary_sample, ot.Point(3, 1.0))):
@@ -803,7 +803,7 @@ plateau_sample = ot.Sample([[0.0], [1.0], [2.0], [3.0], [100.0]])
 plateau_fixed = ot.FixedExperiment(
     plateau_sample, ot.Point([1.0, 4.0, 1.0, 1.0, 0.0]))
 algo = otexp.MonteCarloQuantileSimulation(
-    output, plateau_fixed, math.nextafter(1.0, 0.0), 0.95)
+    output, plateau_fixed, 1.0 - 2.0 ** -53, 0.95)
 algo.run()
 assert algo.getResult().getQuantileEstimate() == 3.0
 

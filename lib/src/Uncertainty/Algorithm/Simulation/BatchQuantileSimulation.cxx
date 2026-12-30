@@ -115,27 +115,38 @@ UnsignedInteger computeAsymptoticBlockLength(const UnsignedInteger sampleSize)
   return static_cast<UnsignedInteger>(std::ceil(std::pow(1.0 * sampleSize, 2.0 / 3.0)));
 }
 
+UnsignedInteger computePrefixBlockFactor(
+    const QuantileSimulationResultImplementation::CombinationType combinationType)
+{
+  return ((combinationType == QuantileSimulationResultImplementation::MEDIAN)
+          || (combinationType == QuantileSimulationResultImplementation::TRIMMED_MEAN)) ? 1 : 0;
+}
+
 UnsignedInteger computePeakMemory(const UnsignedInteger inputDimension,
                                   const UnsignedInteger blockLength,
                                   const UnsignedInteger blockCount,
                                   const UnsignedInteger bootstrapSize,
                                   const QuantileSimulationResultImplementation::CombinationType combinationType)
 {
-  const UnsignedInteger blockPhase = (inputDimension + 2) * blockLength + 5 * blockCount;
+  // The median and trimmed-mean prefix statistics retain one additional
+  // value per block beside the block quantiles and history.
+  const UnsignedInteger prefixFactor = computePrefixBlockFactor(combinationType);
+  const UnsignedInteger blockPhase =
+      (inputDimension + 2) * blockLength + (5 + prefixFactor) * blockCount;
   // The combination and interval workspace is live beside the block
-  // quantiles and the four-column history: one sorted copy for the median
-  // and trimmed mean, plus a second winsorized copy for the trimmed-mean
-  // standard error.  The mean needs no extra vector.
+  // quantiles, the four-column history and the prefix statistics: one sorted
+  // copy for the median and trimmed mean, plus a second winsorized copy for
+  // the trimmed-mean standard error.  The mean needs no extra vector.
   const UnsignedInteger combinationScratch =
       (combinationType == QuantileSimulationResultImplementation::MEAN) ? 0 : 1;
   const UnsignedInteger combinationPhase =
-      (5 + combinationScratch
+      (5 + prefixFactor + combinationScratch
        + ((combinationType == QuantileSimulationResultImplementation::TRIMMED_MEAN) ? 1 : 0)) * blockCount;
   const UnsignedInteger noBootstrapPhase = std::max(blockPhase, combinationPhase);
   if (bootstrapSize == 0)
     return noBootstrapPhase;
   // During the percentile bootstrap, the block quantiles and the
-  // four-column history remain live while the resampled block vector, a
+  // convergence history remain live while the resampled block vector, a
   // bootstrap-estimate vector and, for the median and trimmed mean, the
   // sorted copy made by combine() are allocated.  After the resampling
   // loop, the bootstrap estimates are sorted into a second vector.
@@ -770,7 +781,10 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
   // vector alive at the same time; the block quantiles and the four-column
   // convergence history accumulate while the blocks are drawn.
   const Scalar dimensionFactor = 2.0 + 1.0 * inputDimension;
-  const Scalar retainedFactor = 5.0;
+  // The median and trimmed-mean prefix statistics retain one additional value
+  // per block beside the block quantiles and the convergence history.
+  const Scalar prefixFactor = 1.0 * computePrefixBlockFactor(combinationType_);
+  const Scalar retainedFactor = 5.0 + prefixFactor;
   UnsignedInteger blockLength = 0;
 
   switch (blockLengthPolicy_)
@@ -797,9 +811,9 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
       const UnsignedInteger maximumBlockLength = std::max<UnsignedInteger>(1, sampleSize / blockCountFloor);
       // The continuous model replaces floor(sampleSize / b) by the larger
       // sampleSize / b, so it overestimates the memory by less than
-      // retainedFactor = 5 values.  An integer block length b can therefore
-      // fit the budget only when
-      //   (d + 2)*b + 5*sampleSize/b < budget + 5,
+      // retainedFactor values.  An integer block length b can therefore fit
+      // the budget only when
+      //   (d + 2)*b + retainedFactor*sampleSize/b < budget + retainedFactor,
       // i.e. between the roots of the shifted continuous model, whether or
       // not the unshifted discriminant is positive.  Start from the larger
       // root and scan down to the first feasible integer, which is the
@@ -850,8 +864,9 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
         throw InvalidArgumentException(HERE)
             << "The memory budget (" << memoryBudget_ << " values) is too small for a sample size of "
             << sampleSize << " and an input dimension of " << inputDimension
-            << ": no integer block length fits the memory model (d + 2)*b + 5*floor(N/b), "
-            << "whose continuous minimum is 2*sqrt((d + 2)*5*N) = "
+            << ": no integer block length fits the memory model (d + 2)*b + "
+            << retainedFactor << "*floor(N/b), whose continuous minimum is 2*sqrt((d + 2)*"
+            << retainedFactor << "*N) = "
             << 2.0 * std::sqrt(dimensionFactor * retainedFactor * (1.0 * sampleSize)) << " values";
       // Keep at least the minimum number of blocks requested by the user.
       if (blockLength > maximumBlockLength)

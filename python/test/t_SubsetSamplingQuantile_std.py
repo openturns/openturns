@@ -304,4 +304,36 @@ algo.setConditionalProbability(0.1)
 with ott.assert_raises(TypeError):
     algo.run()
 
+# The stop callback and the maximum time duration are honoured, including
+# during the burn-in transitions.
+stop_calls = []
+
+
+def stop_in_burn_in():
+    stop_calls.append(1)
+    return len(stop_calls) >= 200
+
+
+algo = otexp.SubsetSamplingQuantile(output)
+algo.setSampleSize(10)
+algo.setReplicateCount(2)
+algo.setBurnIn(100000)
+algo.setStopCallback(stop_in_burn_in)
+with ott.assert_raises(RuntimeError):
+    algo.run()
+assert len(stop_calls) >= 200
+
+algo = otexp.SubsetSamplingQuantile(output)
+algo.setSampleSize(10)
+algo.setReplicateCount(2)
+algo.setMaximumTimeDuration(1.0e-9)
+with ott.assert_raises(RuntimeError):
+    algo.run()
+
+# The conditional sampler targets the standard normal measure, so a
+# non-normal standard distribution is rejected.
+algo = otexp.SubsetSamplingQuantile(ot.RandomVector(ot.Student(3.0)))
+with ott.assert_raises(TypeError):
+    algo.run()
+
 print("OK")

@@ -153,6 +153,22 @@ QuantileSimulationResult CrossEntropyQuantile::runFixedSample()
   const Bool lowerTail = alpha_ <= 0.5;
   const ComparisonOperator op = lowerTail ? ComparisonOperator(Less()) : ComparisonOperator(Greater());
 
+  // The standard-space engine and the final importance weights use the
+  // standard normal distribution as the reference measure.  The inverse
+  // isoprobabilistic transformation must map that same normal reference
+  // to the input distribution: elliptical distributions such as Student
+  // use a non-normal standard distribution whose affine inverse
+  // transformation would silently target another law.
+  const CompositeRandomVector composite(QuantileConditionalSampler::buildCompositeOutput(output_));
+  const Distribution inputDistribution(composite.getAntecedent().getDistribution());
+  const Distribution standardDistribution(inputDistribution.getStandardDistribution());
+  if (!(standardDistribution == Normal(inputDistribution.getDimension())))
+    throw InvalidArgumentException(HERE)
+        << "The cross-entropy estimator requires an input distribution with a standard normal standard distribution, but "
+        << inputDistribution.getClassName() << " has standard distribution "
+        << standardDistribution.getClassName();
+  const Function limitState(ComposedFunction(composite.getFunction(), inputDistribution.getInverseIsoProbabilisticTransformation()));
+
   // A pilot sample locates the target tail.  The pilot only selects the
   // event threshold of the cross-entropy run: the final estimator is a
   // self-normalized importance-sampling quantile, which remains
@@ -164,14 +180,15 @@ QuantileSimulationResult CrossEntropyQuantile::runFixedSample()
     throw InvalidArgumentException(HERE)
         << "The output random vector must be scalar, but its dimension is "
         << pilotOutput.getDimension();
+  for (UnsignedInteger i = 0; i < pilotOutput.getSize(); ++i)
+    if (std::isnan(pilotOutput(i, 0)))
+      throw InvalidArgumentException(HERE)
+          << "The pilot sample contains a NaN value at index " << i;
   const Scalar pilotThreshold = pilotOutput.computeQuantile(alpha_)[0];
   if (!std::isfinite(pilotThreshold))
     throw NotDefinedException(HERE)
         << "The pilot sample did not produce a finite threshold";
 
-  const CompositeRandomVector composite(QuantileConditionalSampler::buildCompositeOutput(output_));
-  const Distribution inputDistribution(composite.getAntecedent().getDistribution());
-  const Function limitState(ComposedFunction(composite.getFunction(), inputDistribution.getInverseIsoProbabilisticTransformation()));
   const ThresholdEvent event(composite, op, pilotThreshold);
   StandardSpaceCrossEntropyImportanceSampling engine(event, intermediateQuantileLevel_);
   const UnsignedInteger blockSize = std::max<UnsignedInteger>(1, getBlockSize());
@@ -233,6 +250,10 @@ QuantileSimulationResult CrossEntropyQuantile::runFixedSample()
     throw InternalException(HERE)
         << "The cross-entropy output dimension is " << outputSample.getDimension()
         << " instead of 1";
+  for (UnsignedInteger i = 0; i < sampleSize; ++i)
+    if (std::isnan(outputSample(i, 0)))
+      throw InvalidArgumentException(HERE)
+          << "The cross-entropy estimator cannot process a NaN output value at index " << i;
 
   // Self-normalized importance weights, stabilized in the log domain.
   const Normal initialDistribution(inputSample.getDimension());

@@ -500,11 +500,18 @@ Returns
 -------
 peakMemory : int
     Peak number of scalar values stored by the algorithm.  For the
-    block estimator it is :math:`(d+2)` times the block length plus
-    :math:`5` times the number of blocks (block quantiles and the
-    four-column convergence history), where :math:`d` is the input
-    dimension; for the exact-tail estimator it is the number of retained
-    order statistics plus the input and output samples of one chunk.
+    block estimator it is the maximum over storage phases: the block
+    drawing phase uses :math:`(d+2)b + (5+p)B` values, where :math:`d` is
+    the input dimension, :math:`b` the block length, :math:`B` the block
+    count and :math:`p=1` for the median and trimmed mean (:math:`p=0`
+    for the mean) to account for the prefix statistics; the combination
+    phase uses :math:`5B`, :math:`7B` or :math:`8B` values for the mean,
+    median and trimmed mean; the bootstrap phase uses
+    :math:`\max((6+s)B + n_{\mathrm{boot}}, 6B + 2n_{\mathrm{boot}})`
+    values with :math:`s=1` for the median and trimmed mean and
+    :math:`s=0` for the mean.  For the exact-tail estimator it is the
+    number of retained order statistics plus the input and output samples
+    of one chunk.
 )RAW"
 
 // ---------------------------------------------------------------------

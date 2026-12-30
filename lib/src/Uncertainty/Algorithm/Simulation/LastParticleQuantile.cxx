@@ -20,6 +20,7 @@
  */
 #include <cmath>
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 #include "openturns/LastParticleQuantile.hxx"
@@ -129,6 +130,23 @@ QuantileSimulationResult LastParticleQuantile::runFixedSample()
         << "The last-particle algorithm requires at least 10 particles, but particleCount = "
         << particleCount;
 
+  const std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
+  const auto elapsedTime = [&startTime]()
+  {
+    return std::chrono::duration<Scalar>(std::chrono::steady_clock::now() - startTime).count();
+  };
+  const auto checkRunLimits = [&](const char * stage)
+  {
+    const Scalar elapsed = elapsedTime();
+    const Scalar maximumDuration = getMaximumTimeDuration();
+    if ((maximumDuration > 0.0) && (elapsed > maximumDuration))
+      throw TimeoutException(HERE)
+          << "Duration (" << elapsed << "s) exceeds maximum duration ("
+          << maximumDuration << " s) during " << stage;
+    if (stopCallback_.first && stopCallback_.first(stopCallback_.second))
+      throw InterruptionException(HERE) << "User stopped simulation during " << stage;
+  };
+
   const Bool lowerTail = alpha_ <= 0.5;
   const Scalar tailProbability = lowerTail ? alpha_ : 1.0 - alpha_;
   const ComparisonOperator op = lowerTail ? ComparisonOperator(Less()) : ComparisonOperator(Greater());
@@ -155,14 +173,17 @@ QuantileSimulationResult LastParticleQuantile::runFixedSample()
   const UnsignedInteger moveCount = std::max(upperRank, moveCountEstimate);
   const Scalar z = DistFunc::qNormal(0.5 * (1.0 + beta_));
 
+  checkRunLimits("the last-particle sampling");
   QuantileConditionalSampler sampler(output_, proposalRange_, burnIn_);
   sampler.resetDiagnostics();
   Sample standardSample(sampler.generatePopulation(particleCount));
   Sample outputSample(sampler.evaluate(standardSample));
+  checkRunLimits("the last-particle sampling");
 
   Point thresholds(moveCount);
   for (UnsignedInteger move = 0; move < moveCount; ++move)
   {
+    checkRunLimits("the last-particle sampling");
     // Locate the extreme particle.
     UnsignedInteger extremeIndex = 0;
     Scalar extremeValue = outputSample(0, 0);
@@ -190,8 +211,14 @@ QuantileSimulationResult LastParticleQuantile::runFixedSample()
           << " with threshold " << extremeValue
           << ". Increase the particle count or use a continuous output.";
 
+    checkRunLimits("the last-particle sampling");
     const UnsignedInteger seedIndex = survivors[RandomGenerator::IntegerGenerate(survivors.getSize())];
-    const Point replacement(sampler.sample(standardSample[seedIndex], op, extremeValue));
+    Point replacement(standardSample[seedIndex]);
+    for (UnsignedInteger burnInStep = 0; burnInStep < burnIn_; ++burnInStep)
+    {
+      checkRunLimits("the last-particle sampling");
+      replacement = sampler.transition(replacement, op, extremeValue);
+    }
     standardSample[extremeIndex] = replacement;
     outputSample(extremeIndex, 0) = sampler.evaluate(replacement);
   }

@@ -46,6 +46,9 @@ void setProgressCallback(PyObject * callBack) {
     return;
   }
   if (PyCallable_Check(callBack)) {
+    // Keep the callable alive: the C++ side stores it as void* without ownership,
+    // so a temporary would be garbage-collected before it is invoked
+    Py_XINCREF(callBack);
     self->setProgressCallback(&QuantileSimulation_ProgressCallback, callBack);
   }
   else {
@@ -59,6 +62,7 @@ void setStopCallback(PyObject * callBack) {
     return;
   }
   if (PyCallable_Check(callBack)) {
+    Py_XINCREF(callBack);
     self->setStopCallback(&QuantileSimulation_StopCallback, callBack);
   }
   else {

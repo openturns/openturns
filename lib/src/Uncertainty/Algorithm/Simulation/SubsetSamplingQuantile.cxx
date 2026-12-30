@@ -20,6 +20,7 @@
  */
 #include <cmath>
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 #include "openturns/SubsetSamplingQuantile.hxx"
@@ -233,6 +234,23 @@ QuantileSimulationResult SubsetSamplingQuantile::runFixedSample()
         << ") is too small for the conditional probability (" << conditionalProbability_
         << "): at least " << std::ceil(1.0 / conditionalProbability_) << " particles are required";
 
+  const std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
+  const auto elapsedTime = [&startTime]()
+  {
+    return std::chrono::duration<Scalar>(std::chrono::steady_clock::now() - startTime).count();
+  };
+  const auto checkRunLimits = [&](const char * stage)
+  {
+    const Scalar elapsed = elapsedTime();
+    const Scalar maximumDuration = getMaximumTimeDuration();
+    if ((maximumDuration > 0.0) && (elapsed > maximumDuration))
+      throw TimeoutException(HERE)
+          << "Duration (" << elapsed << "s) exceeds maximum duration ("
+          << maximumDuration << " s) during " << stage;
+    if (stopCallback_.first && stopCallback_.first(stopCallback_.second))
+      throw InterruptionException(HERE) << "User stopped simulation during " << stage;
+  };
+
   const Bool lowerTail = alpha_ <= 0.5;
   const Scalar tailProbability = lowerTail ? alpha_ : 1.0 - alpha_;
   const ComparisonOperator op = lowerTail ? ComparisonOperator(Less()) : ComparisonOperator(Greater());
@@ -278,15 +296,18 @@ QuantileSimulationResult SubsetSamplingQuantile::runFixedSample()
 
   for (UnsignedInteger replicate = 0; replicate < replicateCount; ++replicate)
   {
+    checkRunLimits("the subset sampling");
     QuantileConditionalSampler sampler(output_, proposalRange_, burnIn_);
     sampler.resetDiagnostics();
     Sample standardSample(sampler.generatePopulation(particleCount));
     Sample outputSample(sampler.evaluate(standardSample));
+    checkRunLimits("the subset sampling");
 
     Point thresholds(conditionalLevelCount);
     Point levelProbabilities(conditionalLevelCount);
     for (UnsignedInteger level = 0; level < conditionalLevelCount; ++level)
     {
+      checkRunLimits("the subset sampling");
       Point sortedOutput(particleCount);
       for (UnsignedInteger i = 0; i < particleCount; ++i)
         sortedOutput[i] = outputSample(i, 0);
@@ -311,8 +332,14 @@ QuantileSimulationResult SubsetSamplingQuantile::runFixedSample()
       {
         if (op(outputSample(i, 0), threshold))
           continue;
+        checkRunLimits("the subset sampling");
         const Point & seed = standardSample[survivors[seedIndex % survivors.getSize()]];
-        const Point replacement(sampler.sample(seed, op, threshold));
+        Point replacement(seed);
+        for (UnsignedInteger burnInStep = 0; burnInStep < burnIn_; ++burnInStep)
+        {
+          checkRunLimits("the subset sampling");
+          replacement = sampler.transition(replacement, op, threshold);
+        }
         standardSample[i] = replacement;
         outputSample(i, 0) = sampler.evaluate(replacement);
         ++seedIndex;

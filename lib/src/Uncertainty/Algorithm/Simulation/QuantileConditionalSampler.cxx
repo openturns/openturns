@@ -51,6 +51,15 @@ QuantileConditionalSampler::QuantileConditionalSampler(const RandomVector & outp
     throw InvalidArgumentException(HERE)
         << "The conditional sampler requires a scalar output, but the output dimension is "
         << composite.getFunction().getOutputDimension();
+  // The random walk below targets the standard normal measure, so the
+  // inverse isoprobabilistic transformation must map that normal
+  // reference to the input distribution.
+  const Distribution standardDistribution(distribution.getStandardDistribution());
+  if (!(standardDistribution == Normal(distribution.getDimension())))
+    throw InvalidArgumentException(HERE)
+        << "The conditional sampler requires an input distribution with a standard normal standard distribution, but "
+        << distribution.getClassName() << " has standard distribution "
+        << standardDistribution.getClassName();
   const Function inverse(distribution.getInverseIsoProbabilisticTransformation());
   standardFunction_ = ComposedFunction(composite.getFunction(), inverse);
   setProposalRange(proposalRange);

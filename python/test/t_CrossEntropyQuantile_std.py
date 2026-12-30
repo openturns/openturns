@@ -289,4 +289,34 @@ with ott.assert_raises(RuntimeError):
     algo.run()
 assert stop_calls
 
+# An inline callback must stay alive while the C++ handle stores it.
+algo = otexp.CrossEntropyQuantile(output, 0.95, 0.95)
+algo.setPilotSize(50)
+algo.setSampleSize(50)
+handle = otexp.QuantileSimulation(algo)
+handle.setProgressCallback(lambda percent: None)
+handle.setStopCallback(lambda: False)
+handle.run()
+
+# A NaN pilot output is rejected before the quantile is computed or sorted.
+nan_output = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, lambda x: [float("nan")]),
+    ot.RandomVector(ot.Normal()),
+)
+algo = otexp.CrossEntropyQuantile(nan_output, 0.95, 0.95)
+algo.setPilotSize(10)
+algo.setSampleSize(10)
+with ott.assert_raises(TypeError):
+    algo.run()
+
+# Elliptical distributions whose standard distribution is not normal are
+# rejected: their affine inverse transformation does not map the standard
+# normal reference used by the importance weights.
+student_output = ot.RandomVector(ot.Student(3.0))
+algo = otexp.CrossEntropyQuantile(student_output, 0.95, 0.95)
+algo.setPilotSize(10)
+algo.setSampleSize(10)
+with ott.assert_raises(TypeError):
+    algo.run()
+
 print("OK")

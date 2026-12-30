@@ -67,6 +67,11 @@ public:
   Sample evaluate(const Sample & standardSample) const;
   Scalar evaluate(const Point & standardPoint) const;
 
+  /** One constrained Metropolis-Hastings transition */
+  Point transition(const Point & start,
+                   const ComparisonOperator & op,
+                   const Scalar threshold) const;
+
   /** Draw one point from the conditional distribution */
   Point sample(const Point & start,
                const ComparisonOperator & op,
@@ -94,11 +99,6 @@ public:
   String __repr__() const;
 
 private:
-  /** One constrained Metropolis-Hastings transition */
-  Point transition(const Point & start,
-                   const ComparisonOperator & op,
-                   const Scalar threshold) const;
-
   Function standardFunction_;
   UnsignedInteger dimension_ = 1;
   Scalar proposalRange_ = 2.0;
