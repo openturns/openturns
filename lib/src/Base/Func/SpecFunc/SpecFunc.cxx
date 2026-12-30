@@ -46,6 +46,19 @@
 
 BEGIN_NAMESPACE_OPENTURNS
 
+namespace
+{
+// Some C libraries flush subnormal arguments to zero in logarithms.  Scale
+// positive subnormal values into the normal range before calling the
+// library, preserving the exact scaling in the result.
+Scalar logSubnormalPositiveScalar(const Scalar value)
+{
+  if ((value > 0.0) && (value < std::numeric_limits<Scalar>::min()))
+    return std::log(value * 18446744073709551616.0) - 64.0 * M_LN2;
+  return std::log(value);
+}
+} // anonymous namespace
+
 // LogBeta function: LogBeta(a, b) = \log(Beta(a, b))
 Scalar SpecFunc::LogBeta(const Scalar a,
                          const Scalar b)
@@ -55,7 +68,7 @@ Scalar SpecFunc::LogBeta(const Scalar a,
   const Scalar second = std::max(a, b);
   const Scalar sum = a + b;
   // Common case: a and b small
-  if (second < 7.75) return lgamma(first) - lgamma(sum) + lgamma(second);
+  if (second < 7.75) return LogGamma(first) - LogGamma(sum) + LogGamma(second);
   const Scalar correctionSecond = GammaCorrection(second);
   const Scalar correctionSum = GammaCorrection(sum);
   // Case a and b large
@@ -383,6 +396,10 @@ Complex SpecFunc::LogGamma(const Complex & a)
 // Natural logarithm of the Gamma function
 Scalar SpecFunc::LogGamma(const Scalar a)
 {
+  // For subnormal a, lgamma(a) = -log(a) + O(a) and the correction is far
+  // below the rounding of the logarithm.
+  if ((a > 0.0) && (a < std::numeric_limits<Scalar>::min()))
+    return -logSubnormalPositiveScalar(a);
   return lgamma(a);
 }
 
