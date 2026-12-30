@@ -460,3 +460,17 @@ ott.assert_almost_equal(
     1e-12,
     1e-12,
 )
+
+# An overflowing boundary product keeps its phase when long double has
+# binary64 range.
+extremeBoundaryTrapezoid = ot.Trapezoidal(-1.0, -1.0, 1.0, 1.0)
+for x, refReal, refLogReal, refLogImag in [
+    (1e308, 4.53396490501649e-309, -709.987196923507, 0.0),
+    (8e307, -7.100972336447e-310, -711.8411471046882, math.pi),
+]:
+    extremeBoundaryCf = extremeBoundaryTrapezoid.computeCharacteristicFunction(x)
+    extremeBoundaryLogCf = extremeBoundaryTrapezoid.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(extremeBoundaryCf.real, refReal, 1e-9, 0.0)
+    ott.assert_almost_equal(extremeBoundaryCf.imag, 0.0, 0.0, 1e-320)
+    ott.assert_almost_equal(extremeBoundaryLogCf.real, refLogReal, 1e-10, 0.0)
+    ott.assert_almost_equal(extremeBoundaryLogCf.imag, refLogImag, 1e-10, 1e-10)
