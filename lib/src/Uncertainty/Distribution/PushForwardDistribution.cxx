@@ -1785,14 +1785,9 @@ private:
     return std::isfinite(value);
   }
 
-  Point boxCenter(const SublevelBox & box) const
-  {
-    return 0.5 * box.lower + 0.5 * box.upper;
-  }
-
   Collection<Point> buildInteriorProbes(const SublevelBox & box) const
   {
-    const Point center(boxCenter(box));
+    const Point center(0.5 * box.lower + 0.5 * box.upper);
     // Probes stay strictly inside the box, close to the faces but away from
     // the support endpoints, so no support endpoint or forbidden corner is
     // evaluated and the measured range covers nearly the whole box.
@@ -1936,7 +1931,7 @@ private:
     // upper bound is kept in the box mass structure for the future
     // certified mode, where it will replace this estimate.
     const Scalar boxMassEstimate = box.mass.estimate > 0.0 ? box.mass.estimate : box.mass.upper;
-    const Point center(boxCenter(box));
+    const Point center(0.5 * box.lower + 0.5 * box.upper);
     Scalar centerValue = 0.0;
     if (!evaluateScalar(center, centerValue))
     {
