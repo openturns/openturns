@@ -261,6 +261,10 @@ DoubleDouble logValueDoubleDouble(const DoubleDouble & value);
 // arguments.
 DoubleDouble log1pDoubleDouble(const DoubleDouble & argument)
 {
+  // Keep non-finite arguments out of the mutually recursive logarithm path,
+  // which would otherwise recurse until the stack overflows.
+  if (!std::isfinite(argument.high) || !std::isfinite(argument.low))
+    return {std::log1p(argument.high + argument.low), 0.0};
   if (argument.high < 0.5)
   {
     const DoubleDouble denominator = addDoubleDouble(DoubleDouble{2.0, 0.0}, argument);
@@ -283,6 +287,8 @@ DoubleDouble log1pDoubleDouble(const DoubleDouble & argument)
 
 DoubleDouble logValueDoubleDouble(const DoubleDouble & value)
 {
+  if (!(value.high > 0.0) || !std::isfinite(value.high) || !std::isfinite(value.low))
+    return {std::log(value.high + value.low), 0.0};
   DoubleDouble result = computeLogDouble(value.high);
   if (value.low != 0.0)
   {
@@ -293,33 +299,128 @@ DoubleDouble logValueDoubleDouble(const DoubleDouble & value)
   return result;
 }
 
+// log(1 + numerator / denominator) when the ratio itself may overflow.
+DoubleDouble log1pRatioDoubleDouble(const Scalar numerator,
+                                    const Scalar denominator)
+{
+  const Scalar ratio = numerator / denominator;
+  if (!std::isfinite(ratio))
+  {
+    // Here numerator / denominator exceeds the double range, so
+    // log1p(numerator / denominator) = log(numerator) - log(denominator)
+    // up to a correction below double-double precision.
+    return subtractDoubleDouble(computeLogDouble(numerator),
+                                computeLogDouble(denominator));
+  }
+  const DoubleDouble ratioValue = divideDoubleDouble(DoubleDouble{numerator, 0.0},
+                                                     DoubleDouble{denominator, 0.0});
+  return log1pDoubleDouble(ratioValue);
+}
+
+// exp(x) - 1 to double-double precision without subtracting two nearly
+// equal exponentials for a small argument.
+DoubleDouble expm1DoubleDouble(const DoubleDouble & value)
+{
+  if (std::abs(value.high) <= 0.5)
+  {
+    DoubleDouble seriesSum{0.0, 0.0};
+    DoubleDouble seriesTerm{value.high, value.low};
+    for (UnsignedInteger k = 1; k <= 60; ++k)
+    {
+      seriesSum = addDoubleDouble(seriesSum, seriesTerm);
+      if (std::abs(seriesTerm.high) <= 1.0e-34 * std::abs(seriesSum.high)) break;
+      seriesTerm = multiplyDoubleDouble(seriesTerm, value);
+      seriesTerm = divideDoubleDouble(seriesTerm, DoubleDouble{1.0 * (k + 1), 0.0});
+    }
+    return seriesSum;
+  }
+  const Scalar highExpm1 = std::expm1(value.high);
+  if (!std::isfinite(highExpm1) || (highExpm1 == -1.0))
+    return {highExpm1, 0.0};
+  return {highExpm1 + std::exp(value.high) * value.low, 0.0};
+}
+
+// logGamma(z + a) - logGamma(z) from the Stirling expansion at fixed,
+// bounded z.  Keeping z >= 32 makes the omitted Bernoulli remainder below
+// double-double precision with twelve terms, and each inverse-power
+// difference is evaluated as powerZ * expm1(-p log(1 + a/z)) so that it is
+// proportional to a instead of cancelling two nearly equal powers.
+DoubleDouble computeShiftedLogGammaDifference(const Scalar a,
+                                              const Scalar z)
+{
+  const DoubleDouble aValue{a, 0.0};
+  const DoubleDouble zValue{z, 0.0};
+  const DoubleDouble zPlusA = addDoubleDouble(zValue, aValue);
+  if (!std::isfinite(zPlusA.high))
+    return {SpecFunc::Infinity, 0.0};
+  const DoubleDouble logZ = computeLogDouble(z);
+  const DoubleDouble log1pRatio = log1pRatioDoubleDouble(a, z);
+  const DoubleDouble shiftedArgument = addDoubleDouble(zPlusA, DoubleDouble{-0.5, 0.0});
+  const DoubleDouble logGammaDifference = subtractDoubleDouble(
+      addDoubleDouble(multiplyDoubleDouble(aValue, logZ),
+                      multiplyDoubleDouble(shiftedArgument, log1pRatio)),
+      aValue);
+  if (!std::isfinite(logGammaDifference.high) || !std::isfinite(logGammaDifference.low))
+    return {logGammaDifference.high + logGammaDifference.low, 0.0};
+  static const Scalar bernoulliNumerators[12] = {
+    1.0, -1.0, 1.0, -1.0, 1.0, -691.0,
+    1.0, -3617.0, 43867.0, -174611.0, 854513.0, -236364091.0
+  };
+  static const Scalar bernoulliDenominators[12] = {
+    12.0, 360.0, 1260.0, 1680.0, 1188.0, 360360.0,
+    156.0, 122400.0, 244188.0, 125400.0, 63756.0, 1506960.0
+  };
+  const DoubleDouble inverseZ = divideDoubleDouble(DoubleDouble{1.0, 0.0}, zValue);
+  const DoubleDouble inverseZSquared = multiplyDoubleDouble(inverseZ, inverseZ);
+  DoubleDouble powerZ = inverseZ;
+  DoubleDouble shiftCorrection{0.0, 0.0};
+  for (UnsignedInteger n = 0; n < 12; ++n)
+  {
+    const DoubleDouble coefficient = divideDoubleDouble(
+        DoubleDouble{bernoulliNumerators[n], 0.0},
+        DoubleDouble{bernoulliDenominators[n], 0.0});
+    const DoubleDouble negativeExponent = multiplyDoubleDouble(
+        DoubleDouble{-1.0 * (2 * n + 1), 0.0}, log1pRatio);
+    const DoubleDouble powerDifference = multiplyDoubleDouble(
+        powerZ, expm1DoubleDouble(negativeExponent));
+    shiftCorrection = addDoubleDouble(shiftCorrection,
+                                      multiplyDoubleDouble(coefficient, powerDifference));
+    if (n + 1 < 12)
+      powerZ = multiplyDoubleDouble(powerZ, inverseZSquared);
+  }
+  return addDoubleDouble(logGammaDifference, shiftCorrection);
+}
+
 DoubleDouble computeLogBetaNormalizationDoubleDouble(const Scalar a,
                                                      const Scalar b)
 {
-  const Scalar target = std::max(8.0, 1.0e4 * a);
+  // Shift the second gamma argument to a bounded 32 so that the Stirling
+  // expansion converges to double-double precision in a constant number of
+  // operations, independently of the shapes.
+  const Scalar target = 32.0;
   UnsignedInteger shift = 0;
   if (b < target) shift = static_cast<UnsignedInteger>(std::ceil(target - b));
   const Scalar z = b + 1.0 * shift;
-  const Scalar inverseZ = 1.0 / z;
-  const Scalar inverseZ2 = inverseZ * inverseZ;
-  const Scalar inverseZ4 = inverseZ2 * inverseZ2;
-  const Scalar secondDerivative = -inverseZ2 * (1.0 + inverseZ + 0.5 * inverseZ2 - inverseZ4 / 6.0 + (inverseZ4 * inverseZ2) / 6.0);
-  const DoubleDouble linearTerm{a * SpecFunc::DiGamma(z), 0.0};
-  const DoubleDouble quadraticTerm{0.5 * a * a * SpecFunc::TriGamma(z), 0.0};
-  const DoubleDouble cubicTerm{(a * a * a / 6.0) * secondDerivative, 0.0};
   DoubleDouble shiftSum{0.0, 0.0};
   for (UnsignedInteger k = 0; k < shift; ++k)
   {
     const Scalar base = b + 1.0 * k;
-    const DoubleDouble ratio = divideDoubleDouble(DoubleDouble{a, 0.0},
-                                                  DoubleDouble{base, 0.0});
-    shiftSum = addDoubleDouble(shiftSum, log1pDoubleDouble(ratio));
+    shiftSum = addDoubleDouble(shiftSum, log1pRatioDoubleDouble(a, base));
   }
   DoubleDouble result{SpecFunc::LogGamma1p(a), 0.0};
-  result = subtractDoubleDouble(result, linearTerm);
-  result = subtractDoubleDouble(result, quadraticTerm);
-  result = subtractDoubleDouble(result, cubicTerm);
-  return addDoubleDouble(result, shiftSum);
+  result = addDoubleDouble(result, shiftSum);
+  return subtractDoubleDouble(result, computeShiftedLogGammaDifference(a, z));
+}
+
+// Exponential of a double-double value: exp(high + low) = exp(high) (1 + low)
+// up to a negligible low^2 term.  Collapsing high + low first would turn the
+// low part into a relative error amplified by |high| in the double root.
+Scalar expDoubleDouble(const DoubleDouble & value)
+{
+  const Scalar highExponential = std::exp(value.high);
+  if (!(highExponential > 0.0) || !std::isfinite(highExponential))
+    return highExponential;
+  return highExponential * (1.0 + value.low);
 }
 
 // Evaluate the small-x root expansion with double-double cancellation
@@ -336,8 +437,28 @@ Bool computeSmallRootFromProbability(const Scalar firstShape,
   const DoubleDouble logProbability = logValueDoubleDouble(probabilityLevel);
   const DoubleDouble normalization = computeLogBetaNormalizationDoubleDouble(firstShape, secondShape);
   const DoubleDouble numerator = addDoubleDouble(logProbability, normalization);
+  // Detect a root that overflows below the representable range before the
+  // double-double division turns the infinite quotient into a NaN residual.
+  const Scalar numeratorValue = numerator.high + numerator.low;
+  if (std::isnan(numeratorValue)) return false;
+  const Scalar logRootEstimate = numeratorValue / firstShape;
+  if (!std::isfinite(logRootEstimate))
+  {
+    if (logRootEstimate < 0.0)
+    {
+      root = 0.0;
+      return true;
+    }
+    return false;
+  }
   const DoubleDouble logRoot = divideDoubleDouble(numerator, DoubleDouble{firstShape, 0.0});
   const Scalar logRootValue = logRoot.high + logRoot.low;
+  if (std::isnan(logRootValue)) return false;
+  if (std::isinf(logRootValue) && (logRootValue < 0.0))
+  {
+    root = 0.0;
+    return true;
+  }
   if (!std::isfinite(logRootValue)) return false;
   const Scalar ddEpsilon = epsilon * epsilon;
   const Scalar numeratorScale = std::abs(logProbability.high)
@@ -355,10 +476,18 @@ Bool computeSmallRootFromProbability(const Scalar firstShape,
     root = 0.0;
     return true;
   }
-  const Scalar candidateRoot = std::exp(logRootValue);
-  if (std::abs(secondShape - 1.0) * candidateRoot <= epsilon)
+  const Scalar candidateRoot = expDoubleDouble(logRoot);
+  // First-order correction from S(x) = 1 - a (b - 1) x / (a + 1) + ...
+  // The neglected quadratic term and the nonlinearity of log(1 + c x) are
+  // bounded below before accepting the expansion.
+  const Scalar relativeShift = (secondShape - 1.0) * candidateRoot;
+  const Scalar shiftMagnitude = std::abs(relativeShift);
+  const Scalar quadraticBound = shiftMagnitude * std::abs(secondShape - 2.0)
+                                * candidateRoot / (2.0 * (firstShape + 2.0));
+  const Scalar nonlinearBound = shiftMagnitude * shiftMagnitude;
+  if ((quadraticBound <= 0.25 * epsilon) && (nonlinearBound <= 0.25 * epsilon))
   {
-    root = candidateRoot;
+    root = candidateRoot + relativeShift * candidateRoot / (firstShape + 1.0);
     return true;
   }
   return false;
@@ -435,14 +564,23 @@ Scalar ComputeLogBetaNormalization(const Scalar a,
   const Scalar inverseZ = 1.0 / z;
   const Scalar inverseZ2 = inverseZ * inverseZ;
   // psi''(z) = -1/z^2 - 1/z^3 - 1/(2 z^4) + 1/(6 z^6) - 1/(6 z^8) + O(1/z^10)
+  const Scalar inverseZ3 = inverseZ2 * inverseZ;
   const Scalar inverseZ4 = inverseZ2 * inverseZ2;
+  const Scalar inverseZ5 = inverseZ4 * inverseZ;
+  const Scalar inverseZ7 = inverseZ5 * inverseZ2;
+  const Scalar inverseZ9 = inverseZ7 * inverseZ2;
   const Scalar secondDerivative = -inverseZ2 * (1.0 + inverseZ + 0.5 * inverseZ2 - inverseZ4 / 6.0 + (inverseZ4 * inverseZ2) / 6.0);
+  // psi'''(z) = 2/z^3 + 3/z^4 + 2/z^5 - 1/z^7 + 4/(3 z^9) + O(1/z^11)
+  const Scalar thirdDerivative = 2.0 * inverseZ3 + 3.0 * inverseZ4
+                                 + 2.0 * inverseZ5 - inverseZ7
+                                 + (4.0 / 3.0) * inverseZ9;
   const Scalar linearTerm = a * SpecFunc::DiGamma(z);
   const Scalar quadraticTerm = 0.5 * a * a * SpecFunc::TriGamma(z);
   const Scalar cubicTerm = (a * a * a / 6.0) * secondDerivative;
-  const Scalar logGammaShift = linearTerm + quadraticTerm + cubicTerm;
+  const Scalar quarticTerm = (a * a * a * a / 24.0) * thirdDerivative;
+  const Scalar logGammaShift = linearTerm + quadraticTerm + cubicTerm + quarticTerm;
   const Scalar termScale = std::abs(linearTerm) + std::abs(quadraticTerm)
-                           + std::abs(cubicTerm);
+                           + std::abs(cubicTerm) + std::abs(quarticTerm);
   Scalar shiftSum = 0.0;
   Scalar compensation = 0.0;
   Scalar shiftSumUncertainty = 0.0;
@@ -465,9 +603,10 @@ Scalar ComputeLogBetaNormalization(const Scalar a,
   shiftSumUncertainty += 2.0 * epsilon * std::abs(shiftSum);
   const Scalar logGamma1pValue = SpecFunc::LogGamma1p(a);
   const Scalar value = logGamma1pValue - logGammaShift + shiftSum;
-  // Omitted Taylor term |a^4/24 psi'''(z)| <= |a| (a / z)^3 / 4 for z >= 8.
+  // Omitted Taylor term |a^5/120 psi''''(z)| <= |a| (a / z)^4 / 10 for z >= 8.
   const Scalar scaledOrder = a / z;
-  const Scalar remainderBound = 0.25 * std::abs(a) * scaledOrder * scaledOrder * scaledOrder;
+  const Scalar scaledOrder2 = scaledOrder * scaledOrder;
+  const Scalar remainderBound = 0.1 * std::abs(a) * scaledOrder2 * scaledOrder2;
   const Scalar accumulationScale = std::abs(logGamma1pValue) + std::abs(logGammaShift) + std::abs(shiftSum);
   uncertainty = remainderBound
                 + 16.0 * epsilon * (std::abs(a) + termScale + std::abs(logGamma1pValue))
@@ -489,6 +628,23 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
   if (x >= 1.0) return (tail ? 0.0 : 1.0);
   // Exact symmetry of Beta(a, a) around its median, valid for both tails.
   if ((a == b) && (x == 0.5)) return 0.5;
+  // Closed forms for unit shapes avoid the small-root expansion and its
+  // normalization cost entirely, including for swapped tails.
+  if (a == 1.0)
+  {
+    if (tail)
+    {
+      const Scalar logX = (x > 0.5) ? std::log1p(x - 1.0) : std::log(x);
+      return -std::expm1(logX / b);
+    }
+    return -std::expm1(std::log1p(-x) / b);
+  }
+  if (b == 1.0)
+  {
+    if (tail) return std::exp(std::log1p(-x) / a);
+    const Scalar logX = (x > 0.5) ? std::log1p(x - 1.0) : std::log(x);
+    return std::exp(logX / a);
+  }
   const Scalar epsilon = SpecFunc::ScalarEpsilon;
   const Scalar denormalLogBound = std::log(std::numeric_limits<Scalar>::denorm_min()) - M_LN2;
   if (!tail && (x > 0.0) && ((a < 1.0) || (x <= SpecFunc::MinScalar)))
@@ -510,26 +666,28 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
       // zero regardless of the normalization rounding.
       if (logRoot + logRootUncertainty <= denormalLogBound) return 0.0;
       const Scalar root = std::exp(logRoot);
-      if (std::abs(b - 1.0) * root <= epsilon)
+      const Scalar relativeShiftMagnitude = std::abs(b - 1.0) * root;
+      if (relativeShiftMagnitude <= std::sqrt(epsilon))
       {
-        if (logRootUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logRoot)))
+        if ((relativeShiftMagnitude <= epsilon)
+            && (logRootUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logRoot))))
           return root;
         // Keep relative accuracy for a representable small root when the
         // scalar uncertainty estimate rejects the shortcut.
         if (a > 1.0e-2)
         {
-          Scalar smallRoot = 0.0;
-          if (computeSmallRootFromProbability(a, b, DoubleDouble{x, 0.0}, smallRoot))
-            return smallRoot;
+          Scalar doubleDoubleRoot = 0.0;
+          if (computeSmallRootFromProbability(a, b, DoubleDouble{x, 0.0}, doubleDoubleRoot))
+            return doubleDoubleRoot;
         }
       }
     }
     // Resolve a cancelled normalization with double-double arithmetic.
     if (a <= 1.0e-2)
     {
-      Scalar smallRoot = 0.0;
-      if (computeSmallRootFromProbability(a, b, DoubleDouble{x, 0.0}, smallRoot))
-        return smallRoot;
+      Scalar doubleDoubleRoot = 0.0;
+      if (computeSmallRootFromProbability(a, b, DoubleDouble{x, 0.0}, doubleDoubleRoot))
+        return doubleDoubleRoot;
     }
     if (b <= 1.0e-2)
     {
@@ -555,30 +713,32 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
     {
       if (logTail + logTailUncertainty <= denormalLogBound) return 1.0;
       const Scalar complement = std::exp(logTail);
-      if (std::abs(a - 1.0) * complement <= epsilon)
+      const Scalar relativeShiftMagnitude = std::abs(a - 1.0) * complement;
+      if (relativeShiftMagnitude <= std::sqrt(epsilon))
       {
-        if (logTailUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logTail)))
+        if ((relativeShiftMagnitude <= epsilon)
+            && (logTailUncertainty <= 4.0 * epsilon * std::max(1.0, std::abs(logTail))))
           return 1.0 - complement;
         if (b > 1.0e-2)
         {
-          Scalar tailRoot = 0.0;
-          if (computeSmallRootFromProbability(b, a, DoubleDouble{x, 0.0}, tailRoot))
-            return 1.0 - tailRoot;
+          Scalar doubleDoubleTailRoot = 0.0;
+          if (computeSmallRootFromProbability(b, a, DoubleDouble{x, 0.0}, doubleDoubleTailRoot))
+            return 1.0 - doubleDoubleTailRoot;
         }
       }
     }
     if (b <= 1.0e-2)
     {
-      Scalar tailRoot = 0.0;
-      if (computeSmallRootFromProbability(b, a, DoubleDouble{x, 0.0}, tailRoot))
-        return 1.0 - tailRoot;
+      Scalar doubleDoubleTailRoot = 0.0;
+      if (computeSmallRootFromProbability(b, a, DoubleDouble{x, 0.0}, doubleDoubleTailRoot))
+        return 1.0 - doubleDoubleTailRoot;
     }
     if (a <= 1.0e-2)
     {
       const DoubleDouble complementProbability = subtractDoubleDouble(DoubleDouble{1.0, 0.0}, DoubleDouble{x, 0.0});
-      Scalar lowerRoot = 0.0;
-      if (computeSmallRootFromProbability(a, b, complementProbability, lowerRoot))
-        return lowerRoot;
+      Scalar doubleDoubleLowerRoot = 0.0;
+      if (computeSmallRootFromProbability(a, b, complementProbability, doubleDoubleLowerRoot))
+        return doubleDoubleLowerRoot;
     }
   }
 #ifdef OPENTURNS_HAVE_BOOST
@@ -590,14 +750,18 @@ Scalar RegularizedIncompleteBetaInverse(const Scalar a,
   const Bool lowerLessThanX = betaLower < x;
   for (UnsignedInteger k = 0; k < SpecFunc::MaximumIteration; ++k)
   {
-    if (std::abs(upper - lower) <= SpecFunc::Precision) break;
+    const Scalar scale = std::max(upper, lower);
+    if ((upper - lower) <= 0.25 * SpecFunc::ScalarEpsilon * scale) break;
     const Scalar middle = 0.5 * (lower + upper);
+    // Stop once the bracket has no representable interior point, which also
+    // bounds the loop for subnormal roots.
+    if ((middle == lower) || (middle == upper)) break;
     const Scalar betaMiddle = RegularizedIncompleteBeta(a, b, middle, tail);
     const Bool middleLessThanX = betaMiddle < x;
     if (middleLessThanX == lowerLessThanX) lower = middle;
     else upper = middle;
   } // Bisection loop
-  return 0.5 * (upper + lower);
+  return 0.5 * (lower + upper);
 #endif
 }
 
@@ -612,8 +776,16 @@ Scalar RegularizedIncompleteBetaP(const Scalar a,
   if (x >= 1.0) return 1.0;
   if (a == 0.0) return 1.0;
   if (b == 0.0) return 0.0;
-  if (x * (a + b + 2) < a + 1.0) return RegularizedIncompleteBetaContinuedFraction(a, b, x) * exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log1p(-x)) / a;
-  return 1.0 - RegularizedIncompleteBetaContinuedFraction(b, a, 1.0 - x) * exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log1p(-x)) / b;
+  const Scalar logKernel = a * std::log(x) + b * std::log1p(-x);
+  if (x * (a + b + 2) < a + 1.0)
+  {
+    Scalar normalizationUncertainty = 0.0;
+    const Scalar normalization = ComputeLogBetaNormalization(a, b, normalizationUncertainty);
+    return RegularizedIncompleteBetaContinuedFraction(a, b, x) * std::exp(logKernel - normalization);
+  }
+  Scalar normalizationUncertainty = 0.0;
+  const Scalar normalization = ComputeLogBetaNormalization(b, a, normalizationUncertainty);
+  return 1.0 - RegularizedIncompleteBetaContinuedFraction(b, a, 1.0 - x) * std::exp(logKernel - normalization);
 }
 
 Scalar RegularizedIncompleteBetaQ(const Scalar a,
@@ -627,8 +799,16 @@ Scalar RegularizedIncompleteBetaQ(const Scalar a,
   if (x <= 0.0) return 1.0;
   if (a == 0.0) return 0.0;
   if (b == 0.0) return 1.0;
-  if (x * (a + b + 2) < a + 1.0) return 1.0 - RegularizedIncompleteBetaContinuedFraction(a, b, x) * exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log1p(-x)) / a;
-  return RegularizedIncompleteBetaContinuedFraction(b, a, 1.0 - x) * exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log1p(-x)) / b;
+  const Scalar logKernel = a * std::log(x) + b * std::log1p(-x);
+  if (x * (a + b + 2) < a + 1.0)
+  {
+    Scalar normalizationUncertainty = 0.0;
+    const Scalar normalization = ComputeLogBetaNormalization(a, b, normalizationUncertainty);
+    return 1.0 - RegularizedIncompleteBetaContinuedFraction(a, b, x) * std::exp(logKernel - normalization);
+  }
+  Scalar normalizationUncertainty = 0.0;
+  const Scalar normalization = ComputeLogBetaNormalization(b, a, normalizationUncertainty);
+  return RegularizedIncompleteBetaContinuedFraction(b, a, 1.0 - x) * std::exp(logKernel - normalization);
 }
 
 // Based on DLMF 8.17(v) (https://dlmf.nist.gov/8.17), equations 8.17.22--8.17.23.
