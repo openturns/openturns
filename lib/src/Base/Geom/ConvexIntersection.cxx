@@ -4014,10 +4014,6 @@ Collection<Indices> BuildCandidatePairs(const Mesh & first,
     Collection<UnsignedInteger> order(secondCount);
     for (UnsignedInteger index = 0; index < secondCount; ++index) order[index] = index;
     Collection<AabbNode> nodes;
-    const auto center = [&](const UnsignedInteger index, const UnsignedInteger coordinate)
-    {
-      return 0.5 * (secondLower(index, coordinate) + secondUpper(index, coordinate));
-    };
     const auto buildNode = [&](auto & self,
                                const UnsignedInteger begin,
                                const UnsignedInteger end) -> UnsignedInteger
@@ -4060,11 +4056,12 @@ Collection<Indices> BuildCandidatePairs(const Mesh & first,
         }
       }
       const UnsignedInteger middle = begin + (end - begin) / 2;
+      // Split by the midpoint of the simplex bounding box along the widest axis.
       std::nth_element(order.begin() + begin, order.begin() + middle, order.begin() + end,
                        [&](const UnsignedInteger left, const UnsignedInteger right)
                        {
-                         const Scalar leftCenter = center(left, splitAxis);
-                         const Scalar rightCenter = center(right, splitAxis);
+                         const Scalar leftCenter = 0.5 * (secondLower(left, splitAxis) + secondUpper(left, splitAxis));
+                         const Scalar rightCenter = 0.5 * (secondLower(right, splitAxis) + secondUpper(right, splitAxis));
                          if (leftCenter < rightCenter) return true;
                          if (leftCenter > rightCenter) return false;
                          return left < right;
