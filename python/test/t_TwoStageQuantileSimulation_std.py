@@ -8,6 +8,9 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+# A file-backed Study needs a libxml2-enabled build
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 EMPIRICAL_INVERSE = otexp.QuantileSimulationResultImplementation.EMPIRICAL_INVERSE
 COVERAGE_EXACT = otexp.QuantileSimulationResultImplementation.COVERAGE_EXACT
 COVERAGE_ANYTIME_VALID = (
@@ -177,7 +180,35 @@ assert len(confirmation_sizes) > 1
 assert coverage >= 0.85
 
 # ---------------------------------------------------------------------
-# 6. Persistence
+# 6. ResourceMap defaults
+# ---------------------------------------------------------------------
+saved_pilot_size = ot.ResourceMap.GetAsUnsignedInteger(
+    "TwoStageQuantileSimulation-DefaultPilotSize"
+)
+saved_half_width = ot.ResourceMap.GetAsScalar(
+    "TwoStageQuantileSimulation-DefaultTargetHalfWidth"
+)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "TwoStageQuantileSimulation-DefaultPilotSize", 400
+    )
+    ot.ResourceMap.SetAsScalar(
+        "TwoStageQuantileSimulation-DefaultTargetHalfWidth", 0.25
+    )
+    configured = otexp.TwoStageQuantileSimulation(output, 0.95, 0.95)
+    assert configured.getPilotSize() == 400
+    assert configured.hasTargetHalfWidth()
+    assert configured.getTargetHalfWidth() == 0.25
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "TwoStageQuantileSimulation-DefaultPilotSize", saved_pilot_size
+    )
+    ot.ResourceMap.SetAsScalar(
+        "TwoStageQuantileSimulation-DefaultTargetHalfWidth", saved_half_width
+    )
+
+# ---------------------------------------------------------------------
+# 7. Persistence
 # ---------------------------------------------------------------------
 ot.RandomGenerator.SetSeed(20261112)
 algo = otexp.TwoStageQuantileSimulation(output, 0.95, 0.95)
@@ -187,35 +218,36 @@ algo.setTargetHalfWidth(0.2)
 algo.run()
 result = algo.getResult()
 
-path = os.path.join(os.getcwd(), "t_TwoStageQuantileSimulation_std.xml")
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.add("result", result)
-study.add("algo", algo)
-study.save()
+if HAVE_LIBXML2:
+    path = os.path.join(os.getcwd(), "t_TwoStageQuantileSimulation_std.xml")
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.add("result", result)
+    study.add("algo", algo)
+    study.save()
 
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.load()
-loaded_algo = otexp.TwoStageQuantileSimulation()
-study.fillObject("algo", loaded_algo)
-loaded_result = otexp.QuantileSimulationResult()
-study.fillObject("result", loaded_result)
-os.remove(path)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.load()
+    loaded_algo = otexp.TwoStageQuantileSimulation()
+    study.fillObject("algo", loaded_algo)
+    loaded_result = otexp.QuantileSimulationResult()
+    study.fillObject("result", loaded_result)
+    os.remove(path)
 
-assert loaded_algo.getSampleSize() == 2000
-assert loaded_algo.getPilotSize() == 400
-assert loaded_algo.hasTargetHalfWidth()
-assert loaded_algo.getTargetHalfWidth() == 0.2
-assert loaded_result.getPilotSize() == result.getPilotSize()
-assert loaded_result.getConfirmationSize() == result.getConfirmationSize()
-assert (
-    loaded_result.getRequiredConfirmationSize()
-    == result.getRequiredConfirmationSize()
-)
-assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
-assert loaded_result.getBudgetExhausted() == result.getBudgetExhausted()
-assert loaded_result.getCoverageType() == result.getCoverageType()
+    assert loaded_algo.getSampleSize() == 2000
+    assert loaded_algo.getPilotSize() == 400
+    assert loaded_algo.hasTargetHalfWidth()
+    assert loaded_algo.getTargetHalfWidth() == 0.2
+    assert loaded_result.getPilotSize() == result.getPilotSize()
+    assert loaded_result.getConfirmationSize() == result.getConfirmationSize()
+    assert (
+        loaded_result.getRequiredConfirmationSize()
+        == result.getRequiredConfirmationSize()
+    )
+    assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
+    assert loaded_result.getBudgetExhausted() == result.getBudgetExhausted()
+    assert loaded_result.getCoverageType() == result.getCoverageType()
 
 copied = otexp.TwoStageQuantileSimulation(algo)
 assert copied.getSampleSize() == 2000
