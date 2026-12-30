@@ -127,6 +127,30 @@ n : int
 
 // ---------------------------------------------------------------------
 
+%feature("docstring") OT::Collection::swap
+"Swap the contents with another collection.
+
+The storage is exchanged instead of copied, so the capacity held by the other
+collection is released when it is empty.
+
+Parameters
+----------
+other : sequence of float
+    The collection to exchange the contents with.
+
+Examples
+--------
+>>> import openturns as ot
+>>> x = ot.Point([1.0, 2.0])
+>>> y = ot.Point()
+>>> x.swap(y)
+>>> x.getSize()
+0
+>>> y
+class=Point name=Unnamed dimension=2 values=[1,2]"
+
+// ---------------------------------------------------------------------
+
 %feature("docstring") OT::Collection::isEmpty
 "Tell if the collection is empty.
 

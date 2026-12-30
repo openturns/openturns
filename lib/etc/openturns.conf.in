@@ -175,6 +175,10 @@
   <OptimizationAlgorithm-DefaultMaximumIterationNumber  value_int="100" />
   <OptimizationAlgorithm-DefaultCheckStatus             value_bool="true" />
 
+  <!-- OT::SCIP parameters -->
+  <SCIP-DefaultMaximumCallsNumber     value_int="1000000" />
+  <SCIP-DefaultMaximumIterationNumber value_int="10000" />
+
   <!-- OT::Pagmo parameters -->
   <Pagmo-InitialSeed value_int="0" />
   <Pagmo-UnconstrainMethod value_str="death penalty" />
@@ -335,6 +339,14 @@
   <CubaIntegration-vegas-nincrease value_int="500" />
   <CubaIntegration-vegas-nbatch value_int="1000" />
   <CubaIntegration-vegas-gridno value_int="0" />
+
+  <!-- OT::CuhreIntegration parameters -->
+  <CuhreIntegration-DefaultMaximumAbsoluteError value_float="1.0e-4" />
+  <CuhreIntegration-DefaultMaximumRelativeError value_float="1.0e-4" />
+  <CuhreIntegration-DefaultMaximumCallsNumber value_int="1000000" />
+  <CuhreIntegration-mineval value_int="0" />
+  <CuhreIntegration-key value_int="0" />
+  <CuhreIntegration-flags value_int="0" />
 
   <!-- OT::GaussKronrod parameters -->
   <GaussKronrod-MaximumError        value_float="1.0e-12"       />
@@ -561,7 +573,6 @@
   <PointConditionalDistribution-UseFullParameters value_bool="false"           />
   <PointConditionalDistribution-RatioUniformCandidateNumber value_int="10000"  />
   <PointConditionalDistribution-SmallDimension value_int="6"                   />
-  <PointConditionalDistribution-CubaAlgorithm value_str="cuhre"                />
   <PointConditionalDistribution-OptimizationAlgorithm value_str="Cobyla"       />
   <PointConditionalDistribution-RangeAdaptationMethod value_str="NormalCopula" />
 
@@ -795,6 +806,7 @@
 
   <!-- OT::TruncatedDistribution parameters -->
   <TruncatedDistribution-DefaultThresholdRealization value_float="0.5" />
+  <TruncatedDistribution-MinimumEffectiveSampleSize value_int="100" />
 
   <!-- OT::TruncatedNormalFactory parameters -->
   <TruncatedNormalFactory-SigmaLowerBound value_float="1.0e-4" />

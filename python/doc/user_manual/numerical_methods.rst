@@ -35,6 +35,7 @@ Refer to :ref:`optimization_algorithm`.
     MultiStart
     NLopt
     Pagmo
+    experimental.SCIP
     SQP
     TNC
 
@@ -63,7 +64,7 @@ Integration
 
     IntegrationAlgorithm
     FilonQuadrature
-    CubaIntegration
+    experimental.CuhreIntegration
     SimplicialCubature
     ExperimentIntegration
 

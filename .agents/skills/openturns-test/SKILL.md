@@ -29,6 +29,33 @@ description: 'OpenTURNS testing guidelines: ctest syntax, expout files. Read bef
 - The `-E` option can be used with a regex to filter out tests: `ctest -E cppcheck`
 - Use `--output-on-failure --timeout 100 --schedule-random` options as done on CI
 
+## Before delivering a testcase
+- **Execute it** against the installed extension: run
+  `ctest -R pyinstallcheck_MyClass_std --output-on-failure` from the build
+  directory, or use the interpreter and module path recorded in
+  `build/CMakeCache.txt`; check that `openturns.__file__` resolves under the
+  configured module directory (`OPENTURNS_PYTHON_MODULE_PATH`, with
+  `INSTALL_DESTDIR` prepended when set) rather than another installation.
+  `py_compile` and `ast.parse` only check syntax.
+- **Run it against the real extension.** Never replace the class under test by
+  a mock: a mock written from the header reproduces the C++ API, including the
+  members SWIG hides (`clone()`), so the test passes and the delivered class
+  fails on first use. Mock a collaborator, never the class under test.
+- **Every method called must exist in Python**: `hasattr(instance, "name")`.
+  The Python surface is a subset of the header (see `openturns-conventions`
+  and `openturns-new-class`).
+- **Copy**: `copy.copy(obj)`, `copy.deepcopy(obj)` or `MyClass(obj)`. `.clone()`
+  is not exposed and raises `AttributeError`. `copy.deepcopy` needs
+  `%copyctor` in the class `.i`.
+- **Invalid arguments**: the binding maps `InvalidArgumentException` to
+  `TypeError`, `InvalidDimensionException` to `ValueError`,
+  `OutOfBoundException` to `IndexError` and `AssertionException` to
+  `AssertionError` (`python/src/OTexceptions.i`). Use the mapped type in
+  `ott.assert_raises`; do not guess between `TypeError` and `ValueError`.
+- Distribution and copula checks use `ott.DistributionValidation` (see
+  `python/test/t_WeibullMin_std.py`); numeric checks use
+  `ott.assert_almost_equal(actual, expected, rtol, atol)`.
+
 ## C++ tests
 - C++ tests are executables linking against the main library
 - Build a specific C++ test: `cmake --build build --target t_Axial_std --parallel $(( $(nproc) / 2 ))`
@@ -43,5 +70,5 @@ description: 'OpenTURNS testing guidelines: ctest syntax, expout files. Read bef
 - Built-in random generator seed is initialized in a deterministic manner by default
 - Python tests use `ott.assert_almost_equal` for floating-point numeric assertions
 - Python tests use `with ott.assert_raises(<ExceptionType>)` exception contexts for exception checks, but note that Exception mapping does not follow C++ exceptions
-- Distribution tests should use `ott.DistributionValidation`
+- Distribution tests should use `ott.DistributionValidation`, see `python/test/t_WeibullMin_std.py`
 - Run the whole Python testsuite: `OPENTURNS_NUM_THREADS=1 OMP_NUM_THREADS=1 ctest -R pyinstallcheck -j $(( $(nproc) / 2 )) --output-on-failure`

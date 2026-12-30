@@ -646,3 +646,52 @@ assert pdf_grid[0].getSize() == 5
 assert d1d.computePDF([0.0]) > 0.0
 with ott.assert_raises(Exception):
     d1d.computePDF([0.0, 0.0])
+
+
+print("characteristic function tail and delta cancellation")
+tailComponents = [ot.Normal(0.0, 1.0), ot.Normal(10.0, 0.1)]
+tailSum = ot.LinearCombinationDistribution(tailComponents, [1.0, 1.0])
+t = 27.0
+expectedTailLogCF = complex(
+    -0.5 * t * t - 0.5 * (0.1 * t) ** 2, 10.0 * t
+)
+# The first component alone has Re(logCF) = -364.5 < 0.5*log(MinScalar),
+# so an early exit would drop the phase and decay of the second component.
+tailLogCF = tailSum.computeLogCharacteristicFunction(t)
+ott.assert_almost_equal(tailLogCF, expectedTailLogCF, 1e-13, 0.0)
+expectedTailCF = cmath.exp(expectedTailLogCF)
+ott.assert_almost_equal(
+    tailSum.computeCharacteristicFunction(t), expectedTailCF, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    tailSum.computeCharacteristicFunction(-t),
+    expectedTailCF.conjugate(),
+    1e-12,
+    0.0,
+)
+tail2D = ot.LinearCombinationDistribution(
+    tailComponents, ot.Matrix([[1.0, 0.0], [0.0, 1.0]])
+)
+tailPoint = ot.Point([27.0, 27.0])
+ott.assert_almost_equal(
+    tail2D.computeLogCharacteristicFunction(tailPoint), expectedTailLogCF, 1e-13, 0.0
+)
+ott.assert_almost_equal(
+    tail2D.computeCharacteristicFunction(tailPoint), expectedTailCF, 1e-12, 0.0
+)
+print("negative frequency in a component log-characteristic function")
+normalAtom = ot.Normal(0.0, 100.0)
+logisticAtom = ot.Logistic()
+mixedSum = ot.LinearCombinationDistribution([normalAtom, logisticAtom], [1.0, -1.0])
+x = 0.27
+expectedMixedLogCF = normalAtom.computeLogCharacteristicFunction(
+    x
+) + logisticAtom.computeLogCharacteristicFunction(-x)
+mixedLogCF = mixedSum.computeLogCharacteristicFunction(x)
+assert mixedLogCF.real == mixedLogCF.real
+assert mixedLogCF.imag == mixedLogCF.imag
+ott.assert_almost_equal(mixedLogCF, expectedMixedLogCF, 1e-13, 0.0)
+mixedCF = mixedSum.computeCharacteristicFunction(x)
+assert mixedCF.real == mixedCF.real
+assert mixedCF.imag == mixedCF.imag
+ott.assert_almost_equal(mixedCF, cmath.exp(expectedMixedLogCF), 1e-12, 0.0)
