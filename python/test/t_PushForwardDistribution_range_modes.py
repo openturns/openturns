@@ -9,6 +9,8 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 OPTIMIZATION = otexp.PushForwardDistribution.OPTIMIZATION
 SAMPLING = otexp.PushForwardDistribution.SAMPLING
 USER = otexp.PushForwardDistribution.USER
@@ -202,9 +204,10 @@ sampledReference.setRangeMode(SAMPLING)
 assert reference == sameReference
 assert reference != sampledReference
 
-studyFile = "t_PushForwardDistribution_range_modes.xml"
-if os.path.exists(studyFile):
-    os.remove(studyFile)
+if HAVE_LIBXML2:
+    studyFile = "t_PushForwardDistribution_range_modes.xml"
+    if os.path.exists(studyFile):
+        os.remove(studyFile)
 saved = otexp.PushForwardDistribution(
     ot.SymbolicFunction(["x"], ["2.0 * x"]), ot.Uniform(-1.0, 1.0)
 )
@@ -320,9 +323,10 @@ ot.ResourceMap.SetAsUnsignedInteger("PushForwardDistribution-MaximumMultiStart",
 
 # The search box is rebuilt from the loaded antecedent, so switching modes after
 # a load still searches the support of the antecedent.
-savedSearchFile = "t_PushForwardDistribution_search_interval.xml"
-if os.path.exists(savedSearchFile):
-    os.remove(savedSearchFile)
+if HAVE_LIBXML2:
+    savedSearchFile = "t_PushForwardDistribution_search_interval.xml"
+    if os.path.exists(savedSearchFile):
+        os.remove(savedSearchFile)
 savedOptimization = otexp.PushForwardDistribution(
     ot.SymbolicFunction(["x"], ["x"]), ot.Uniform(10.0, 20.0)
 )
