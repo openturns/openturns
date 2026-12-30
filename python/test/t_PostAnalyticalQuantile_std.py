@@ -83,6 +83,72 @@ for formula, description in [
     assert algo.getSORMFormulaDescription() == description
 
 # ---------------------------------------------------------------------
+# 1b. ResourceMap defaults
+# ---------------------------------------------------------------------
+saved_tolerance = ot.ResourceMap.GetAsScalar(
+    "QuantileRootSolver-DefaultTolerance"
+)
+saved_iteration = ot.ResourceMap.GetAsUnsignedInteger(
+    "QuantileRootSolver-DefaultMaximumIteration"
+)
+saved_pilot = ot.ResourceMap.GetAsUnsignedInteger(
+    "QuantileRootSolver-PilotSampleSize"
+)
+saved_replicates = ot.ResourceMap.GetAsUnsignedInteger(
+    "PostAnalyticalQuantile-DefaultReplicateCount"
+)
+saved_expansion = ot.ResourceMap.GetAsUnsignedInteger(
+    "QuantileRootSolver-DefaultBracketExpansion"
+)
+try:
+    ot.ResourceMap.SetAsScalar("QuantileRootSolver-DefaultTolerance", 1.0e-5)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "QuantileRootSolver-DefaultMaximumIteration", 50
+    )
+    ot.ResourceMap.SetAsUnsignedInteger("QuantileRootSolver-PilotSampleSize", 500)
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "PostAnalyticalQuantile-DefaultReplicateCount", 12
+    )
+    configured = otexp.PostAnalyticalQuantile(output)
+    assert configured.getRootTolerance() == 1.0e-5
+    assert configured.getMaximumRootIteration() == 50
+    assert configured.getPilotSampleSize() == 500
+    assert configured.getReplicateCount() == 12
+
+    # One expansion cannot reach this extreme quantile, two can.
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "QuantileRootSolver-DefaultBracketExpansion", 1
+    )
+    ot.RandomGenerator.SetSeed(20260412)
+    tail_algo = otexp.PostAnalyticalQuantile(output, 1.0 - 1.0e-15, 0.95)
+    with ott.assert_raises(RuntimeError):
+        tail_algo.run()
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "QuantileRootSolver-DefaultBracketExpansion", 2
+    )
+    ot.RandomGenerator.SetSeed(20260412)
+    tail_algo = otexp.PostAnalyticalQuantile(output, 1.0 - 1.0e-15, 0.95)
+    tail_algo.run()
+    assert math.isfinite(tail_algo.getResult().getQuantileEstimate())
+    assert tail_algo.getResult().getSampleSize() == 500
+finally:
+    ot.ResourceMap.SetAsScalar(
+        "QuantileRootSolver-DefaultTolerance", saved_tolerance
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "QuantileRootSolver-DefaultMaximumIteration", saved_iteration
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "QuantileRootSolver-PilotSampleSize", saved_pilot
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "PostAnalyticalQuantile-DefaultReplicateCount", saved_replicates
+    )
+    ot.ResourceMap.SetAsUnsignedInteger(
+        "QuantileRootSolver-DefaultBracketExpansion", saved_expansion
+    )
+
+# ---------------------------------------------------------------------
 # 2. FORM quantile on a linear limit state
 # ---------------------------------------------------------------------
 algo = otexp.PostAnalyticalQuantile(output, 0.95, 0.95)

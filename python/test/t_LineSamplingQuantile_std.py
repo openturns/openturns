@@ -9,6 +9,9 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
+# A file-backed Study needs a libxml2-enabled build
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 EMPIRICAL_INVERSE = otexp.QuantileSimulationResultImplementation.EMPIRICAL_INVERSE
 COVERAGE_ASYMPTOTIC = otexp.QuantileSimulationResultImplementation.COVERAGE_ASYMPTOTIC
 BISECTION = otexp.QuantileSimulationResultImplementation.BISECTION
@@ -166,45 +169,46 @@ algo.setMaximumRootIteration(50)
 algo.run()
 result = algo.getResult()
 
-path = "line_sampling_quantile.xml"
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.add("result", result)
-study.add("algo", algo)
-study.save()
+if HAVE_LIBXML2:
+    path = "line_sampling_quantile.xml"
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.add("result", result)
+    study.add("algo", algo)
+    study.save()
 
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager(path))
-study.load()
-loaded_algo = otexp.LineSamplingQuantile()
-study.fillObject("algo", loaded_algo)
-loaded_result = otexp.QuantileSimulationResult()
-study.fillObject("result", loaded_result)
-os.remove(path)
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager(path))
+    study.load()
+    loaded_algo = otexp.LineSamplingQuantile()
+    study.fillObject("algo", loaded_algo)
+    loaded_result = otexp.QuantileSimulationResult()
+    study.fillObject("result", loaded_result)
+    os.remove(path)
 
-assert loaded_algo.getSampleSize() == 500
-assert loaded_algo.getPilotSampleSize() == 200
-assert point_values(loaded_algo.getInitialAlpha()) == [1.0]
-assert not loaded_algo.getSearchOppositeDirection()
-assert loaded_algo.getRootTolerance() == 1.0e-6
-assert loaded_algo.getMaximumRootIteration() == 50
-assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
-assert loaded_result.getStandardError() == result.getStandardError()
-assert loaded_result.getConfidenceInterval() == result.getConfidenceInterval()
-assert loaded_result.getRootBracket() == result.getRootBracket()
-assert loaded_result.getImportantDirection() == result.getImportantDirection()
-assert loaded_result.hasImportantDirection()
-assert loaded_result.getRootIterationCount() == result.getRootIterationCount()
-assert (
-    loaded_result.getProbabilityEvaluationCount()
-    == result.getProbabilityEvaluationCount()
-)
-assert (
-    loaded_result.getConditionalProbabilitySample()
-    == result.getConditionalProbabilitySample()
-)
-assert loaded_result.getCommonRandomNumbers() == result.getCommonRandomNumbers()
-assert loaded_result.getCoverageType() == result.getCoverageType()
+    assert loaded_algo.getSampleSize() == 500
+    assert loaded_algo.getPilotSampleSize() == 200
+    assert point_values(loaded_algo.getInitialAlpha()) == [1.0]
+    assert not loaded_algo.getSearchOppositeDirection()
+    assert loaded_algo.getRootTolerance() == 1.0e-6
+    assert loaded_algo.getMaximumRootIteration() == 50
+    assert loaded_result.getQuantileEstimate() == result.getQuantileEstimate()
+    assert loaded_result.getStandardError() == result.getStandardError()
+    assert loaded_result.getConfidenceInterval() == result.getConfidenceInterval()
+    assert loaded_result.getRootBracket() == result.getRootBracket()
+    assert loaded_result.getImportantDirection() == result.getImportantDirection()
+    assert loaded_result.hasImportantDirection()
+    assert loaded_result.getRootIterationCount() == result.getRootIterationCount()
+    assert (
+        loaded_result.getProbabilityEvaluationCount()
+        == result.getProbabilityEvaluationCount()
+    )
+    assert (
+        loaded_result.getConditionalProbabilitySample()
+        == result.getConditionalProbabilitySample()
+    )
+    assert loaded_result.getCommonRandomNumbers() == result.getCommonRandomNumbers()
+    assert loaded_result.getCoverageType() == result.getCoverageType()
 
 copied = otexp.LineSamplingQuantile(algo)
 assert copied.getSampleSize() == 500
