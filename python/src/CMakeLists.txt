@@ -235,6 +235,7 @@ ot_add_python_module(experimental experimental_module.i
                      Nelsen2Copula.i Nelsen2Copula_doc.i
                      Nelsen3Copula.i Nelsen3Copula_doc.i
                      Nelsen4Copula.i Nelsen4Copula_doc.i
+                     Nelsen5Copula.i Nelsen5Copula_doc.i
                      MultivariateUniformFactory.i MultivariateUniformFactory_doc.i
                      PiecewiseLinearDistribution.i PiecewiseLinearDistribution_doc.i
                      TruncatedDistributionFactory.i TruncatedDistributionFactory_doc.i

@@ -11,6 +11,8 @@
  * Nelsen2Copula (openturns.experimental)
  * Nelsen3Copula (openturns.experimental)
  * GumbelBarnettCopula (openturns.experimental)
+ * Nelsen4Copula (openturns.experimental)
+ * Nelsen5Copula (openturns.experimental)
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
