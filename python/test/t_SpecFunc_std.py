@@ -238,6 +238,19 @@ logy = ot.SpecFunc.LogHyperGeom_1_1(0.5, 1.5, 1000.0)
 assert math.isfinite(logy) and logy > 709.78
 ott.assert_almost_equal(logy, 992.39959816700513, 1e-10, 0.0)
 
+# A near-pole parameter difference keeps the finite algebraic residue.
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(2.0, 1.0e-20, -100.0),
+    0.00021277193389970058,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(2.0, 1.0e-20, -100.0),
+    -8.4552896987640550319,
+    1e-12,
+    0.0,
+)
 # Degenerate cases
 ott.assert_almost_equal(ot.SpecFunc.LogHyperGeom_1_1(0.5, 1.5, 0.0), 0.0, 1e-15, 0.0)
 ott.assert_almost_equal(ot.SpecFunc.LogHyperGeom_1_1(2.0, 2.0, 3.0), 3.0, 1e-15, 0.0)
@@ -707,6 +720,38 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+# Large positive parameters keep the gamma ratio stable instead of
+# subtracting large log-gamma values.
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(1.0, 1.0e12, -1.0e14),
+    0.009900990099000195,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(1.0, 1.0e16, -1.0e40),
+    1.0e-24,
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.HyperGeom_1_1(1.0, 1.0e12, complex(-1.0e14, 0.0)),
+    complex(0.009900990099000195, 0.0),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(1.0, 1.0e12, -1.0e14),
+    math.log(0.009900990099000195),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.LogHyperGeom_1_1(1.0, 1.0e16, -1.0e40),
+    math.log(1.0e-24),
+    1e-12,
+    0.0,
+)
 for args, ref in [
     ((0.5, 1.5, 1.0 + 2.0j), (0.78203367006893339, 0.88787008674154671)),
     ((1.0, 2.0, -3.0 + 0.5j), (0.31144408724454597, 0.043950950518161845)),
@@ -799,11 +844,42 @@ ott.assert_almost_equal(
     1e-12,
     0.0,
 )
+# exp(z) overflows before the division, but exp(Re z - log|z|) and the
+# asymptotic series still return the finite exponential integral.
+ott.assert_almost_equal(
+    ot.SpecFunc.Ei(710.0), 3.1509156882062012e305, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.SpecFunc.Ei(complex(710.0, 1000.0)),
+    complex(1.8220750111031217e305, 3.549838728450322e303),
+    1e-12,
+    0.0,
+)
+# Genuine overflow in the positive correction series propagates to infinity,
+# while the nearby finite argument remains finite.
+assert math.isfinite(ot.SpecFunc.Ei(716.355))
+assert math.isinf(ot.SpecFunc.Ei(716.356)) and ot.SpecFunc.Ei(716.356) > 0.0
+# Each phase component is scaled independently before declaring overflow.
+largeComplexEi = ot.SpecFunc.Ei(complex(716.4, 0.8))
+ott.assert_almost_equal(
+    largeComplexEi.real, 1.310895162822678e308, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    largeComplexEi.imag, 1.346731650823427e308, 1e-12, 0.0
+)
 # A non-finite argument used to leave the asymptotic series looping forever.
 for nonFiniteEi in [complex(0.0, math.inf), complex(math.inf, 0.0), complex(math.nan, 0.0)]:
     with ott.assert_raises(TypeError):
         ot.SpecFunc.Ei(nonFiniteEi)
 
+
+# --- Complex Log1p: preserve subnormal quadratic terms ---
+log1pSubnormal = ot.SpecFunc.Log1p(complex(0.0, 2.5e-162))
+ott.assert_almost_equal(log1pSubnormal.real, 5e-324, 0.0, 0.0)
+ott.assert_almost_equal(log1pSubnormal.imag, 2.5e-162, 1e-12, 0.0)
+ott.assert_almost_equal(
+    ot.SpecFunc.Log1p(complex(0.0, 3e-162)).real, 5e-324, 0.0, 0.0
+)
 
 # --- Complex Expm1: cancellation-free evaluation across real parts ---
 for value, reference in [
@@ -844,6 +920,17 @@ expm1Two = ot.SpecFunc.Expm1(complex(2.0, subnormal))
 ott.assert_almost_equal(expm1Two.imag, 7.0 * subnormal, 0.0, 0.0)
 expm1LargeReal = ot.SpecFunc.Expm1(complex(709.0, subnormal))
 ott.assert_almost_equal(expm1LargeReal.imag, 4.060432790279677e-16, 1e-12, 0.0)
+# Compensated range reduction keeps near-maximum components finite.
+expm1NearMax = ot.SpecFunc.Expm1(complex(710.0, 0.63562820298331113))
+assert math.isfinite(expm1NearMax.real) and math.isfinite(expm1NearMax.imag)
+ott.assert_almost_equal(
+    expm1NearMax.real, 1.7976931348623009583e308, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    expm1NearMax.imag, 1.3262850402937035955e308, 1e-12, 0.0
+)
+expm1Nearby = ot.SpecFunc.Expm1(complex(710.0, 0.7))
+assert math.isfinite(expm1Nearby.real) and math.isfinite(expm1Nearby.imag)
 
 # --- LogBesselK: small-argument series, log-domain recurrence, large-argument asymptotics ---
 for nu, x, reference in [

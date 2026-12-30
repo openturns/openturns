@@ -71,6 +71,111 @@ SignedLogGamma computeSignedLogGamma(const Scalar x)
   return {logAbs, sinValue > 0.0 ? 1.0 : -1.0, false, true};
 }
 
+// Gamma(second - first) from the exact difference second - first.  When the
+// rounded difference is a non-positive integer but the exact difference is
+// not, the reflection formula keeps the nearby pole residue instead of
+// classifying the parameter as an exact pole.
+SignedLogGamma computeSignedLogGammaDifference(const Scalar first,
+                                             const Scalar second)
+{
+  const Scalar difference = second - first;
+  const Scalar negatedFirst = -first;
+  const Scalar sum = second + negatedFirst;
+  const Scalar virtualNegatedFirst = sum - second;
+  const Scalar virtualSecond = sum - virtualNegatedFirst;
+  const Scalar rounding = (second - virtualSecond) + (negatedFirst - virtualNegatedFirst);
+  if ((rounding == 0.0) || !std::isfinite(difference) || (difference > 0.0)
+      || (difference != std::floor(difference)))
+    return computeSignedLogGamma(difference);
+  // The exact difference is -n + rounding with rounding != 0.  The reflection
+  // formula is reliable only while the sine argument remains well resolved.
+  const Scalar absoluteRounding = std::abs(rounding);
+  if (!(absoluteRounding < 0.25))
+    return {0.0, 0.0, false, false};
+  const Scalar reflectedArgument = 1.0 - difference - rounding;
+  const Scalar logAbs = std::log(M_PI) - std::log(std::sin(M_PI * absoluteRounding))
+                        - SpecFunc::LogGamma(reflectedArgument);
+  const Scalar parity = std::fmod(-difference, 2.0);
+  const Bool evenPole = (parity == 0.0);
+  const Scalar sign = ((rounding > 0.0) == evenPole) ? 1.0 : -1.0;
+  return {logAbs, sign, false, std::isfinite(logAbs)};
+}
+
+// logGamma(base + delta) - logGamma(base) from the Stirling expansion when
+// both arguments are at least 16.  The shift is used directly rather than
+// through base + delta, so a unit shift at 1e16 keeps its exact value; each
+// inverse-power difference is evaluated as power * expm1(-p log(1 + delta/base))
+// to avoid cancelling two nearly equal powers.
+Bool computeStirlingLogGammaDifference(const Scalar delta,
+                                       const Scalar base,
+                                       Scalar & result)
+{
+  const Scalar shifted = base + delta;
+  if (!std::isfinite(delta) || !std::isfinite(base) || !std::isfinite(shifted)
+      || !(base >= 16.0) || !(shifted >= 16.0))
+    return false;
+  const Scalar log1pRatio = std::log1p(delta / base);
+  Scalar difference = delta * (std::log(base) - 1.0)
+                      + (base - 0.5 + delta) * log1pRatio;
+  static const Scalar bernoulliNumerators[12] = {
+    1.0, -1.0, 1.0, -1.0, 1.0, -691.0,
+    1.0, -3617.0, 43867.0, -174611.0, 854513.0, -236364091.0
+  };
+  static const Scalar bernoulliDenominators[12] = {
+    12.0, 360.0, 1260.0, 1680.0, 1188.0, 360360.0,
+    156.0, 122400.0, 244188.0, 125400.0, 63756.0, 1506960.0
+  };
+  const Scalar inverseBase = 1.0 / base;
+  const Scalar inverseBaseSquared = inverseBase * inverseBase;
+  Scalar power = inverseBase;
+  for (UnsignedInteger n = 0; n < 12; ++n)
+  {
+    const Scalar coefficient = bernoulliNumerators[n] / bernoulliDenominators[n];
+    const Scalar powerDifference = power * std::expm1(-1.0 * (2 * n + 1) * log1pRatio);
+    difference += coefficient * powerDifference;
+    if (n + 1 < 12) power *= inverseBaseSquared;
+  }
+  if (!std::isfinite(difference)) return false;
+  result = difference;
+  return true;
+}
+
+// Stable log Gamma(second)/Gamma(second - first) for large positive
+// arguments.  Passing delta = -first and base = second keeps the shift exact
+// even when second - first rounds, as for second = 1e16 and first = 1.
+Bool computeStirlingLogGammaDifferenceRatio(const Scalar first,
+                                            const Scalar second,
+                                            Scalar & result)
+{
+  if (!(second >= 16.0) || !std::isfinite(first) || !std::isfinite(second))
+    return false;
+  const Scalar shifted = second - first;
+  if (!std::isfinite(shifted) || !(shifted >= 16.0))
+    return false;
+  Scalar reverseDifference = 0.0;
+  if (!computeStirlingLogGammaDifference(-first, second, reverseDifference))
+    return false;
+  result = -reverseDifference;
+  return true;
+}
+
+// Stable log Gamma(second)/Gamma(first) when both positive arguments are at
+// least 16, using the exact smaller argument as the expansion base.
+Bool computeStirlingLogGammaPositiveRatio(const Scalar first,
+                                          const Scalar second,
+                                          Scalar & result)
+{
+  if (!(first >= 16.0) || !(second >= 16.0))
+    return false;
+  if (second >= first)
+    return computeStirlingLogGammaDifference(second - first, first, result);
+  Scalar reverseDifference = 0.0;
+  if (!computeStirlingLogGammaDifference(first - second, second, reverseDifference))
+    return false;
+  result = -reverseDifference;
+  return true;
+}
+
 Bool isTerminatingPolynomial(const Scalar firstParameter)
 {
   return (firstParameter <= 0.0) && (firstParameter == std::floor(firstParameter));
@@ -184,7 +289,7 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
     return false;
   const SignedLogGamma logGammaA = computeSignedLogGamma(firstParameter);
   const SignedLogGamma logGammaB = computeSignedLogGamma(secondParameter);
-  const SignedLogGamma logGammaBA = computeSignedLogGamma(secondParameter - firstParameter);
+  const SignedLogGamma logGammaBA = computeSignedLogGammaDifference(firstParameter, secondParameter);
   if (!logGammaA.valid || !logGammaB.valid || !logGammaBA.valid || logGammaB.pole)
     return false;
   const Scalar logModulus = std::log(modulusArgument);
@@ -193,10 +298,15 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
   const Scalar firstModulus = std::abs(firstSeries.sum);
   if (!logGammaBA.pole && firstModulus > 0.0)
   {
-    const Scalar logMagnitude = logGammaB.logAbs - logGammaBA.logAbs - firstParameter * logModulus + std::log(firstModulus);
+    Scalar stableDifference = 0.0;
+    const Bool hasStableDifference = computeStirlingLogGammaDifferenceRatio(firstParameter, secondParameter, stableDifference);
+    const Scalar logRatio = hasStableDifference
+                            ? stableDifference
+                            : logGammaB.logAbs - logGammaBA.logAbs;
+    const Scalar logMagnitude = logRatio - firstParameter * logModulus + std::log(firstModulus);
     if (!std::isfinite(logMagnitude))
       return false;
-    const Scalar sign = logGammaB.sign * logGammaBA.sign;
+    const Scalar sign = hasStableDifference ? 1.0 : logGammaB.sign * logGammaBA.sign;
     Complex firstPhase;
     if ((argument.real() == 0.0) && (argument.imag() != 0.0))
     {
@@ -216,10 +326,15 @@ Bool computeHyperGeom1F1AsymptoticTerms(const Scalar firstParameter,
   const Scalar secondModulus = std::abs(secondSeries.sum);
   if (!logGammaA.pole && secondModulus > 0.0)
   {
-    const Scalar logMagnitude = logGammaB.logAbs - logGammaA.logAbs + argument.real() + (firstParameter - secondParameter) * logModulus + std::log(secondModulus);
+    Scalar stablePositiveRatio = 0.0;
+    const Bool hasStablePositiveRatio = computeStirlingLogGammaPositiveRatio(firstParameter, secondParameter, stablePositiveRatio);
+    const Scalar logRatio = hasStablePositiveRatio
+                            ? stablePositiveRatio
+                            : logGammaB.logAbs - logGammaA.logAbs;
+    const Scalar logMagnitude = logRatio + argument.real() + (firstParameter - secondParameter) * logModulus + std::log(secondModulus);
     if (!std::isfinite(logMagnitude))
       return false;
-    const Scalar sign = logGammaB.sign * logGammaA.sign;
+    const Scalar sign = hasStablePositiveRatio ? 1.0 : logGammaB.sign * logGammaA.sign;
     terms.second.logMagnitude = logMagnitude;
     // Keep the large argument-phase factor separate from the order-dependent
     // phase: adding a phase of order one to Im(z) ~ 1e100 would be lost in

@@ -63,8 +63,35 @@ for q in q_values:
         ot.DistFunc.qBeta(2.5, 1.0, q), q ** (1.0 / 2.5), 1e-13, 0.0
     )
     ott.assert_almost_equal(ot.DistFunc.qBeta(0.5, 1.0, q), q**2.0, 1e-13, 0.0)
+    ott.assert_almost_equal(
+        ot.DistFunc.qBeta(1.0, 2.5, q, True),
+        1.0 - q ** (1.0 / 2.5),
+        1e-13,
+        0.0,
+    )
+    ott.assert_almost_equal(
+        ot.DistFunc.qBeta(2.5, 1.0, q, True),
+        (1.0 - q) ** (1.0 / 2.5),
+        1e-13,
+        0.0,
+    )
+    ott.assert_almost_equal(
+        ot.DistFunc.qBeta(0.5, 1.0, q, True), (1.0 - q) ** 2.0, 1e-13, 0.0
+    )
 ott.assert_almost_equal(
     ot.DistFunc.qBeta(0.5, 1.0, 1.0e-100), 1.0e-200, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    ot.DistFunc.qBeta(1000.0, 1.0, ot.SpecFunc.MinScalar),
+    math.exp(math.log(ot.SpecFunc.MinScalar) / 1000.0),
+    1e-12,
+    0.0,
+)
+ott.assert_almost_equal(
+    ot.DistFunc.qBeta(1.0, 1000.0, ot.SpecFunc.MinScalar, True),
+    -math.expm1(math.log(ot.SpecFunc.MinScalar) / 1000.0),
+    1e-12,
+    0.0,
 )
 
 # dBeta and logdBeta: consistency and closed-form values
@@ -165,3 +192,30 @@ assert (
     ot.DistFunc.qBeta(1.0e-20, 7.343451690939231e-21, 0.4234135062500669, True)
     == 1.0
 )
+
+# Overlapping normalization shapes must complete without recursion.
+tinyShapeRoot = ot.DistFunc.qBeta(0.02, 1.0e-310, 1.0e-310)
+assert math.isfinite(tinyShapeRoot) and 0.0 < tinyShapeRoot < 1.0
+swappedTinyRoot = ot.DistFunc.qBeta(1.0e-310, 0.02, 0.02, True)
+assert swappedTinyRoot == 0.0
+
+# The small-root expansion and relative bisection agree across the handoff.
+handoffRootFirst = ot.DistFunc.qBeta(0.5, 2.0, 2.2351741790770548e-08)
+handoffRootSecond = ot.DistFunc.qBeta(0.5, 2.0, 2.2351741790770551e-08)
+assert handoffRootSecond >= handoffRootFirst
+ott.assert_almost_equal(handoffRootFirst, 2.2204460492501275e-16, 1e-14, 0.0)
+
+# A tiny shape shift keeps relative accuracy without subtracting inverse powers.
+ott.assert_almost_equal(
+    ot.DistFunc.qBeta(1.0e-30, 0.5, 5.0e-29, True),
+    7.714999391855714e-22,
+    1e-12,
+    0.0,
+)
+# The double-double small-root estimate stays monotone at the handoff to the
+# bisection path for a small first shape.
+tinyShiftFirst = ot.DistFunc.qBeta(0.02, 2.0, 0.49605402318026559)
+tinyShiftSecond = ot.DistFunc.qBeta(0.02, 2.0, 0.49605402318026565)
+assert tinyShiftSecond >= tinyShiftFirst
+ott.assert_almost_equal(tinyShiftFirst, 2.2204460492503e-16, 1e-11, 0.0)
+ott.assert_almost_equal(tinyShiftSecond, 2.2204460492503e-16, 1e-11, 0.0)

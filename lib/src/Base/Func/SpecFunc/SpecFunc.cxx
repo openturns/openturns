@@ -741,7 +741,20 @@ Scalar SpecFunc::LambertW(const Scalar x,
 // Accurate evaluation of log(1+z) for |z|<<1
 Complex SpecFunc::Log1p(const Complex & z)
 {
-  if (std::abs(z) < 0.5)
+  const Scalar modulus = std::abs(z);
+  if (modulus < 1.0e-150)
+  {
+    // log(1+z) = z - z^2/2 + O(|z|^3).  Form the quadratic term from
+    // pre-scaled squares so that a subnormal y^2/2 survives the rounding of
+    // y^2 before halving.
+    const Scalar realPart = z.real();
+    const Scalar imaginaryPart = z.imag();
+    const Scalar halfImaginarySquare = (0.5 * imaginaryPart) * imaginaryPart;
+    const Scalar halfRealSquare = (0.5 * realPart) * realPart;
+    const Scalar logModulus = realPart + (halfImaginarySquare - halfRealSquare);
+    return Complex(logModulus, std::atan2(imaginaryPart, 1.0 + realPart));
+  }
+  if (modulus < 0.5)
   {
     // |1+z|^2 = 1 + 2 Re(z) + |z|^2, and log1p keeps the small real part
     // accurate even when it is far below the scale of 1.
@@ -791,8 +804,21 @@ Complex SpecFunc::Expm1(const Complex & z)
     // representable.  Split Re(z) = k log(2) + r and apply the power-of-two
     // scaling after forming the bounded trigonometric product.
     const SignedInteger exponent = static_cast<SignedInteger>(std::floor(z.real() / M_LN2));
-    const Scalar remainder = z.real() - exponent * M_LN2;
-    const Scalar exponential = std::exp(remainder);
+    const Scalar exponentValue = 1.0 * exponent;
+    const Scalar product = exponentValue * M_LN2;
+    const Scalar productError = std::fma(exponentValue, M_LN2, -product);
+    const Scalar negatedProduct = -product;
+    const Scalar remainderHigh = z.real() + negatedProduct;
+    const Scalar virtualNegatedProduct = remainderHigh - z.real();
+    const Scalar virtualReal = remainderHigh - virtualNegatedProduct;
+    const Scalar remainderRounding = (z.real() - virtualReal)
+                                     + (negatedProduct - virtualNegatedProduct);
+    // Split log(2) so the large product does not lose the low bits of the
+    // reduced argument near the upper double range.
+    const Scalar logTwoLow = 2.3190468138462996e-17;
+    const Scalar remainderLow = remainderRounding - productError
+                                - exponentValue * logTwoLow;
+    const Scalar exponential = std::exp(remainderHigh) * (1.0 + remainderLow);
     const Scalar realPart = exponential * std::cos(z.imag());
     const Scalar imaginaryPart = exponential * std::sin(z.imag());
     // std::ldexp requires an int exponent.

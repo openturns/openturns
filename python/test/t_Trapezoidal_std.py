@@ -391,6 +391,36 @@ extremeLogCf = extremeTrapezoid.computeLogCharacteristicFunction(1.5e308)
 assert math.isfinite(extremeCf.real) and math.isfinite(extremeCf.imag)
 assert math.isfinite(extremeLogCf.real) and math.isfinite(extremeLogCf.imag)
 assert abs(extremeCf) < 1e-300
+# A zero-length ramp keeps the boundary phases finite when width * frequency
+# overflows.
+zeroRampTrapezoid = ot.Trapezoidal(-1.0, -1.0, 0.5, 1.0)
+for sign in [1.0, -1.0]:
+    zeroRampCf = zeroRampTrapezoid.computeCharacteristicFunction(sign * 1.5e308)
+    zeroRampLogCf = zeroRampTrapezoid.computeLogCharacteristicFunction(
+        sign * 1.5e308
+    )
+    ott.assert_almost_equal(
+        zeroRampCf.real, 2.89925687079999e-309, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        zeroRampCf.imag, sign * 2.471190250152314e-309, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        zeroRampLogCf.real, -710.1612895382096, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(
+        zeroRampLogCf.imag, sign * 0.7058585085409925, 1e-12, 0.0
+    )
+    ott.assert_almost_equal(cmath.exp(zeroRampLogCf), zeroRampCf, 1e-10, 0.0)
+# A long left ramp multiplied by a huge frequency overflows the segmented
+# phase product; the boundary formula cancels the common width*u factor.
+overflowingRampTrapezoid = ot.Trapezoidal(-1.0, 0.5, 0.75, 1.0)
+for sign in [1.0, -1.0]:
+    overflowingCf = overflowingRampTrapezoid.computeCharacteristicFunction(
+        sign * 1.5e308
+    )
+    assert math.isfinite(overflowingCf.real) and math.isfinite(overflowingCf.imag)
+    assert abs(overflowingCf) < 1e-300
 # A location near 1e16 with a nonzero mean still round-trips through the
 # principal branch of the separately multiplied phases.
 shiftedNear1e16 = ot.Trapezoidal(1e16, 1e16 + 2.0, 1e16 + 4.0, 1e16 + 6.0)

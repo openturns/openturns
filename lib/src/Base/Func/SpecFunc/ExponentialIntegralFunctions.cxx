@@ -46,6 +46,18 @@ inline Scalar sign(const Scalar x)
   return (x > 0.0) - (x < 0.0);
 }
 
+// Scale one component of a unit phase by exp(logMagnitude) without forming
+// the possibly overflowing magnitude first. Exact zero components stay zero
+// instead of evaluating infinity times zero.
+Scalar scalePhaseComponent(const Scalar component,
+                           const Scalar logMagnitude)
+{
+  if (component == 0.0) return 0.0;
+  const Scalar scaledComponent = std::exp(logMagnitude + std::log(std::abs(component)));
+  if (scaledComponent == 0.0) return 0.0;
+  return (component > 0.0) ? scaledComponent : -scaledComponent;
+}
+
 // Complex quotient with the numerator and denominator scaled by their largest
 // component, so that neither the product nor the denominator magnitude can
 // overflow before the division.
@@ -87,7 +99,6 @@ Complex Ei(const Complex & z)
     throw InvalidArgumentException(HERE) << "Error: the argument of the complex exponential integral must be finite, here z=" << z;
   // exp(z) only overflows or underflows through its real part: a large
   // pure imaginary argument must keep the full asymptotic expansion.
-  if (std::abs(std::real(z)) >= SpecFunc::LogMaxScalar) return divideComplex(std::exp(z), z) + Complex(0.0, sign(std::imag(z)) * M_PI);
   const Scalar absZ = std::abs(z);
   if (absZ > 2.0 - 1.035 * std::log(SpecFunc::Precision)) return EiAsymptoticSeries(z);
   if ((absZ > 1.0) && ((std::real(z) < 0.0) || (std::abs(std::imag(z)) > 1.0))) return EiContinuedFractionForward(z);
@@ -123,12 +134,29 @@ Complex EiAsymptoticSeries(const Complex & z)
 {
   // The asymptotic expansion of Ei misses the branch jump i*pi*sign(Im z)
   Complex ei(0.0, sign(std::imag(z)) * M_PI);
-  Complex tmp = divideComplex(std::exp(z), z);
+  const Scalar absZ = std::abs(z);
+  const Scalar realPart = std::real(z);
+  const Scalar imaginaryPart = std::imag(z);
+  Complex tmp;
+  if (realPart >= SpecFunc::LogMaxScalar)
+  {
+    // Form exp(z) / z as exp(Re(z) - log|z|) times two unit complex phases
+    // so that a finite value survives even when exp(z) overflows. Each
+    // component is scaled independently to keep a representable component
+    // when only the combined magnitude overflows.
+    const Scalar logMagnitude = realPart - std::log(absZ);
+    const Complex phase(std::cos(imaginaryPart), std::sin(imaginaryPart));
+    const Complex inverseDirection(realPart / absZ, -imaginaryPart / absZ);
+    const Complex unitDirection = phase * inverseDirection;
+    tmp = Complex(scalePhaseComponent(std::real(unitDirection), logMagnitude),
+                  scalePhaseComponent(std::imag(unitDirection), logMagnitude));
+  }
+  else
+    tmp = divideComplex(std::exp(z), z);
   // If even the leading term is not representable, do not return the bare
   // branch offset as if it were a converged result.
   if (!std::isfinite(std::real(tmp)) || !std::isfinite(std::imag(tmp)))
     return tmp + ei;
-  const Scalar absZ = std::abs(z);
   // A non-finite argument or term must not turn the loop bound or the
   // convergence test into an infinite loop.
   const Scalar termBound = (std::isfinite(absZ) ? std::floor(absZ) + 1.0
@@ -138,11 +166,7 @@ Complex EiAsymptoticSeries(const Complex & z)
     if (!std::isfinite(std::real(tmp)) || !std::isfinite(std::imag(tmp))) break;
     const Complex old(ei);
     ei += tmp;
-    if (!std::isfinite(std::real(ei)) || !std::isfinite(std::imag(ei)))
-    {
-      ei = old;
-      break;
-    }
+    if (!std::isfinite(std::real(ei)) || !std::isfinite(std::imag(ei))) break;
     if (hasConverged(ei, old)) break;
     tmp = divideComplex(tmp * (1.0 * k), z);
   }

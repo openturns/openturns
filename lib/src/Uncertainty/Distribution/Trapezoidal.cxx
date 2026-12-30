@@ -252,6 +252,23 @@ Scalar computeSincMinusCosOverX(const Scalar x)
   return (computeSinc(x) - std::cos(x)) / x;
 }
 
+// exp(i * first * second) for a product beyond the scalar range. The exact
+// product and its fma residual are formed in the wider long double range, so
+// the trigonometric argument reduction still sees finite arguments.
+Complex computeWideProductPhase(const Scalar first,
+                                const Scalar second)
+{
+  const long double wideFirst = first;
+  const long double wideSecond = second;
+  const long double wideProduct = wideFirst * wideSecond;
+  if (!std::isfinite(wideProduct)) return Complex(0.0);
+  const long double wideError = std::fma(wideFirst, wideSecond, -wideProduct);
+  const Complex productDirection(std::cos(wideProduct), std::sin(wideProduct));
+  if (wideError == 0.0L)
+    return productDirection;
+  return productDirection * Complex(std::cos(wideError), std::sin(wideError));
+}
+
 // exp(i * first * second) with the exact product split into its rounded value
 // and fma residual, avoiding a large phase rounding before trigonometric
 // argument reduction.
@@ -259,6 +276,8 @@ Complex computeExactProductPhase(const Scalar first,
                                  const Scalar second)
 {
   const Scalar product = first * second;
+  if (!std::isfinite(product))
+    return computeWideProductPhase(first, second);
   const Scalar productError = std::fma(first, second, -product);
   const Complex productDirection(std::cos(product), std::sin(product));
   if (productError == 0.0)
@@ -276,12 +295,31 @@ Complex computeExactProductPhase(const CompensatedScalar & first,
          * computeExactProductPhase(first.low, second);
 }
 
+// sinc(first * second) for a product beyond the scalar range. The exact
+// product and its fma residual stay finite in the wider long double range.
+Scalar computeWideProductSinc(const Scalar first,
+                              const Scalar second)
+{
+  const long double wideFirst = first;
+  const long double wideSecond = second;
+  const long double wideProduct = wideFirst * wideSecond;
+  if (!std::isfinite(wideProduct)) return 0.0;
+  const long double wideError = std::fma(wideFirst, wideSecond, -wideProduct);
+  const long double sine = (wideError == 0.0L)
+                           ? std::sin(wideProduct)
+                           : std::sin(wideProduct) * std::cos(wideError)
+                             + std::cos(wideProduct) * std::sin(wideError);
+  return sine / wideProduct;
+}
+
 // sinc(first * second) with the exact product phase when the argument is not
 // near zero.
 Scalar computeExactProductSinc(const Scalar first,
                                const Scalar second)
 {
   const Scalar product = first * second;
+  if (!std::isfinite(product))
+    return computeWideProductSinc(first, second);
   if (std::abs(product) < 1.0e-4)
     return computeSinc(product);
   const Scalar productError = std::fma(first, second, -product);
@@ -339,25 +377,21 @@ Complex computeTrapezoidalBoundaryValue(const CompensatedScalar & leftLength,
                                         const Scalar height,
                                         const Scalar u)
 {
-  const CompensatedScalar width = addCompensated(addCompensated(leftLength, plateauLength), rightLength);
-  const Scalar widthValue = width.high + width.low;
-  const Scalar scaledHeight = height * widthValue;
-  const Scalar scaledArgument = u * widthValue;
   const CompensatedScalar leftThetaFactor{0.5 * leftLength.high, 0.5 * leftLength.low};
   const CompensatedScalar rightThetaFactor{0.5 * rightLength.high, 0.5 * rightLength.low};
-  const Scalar leftAmplitude = 0.5 * scaledArgument
-                               * computeExactProductSinc(leftThetaFactor, u);
-  const Scalar rightAmplitude = 0.5 * scaledArgument
-                                * computeExactProductSinc(rightThetaFactor, u);
+  const Scalar leftSinc = computeExactProductSinc(leftThetaFactor, u);
+  const Scalar rightSinc = computeExactProductSinc(rightThetaFactor, u);
   // The right-to-left midpoint offset in local coordinates is
   // (leftLength + rightLength) / 2 + plateauLength.
   const CompensatedScalar midpointOffset = addCompensated(addCompensated(leftThetaFactor, plateauLength), rightThetaFactor);
   const Complex relativeDirection = computeExactProductPhase(midpointOffset, u);
-  const Complex difference = Complex(leftAmplitude, 0.0)
-                             - relativeDirection * rightAmplitude;
+  const Complex difference = Complex(leftSinc, 0.0)
+                             - relativeDirection * rightSinc;
   const Complex midpointDirection = computeExactProductPhase(leftThetaFactor, u);
-  return midpointDirection * (difference / scaledArgument)
-         * Complex(0.0, 2.0 * scaledHeight / scaledArgument);
+  // The amplitudes and prefactors both carry u * width; cancel that common
+  // factor before multiplying so that the phase product may overflow the
+  // width times the frequency without producing an infinity.
+  return midpointDirection * difference * Complex(0.0, height / u);
 }
 
 // Characteristic function of X - a for a trapezoidal density with the given
@@ -369,10 +403,21 @@ Complex computeTrapezoidalShiftedValue(const CompensatedScalar & leftLength,
                                        const Scalar u)
 {
   const CompensatedScalar width = addCompensated(addCompensated(leftLength, plateauLength), rightLength);
-  const Scalar scaledArgument = std::abs(u) * (width.high + width.low);
-  if ((leftLength.high > 0.0) && (rightLength.high > 0.0) && std::isfinite(scaledArgument)
-      && (scaledArgument >= 1.0))
+  const Scalar absArgument = std::abs(u);
+  const Scalar scaledArgument = absArgument * (width.high + width.low);
+  if ((leftLength.high > 0.0) && (rightLength.high > 0.0)
+      && std::isfinite(scaledArgument) && (scaledArgument >= 1.0))
     return computeTrapezoidalBoundaryValue(leftLength, plateauLength, rightLength, height, u);
+  if (!std::isfinite(scaledArgument) && std::isfinite(absArgument))
+  {
+    // When width * frequency overflows, keep the segmented phases if each
+    // segment product is finite; otherwise use the boundary expression. The
+    // boundary also handles a zero-length ramp, and its wide product phases
+    // stay finite even when the combined midpoint product overflows.
+    const Scalar largestSegment = std::max(leftLength.high, std::max(plateauLength.high, rightLength.high));
+    if (!std::isfinite(largestSegment * absArgument))
+      return computeTrapezoidalBoundaryValue(leftLength, plateauLength, rightLength, height, u);
+  }
   Complex localValue(0.0);
   if (leftLength.high > 0.0)
   {
