@@ -164,12 +164,6 @@ UnsignedInteger NormalNDMaximumDimension()
   return maximumQuadratureDimension;
 }
 
-/* Largest dimension in which the tensor quadrature may be selected */
-static UnsignedInteger getQuadratureDimensionLimit()
-{
-  return std::min(ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"), maximumQuadratureDimension);
-}
-
 /* Whether the tensor quadrature is affordable in the given dimension,
    independently of the conditioning of the correlation matrix and of the width
    of the box: the rule is only used up to the dimension limit, which
@@ -177,7 +171,8 @@ static UnsignedInteger getQuadratureDimensionLimit()
    dimension, and while its nodes fit in the node budget */
 Bool NormalNDAffordable(const UnsignedInteger dimension)
 {
-  if (dimension > getQuadratureDimensionLimit()) return false;
+  if (dimension > std::min(ResourceMap::GetAsUnsignedInteger("Normal-SmallDimension"), maximumQuadratureDimension))
+    return false;
   const UnsignedInteger nodeNumber = NormalNDNodeNumber(dimension);
   return (nodeNumber != 0) && (nodeNumber <= ResourceMap::GetAsUnsignedInteger("Normal-QuadratureMaximumNodeNumber"));
 }
