@@ -256,8 +256,8 @@ Scalar Nelsen15Copula::computeCDF(const Point &point) const
   const Scalar X = std::exp(std::log(-std::expm1(theta_ * std::log1p(-u))) / theta_);
   const Scalar Y = std::exp(std::log(-std::expm1(theta_ * std::log1p(-v))) / theta_);
   const Scalar W = std::max(0.0, X + Y - 1.0);
-  const Scalar Wth = std::exp(theta_ * std::log(W));
-  const Scalar B = 1.0 - Wth;
+  const Scalar WPower = std::exp(theta_ * std::log(W));
+  const Scalar B = 1.0 - WPower;
   if (B <= 0.0)
     return 0.0;
   return 1.0 - std::exp(std::log(B) / theta_);
