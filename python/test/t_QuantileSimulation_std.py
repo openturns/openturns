@@ -293,15 +293,30 @@ algo.setReplicateCount(5)
 algo.run()
 assert algo.getResult().getReplicateEstimates().getSize() == 5
 
-# A tensor product wrapper keeps its member distributions, so it cannot
-# apply the doubled dimension requested by a Sobol wrapper: reject the
-# nested configuration before drawing.
+# A tensor product or fixed wrapper keeps its member distribution, so it
+# cannot apply the doubled dimension requested by a Sobol wrapper: reject the
+# nested configuration before indexing the generated design.
 sobol_tensor = ot.SobolIndicesExperiment(
     ot.TensorProductExperiment([ot.LHSExperiment(distribution, 10, True, False)]),
     False,
 )
 tensor_output = ot.RandomVector(sobol_tensor.getDistribution())
 algo = otexp.MonteCarloQuantileSimulation(tensor_output, sobol_tensor, alpha, beta)
+algo.setReplicateCount(2)
+with ott.assert_raises(TypeError):
+    algo.run()
+
+sobol_fixed = ot.SobolIndicesExperiment(
+    ot.FixedExperiment(ot.Sample([[0.0], [1.0]])), False)
+fixed_output = ot.RandomVector(sobol_fixed.getDistribution())
+algo = otexp.MonteCarloQuantileSimulation(fixed_output, sobol_fixed, alpha, beta)
+algo.setReplicateCount(2)
+with ott.assert_raises(TypeError):
+    algo.run()
+
+nested_sobol = ot.SobolIndicesExperiment(sobol_tensor, False)
+nested_output = ot.RandomVector(nested_sobol.getDistribution())
+algo = otexp.MonteCarloQuantileSimulation(nested_output, nested_sobol, alpha, beta)
 algo.setReplicateCount(2)
 with ott.assert_raises(TypeError):
     algo.run()

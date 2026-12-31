@@ -206,6 +206,15 @@ Sample SobolIndicesExperiment::generateWithWeights(Point & weights) const
   WeightedExperiment doubleExperiment(experiment_);
   doubleExperiment.setDistribution(doubleDistribution);
   const Sample doubleDesign(doubleExperiment.generate());
+  // Some wrapped experiments (FixedExperiment, TensorProductExperiment or
+  // another SobolIndicesExperiment) ignore or transform the doubled
+  // distribution, so their sample does not have the required two columns per
+  // input dimension.  Check before indexing both parts.
+  if (doubleDesign.getDimension() != 2 * dimension)
+    throw InvalidArgumentException(HERE)
+        << "The wrapped experiment generated a sample of dimension "
+        << doubleDesign.getDimension() << " instead of the required "
+        << 2 * dimension << " (twice the input dimension)";
   // Then reorganize the sample into a dim sample of twice the size
   // A part
   Sample design(2 * size, dimension);

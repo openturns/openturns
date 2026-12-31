@@ -678,22 +678,6 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
     checkExperiment(experiment);
   }
 
-  // SobolIndicesExperiment doubles the distribution it hands to the wrapped
-  // experiment.  TensorProductExperiment generates its nodes from the member
-  // experiments without applying that new distribution, so the doubled
-  // sample would keep the original dimension.  Reject the nested wrapper
-  // before drawing any point.
-  const SobolIndicesExperiment * sobolExperiment =
-      dynamic_cast<const SobolIndicesExperiment *>(experiment.getImplementation().get());
-  if (sobolExperiment != nullptr)
-  {
-    const WeightedExperiment innerExperiment(sobolExperiment->getWeightedExperiment());
-    if (dynamic_cast<const TensorProductExperiment *>(innerExperiment.getImplementation().get()) != nullptr)
-      throw InvalidArgumentException(HERE)
-          << "The SobolIndicesExperiment cannot wrap a TensorProductExperiment: "
-          << "the tensor product does not apply the doubled distribution dimension";
-  }
-
   const Bool uniformWeights = experiment.hasUniformWeights();
   const Bool randomExperiment = experiment.isRandom();
   const Bool iidExperiment = experiment.isIID();
