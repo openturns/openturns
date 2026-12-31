@@ -89,15 +89,36 @@ struct CenteredMoments
       return;
     }
     const Scalar delta = value - reference;
-    const Scalar absoluteDelta = std::abs(delta);
-    if (absoluteDelta > scale)
+    Scalar scaledDelta = 0.0;
+    if (std::isfinite(delta))
     {
-      const Scalar ratio = (scale == 0.0) ? 0.0 : scale / absoluteDelta;
-      meanScaled *= ratio;
-      sumSquareScaled *= ratio * ratio;
-      scale = absoluteDelta;
+      const Scalar absoluteDelta = std::abs(delta);
+      if (absoluteDelta > scale)
+      {
+        const Scalar ratio = (scale == 0.0) ? 0.0 : scale / absoluteDelta;
+        meanScaled *= ratio;
+        sumSquareScaled *= ratio * ratio;
+        scale = absoluteDelta;
+      }
+      scaledDelta = (scale > 0.0) ? delta / scale : 0.0;
     }
-    const Scalar scaledDelta = (scale > 0.0) ? delta / scale : 0.0;
+    else
+    {
+      // The subtraction overflowed because value and reference are finite
+      // with opposite signs and a large magnitude.  Use half the difference
+      // as scale: it is always finite for finite operands, and the new
+      // deviation is twice that half difference.
+      const Scalar halfDelta = 0.5 * value - 0.5 * reference;
+      const Scalar absoluteHalfDelta = std::abs(halfDelta);
+      if (absoluteHalfDelta > scale)
+      {
+        const Scalar ratio = (scale == 0.0) ? 0.0 : scale / absoluteHalfDelta;
+        meanScaled *= ratio;
+        sumSquareScaled *= ratio * ratio;
+        scale = absoluteHalfDelta;
+      }
+      scaledDelta = (halfDelta / scale) * 2.0;
+    }
     ++count;
     const Scalar countScalar = 1.0 * count;
     const Scalar previousMeanScaled = meanScaled;
@@ -107,7 +128,12 @@ struct CenteredMoments
 
   Scalar mean() const
   {
-    return reference + scale * meanScaled;
+    const Scalar offset = scale * meanScaled;
+    if (std::isfinite(offset))
+      return reference + offset;
+    // The offset overflows while the mean may remain representable: combine
+    // half terms so neither intermediate needs the overflowing offset.
+    return 2.0 * (0.5 * reference + (0.5 * scale) * meanScaled);
   }
 
   Scalar standardErrorOfMean() const
@@ -434,9 +460,12 @@ Interval woodruffInterval(const WeightedSample & data,
   Scalar upper = weightedQuantile(data, alpha + halfWidth);
   lower = std::min(lower, estimate);
   upper = std::max(upper, estimate);
-  // Halve each endpoint before subtracting so finite extreme endpoints do
-  // not overflow the spread.
-  standardError = (0.5 * upper - 0.5 * lower) / z;
+  // Subtract first to preserve subnormal spreads; halve each endpoint only
+  // when the finite extreme endpoints overflow the subtraction.
+  const Scalar spread = upper - lower;
+  standardError = std::isfinite(spread)
+      ? spread / (2.0 * z)
+      : (0.5 * upper - 0.5 * lower) / z;
   if (!(standardError >= 0.0) || !std::isfinite(standardError))
     throw InvalidArgumentException(HERE)
         << "The Woodruff standard error is not finite and non-negative, but standardError = "
@@ -505,10 +534,14 @@ Interval exactInterval(const Sample & sample,
     standardError = 0.0;
     if (z > 0.0)
     {
-      // Halve each endpoint before subtracting so finite extreme endpoints
-      // do not overflow the spread.
-      const Scalar fallback = (0.5 * interval.getUpperBound()[0]
-                               - 0.5 * interval.getLowerBound()[0]) / z;
+      // Subtract first to preserve subnormal spreads; halve each endpoint
+      // only when the finite extreme endpoints overflow the subtraction.
+      const Scalar lowerBound = interval.getLowerBound()[0];
+      const Scalar upperBound = interval.getUpperBound()[0];
+      const Scalar spread = upperBound - lowerBound;
+      const Scalar fallback = std::isfinite(spread)
+          ? spread / (2.0 * z)
+          : (0.5 * upperBound - 0.5 * lowerBound) / z;
       if (!(fallback >= 0.0) || !std::isfinite(fallback))
         throw InvalidArgumentException(HERE)
             << "The exact standard error is not finite and non-negative, but standardError = "

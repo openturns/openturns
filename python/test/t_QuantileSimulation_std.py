@@ -942,6 +942,21 @@ extreme_z = ot.Normal().computeQuantile(0.5 * (1.0 + 0.95))[0]
 ott.assert_almost_equal(
     extreme_result.getStandardError(), 1.0e308 / extreme_z, 1.0e-12, 0.0)
 
+# Subnormal spreads must survive the division: halving the endpoints first
+# would round both to zero and report a zero standard error.
+smallest_positive = math.ulp(0.0)
+subnormal_fixed = ot.FixedExperiment(
+    ot.Sample([[-smallest_positive], [0.0], [smallest_positive]]))
+algo = otexp.MonteCarloQuantileSimulation(
+    output, subnormal_fixed, 0.5, 0.95)
+algo.run()
+subnormal_result = algo.getResult()
+assert subnormal_result.getQuantileEstimate() == 0.0
+assert subnormal_result.getConfidenceInterval() == ot.Interval(
+    -smallest_positive, smallest_positive)
+ott.assert_almost_equal(
+    subnormal_result.getStandardError(), smallest_positive, 0.0, 0.0)
+
 # A non-finite replicate estimate must be rejected before entering the
 # moment accumulator instead of producing a zero-width interval.
 inf_output = ot.CompositeRandomVector(
@@ -1213,6 +1228,39 @@ step_variance = math.fsum(
 ott.assert_almost_equal(
     step_result.getStandardError(),
     math.sqrt(step_variance / step_replicates), 1.0e-12, 1.0e-12)
+
+# Replicate moments must handle finite extremes whose difference overflows:
+# the two replicate estimates -1e308 and 1e308 have representable mean 0
+# and standard error 1e308.
+extreme_replicates = [-1.0e308, 1.0e308]
+extreme_calls = []
+
+
+def extreme_replicate_output(x):
+    value = extreme_replicates[len(extreme_calls)]
+    extreme_calls.append(value)
+    return [value]
+
+
+extreme_replicate_vector = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, extreme_replicate_output),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
+algo = otexp.MonteCarloQuantileSimulation(
+    extreme_replicate_vector,
+    ot.LHSExperiment(ot.Uniform(0.0, 1.0), 1, True, True),
+    0.5,
+    0.5)
+algo.setReplicateCount(2)
+algo.run()
+extreme_replicate_result = algo.getResult()
+assert extreme_replicate_result.getQuantileEstimate() == 0.0
+ott.assert_almost_equal(
+    extreme_replicate_result.getStandardError(), 1.0e308, 0.0, 0.0)
+extreme_replicate_interval = extreme_replicate_result.getConfidenceInterval()
+ott.assert_almost_equal(
+    extreme_replicate_interval.getLowerBound()[0], -1.0e308, 1.0e-12, 0.0)
+ott.assert_almost_equal(
+    extreme_replicate_interval.getUpperBound()[0], 1.0e308, 1.0e-12, 0.0)
 
 # The public setters reject invalid values.
 with ott.assert_raises(TypeError):
