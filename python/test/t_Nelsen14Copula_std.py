@@ -195,6 +195,13 @@ for theta in [0.5, 2.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
+# Small parameter: the O(theta) correction must survive
+c = otexp.Nelsen14Copula(1e-16)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.25, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeQuantile(0.5), [m.sqrt(0.5), m.sqrt(0.5)], 1e-12, 1e-12
+)
+
 # nan theta is rejected, not silently accepted
 with ott.assert_raises(TypeError):
     otexp.Nelsen14Copula(float("nan"))

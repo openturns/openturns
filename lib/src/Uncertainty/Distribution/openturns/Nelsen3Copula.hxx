@@ -34,7 +34,7 @@ BEGIN_NAMESPACE_OPENTURNS
  * theta in [1, +inf), copula C_theta(u,v) = max((theta^2*u*v -
  * (1-u)(1-v))/(theta^2-(theta-1)^2(1-u)(1-v)), 0). Limiting cases:
  * theta=1 gives the Frechet-Hoeffding lower bound W, theta -> +inf
- * gives the product copula P.
+ * gives the limit Pi/(Sigma-Pi).
  */
 class OT_API Nelsen3Copula : public ArchimedeanCopula
 {

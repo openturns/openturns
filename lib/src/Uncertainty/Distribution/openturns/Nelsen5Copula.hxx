@@ -33,9 +33,8 @@ BEGIN_NAMESPACE_OPENTURNS
  * of Archimedean copulas with generator phi(t) = log(2-t^theta),
  * theta in ]0, 1/2], copula C_theta(u,v) = [max(2*u^theta+2*v^theta
  * -u^theta*v^theta-2, 0)]^{1/theta}. Limiting case: theta -> 0+ gives the
- * product copula P. Since phi(0) = log(2) < +infinity the generator is not
- * strict: the copula has a singular component on the clip curve
- * (2-u^theta)(2-v^theta) = 2. Both tail dependence indices are 0.
+ * product copula P. The copula is absolutely continuous with clipped support
+ * (2-u^theta)(2-v^theta) >= 2. Both tail dependence indices are 0.
  */
 class OT_API Nelsen5Copula : public ArchimedeanCopula
 {

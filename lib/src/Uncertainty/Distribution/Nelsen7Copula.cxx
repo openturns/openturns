@@ -121,6 +121,31 @@ Point Nelsen7Copula::computeQuantile(const Scalar prob, const Bool tail) const
   return Point(2, std::exp(1.0 - A));
 }
 
+/* Get the PDF of the distribution
+ *
+ * The density is evaluated through logarithmic derivative ratios so that the
+ * large generator powers cancel before exponentiation.
+ */
+Scalar Nelsen7Copula::computePDF(const Point &point) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (point.getDimension() != dimension)
+    throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension
+                                         << ", here dimension=" << point.getDimension();
+
+  const Scalar u = point[0];
+  const Scalar v = point[1];
+  // A copula has a null PDF outside of ]0, 1[^2
+  if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
+    return 0.0;
+  const Scalar psi = computeCDF(point);
+  const Scalar logApsi = logGeneratorA(psi);
+  const Scalar logQOverP = -std::log(psi) - logApsi + std::log(std::exp(logApsi) + theta_ - 1.0);
+  const Scalar logRatioU = std::log(psi / u) + (theta_ - 1.0) * (logGeneratorA(u) - logApsi);
+  const Scalar logRatioV = std::log(psi / v) + (theta_ - 1.0) * (logGeneratorA(v) - logApsi);
+  return std::exp(logQOverP + logRatioU + logRatioV);
+}
+
 /* Get the DDF of the distribution
  *
  * OT's DDF convention is the gradient of the PDF (ClaytonCopula::computeDDF),
@@ -142,24 +167,23 @@ Point Nelsen7Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  const Scalar s = computeArchimedeanGenerator(u) + computeArchimedeanGenerator(v);
-  const Scalar psi = computeInverseArchimedeanGenerator(s);
-  const Scalar P = computeArchimedeanGeneratorDerivative(psi);
-  const Scalar Q = computeArchimedeanGeneratorSecondDerivative(psi);
-  const Scalar R = computeArchimedeanGeneratorThirdDerivative(psi);
-  const Scalar pu = computeArchimedeanGeneratorDerivative(u);
-  const Scalar pv = computeArchimedeanGeneratorDerivative(v);
-  const Scalar phi2u = theta_ * std::exp(-2.0 * std::log(u) + (theta_ - 2.0) * logGeneratorA(u)) *
-                       (std::exp(logGeneratorA(u)) + theta_ - 1.0);
-  const Scalar phi2v = theta_ * std::exp(-2.0 * std::log(v) + (theta_ - 2.0) * logGeneratorA(v)) *
-                       (std::exp(logGeneratorA(v)) + theta_ - 1.0);
-  const Scalar psu = pu / P;
-  const Scalar psv = pv / P;
-  const Scalar P3 = P * P * P;
-  const Scalar P4 = P3 * P;
+  const Scalar psi = computeCDF(point);
+  const Scalar density = computePDF(point);
+  const Scalar logApsi = logGeneratorA(psi);
+  const Scalar Apsi = std::exp(logApsi);
+  // Q/P=-(Apsi+theta-1)/(psi*Apsi),
+  // R/Q=-(2*Apsi^2+3*(theta-1)*Apsi+(theta-1)*(theta-2))/(psi*Apsi*(Apsi+theta-1))
+  const Scalar QOverP = -(Apsi + theta_ - 1.0) / (psi * Apsi);
+  const Scalar polynomial = 2.0 * Apsi * Apsi + 3.0 * (theta_ - 1.0) * Apsi + (theta_ - 1.0) * (theta_ - 2.0);
+  const Scalar ROverQ = -polynomial / (psi * Apsi * (Apsi + theta_ - 1.0));
+  const Scalar Au = std::exp(logGeneratorA(u));
+  const Scalar Av = std::exp(logGeneratorA(v));
+  const Scalar ratioU = std::exp(std::log(psi / u) + (theta_ - 1.0) * (logGeneratorA(u) - logApsi));
+  const Scalar ratioV = std::exp(std::log(psi / v) + (theta_ - 1.0) * (logGeneratorA(v) - logApsi));
+  const Scalar commonRatio = ROverQ - 3.0 * QOverP;
   Point ddf(2);
-  ddf[0] = (-R * psu * pu * pv / P3) + (-Q * phi2u * pv / P3) + (3.0 * Q * Q * psu * pu * pv / P4);
-  ddf[1] = (-R * psv * pu * pv / P3) + (-Q * phi2v * pu / P3) + (3.0 * Q * Q * psv * pu * pv / P4);
+  ddf[0] = density * (commonRatio * ratioU - (Au + theta_ - 1.0) / (u * Au));
+  ddf[1] = density * (commonRatio * ratioV - (Av + theta_ - 1.0) / (v * Av));
   return ddf;
 }
 

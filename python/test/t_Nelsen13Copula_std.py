@@ -136,15 +136,23 @@ for theta in [0.5, 2.0, 5.0]:
         c.getKendallTau()[0, 1], sample.computeKendallTau()[0, 1], 0.02, 0.02
     )
 
-# Tail dependence indices: lambda_U=lambda_L=0
+# Tail dependence indices: lambda_U=0, lambda_L=1
 for theta in [0.5, 2.0, 5.0]:
     c = otexp.Nelsen13Copula(theta)
     ott.assert_almost_equal(
         c.computeUpperTailDependenceMatrix()[0, 1], 0.0, 1e-12, 1e-12
     )
     ott.assert_almost_equal(
-        c.computeLowerTailDependenceMatrix()[0, 1], 0.0, 1e-12, 1e-12
+        c.computeLowerTailDependenceMatrix()[0, 1], 1.0, 1e-12, 1e-12
     )
+
+# Small parameter: the O(theta) correction must survive
+c = otexp.Nelsen13Copula(1e-16)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 1.0 / 3.0, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeQuantile(0.5), [2.0 / 3.0, 2.0 / 3.0], 1e-12, 1e-12
+)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 4.0 / 9.0, 1e-12, 1e-12)
 
 # Sampler must reproduce the joint CDF at fixed points
 for theta in [0.5, 2.0, 5.0]:
@@ -164,11 +172,12 @@ for theta in [0.5, 2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen13Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen13Copula(2.0).setTheta(float("nan"))
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen13Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen13Copula(2.0).setTheta(bad)
 # theta <= 0 is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen13Copula(0.0)

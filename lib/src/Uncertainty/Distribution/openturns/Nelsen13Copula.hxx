@@ -34,10 +34,9 @@ BEGIN_NAMESPACE_OPENTURNS
  * theta in ]0, +infinity[, copula C_theta(u,v)=theta/log(exp(theta/u)+
  * exp(theta/v)-exp(theta)). Limiting cases: theta->0+ gives Pi/(Sigma-Pi)
  * and theta->+infinity gives M. The generator is strict, so the law is
- * absolutely continuous; both tail dependence indices are lambda_U=0 and
- * lambda_L=0. Note that phi(t) overflows the double precision range for
- * t<theta/709: the PDF and the DDF return 0 there, which is the exact limit
- * (the density is <exp(-200)<1e-86 below the guard threshold).
+ * absolutely continuous; the tail dependence indices are lambda_U=0 and
+ * lambda_L=1. The PDF and the DDF are evaluated in logarithmic form so that
+ * generator overflow does not truncate the density.
  */
 class OT_API Nelsen13Copula : public ArchimedeanCopula
 {
@@ -85,14 +84,13 @@ public:
   Scalar computeConditionalCDF(const Scalar xj, const Point &xcond) const override;
 
   /** Compute the archimedean generator of the archimedean copula, i.e.
-   * phi(t)=(theta/t+1)(1-t)
+   * phi(t)=exp(theta/t)-exp(theta)
    */
   Scalar computeArchimedeanGenerator(const Scalar t) const override;
 
   /** Compute the inverse of the archimedean generator
    *
-   * psi(s)=(1-s/2-theta/2+sqrt((s-1)^2+2*theta*(s+1))/2), rationalized as
-   * 2*theta/(sqrt((s+theta-1)^2+4*theta)+s+theta-1) to avoid cancellation.
+   * psi(s)=theta/log(s+exp(theta))
    */
   Scalar computeInverseArchimedeanGenerator(const Scalar t) const override;
 

@@ -257,7 +257,7 @@ Scalar Nelsen12Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   // support S<exp(-theta) and 0 in the clip region; evaluated in log space
   const Scalar Du = u - 1.0;
   const Scalar logS = Nelsen12CopulaLogSumExp2(theta_ / Du, theta_ / (v - 1.0));
-  if (logS >= -theta_)
+  if (logS > -theta_)
     return 0.0;
   const Scalar logF =
       2.0 * std::log(theta_) + theta_ / Du - 2.0 * std::log(-Du) - logS - 2.0 * std::log(-logS);
@@ -360,8 +360,8 @@ Description Nelsen12Copula::getParameterDescription() const { return Description
 /* Theta accessor */
 void Nelsen12Copula::setTheta(const Scalar theta)
 {
-  if (!(theta >= 2.0))
-    throw InvalidArgumentException(HERE) << "Theta MUST be in [2, +inf[, here theta=" << theta;
+  if (!(theta >= 2.0) || !std::isfinite(theta))
+    throw InvalidArgumentException(HERE) << "Theta MUST be finite and in [2, +inf[, here theta=" << theta;
   if (theta != theta_)
   {
     theta_ = theta;

@@ -211,11 +211,16 @@ for theta in [1.0, 2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen6Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen6Copula(2.0).setTheta(float("nan"))
+# Conditioning endpoint at theta=1: zero coefficient must not give NaN
+c = otexp.Nelsen6Copula(1.0)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [1.0]), 0.25, 1e-12, 1e-12)
+
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen6Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen6Copula(2.0).setTheta(bad)
 # theta below 1 is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen6Copula(0.5)
@@ -230,6 +235,17 @@ sample = c.getSample(5000)
 assert sample.getMin()[0] > 0.0 and sample.getMax()[0] < 1.0
 assert sample.getMin()[1] > 0.0 and sample.getMax()[1] < 1.0
 ott.assert_almost_equal(sample.computeMean(), [0.5, 0.5], 0.02, 0.02)
+
+# Very large finite theta: the scaled quadratic must not overflow and the
+# sample approaches the Frechet-Hoeffding upper bound C=M
+c = otexp.Nelsen6Copula(1e155)
+ot.RandomGenerator.SetSeed(43)
+sample = c.getSample(1000)
+assert sample.getMin()[0] > 0.0 and sample.getMax()[0] < 1.0
+assert sample.getMin()[1] > 0.0 and sample.getMax()[1] < 1.0
+ott.assert_almost_equal(sample.computeMean(), [0.5, 0.5], 0.05, 0.05)
+for point in sample:
+    ott.assert_almost_equal(point[0], point[1], 1e-12, 0.0)
 
 # Changing theta must invalidate the cached covariance
 c_cov = otexp.Nelsen6Copula(2.0)

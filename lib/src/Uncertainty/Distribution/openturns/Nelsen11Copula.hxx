@@ -31,7 +31,7 @@ BEGIN_NAMESPACE_OPENTURNS
  * Family (4.2.17) of Table 4.1 in Nelsen, R.B., "An Introduction to
  * Copulas", 2nd ed., Springer, 2006: an unnamed one-parameter family of
  * Archimedean copulas with generator phi(t)=-log(((1+t)^{-theta}-1)/
- * (2^{-theta}-1)), theta in ]-infinity,+infinity]\{0}, copula C_theta(u,v)=(1+x)^{-1/theta}-1
+ * (2^{-theta}-1)), theta in ]-infinity,+infinity[\{0}, copula C_theta(u,v)=(1+x)^{-1/theta}-1
  * with x=((1+u)^{-theta}-1)((1+v)^{-theta}-1)/(2^{-theta}-1). Limiting
  * cases: theta=-1 gives Pi and theta->+infinity gives M. The generator is
  * strict, so the law is absolutely continuous; both tail dependence indices
@@ -66,6 +66,10 @@ public:
   using ArchimedeanCopula::computeQuantile;
   Point computeQuantile(const Scalar prob, const Bool tail = false) const override;
 
+  /** Get the PDF of the distribution */
+  using ArchimedeanCopula::computePDF;
+  Scalar computePDF(const Point &point) const override;
+
   /** Get the DDF of the distribution */
   using ArchimedeanCopula::computeDDF;
   Point computeDDF(const Point &point) const override;
@@ -79,14 +83,13 @@ public:
   Scalar computeConditionalCDF(const Scalar xj, const Point &xcond) const override;
 
   /** Compute the archimedean generator of the archimedean copula, i.e.
-   * phi(t)=(theta/t+1)(1-t)
+   * phi(t)=-log(((1+t)^(-theta)-1)/(2^(-theta)-1))
    */
   Scalar computeArchimedeanGenerator(const Scalar t) const override;
 
   /** Compute the inverse of the archimedean generator
    *
-   * psi(s)=(1-s/2-theta/2+sqrt((s-1)^2+2*theta*(s+1))/2), rationalized as
-   * 2*theta/(sqrt((s+theta-1)^2+4*theta)+s+theta-1) to avoid cancellation.
+   * psi(s)=(1+(2^(-theta)-1)*exp(-s))^(-1/theta)-1
    */
   Scalar computeInverseArchimedeanGenerator(const Scalar t) const override;
 

@@ -34,8 +34,9 @@ BEGIN_NAMESPACE_OPENTURNS
  * [0, +infinity[, copula C_theta(u,v)=(S+sqrt(S^2+4*theta))/2 with
  * S=u+v-1-theta*(1/u+1/v-1). Limiting cases: theta=0 gives W and
  * theta->+infinity gives Pi/(Sigma-Pi). The generator is strict for theta>0,
- * so the law is absolutely continuous; both tail dependence indices are
- * lambda_U=0 and lambda_L=1/2.
+ * so the law is absolutely continuous for theta>0. The tail dependence
+ * indices are lambda_U=0 and lambda_L=1/2 for theta>0, while theta=0 gives W
+ * with lambda_L=0.
  */
 class OT_API Nelsen10Copula : public ArchimedeanCopula
 {
@@ -85,7 +86,7 @@ public:
 
   /** Compute the inverse of the archimedean generator
    *
-   * psi(s)=(1-s/2-theta/2+sqrt((s-1)^2+2*theta*(s+1))/2), rationalized as
+   * psi(s)=(1-s-theta+sqrt((s+theta-1)^2+4*theta))/2, rationalized as
    * 2*theta/(sqrt((s+theta-1)^2+4*theta)+s+theta-1) to avoid cancellation.
    */
   Scalar computeInverseArchimedeanGenerator(const Scalar t) const override;

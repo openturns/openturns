@@ -252,10 +252,13 @@ CorrelationMatrix Nelsen10Copula::computeUpperTailDependenceMatrix() const
 /* Compute the lower tail dependence matrix */
 CorrelationMatrix Nelsen10Copula::computeLowerTailDependenceMatrix() const
 {
-  // lambdaL = 1/2
+  // lambdaL = 0 at theta=0 (W), 1/2 for theta>0
   CorrelationMatrix result(getDimension());
-  result(0, 1) = 0.5;
-  result(1, 0) = 0.5;
+  if (theta_ > 0.0)
+  {
+    result(0, 1) = 0.5;
+    result(1, 0) = 0.5;
+  }
   return result;
 }
 

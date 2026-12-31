@@ -138,6 +138,16 @@ ott.assert_almost_equal(
     c.computeConditionalCDF(0.999, [0.999]), 0.5003467538433974, 1e-12, 1e-12
 )
 
+# Boundary of the exact atom: when the computed sum equals exp(-theta) the
+# right-continuous conditional CDF includes the atom mass
+c = otexp.Nelsen12Copula(2.0)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(0.06777875720669034, [0.5]),
+    0.5413411329464508,
+    1e-12,
+    1e-12,
+)
+
 # Kendall tau: closed form 1-4/(3*theta) vs empirical (the base numerical
 # evaluation is wrong here because of the clip region and the singular curve)
 for theta in [2.0, 5.0]:
@@ -178,11 +188,12 @@ for theta in [2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen12Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen12Copula(3.0).setTheta(float("nan"))
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen12Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen12Copula(3.0).setTheta(bad)
 # theta below 2 is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen12Copula(1.0)

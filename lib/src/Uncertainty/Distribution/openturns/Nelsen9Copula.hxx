@@ -33,10 +33,10 @@ BEGIN_NAMESPACE_OPENTURNS
  * of Archimedean copulas with generator phi(t)=(1-t^{1/theta})^theta,
  * theta in [1, +infinity[, copula C_theta(u,v)={max(1-[(1-u^{1/theta})^theta+
  * (1-v^{1/theta})^theta]^{1/theta},0)}^theta. Limiting cases: theta=1 gives W
- * and theta->+infinity gives M. Since phi(0)=1<+infinity the generator is not
- * strict: the copula has a singular component on the clip curve
- * (1-u^{1/theta})^theta+(1-v^{1/theta})^theta=1. The upper tail dependence
- * index is 2-2^{1/theta} and the lower one is 0.
+ * and theta->+infinity gives M. The copula is absolutely continuous for
+ * theta>1; at theta=1 it reduces to W with a singular component on the clip
+ * curve (1-u^{1/theta})^theta+(1-v^{1/theta})^theta=1. The upper tail
+ * dependence index is 2-2^{1/theta} and the lower one is 0.
  */
 class OT_API Nelsen9Copula : public ArchimedeanCopula
 {

@@ -319,12 +319,30 @@ Scalar Nelsen15Copula::computePDF(const Point &point) const
   const Nelsen15CopulaGeneratorTerms termsV = Nelsen15CopulaComputeGeneratorTerms(v, theta_);
   const Scalar logH = Nelsen15CopulaLogSumExp2(termsU.logDelta, termsV.logDelta);
   const Scalar W = -std::expm1(logH);
-  if (std::fabs(W) <= 1.0e-12)
-    return SpecFunc::Infinity;
-  if (W < 0.0)
-    return 0.0;
+  // The copula is singular only at theta=1 (W), along the clip curve W=0,
+  // where the Clayton W convention returns Infinity. For theta>1 it is
+  // absolutely continuous; the density behaves like psi^{1-2/theta} as
+  // psi->0, so its boundary limit is infinite for theta<2, finite for theta=2
+  // and zero for theta>2.
   if (theta_ == 1.0)
+  {
+    if (std::fabs(W) <= 1.0e-12)
+      return SpecFunc::Infinity;
     return 0.0;
+  }
+  if (logH > 0.0)
+    return 0.0;
+  if (logH == 0.0)
+  {
+    if (theta_ < 2.0)
+      return SpecFunc::Infinity;
+    if (theta_ > 2.0)
+      return 0.0;
+    const Scalar logBoundary =
+        Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) +
+        Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_);
+    return Nelsen15CopulaClippedExp(logBoundary, 1.0);
+  }
   const Nelsen15CopulaCopulaTerms copula = Nelsen15CopulaComputeCopulaTerms(logH, theta_);
   // psi=phi^{-1}(phi(u)+phi(v)) is the CDF, carried by logR
   const Scalar psi = -std::expm1(copula.logR / theta_);
@@ -363,12 +381,21 @@ Point Nelsen15Copula::computeDDF(const Point &point) const
   const Nelsen15CopulaGeneratorTerms termsV = Nelsen15CopulaComputeGeneratorTerms(v, theta_);
   const Scalar logH = Nelsen15CopulaLogSumExp2(termsU.logDelta, termsV.logDelta);
   const Scalar W = -std::expm1(logH);
-  if (std::fabs(W) <= 1.0e-12)
-    return Point(2, SpecFunc::Infinity);
-  if (W < 0.0)
-    return Point(2, 0.0);
+  // Same boundary convention as computePDF
   if (theta_ == 1.0)
+  {
+    if (std::fabs(W) <= 1.0e-12)
+      return Point(2, SpecFunc::Infinity);
     return Point(2, 0.0);
+  }
+  if (logH > 0.0)
+    return Point(2, 0.0);
+  if (logH == 0.0)
+  {
+    if (theta_ < 2.0)
+      return Point(2, SpecFunc::Infinity);
+    return Point(2, 0.0);
+  }
   const Nelsen15CopulaCopulaTerms copula = Nelsen15CopulaComputeCopulaTerms(logH, theta_);
   const Scalar psi = -std::expm1(copula.logR / theta_);
   if (psi <= 0.0)
@@ -450,6 +477,10 @@ Scalar Nelsen15Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
+  // The W copula at theta=1 is countermonotonic: V=1-U with a point mass,
+  // so the right-continuous conditional CDF is a step at v=1-u
+  if (theta_ == 1.0)
+    return (u + v >= 1.0) ? 1.0 : 0.0;
   // F(v|u)=((1-u)W)^{theta-1}*(1-(1-u)^theta)^{(1-theta)/theta}*
   // (1-W^theta)^{(1-theta)/theta} in the support W>0 and 0 in the clip
   // region; every weight is carried in log space
@@ -581,10 +612,10 @@ Bool Nelsen15Copula::hasIndependentCopula() const { return false; }
 
 /* Tell if the distribution is continuous
  *
- * The generator is not strict (phi(0)=1<+infinity): the copula has a singular
- * component on the clip curve X+Y=1.
+ * For theta>1 the conditional CDF tends continuously to zero at the clip
+ * curve; only theta=1 reduces to the singular countermonotonic W copula.
  */
-Bool Nelsen15Copula::isContinuous() const { return false; }
+Bool Nelsen15Copula::isContinuous() const { return theta_ > 1.0; }
 
 /* Parameters value accessors */
 void Nelsen15Copula::setParameter(const Point &parameter)
@@ -601,8 +632,8 @@ Description Nelsen15Copula::getParameterDescription() const { return Description
 /* Theta accessor */
 void Nelsen15Copula::setTheta(const Scalar theta)
 {
-  if (!(theta >= 1.0))
-    throw InvalidArgumentException(HERE) << "Theta MUST be in [1, +inf[, here theta=" << theta;
+  if (!(theta >= 1.0) || !std::isfinite(theta))
+    throw InvalidArgumentException(HERE) << "Theta MUST be finite and in [1, +inf[, here theta=" << theta;
   if (theta != theta_)
   {
     theta_ = theta;

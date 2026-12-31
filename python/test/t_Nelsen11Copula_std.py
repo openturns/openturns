@@ -140,6 +140,19 @@ ott.assert_almost_equal(
     c.computeQuantile(0.5), [0.5104333250850733, 0.5104333250850733], 1e-12, 1e-12
 )
 
+# Large theta above the exp(-z) underflow threshold: log-space evaluation
+c = otexp.Nelsen11Copula(400.0)
+ott.assert_almost_equal(c.computePDF([0.9, 0.9]), 52.6718055479, 1e-9, 1e-9)
+c = otexp.Nelsen11Copula(1200.0)
+ott.assert_almost_equal(c.computeCDF([0.9, 0.9]), 0.8989028338686234, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(0.9, [0.9]), 0.4997112720706746, 1e-12, 1e-12
+)
+c = otexp.Nelsen11Copula(2000.0)
+ott.assert_almost_equal(
+    c.computeQuantile(0.5), [0.500519950480768, 0.500519950480768], 1e-12, 1e-12
+)
+
 # Kendall tau: base numerical evaluation vs empirical
 for theta in [-3.0, -1.0, 1.0, 2.0]:
     c = otexp.Nelsen11Copula(theta)
@@ -176,11 +189,12 @@ for theta in [-3.0, -1.0, 1.0, 2.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen11Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen11Copula(2.0).setTheta(float("nan"))
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf"), float("-inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen11Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen11Copula(2.0).setTheta(bad)
 # theta=0 is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen11Copula(0.0)

@@ -222,6 +222,7 @@ ot_add_python_module(dist_bundle2 dist_bundle2_module.i
 ot_add_python_module(experimental experimental_module.i
                      ChristoffelDistribution.i ChristoffelDistribution_doc.i
                      CumulativeDistributionNetworkFactory.i CumulativeDistributionNetworkFactory_doc.i
+                     GumbelBarnettCopula.i GumbelBarnettCopula_doc.i
                      Kent.i Kent_doc.i
                      KentFactory.i KentFactory_doc.i
                      MarginalUniformOrderStatistics.i MarginalUniformOrderStatistics_doc.i
@@ -336,7 +337,6 @@ ot_add_python_module(dist_bundle1 dist_bundle1_module.i
                       GalambosCopula.i GalambosCopula_doc.i
                       Gamma.i Gamma_doc.i
                       GammaFactory.i GammaFactory_doc.i
-                     GumbelBarnettCopula.i GumbelBarnettCopula_doc.i
                       GammaMuSigma.i GammaMuSigma_doc.i
                       WeibullMax.i WeibullMax_doc.i
                       WeibullMaxFactory.i WeibullMaxFactory_doc.i

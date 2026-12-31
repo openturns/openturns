@@ -9,8 +9,9 @@ ot.TESTPREAMBLE()
 
 # Table 4.1 row 21: C_1=W and C_inf=M; no theta gives C=uv
 for theta in [1.0, 2.0, 5.0]:
-    assert not otexp.Nelsen15Copula(theta).hasIndependentCopula()
-    assert not otexp.Nelsen15Copula(theta).isContinuous()
+    c = otexp.Nelsen15Copula(theta)
+    assert not c.hasIndependentCopula()
+    assert c.isContinuous() == (theta > 1.0)
 
 # Instantiate one distribution object
 dim = 2
@@ -210,11 +211,23 @@ for theta in [1.0, 2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen15Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen15Copula(2.0).setTheta(float("nan"))
+# Near-clip regular point at theta=2 must not be snapped to infinity
+c = otexp.Nelsen15Copula(2.0)
+ott.assert_almost_equal(
+    c.computePDF([0.1339745962155714, 0.1339745962155714]), 3.0, 1e-6, 1e-6
+)
+
+# Theta=1 is countermonotonic: conditional CDF includes the atom at v=1-u
+c = otexp.Nelsen15Copula(1.0)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 1.0, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeConditionalCDF(0.499, [0.5]), 0.0, 1e-12, 1e-12)
+
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen15Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen15Copula(2.0).setTheta(bad)
 # theta below 1 is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen15Copula(0.5)
@@ -224,10 +237,6 @@ validation = ott.DistributionValidation(copula)
 # X+Y=1; samples drawn near that curve see a jump of the PDF, so the
 # finite-difference estimate of the DDF there is meaningless
 validation.skipDDF()
-# Skip the conditional check: the conditional CDF has an atom on the clip curve,
-# so CDF(conditionalQuantile(p)) != p for p inside the jump, by construction
-# (same reason as MinCopula)
-validation.skipConditional()
 validation.run()
 
 # Changing theta must invalidate the cached covariance

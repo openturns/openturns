@@ -53,7 +53,7 @@ Scalar Nelsen9CopulaLog1mExp(const Scalar x)
 /** log(1-t^{1/theta}), cancellation-free near t=1 */
 Scalar Nelsen9CopulaLogGeneratorTerm(const Scalar t, const Scalar theta)
 {
-  return std::log(-std::expm1(std::log1p(t - 1.0) / theta));
+  return std::log(-std::expm1(std::log(t) / theta));
 }
 
 } // namespace
@@ -139,7 +139,7 @@ Point Nelsen9Copula::computeQuantile(const Scalar prob, const Bool tail) const
     return tail ? getRange().getUpperBound() : getRange().getLowerBound();
   if (prob == 1.0)
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
-  const Scalar qth = std::exp(std::log1p(q - 1.0) / theta_);
+  const Scalar qth = std::exp(std::log(q) / theta_);
   const Scalar X = (1.0 - qth) / std::exp(std::log(2.0) / theta_);
   return Point(2, std::exp(theta_ * std::log1p(-X)));
 }
@@ -157,19 +157,35 @@ Scalar Nelsen9Copula::computePDF(const Point &point) const
   // A copula has a null PDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return 0.0;
-  const Scalar logT = std::log1p(u - 1.0);
-  const Scalar logU = std::log1p(v - 1.0);
+  const Scalar logT = std::log(u);
+  const Scalar logU = std::log(v);
   const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
   const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
   const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
-  // The copula measure has a singular component on the curve S=1: follow the
-  // Clayton W convention (Infinity on the curve, 0 where the CDF vanishes)
-  if (std::fabs(std::expm1(logS)) <= 1.0e-12)
-    return SpecFunc::Infinity;
+  // The copula is singular only at theta=1 (W), along the curve S=1, where
+  // the Clayton W convention returns Infinity. For theta>1 it is absolutely
+  // continuous; the density behaves like psi^{1-2/theta} as psi->0, so its
+  // boundary limit is infinite for theta<2, finite for theta=2 and zero for
+  // theta>2.
+  if (theta_ == 1.0)
+  {
+    if (std::fabs(std::expm1(logS)) <= 1.0e-12)
+      return SpecFunc::Infinity;
+    return 0.0;
+  }
   if (logS > 0.0)
     return 0.0;
-  if (theta_ == 1.0)
-    return 0.0;
+  if (logS == 0.0)
+  {
+    if (theta_ < 2.0)
+      return SpecFunc::Infinity;
+    if (theta_ > 2.0)
+      return 0.0;
+    // theta=2: c_limit=((theta-1)/theta)*|phi'(u)*phi'(v)|
+    const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
+    const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
+    return std::exp(std::log((theta_ - 1.0) / theta_) + logPu + logPv);
+  }
   // c=-phi''(psi)*phi'(u)*phi'(v)/phi'(psi)^3 with psi=phi^{-1}(S).
   // Everything is evaluated through logarithms: psi=B^theta, X(psi)=S^{1/theta}
   // with B=1-S^{1/theta}, so log(psi)=theta*log(B), log(X(psi))=log(S)/theta.
@@ -205,19 +221,27 @@ Point Nelsen9Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  const Scalar logT = std::log1p(u - 1.0);
-  const Scalar logU = std::log1p(v - 1.0);
+  const Scalar logT = std::log(u);
+  const Scalar logU = std::log(v);
   const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
   const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
   const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
-  // The copula measure has a singular component on the curve S=1: follow the
-  // Clayton W convention (Infinity on the curve, 0 where the CDF vanishes)
-  if (std::fabs(std::expm1(logS)) <= 1.0e-12)
-    return Point(2, SpecFunc::Infinity);
+  // Same boundary convention as computePDF; the density and its gradient are
+  // regular on theta>1 and singular only on the theta=1 clip curve
+  if (theta_ == 1.0)
+  {
+    if (std::fabs(std::expm1(logS)) <= 1.0e-12)
+      return Point(2, SpecFunc::Infinity);
+    return Point(2, 0.0);
+  }
   if (logS > 0.0)
     return Point(2, 0.0);
-  if (theta_ == 1.0)
+  if (logS == 0.0)
+  {
+    if (theta_ < 2.0)
+      return Point(2, SpecFunc::Infinity);
     return Point(2, 0.0);
+  }
   const Scalar logW = logS / theta_;
   const Scalar logB = Nelsen9CopulaLog1mExp(logW);
   const Scalar logPsi = theta_ * logB;
@@ -294,6 +318,10 @@ Scalar Nelsen9Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
+  // The W copula at theta=1 is countermonotonic: V=1-U with a point mass,
+  // so the right-continuous conditional CDF is a step at v=1-u
+  if (theta_ == 1.0)
+    return (u + v >= 1.0) ? 1.0 : 0.0;
   // F(v|u)=[max(1-S^{1/theta},0)]^{theta-1}*(u*S)^{(1-theta)/theta}*
   // (1-u^{1/theta})^{theta-1}, with S=(1-u^{1/theta})^theta+
   // (1-v^{1/theta})^theta evaluated in log space
@@ -316,7 +344,7 @@ Scalar Nelsen9Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
  */
 Scalar Nelsen9Copula::computeArchimedeanGenerator(const Scalar t) const
 {
-  const Scalar X = -std::expm1(std::log1p(t - 1.0) / theta_);
+  const Scalar X = -std::expm1(std::log(t) / theta_);
   return std::exp(theta_ * std::log(X));
 }
 
@@ -335,7 +363,7 @@ Scalar Nelsen9Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 /* Compute the derivative of the archimedean generator */
 Scalar Nelsen9Copula::computeArchimedeanGeneratorDerivative(const Scalar t) const
 {
-  const Scalar logT = std::log1p(t - 1.0);
+  const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
   return -std::exp((theta_ - 1.0) * std::log(X) + ((1.0 - theta_) / theta_) * logT);
 }
@@ -343,7 +371,7 @@ Scalar Nelsen9Copula::computeArchimedeanGeneratorDerivative(const Scalar t) cons
 /* Compute the second derivative of the archimedean generator */
 Scalar Nelsen9Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t) const
 {
-  const Scalar logT = std::log1p(t - 1.0);
+  const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
   return ((theta_ - 1.0) / theta_) * std::exp((theta_ - 2.0) * std::log(X) + ((1.0 / theta_) - 2.0) * logT);
 }
@@ -351,7 +379,7 @@ Scalar Nelsen9Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t
 /* Compute the third derivative of the archimedean generator */
 Scalar Nelsen9Copula::computeArchimedeanGeneratorThirdDerivative(const Scalar t) const
 {
-  const Scalar logT = std::log1p(t - 1.0);
+  const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
   const Scalar coef =
       (theta_ - 1.0) * ((theta_ + 1.0) * std::exp(logT / theta_) - (2.0 * theta_ - 1.0)) / (theta_ * theta_);
@@ -384,10 +412,11 @@ Bool Nelsen9Copula::hasIndependentCopula() const { return false; }
 
 /* Tell if the distribution is continuous
  *
- * The generator is not strict (phi(0)=1<+infinity): the copula has a singular
- * component on the clip curve (1-u^{1/theta})^theta+(1-v^{1/theta})^theta=1.
+ * For theta>1 the conditional CDF tends continuously to zero at the clip
+ * curve (1-u^{1/theta})^theta+(1-v^{1/theta})^theta=1; only theta=1 reduces
+ * to the singular countermonotonic W copula.
  */
-Bool Nelsen9Copula::isContinuous() const { return false; }
+Bool Nelsen9Copula::isContinuous() const { return theta_ > 1.0; }
 
 /* Parameters value accessors */
 void Nelsen9Copula::setParameter(const Point &parameter)
@@ -404,8 +433,8 @@ Description Nelsen9Copula::getParameterDescription() const { return Description(
 /* Theta accessor */
 void Nelsen9Copula::setTheta(const Scalar theta)
 {
-  if (!(theta >= 1.0))
-    throw InvalidArgumentException(HERE) << "Theta MUST be in [1, +inf[, here theta=" << theta;
+  if (!(theta >= 1.0) || !std::isfinite(theta))
+    throw InvalidArgumentException(HERE) << "Theta MUST be finite and in [1, +inf[, here theta=" << theta;
   if (theta != theta_)
   {
     theta_ = theta;

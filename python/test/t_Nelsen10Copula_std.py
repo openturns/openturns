@@ -135,14 +135,23 @@ for theta in [1.0, 2.0, 5.0]:
         c.getKendallTau()[0, 1], sample.computeKendallTau()[0, 1], 0.02, 0.02
     )
 
-# Tail dependence indices: lambda_U=0, lambda_L=1/2
+# Tail dependence indices: lambda_U=0, lambda_L=1/2 for theta>0 and 0 at theta=0
+ott.assert_almost_equal(
+    otexp.Nelsen10Copula(0.0).computeLowerTailDependenceMatrix()[0, 1],
+    0.0,
+    1e-12,
+    1e-12,
+)
 for theta in [0.5, 1.0, 2.0]:
     c = otexp.Nelsen10Copula(theta)
     ott.assert_almost_equal(
         c.computeUpperTailDependenceMatrix()[0, 1], 0.0, 1e-12, 1e-12
     )
     ott.assert_almost_equal(
-        c.computeLowerTailDependenceMatrix()[0, 1], 0.5, 1e-12, 1e-12
+        c.computeLowerTailDependenceMatrix()[0, 1],
+        0.5,
+        1e-12,
+        1e-12,
     )
 
 # Sampler must reproduce the joint CDF at fixed points

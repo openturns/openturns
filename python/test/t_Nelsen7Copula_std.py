@@ -172,6 +172,16 @@ for theta in [0.5, 1.0, 2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
+# Large theta: the log-space PDF and scaled DDF stay finite
+c = otexp.Nelsen7Copula(500.0)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 147.7171616594912, 1e-9, 1e-9)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]),
+    [-60.563538136598524, -60.563538136598524],
+    1e-9,
+    1e-9,
+)
+
 # nan theta is rejected, not silently accepted
 with ott.assert_raises(TypeError):
     otexp.Nelsen7Copula(float("nan"))

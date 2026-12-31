@@ -39,9 +39,8 @@ namespace
  * With A=u^{-theta}=exp(logA), B=v^{-theta}=exp(logB) and M=max(A,B),
  * Z=exp(A-M)+exp(B-M)-exp(1-M) and L=log(exp(A)+exp(B)-e)=M+log(Z), which
  * cannot be represented when A or B overflows.  The fields below store
- * logL=log(L), zeta=log(Z), the offsets offsetA=A-M, offsetB=B-M and
- * scaledExp=exp(1-M), so that every downstream quantity is formed from
- * bounded factors only.
+ * logL=log(L), zeta=log(Z) and the offsets offsetA=A-M, offsetB=B-M, so
+ * that every downstream quantity is formed from bounded factors only.
  */
 struct Nelsen14CopulaScaledTerms
 {
@@ -51,7 +50,6 @@ struct Nelsen14CopulaScaledTerms
   Scalar offsetA = 0.0;
   Scalar offsetB = 0.0;
   Scalar logZ = 0.0;
-  Scalar scaledExp = 0.0;
   Scalar sumTerms = 0.0;
   Scalar logL = 0.0;
 };
@@ -77,9 +75,13 @@ Nelsen14CopulaScaledTerms Nelsen14CopulaComputeScaledTerms(const Scalar u, const
     terms.offsetA = std::exp(terms.logB) * std::expm1(terms.logA - terms.logB);
     terms.offsetB = 0.0;
   }
-  terms.scaledExp = (terms.maxLog > 37.0) ? 0.0 : std::exp(-std::expm1(terms.maxLog));
-  terms.sumTerms = std::exp(terms.offsetA) + std::exp(terms.offsetB) - terms.scaledExp;
-  terms.logZ = std::log(terms.sumTerms);
+  // Z=1+exp(m-M)-exp(1-M)=1+exp(m-M)*(-expm1(1-m)) with m=min(A,B);
+  // expm1/log1p preserve the O(theta) corrections as theta approaches zero
+  const Scalar minLog = std::min(terms.logA, terms.logB);
+  const Scalar offsetMin = (terms.logA >= terms.logB) ? terms.offsetB : terms.offsetA;
+  const Scalar deltaZ = std::exp(offsetMin) * (-std::expm1(-std::expm1(minLog)));
+  terms.sumTerms = 1.0 + deltaZ;
+  terms.logZ = std::log1p(deltaZ);
   terms.logL = terms.maxLog + std::log1p(terms.logZ * std::exp(-terms.maxLog));
   return terms;
 }
@@ -166,20 +168,20 @@ Point Nelsen14Copula::computeQuantile(const Scalar prob, const Bool tail) const
     return tail ? getRange().getUpperBound() : getRange().getLowerBound();
   if (prob == 1.0)
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
-  // u=(log((e+exp(q^{-theta}))/2))^{-1/theta}. With logQ=-theta*log(q), the
-  // inner log-sum is written as exp(m)+logSum with m=max(0,logQ), so that
-  // log(A)=m+log1p((logSum-log(2))*exp(-m)) never overflows
+  // u=A^{-1/theta} with A=log((e+exp(E))/2) and E=q^{-theta}=exp(logQ).
+  // A=E+log1p(expm1(1-E)/2); both the small-theta increment of A and the
+  // large-theta log(A) are evaluated without materializing exp(E) when it
+  // overflows.
   const Scalar logQ = -theta_ * std::log(q);
-  const Scalar m = std::max(0.0, logQ);
-  const Scalar expOneMinusM = (m > 37.0) ? 0.0 : std::exp(1.0 - std::exp(m));
-  Scalar logSum = 0.0;
-  if (logQ == 0.0)
-    logSum = std::log(2.0);
-  else if (logQ > 0.0)
-    logSum = std::log1p(expOneMinusM);
+  Scalar logA = 0.0;
+  if (logQ > 40.0)
+    logA = logQ + std::log1p(-std::log(2.0) * std::exp(-logQ));
   else
-    logSum = std::log1p(std::exp(-std::expm1(logQ)));
-  const Scalar logA = m + std::log1p((logSum - std::log(2.0)) * std::exp(-m));
+  {
+    const Scalar oneMinusE = -std::expm1(logQ);
+    const Scalar delta = std::log1p(0.5 * std::expm1(oneMinusE));
+    logA = std::log1p(std::expm1(logQ) + delta);
+  }
   return Point(2, std::exp(-logA / theta_));
 }
 
@@ -275,7 +277,7 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
   Scalar thirdV = 0.0;
   if (terms.maxLog <= 37.0)
   {
-    const Scalar eMinusE = 1.0 - std::exp(terms.maxLog);
+    const Scalar eMinusE = -std::expm1(terms.maxLog);
     thirdU = std::exp(terms.logA + eMinusE);
     thirdV = std::exp(terms.logB + eMinusE);
   }

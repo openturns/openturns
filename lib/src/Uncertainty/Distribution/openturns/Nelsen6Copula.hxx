@@ -35,7 +35,7 @@ BEGIN_NAMESPACE_OPENTURNS
  * ^{1/theta}]^{-1}. Limiting cases: theta=1 gives Pi/(Sigma-Pi) and
  * theta->+infinity gives M. The generator is strict, the law is absolutely
  * continuous; the upper tail dependence index is 2-2^{1/theta} and the lower
- * one is 1/2 at theta=1 and 0 otherwise.
+ * one is 2^{-1/theta}.
  */
 class OT_API Nelsen6Copula : public ArchimedeanCopula
 {

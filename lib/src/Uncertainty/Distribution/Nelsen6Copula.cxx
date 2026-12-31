@@ -218,6 +218,13 @@ Scalar Nelsen6Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
+  // Theta=1 gives C=uv/(u+v-uv): use the closed form so that the vanishing
+  // coefficient (theta-1) never multiplies log1p(-u) at u=1
+  if (theta_ == 1.0)
+  {
+    const Scalar denominator = u + v - u * v;
+    return (v * v) / (denominator * denominator);
+  }
   // F(v|u)=v^{theta+1}(1-u)^{theta-1}*W0^{(1-theta)/theta}/(u*v+W)^2 with
   // W0=u^theta(1-v)^theta+v^theta(1-u)^theta and W=W0^{1/theta}
   const Scalar logW0 =
@@ -290,9 +297,12 @@ Sample Nelsen6Copula::getSample(const UnsignedInteger size) const
   {
     const Scalar w1 = uniforms[2 * i];
     const Scalar s = uniforms[2 * i + 1];
-    const Scalar D = std::sqrt((theta + 1.0) * (theta + 1.0) - 4.0 * theta * w1);
-    // stable root of t^2-(theta+1)*t+theta*w1=0 (rationalized numerator)
-    const Scalar t = 2.0 * theta * w1 / ((theta + 1.0) + D);
+    // Divide the quadratic through by theta: with r=1/theta the stable root
+    // t=2*w1/(1+r+sqrt((1+r)^2-4*r*w1)) never squares theta, so finite
+    // parameters far above sqrt(MaxScalar) still sample correctly
+    const Scalar invTheta = 1.0 / theta;
+    const Scalar D = std::sqrt((1.0 + invTheta) * (1.0 + invTheta) - 4.0 * invTheta * w1);
+    const Scalar t = 2.0 * w1 / (1.0 + invTheta + D);
     // psi(a*phi(t)) = 1 / (1 + exp(log(A(t)) + log(a)/theta)); keep the
     // logarithmic form so that phi(t) never overflows or underflows
     const Scalar logGenerator = Nelsen6CopulaLogGeneratorArgument(t);
@@ -350,8 +360,8 @@ Description Nelsen6Copula::getParameterDescription() const { return Description(
 /* Theta accessor */
 void Nelsen6Copula::setTheta(const Scalar theta)
 {
-  if (!(theta >= 1.0))
-    throw InvalidArgumentException(HERE) << "Theta MUST be in [1, +inf[, here theta=" << theta;
+  if (!(theta >= 1.0) || !std::isfinite(theta))
+    throw InvalidArgumentException(HERE) << "Theta MUST be finite and in [1, +inf[, here theta=" << theta;
   if (theta != theta_)
   {
     theta_ = theta;

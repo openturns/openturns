@@ -425,8 +425,8 @@ Description Nelsen1Copula::getParameterDescription() const { return Description(
 /* Theta accessor */
 void Nelsen1Copula::setTheta(const Scalar theta)
 {
-  if (!(theta >= 1.0))
-    throw InvalidArgumentException(HERE) << "Theta MUST be in [1, +inf[, here theta=" << theta;
+  if (!(theta >= 1.0) || !std::isfinite(theta))
+    throw InvalidArgumentException(HERE) << "Theta MUST be finite and in [1, +inf[, here theta=" << theta;
   if (theta != theta_)
   {
     theta_ = theta;

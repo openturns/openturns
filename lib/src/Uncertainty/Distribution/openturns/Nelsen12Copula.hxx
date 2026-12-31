@@ -83,7 +83,7 @@ public:
   Scalar computeConditionalCDF(const Scalar xj, const Point &xcond) const override;
 
   /** Compute the archimedean generator of the archimedean copula, i.e.
-   * phi(t)=(1-t^{1/theta})^theta
+   * phi(t)=exp(theta/(t-1))
    */
   Scalar computeArchimedeanGenerator(const Scalar t) const override;
 

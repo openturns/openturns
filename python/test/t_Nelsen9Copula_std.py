@@ -9,8 +9,9 @@ ot.TESTPREAMBLE()
 
 # Table 4.1 row 15: C_1=W and C_inf=M; no theta gives C=uv
 for theta in [1.0, 2.0, 5.0]:
-    assert not otexp.Nelsen9Copula(theta).hasIndependentCopula()
-    assert not otexp.Nelsen9Copula(theta).isContinuous()
+    c = otexp.Nelsen9Copula(theta)
+    assert not c.hasIndependentCopula()
+    assert c.isContinuous() == (theta > 1.0)
 
 # Instantiate one distribution object
 dim = 2
@@ -188,25 +189,48 @@ for theta in [1.0, 2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen9Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen9Copula(2.0).setTheta(float("nan"))
+# Small argument: log(t) must not be formed through t-1
+c = otexp.Nelsen9Copula(50.0)
+ott.assert_almost_equal(
+    c.computeArchimedeanGenerator(1e-20), 9.461466868054800e-12, 1e-10, 0.0
+)
+ott.assert_almost_equal(c.computePDF([1e-20, 0.5]), 3.264826322419626e-80, 1e-10, 0.0)
+ott.assert_almost_equal(
+    c.computeQuantile(1e-20),
+    [2.801195183690555e-20, 2.801195183690555e-20],
+    1e-10,
+    0.0,
+)
+
+# Near-clip regular point at theta=2 must not be snapped to infinity
+c = otexp.Nelsen9Copula(2.0)
+ott.assert_almost_equal(
+    c.computePDF([0.085786437626914999, 0.085786437626914999]),
+    2.91421356237,
+    1e-10,
+    1e-10,
+)
+
+# Theta=1 is countermonotonic: conditional CDF includes the atom at v=1-u
+c = otexp.Nelsen9Copula(1.0)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 1.0, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeConditionalCDF(0.499, [0.5]), 0.0, 1e-12, 1e-12)
+
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen9Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen9Copula(2.0).setTheta(bad)
 # theta below 1 is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen9Copula(0.5)
 
 validation = ott.DistributionValidation(copula)
-# Skip the DDF check: the family has a singular component on the clip curve
-# (1-u^{1/theta})^theta+(1-v^{1/theta})^theta=1; samples drawn near that curve
-# see a jump of the PDF, so the finite-difference estimate of the DDF there is
-# meaningless
+# Skip the DDF check: at theta=2 the density has a jump on the clip curve
+# (1-u^{1/theta})^theta+(1-v^{1/theta})^theta=1, so samples drawn near that
+# curve see a finite-difference estimate of the DDF that is meaningless
 validation.skipDDF()
-# Skip the conditional check: the conditional CDF has an atom on the clip curve,
-# so CDF(conditionalQuantile(p)) != p for p inside the jump, by construction
-# (same reason as MinCopula)
-validation.skipConditional()
 validation.run()
 
 # Changing theta must invalidate the cached covariance
