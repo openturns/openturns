@@ -1052,6 +1052,7 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("GaussLPQuadrature-Margin", 10);
   addAsUnsignedInteger("GaussLPQuadrature-Ngauss", 100);
   addAsUnsignedInteger("GaussLPQuadrature-MaximumTensorNodes", 1000000);
+  addAsUnsignedInteger("GaussLPQuadrature-MaximumRejectionFactor", 1000);
   addAsScalar("GaussLPQuadrature-Epsilon", 1.0e-5);
   addAsBool("GaussLPQuadrature-ClusterPath", true);
   addAsScalar("GaussLPQuadrature-MaximumAbsoluteError", 1.0e-12);

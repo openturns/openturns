@@ -22,6 +22,7 @@
 #include "openturns/OSS.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/Exception.hxx"
+#include "OrthogonalBasisHelpers.hxx"
 
 #include <cmath>
 
@@ -64,6 +65,10 @@ GaussLPQuadratureRule::GaussLPQuadratureRule(const Sample & nodes,
     if (weights_[i] < 0.0)
       throw InvalidArgumentException(HERE) << "Error: the weight at index=" << i << " is negative: " << weights_[i];
   }
+  UnsignedInteger invalidIndex = 0;
+  if (!OrthogonalBasisHelpers::IsSupportedSample(measure, nodes_, &invalidIndex))
+    throw InvalidArgumentException(HERE) << "Error: the node at index=" << invalidIndex
+                                         << " has a non-positive target density";
 }
 
 GaussLPQuadratureRule * GaussLPQuadratureRule::clone() const

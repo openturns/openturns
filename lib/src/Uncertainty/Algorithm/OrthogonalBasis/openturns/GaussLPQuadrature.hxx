@@ -28,6 +28,7 @@
 #include "openturns/Function.hxx"
 #include "openturns/Distribution.hxx"
 #include "openturns/Sample.hxx"
+#include "openturns/GaussLPQuadratureResult.hxx"
 #include "openturns/GaussLPQuadratureRule.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -92,6 +93,10 @@ public:
   /** Build the rule and return it as an immutable weighted experiment. */
   GaussLPQuadratureRule buildRule(const UnsignedInteger n) const;
 
+  /** Detailed result of the last successful build, including all linear
+      programming attempts and all refinement steps. */
+  GaussLPQuadratureResult getResult() const;
+
   /** Anchor nodes retained by the builder. */
   void setAnchors(const Sample & anchors);
   Sample getAnchors() const;
@@ -116,10 +121,16 @@ public:
 
 private:
 
+  /** Shared implementation of build() filling the detailed result. */
+  Sample buildImpl(const UnsignedInteger n,
+                   Point & weightsOut,
+                   GaussLPQuadratureResult & result) const;
+
   FunctionPersistentCollection functions_;
   Distribution measure_;
   UnsignedInteger size_ = 0;
   Sample anchors_;
+  mutable GaussLPQuadratureResult result_;
 
 }; /* class GaussLPQuadrature */
 

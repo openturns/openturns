@@ -20,9 +20,10 @@ one and :meth:`setDistribution` always raises, so a built rule stays fixed.
 Parameters
 ----------
 nodes : :class:`~openturns.Sample`
-    The quadrature nodes.
+    The quadrature nodes. They must be finite and have a positive target
+    density, checked through the measure's log-density.
 weights : :class:`~openturns.Point`
-    The quadrature weights, one per node.
+    The quadrature weights, one per node. They must be finite and nonnegative.
 measure : :class:`~openturns.Distribution`
     The measure against which the rule was built.
 

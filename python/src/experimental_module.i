@@ -63,6 +63,7 @@
 %import UncertaintyOrthogonalBasisTemplateDefs.i
 %include BasisOrthonormalizationAlgorithm.i
 %include GaussLPQuadratureRule.i
+%include GaussLPQuadratureResult.i
 %include GaussLPQuadrature.i
 %include BasisOrthonormalizationFactory.i
 

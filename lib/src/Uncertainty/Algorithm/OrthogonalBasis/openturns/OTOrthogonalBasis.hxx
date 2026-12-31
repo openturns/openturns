@@ -50,6 +50,7 @@
 #include "openturns/OrthogonalProductFunctionFactory.hxx"
 #include "openturns/FiniteOrthogonalFunctionFactory.hxx"
 #include "openturns/BasisOrthonormalizationAlgorithm.hxx"
+#include "openturns/GaussLPQuadratureResult.hxx"
 #include "openturns/GaussLPQuadrature.hxx"
 #include "openturns/GaussLPQuadratureRule.hxx"
 #include "openturns/BasisOrthonormalizationFactory.hxx"

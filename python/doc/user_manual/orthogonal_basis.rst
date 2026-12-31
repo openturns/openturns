@@ -104,6 +104,7 @@ Orthogonal multivariate functions
     FiniteOrthogonalFunctionFactory
     experimental.BasisOrthonormalizationFactory
     experimental.GaussLPQuadrature
+    experimental.GaussLPQuadratureResult
 
 Making orthogonal multivariate functions from orthogonal univariate functions
 -----------------------------------------------------------------------------
