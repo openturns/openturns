@@ -1424,6 +1424,7 @@ struct SublevelBoxMass
   Scalar lower = 0.0;
   Scalar upper = 0.0;
   Scalar estimate = 0.0;
+  Bool estimateAvailable = false;
 };
 
 // A box of the adaptive antecedent-space partition, together with its
@@ -1595,7 +1596,10 @@ public:
   Scalar compute()
   {
     const SublevelBoxMass rootMass(computeBoxMass(clippedLower_, clippedUpper_));
-    retainedMass_ = specClip01(rootMass.estimate > 0.0 ? rootMass.estimate : rootMass.upper);
+    retainedMass_ = specClip01(
+      rootMass.estimateAvailable || (rootMass.estimate > 0.0)
+          ? rootMass.estimate
+          : rootMass.upper);
     SublevelBox root(clippedLower_, clippedUpper_, rootMass, 0);
     createdCells_ = 1;
     totalUncertainty_ = tailUpper_;
@@ -1718,6 +1722,7 @@ private:
       mass.lower = product;
       mass.upper = product;
       mass.estimate = product;
+      mass.estimateAvailable = true;
       return mass;
     }
     // Frechet bounds from the marginal box probabilities, plus the
@@ -1735,12 +1740,16 @@ private:
     mass.lower = std::max(0.0, sumMarginals - (1.0 * dimension_ - 1.0));
     mass.upper = minimumMarginal;
     mass.estimate = 0.5 * (mass.lower + mass.upper);
+    mass.estimateAvailable = false;
     try
     {
       const Interval interval(lower, upper);
       const Scalar probability = antecedent_.computeProbability(interval);
       if (std::isfinite(probability))
+      {
         mass.estimate = std::min(mass.upper, std::max(mass.lower, probability));
+        mass.estimateAvailable = true;
+      }
     }
     catch (const InterruptionException &)
     {
@@ -1930,7 +1939,10 @@ private:
     // contribution and the heuristic residual uncertainty.  The rigorous
     // upper bound is kept in the box mass structure for the future
     // certified mode, where it will replace this estimate.
-    const Scalar boxMassEstimate = box.mass.estimate > 0.0 ? box.mass.estimate : box.mass.upper;
+    const Scalar boxMassEstimate =
+      box.mass.estimateAvailable || (box.mass.estimate > 0.0)
+        ? box.mass.estimate
+        : box.mass.upper;
     const Point center(0.5 * box.lower + 0.5 * box.upper);
     Scalar centerValue = 0.0;
     if (!evaluateScalar(center, centerValue))

@@ -416,6 +416,24 @@ finally:
         "PushForwardDistribution-CDFMaximumDepth", previousDepth
     )
 
+
+# A finite zero box-mass estimate must not be replaced by the Frechet upper
+# bound.  On an ordinal sum supported by the two diagonal half-squares, the
+# off-diagonal boxes have exactly zero mass.  The value-only product map is
+# negative there, so counting them with their upper bound would return 1
+# instead of the true probability 0.
+def ordinalSumProduct(x):
+    return [(x[0] - 0.5) * (x[1] - 0.5)]
+
+
+ordinalSumAntecedent = ot.OrdinalSumCopula(
+    [ot.IndependentCopula(2), ot.IndependentCopula(2)], [0.5]
+)
+ordinalSumDistribution = otexp.PushForwardDistribution(
+    ot.PythonFunction(2, 1, ordinalSumProduct), ordinalSumAntecedent
+)
+ott.assert_almost_equal(ordinalSumDistribution.computeCDF([0.0]), 0.0, 0.0, 1e-12)
+
 # Invalid resource-map entries are rejected with an explicit error.
 for key, invalidValue in [
     ("PushForwardDistribution-CDFTolerance", 0.0),
