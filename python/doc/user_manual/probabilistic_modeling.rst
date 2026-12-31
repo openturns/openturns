@@ -205,9 +205,9 @@ Combining and transforming distributions
 
     :template: classWithPlot.rst_t
     CompositeDistribution
+    CompoundDistribution
 
     :template: Distribution.rst_t
-    CompoundDistribution
     CumulativeDistributionNetwork
     DiscreteCompoundDistribution
 

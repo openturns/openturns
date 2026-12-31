@@ -886,14 +886,19 @@ The estimator :math:`\hat{z}_m` of :math:`z_m` is deduced from the estimator
 of the GPD.
 
 The asymptotic distribution of :math:`\hat{z}_m` is obtained by the Delta method from the asymptotic distribution of
-:math:`(\hat{\sigma}, \hat{\xi}, \hat{\zeta}_u)`. It is a normal distribution with mean :math:`\hat{z}_m` and variance:
+:math:`(\hat{\sigma}, \hat{\xi}, \hat{\zeta})`, where :math:`\zeta = \theta \zeta_u` is the probability that an
+observation belongs to a cluster of exceedances. It is a normal distribution with mean :math:`\hat{z}_m` and variance:
 
 .. math::
 
     \Var{\hat{z}_m} = (\nabla z_m)^T \mat{V}_n \nabla z_m
 
-where :math:`\nabla z_m = (\frac{\partial z_m}{\partial \mu}, \frac{\partial z_m}{\partial \sigma}, \frac{\partial z_m}{\partial \xi})`
-and :math:`\mat{V}_n` is the asymptotic covariance of :math:`(\hat{\sigma}, \hat{\xi}, \hat{\mu})`.)RAW"
+where :math:`\nabla z_m = (\frac{\partial z_m}{\partial \sigma}, \frac{\partial z_m}{\partial \xi}, \frac{\partial z_m}{\partial \zeta})`
+and :math:`\mat{V}_n` is the covariance matrix of :math:`(\hat{\sigma}, \hat{\xi}, \hat{\zeta})` in which
+:math:`\Var{\hat{\zeta}} = \zeta(1 - \zeta) / n` and the cross-covariances involving :math:`\hat{\zeta}` are zero.
+When :math:`\theta \neq 1`, this is an approximation: the implementation does not propagate the uncertainty of
+:math:`\hat{\theta}` and does not correspond to differentiating with respect to :math:`\zeta_u` with :math:`\theta` fixed.
+)RAW"
 
 // ----------------------------------------------------------------------------
 
