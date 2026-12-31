@@ -193,7 +193,7 @@ The first probability weighted moment and the ratio :math:`\rho` are
     m = \frac{1}{n}\sum_{i=1}^n \left(1-\frac{i-7/20}{n}\right)y_{(i)},\qquad
     \rho = \frac{m}{\overline{y}_n}.
 
-Here :math:`\overline{y}_n` is the empirical counterpart of the probability weighted moment :math:`M_{1,0,0}=\mathbb{E}[X-u]`, and :math:`m` is a plotting-position estimator of :math:`M_{1,0,1}=\mathbb{E}[(X-u)(1-F(X-u))]`. For the GeneralizedPareto distribution with the OpenTURNS parameterization
+Here :math:`\overline{y}_n` is the empirical counterpart of the probability weighted moment :math:`M_{1,0,0}=\mathbb{E}[X-u]`, and :math:`m` is a plotting-position estimator of :math:`M_{1,0,1}=\mathbb{E}[(X-u)(1-F(X))]`. For the GeneralizedPareto distribution with the OpenTURNS parameterization
 
 .. math::
 
@@ -224,7 +224,7 @@ For the GeneralizedPareto distribution, the support is bounded when :math:`\xi<0
 .. math::
 
     \mathbb{E}[X-u] = \frac{\sigma}{1-\xi},\qquad
-    \mathbb{E}\bigl[(X-u)(1-F(X-u))\bigr] = \frac{\sigma}{2(2-\xi)},
+    \mathbb{E}\bigl[(X-u)(1-F(X))\bigr] = \frac{\sigma}{2(2-\xi)},
 
 so :math:`\rho=(1-\xi)/(2(2-\xi))\in(0,1/2)`. There is no singularity at :math:`\xi=-1/2`: at this value :math:`\rho=3/10`.
 
