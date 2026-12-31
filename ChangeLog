@@ -6,6 +6,13 @@
 
 ==== New classes ====
 
+ * BatchQuantileSimulation (openturns.experimental)
+ * DirectionalSamplingQuantile (openturns.experimental)
+ * ExactCoverageQuantileSimulation (openturns.experimental)
+ * InverseProbabilityQuantile (openturns.experimental)
+ * LineSamplingQuantile (openturns.experimental)
+ * PostAnalyticalQuantile (openturns.experimental)
+ * QuantileSimulation, MonteCarloQuantileSimulation, QuantileSimulationImplementation, QuantileSimulationResult, QuantileSimulationResultImplementation (openturns.experimental)
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
@@ -20,6 +27,8 @@
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
  * Deprecated IteratedQuadrature for NestedQuadrature
  * Added SpecFunc.HasNaN(Point/Sample)
+ * Added WeightedExperiment.isIID to identify an independent identically distributed design with uniform weights: MonteCarloExperiment returns True and the default implementation returns False
+ * WeightedExperiment.isRandom now reflects the design randomness: False for FixedExperiment, LowDiscrepancyExperiment when its randomization is disabled, and SmolyakExperiment; TensorProductExperiment is random when any of its component experiments is random; SobolIndicesExperiment delegates to the wrapped experiment
 
 === Documentation ===
 
@@ -27,6 +36,8 @@
 
 === Miscellaneous ===
  * Added KPermutationsDistribution.getRealizationAsIndices
+ * QuantileSimulation, MonteCarloQuantileSimulation, BatchQuantileSimulation and ExactCoverageQuantileSimulation ResourceMap keys for the default quantile level, confidence level, sample size, trimming fraction, minimum block count, replicate count, block-length policy and tolerances, bootstrap size, pilot sizes and fraction, and minimum chunk size
+ * QuantileRootSolver, DirectionalSamplingQuantile, LineSamplingQuantile, PostAnalyticalQuantile and InverseProbabilityQuantile ResourceMap keys for the default root tolerance, maximum root iteration, bracket expansion, pilot size and refinement replicate count
 
  * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
  * Support vector-valued Gaussian processes in the Gibbs sampler
@@ -47,17 +58,12 @@
 
 ==== New classes ====
  * BasisOrthonormalizationAlgorithm, BasisOrthonormalizationFactory, GaussLPQuadrature, GaussLPQuadratureRule (openturns.experimental)
- * BatchQuantileSimulation (openturns.experimental)
  * Bingham, BinghamFactory (openturns.experimental)
  * ChristoffelDistribution, ChristoffelSubsampleExperiment (openturns.experimental)
  * CumulativeDistributionNetworkFactory (openturns.experimental)
- * DirectionalSamplingQuantile (openturns.experimental)
- * ExactCoverageQuantileSimulation (openturns.experimental)
  * InverseGammaFactory (openturns.experimental)
- * InverseProbabilityQuantile (openturns.experimental)
  * Kent, KentFactory (openturns.experimental)
  * LeaveOneOut
- * LineSamplingQuantile (openturns.experimental)
  * Manifold, SphereManifold, SO3Manifold (openturns.experimental)
  * ManifoldMappedDistribution (openturns.experimental)
  * MatrixFisher, MatrixFisherFactory (openturns.experimental)
@@ -66,7 +72,6 @@
  * MultivariatePolya, MultivariatePolyaFactory (openturns.experimental)
  * MultivariateUniform, MultivariateUniformFactory (openturns.experimental)
  * PiecewiseLinearDistribution (openturns.experimental)
- * PostAnalyticalQuantile (openturns.experimental)
  * RiemannianGaussian, RiemannianGaussianFactory (openturns.experimental)
  * SparseExpansion (openturns.experimental)
  * SparseMatrix (openturns.experimental)
@@ -79,7 +84,6 @@
  * PushForwardDistribution (openturns.experimental)
  * PushForwardOverMesh (openturns.experimental)
  * QuadraticProgrammingProblem (openturns.experimental)
- * QuantileSimulation, MonteCarloQuantileSimulation, QuantileSimulationImplementation, QuantileSimulationResult, QuantileSimulationResultImplementation (openturns.experimental)
  * RatioDistribution (openturns.experimental)
  * UniVariateDistributionPolynomialFactory
  * UniformOverMeshFactory (openturns.experimental)
@@ -142,8 +146,6 @@
  * LinearProblem and QuadraticProblem derive getEqualityConstraint/getInequalityConstraint from their linear coefficients and accept linear constraint functions in setEqualityConstraint/setInequalityConstraint, rejecting nonlinear ones (openturns.experimental)
  * Added LinearLeastSquaresCalibration.getBounds/setBounds to solve a bounded linear least-squares calibration, with a bounded-variable active-set fallback that keeps the directions identified by an ill-conditioned Jacobian
  * Added ProcessSample.split
- * Added WeightedExperiment.isIID to identify an independent identically distributed design with uniform weights: MonteCarloExperiment returns True and the default implementation returns False
- * WeightedExperiment.isRandom now reflects the design randomness: False for FixedExperiment, LowDiscrepancyExperiment when its randomization is disabled, and SmolyakExperiment; TensorProductExperiment is random when any of its component experiments is random; SobolIndicesExperiment delegates to the wrapped experiment
  * Added optional yLabel argument to SobolIndicesAlgorithm.DrawCorrelationCoefficients
  * Deprecated StandardDistributionPolynomialFactory in favor of UniVariateDistributionPolynomialFactory
  * Added SpecFunc.BesselJ and SpecFunc.BesselJDerivative
@@ -193,8 +195,6 @@
  * Analytic partialHessian and parameterGradient for covariance models, with thirdOrderPartial, fourthOrderPartial, parameterHessian in CovarianceModelImplementation
  * Analytic partialGradient and exact stationary operator for CurlFreeModel, DivFreeModel (openturns.experimental), analytic parameterGradient for LatentVariableModel
  * KDTree: new method getOrdering() returns a deterministic space-filling ordering of the points
- * QuantileSimulation, MonteCarloQuantileSimulation, BatchQuantileSimulation and ExactCoverageQuantileSimulation ResourceMap keys for the default quantile level, confidence level, sample size, trimming fraction, minimum block count, replicate count, block-length policy and tolerances, bootstrap size, pilot sizes and fraction, and minimum chunk size
- * QuantileRootSolver, DirectionalSamplingQuantile, LineSamplingQuantile, PostAnalyticalQuantile and InverseProbabilityQuantile ResourceMap keys for the default root tolerance, maximum root iteration, bracket expansion, pilot size and refinement replicate count
 
 === Documentation ===
  * Theory: add interpolation page

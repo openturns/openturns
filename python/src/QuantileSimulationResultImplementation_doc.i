@@ -11,10 +11,16 @@ coverage conventions, and the run diagnostics.
 
 The estimator convention is reported through :meth:`getEstimatorType`:
 
-- ``QuantileSimulationResultImplementation.EMPIRICAL_INVERSE``: each
-  replicate estimate is an order statistic of its sample; the reported
-  value is the mean of the replicate estimates when several independent
-  replicates are used, and an order statistic of the sample otherwise;
+- ``QuantileSimulationResultImplementation.EMPIRICAL_INVERSE``: the
+  algorithm estimates the empirical inverse of the output distribution.
+  Sampling algorithms use an order statistic of the sample (the batch
+  estimator combines block quantiles with its combination rule), while
+  root-based algorithms such as
+  ``DirectionalSamplingQuantile``, ``LineSamplingQuantile``,
+  ``PostAnalyticalQuantile`` and ``InverseProbabilityQuantile`` report a
+  bisected probability threshold that need not be an observed order
+  statistic.  When several independent replicates are used, the reported
+  value is the mean of the replicate estimates;
 - ``QuantileSimulationResultImplementation.INTERPOLATED``: each
   replicate estimate interpolates neighbouring order statistics; the
   reported value is the mean of the replicate estimates when several
@@ -562,11 +568,16 @@ Returns
 -------
 peakMemory : int
     Peak number of scalar values stored by the algorithm.  For the
-    block estimator it is :math:`(d+2)` times the block length plus
-    :math:`5` times the number of blocks (block quantiles and the
-    four-column convergence history), where :math:`d` is the input
-    dimension; for the exact-tail estimator it is the number of retained
-    order statistics plus the input and output samples of one chunk.
+    block estimator the mean combination without bootstrap stores
+    :math:`(d+2)` times the block length plus :math:`5` times the number
+    of blocks (block quantiles and the four-column convergence history),
+    where :math:`d` is the input dimension.  The median and trimmed-mean
+    combinations retain one extra scalar per block in their prefix
+    statistics, the combination phase adds the sorted and winsorized
+    copies, and a bootstrap adds its resampling workspace; the reported
+    value is the peak over all phases.  For the exact-tail estimator it is
+    the number of retained order statistics plus the input and output
+    samples of one chunk.
 )RAW"
 
 // ---------------------------------------------------------------------

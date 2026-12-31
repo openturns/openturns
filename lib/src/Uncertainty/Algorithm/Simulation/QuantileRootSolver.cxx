@@ -108,29 +108,39 @@ void QuantileRootSolver::bracket(const FunctionType & function,
       throw NotDefinedException(HERE)
           << "Unable to bracket the quantile root above the start value " << start
           << " after " << maximumExpansion << " bracket expansions";
-    upperBound = (step > maxFinite - start) ? maxFinite : start + step;
-    if (upperBound == start)
-      throw NotDefinedException(HERE)
-          << "Unable to bracket the quantile root above the start value " << start
-          << " after " << maximumExpansion << " bracket expansions";
-    Scalar value = function(upperBound);
+    Scalar upper = start;
+    Scalar value = startValue;
     UnsignedInteger expansion = 0;
-    while (std::isfinite(value) && (value > 0.0) && (expansion < maximumExpansion))
+    while (true)
     {
-      if (upperBound >= maxFinite)
+      if (upper >= maxFinite)
+        break;
+      const Scalar candidate = (step > maxFinite - upper) ? maxFinite : upper + step;
+      if (candidate == upper)
+      {
+        // The addition rounded back to the current endpoint: double the
+        // step within the expansion budget instead of evaluating the
+        // unchanged endpoint or giving up immediately.
+        if (expansion >= maximumExpansion)
+          break;
+        step = (step > 0.5 * maxFinite) ? maxFinite : 2.0 * step;
+        ++expansion;
+        continue;
+      }
+      upper = candidate;
+      value = function(upper);
+      if (!(std::isfinite(value) && (value > 0.0)))
+        break;
+      if (expansion >= maximumExpansion)
         break;
       step = (step > 0.5 * maxFinite) ? maxFinite : 2.0 * step;
-      const Scalar nextBound = (step > maxFinite - upperBound) ? maxFinite : upperBound + step;
-      if (nextBound == upperBound)
-        break;
-      upperBound = nextBound;
-      value = function(upperBound);
       ++expansion;
     }
-    if (!std::isfinite(upperBound) || !std::isfinite(value) || (value > 0.0))
+    if ((upper == start) || !std::isfinite(upper) || !std::isfinite(value) || (value > 0.0))
       throw NotDefinedException(HERE)
           << "Unable to bracket the quantile root above the start value " << start
           << " after " << maximumExpansion << " bracket expansions";
+    upperBound = upper;
     upperValue = value;
   }
   else
@@ -141,31 +151,38 @@ void QuantileRootSolver::bracket(const FunctionType & function,
       throw NotDefinedException(HERE)
           << "Unable to bracket the quantile root below the start value " << start
           << " after " << maximumExpansion << " bracket expansions";
-    lowerBound = (start < 0.0) && (step > maxFinite + start) ? -maxFinite : start - step;
-    if (lowerBound == start)
-      throw NotDefinedException(HERE)
-          << "Unable to bracket the quantile root below the start value " << start
-          << " after " << maximumExpansion << " bracket expansions";
-    Scalar value = function(lowerBound);
+    Scalar lower = start;
+    Scalar value = startValue;
     UnsignedInteger expansion = 0;
-    while (std::isfinite(value) && (value <= 0.0) && (expansion < maximumExpansion))
+    while (true)
     {
-      if (lowerBound <= -maxFinite)
+      if (lower <= -maxFinite)
+        break;
+      const Scalar candidate = ((lower < 0.0) && (step > maxFinite + lower))
+                                   ? -maxFinite
+                                   : lower - step;
+      if (candidate == lower)
+      {
+        if (expansion >= maximumExpansion)
+          break;
+        step = (step > 0.5 * maxFinite) ? maxFinite : 2.0 * step;
+        ++expansion;
+        continue;
+      }
+      lower = candidate;
+      value = function(lower);
+      if (!(std::isfinite(value) && (value <= 0.0)))
+        break;
+      if (expansion >= maximumExpansion)
         break;
       step = (step > 0.5 * maxFinite) ? maxFinite : 2.0 * step;
-      const Scalar nextBound = ((lowerBound < 0.0) && (step > maxFinite + lowerBound))
-                                   ? -maxFinite
-                                   : lowerBound - step;
-      if (nextBound == lowerBound)
-        break;
-      lowerBound = nextBound;
-      value = function(lowerBound);
       ++expansion;
     }
-    if (!std::isfinite(lowerBound) || !std::isfinite(value) || (value <= 0.0))
+    if ((lower == start) || !std::isfinite(lower) || !std::isfinite(value) || (value <= 0.0))
       throw NotDefinedException(HERE)
           << "Unable to bracket the quantile root below the start value " << start
           << " after " << maximumExpansion << " bracket expansions";
+    lowerBound = lower;
     lowerValue = value;
   }
 }

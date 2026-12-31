@@ -110,9 +110,11 @@ output : :class:`~openturns.RandomVector`
     Scalar output random vector whose quantile is estimated.
 experiment : :class:`~openturns.WeightedExperiment`
     Design of experiments.  Its distribution must match the input
-    distribution of ``output``.  When omitted, a
-    :class:`~openturns.MonteCarloExperiment` is built from the
-    distribution of ``output``.
+    distribution of ``output``: the antecedent distribution for a
+    :class:`~openturns.CompositeRandomVector`, and the distribution of
+    ``output`` otherwise.  When omitted, a
+    :class:`~openturns.MonteCarloExperiment` is built from that input
+    distribution.
 alpha : float
     Quantile level, in :math:`(0, 1)`.  Default is 0.95.
 beta : float
@@ -176,7 +178,9 @@ Parameters
 ----------
 experiment : :class:`~openturns.WeightedExperiment`
     Design of experiments.  Its distribution must match the input
-    distribution of the output random vector.
+    distribution of the output random vector: the antecedent distribution
+    for a :class:`~openturns.CompositeRandomVector`, and the distribution
+    of the output random vector otherwise.
 
 Notes
 -----
@@ -194,7 +198,10 @@ Returns
 hasExperiment : bool
     Whether an experiment was explicitly provided.  When ``False``,
     the algorithm builds a :class:`~openturns.MonteCarloExperiment`
-    from the distribution of the output random vector at run time.
+    from the input distribution of the output random vector at run time:
+    the antecedent distribution for a
+    :class:`~openturns.CompositeRandomVector`, and the distribution of
+    the output random vector otherwise.
 )RAW"
 
 // ---------------------------------------------------------------------

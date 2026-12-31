@@ -350,10 +350,10 @@ order statistic.  The ``INTERPOLATED`` alternative returns a convex
 combination of two neighbouring order statistics: with uniform weights
 it uses the type-5 (Hazen) plotting-position rule of [hyndman1996]_,
 and with non-uniform weights it interpolates linearly in the cumulative
-weight.  The interpolated value is not an order statistic, so the
-exact binomial interval :eq:`eq-exact-coverage` does not apply: the
-algorithm then falls back to the replicate Student interval or to the
-weighted Woodruff interval, according to the design.
+weight.  The interpolated value is not an order statistic, but for
+i.i.d. uniform-weight draws the exact binomial interval
+:eq:`eq-exact-coverage` remains applicable: interpolation changes the
+point estimate, not the exact order-statistic interval for that design.
 
 The confidence interval and the coverage label depend on the
 experiment:
@@ -484,16 +484,21 @@ covers the mean block quantile, hence :math:`q_\alpha`, only when the
 bias is negligible relative to the standard error of order
 :math:`N^{-1/2}`; this requires :math:`b` to grow faster than
 :math:`\sqrt{N}`.  The choice :math:`b\asymp\sqrt{N}` balances the
-bias against the standard error and minimizes the
-:math:`(d+2)b+5B` memory, where :math:`d` is the input dimension: the
-:math:`b` input vectors, the :math:`b` scalar outputs and the :math:`b`
-weights of the current block are live at the same time, while the
-:math:`B` block quantiles and the :math:`4B` convergence-history values
-are accumulated.  This choice does not make the bias
-negligible: the result must carry ``COVERAGE_NONE`` for that policy.  Choosing :math:`b\asymp N^{2/3}`
-makes the bias :math:`o(N^{-1/2})` and is the usual choice when a
-coverage statement is wanted.  A percentile bootstrap interval is
-available as an alternative to :eq:`eq-block-t`.
+bias against the standard error and minimizes the drawing-phase memory,
+where :math:`d` is the input dimension: the :math:`b` input vectors, the
+:math:`b` scalar outputs and the :math:`b` weights of the current block
+are live at the same time, while the :math:`B` block quantiles, the
+:math:`4B` convergence-history values and, for the median and trimmed
+mean, one additional retained value per block for the prefix statistics
+are accumulated.  The combination phase adds the sorted copy used by the
+median and trimmed mean, the winsorized copy used by the trimmed-mean
+standard error, and, when enabled, the bootstrap resampling workspace; the
+reported peak memory is the largest of these phases.  This choice does not
+make the bias negligible: the result must carry ``COVERAGE_NONE`` for that
+policy.  Choosing :math:`b\asymp N^{2/3}` makes the bias
+:math:`o(N^{-1/2})` and is the usual choice when a coverage statement is
+wanted.  A percentile bootstrap interval is available as an alternative to
+:eq:`eq-block-t`.
 
 The convergence history has one row per block with the cumulative
 sample size, the configured combination estimator on the prefix and,

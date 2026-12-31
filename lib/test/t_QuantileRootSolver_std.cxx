@@ -425,7 +425,46 @@ int main(int, char *[])
       }
       checkCond(raised, "A start at the smallest scalar with a negative value must be rejected");
 
-      // Step too small to change the endpoint
+      // A rounded-away step is doubled within the expansion budget
+      const Scalar roundedUpperRoot = 1.0e16 + 4.0;
+      UnsignedInteger upperStartEvaluations = 0;
+      const QuantileRootSolver::FunctionType roundedUpperObjective =
+          [&upperStartEvaluations, roundedUpperRoot](const Scalar threshold)
+          {
+            if (threshold == 1.0e16)
+              ++upperStartEvaluations;
+            return roundedUpperRoot - threshold;
+          };
+      solver.bracket(roundedUpperObjective, 1.0e16, lowerBound, upperBound,
+                     lowerValue, upperValue, 1.0);
+      checkCond(lowerBound == 1.0e16 && lowerValue > 0.0,
+                "The rounded-away upper bracket must keep the start value");
+      checkCond((lowerBound <= roundedUpperRoot) && (roundedUpperRoot <= upperBound)
+                    && (upperValue <= 0.0),
+                "A rounded-away upper step must be doubled until it brackets the root");
+      checkCond(upperStartEvaluations == 1,
+                "The unchanged upper endpoint must not be evaluated twice");
+
+      const Scalar roundedLowerRoot = -1.0e16 - 4.0;
+      UnsignedInteger lowerStartEvaluations = 0;
+      const QuantileRootSolver::FunctionType roundedLowerObjective =
+          [&lowerStartEvaluations, roundedLowerRoot](const Scalar threshold)
+          {
+            if (threshold == -1.0e16)
+              ++lowerStartEvaluations;
+            return roundedLowerRoot - threshold;
+          };
+      solver.bracket(roundedLowerObjective, -1.0e16, lowerBound, upperBound,
+                     lowerValue, upperValue, 1.0);
+      checkCond(upperBound == -1.0e16 && upperValue <= 0.0,
+                "The rounded-away lower bracket must keep the start value");
+      checkCond((lowerBound <= roundedLowerRoot) && (roundedLowerRoot <= upperBound)
+                    && (lowerValue > 0.0),
+                "A rounded-away lower step must be doubled until it brackets the root");
+      checkCond(lowerStartEvaluations == 1,
+                "The unchanged lower endpoint must not be evaluated twice");
+
+      // Root far beyond the expansion budget
       const QuantileRootSolver::FunctionType hugeObjective =
           [maxFinite](const Scalar threshold) { return maxFinite - threshold; };
       raised = false;

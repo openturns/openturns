@@ -258,15 +258,40 @@ algo = otexp.MonteCarloQuantileSimulation(
 with ott.assert_raises(TypeError):
     algo.run()
 
+# A centered multivariate Latin hypercube redraws independent coordinate
+# permutations on every draw, so its point sets change even though the
+# random shift is fixed.
+multivariate_output = ot.CompositeRandomVector(
+    ot.SymbolicFunction(["x1", "x2"], ["x1 + x2"]),
+    ot.RandomVector(ot.Normal(2)))
+algo = otexp.MonteCarloQuantileSimulation(
+    multivariate_output,
+    ot.LHSExperiment(ot.Normal(2), 100, True, False),
+    alpha, beta)
+algo.setReplicateCount(5)
+algo.run()
+assert algo.getResult().getReplicateEstimates().getSize() == 5
+
 # A Sobol wrapper hides the underlying Latin hypercube from the direct
-# check.  A fixed random shift still reuses the design across replicates,
-# so the replicate interval must be rejected as well.
+# check.  A shuffle computed once still correlates the designs even with a
+# random shift, so the replicate interval must be rejected as well.
 sobol_lhs = ot.SobolIndicesExperiment(
-    ot.LHSExperiment(distribution, 100, True, False), False
+    ot.LHSExperiment(distribution, 100, False, True), False
 )
 algo = otexp.MonteCarloQuantileSimulation(output, sobol_lhs, alpha, beta)
 with ott.assert_raises(TypeError):
     algo.run()
+
+# The Sobol wrapper doubles the distribution dimension, so a scalar inner
+# Latin hypercube with a fixed random shift still redraws its coordinate
+# permutations on every draw.
+sobol_centered = ot.SobolIndicesExperiment(
+    ot.LHSExperiment(distribution, 100, True, False), False
+)
+algo = otexp.MonteCarloQuantileSimulation(output, sobol_centered, alpha, beta)
+algo.setReplicateCount(5)
+algo.run()
+assert algo.getResult().getReplicateEstimates().getSize() == 5
 
 # Deterministic quasi-Monte Carlo: no coverage guarantee.
 qmc = ot.LowDiscrepancyExperiment(ot.SobolSequence(), distribution, 1024, False)
@@ -806,6 +831,26 @@ for weights, empirical, interpolated in [
     algo.run()
     assert algo.getResult().getQuantileEstimate() == interpolated
 
+# An endpoint interpolation coefficient must not multiply an infinite
+# endpoint by zero.
+infinite_endpoint_values = [0.0, 1.0, float("inf")]
+
+
+def infinite_endpoint_function(x):
+    return [infinite_endpoint_values[int(round(x[0]))]]
+
+
+infinite_endpoint_output = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, infinite_endpoint_function),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
+infinite_endpoint_fixed = ot.FixedExperiment(
+    ot.Sample([[0.0], [1.0], [2.0]]), ot.Point(3, 1.0))
+algo = otexp.MonteCarloQuantileSimulation(
+    infinite_endpoint_output, infinite_endpoint_fixed, 0.5, 0.95)
+algo.setEstimatorType(INTERPOLATED)
+algo.run()
+assert algo.getResult().getQuantileEstimate() == 1.0
+
 # Uniform weights carry no cumulative round-off: the empirical inverse
 # selects the order statistic of rank ceil(N * p) - 1, not the first
 # cumulative weight that happens to exceed p.
@@ -878,6 +923,18 @@ algo.run()
 bounded_result = algo.getResult()
 assert bounded_result.getQuantileEstimate() == 0.0
 assert bounded_result.getConfidenceInterval() == ot.Interval(0.0, 1.0)
+
+# A constant large output must not overflow the replicate mean.
+large_output = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, lambda x: [1.0e307]),
+    ot.RandomVector(ot.Normal()))
+algo = otexp.MonteCarloQuantileSimulation(
+    large_output, ot.LHSExperiment(ot.Normal(), 10, True, True), 0.5, 0.5)
+algo.setReplicateCount(30)
+algo.run()
+large_result = algo.getResult()
+assert large_result.getQuantileEstimate() == 1.0e307
+assert large_result.getStandardError() == 0.0
 
 # A constant deterministic sample has a zero-width Woodruff interval.
 constant = ot.FixedExperiment(ot.Sample([[3.0]] * 5), ot.Point(5, 1.0))

@@ -133,6 +133,15 @@ public:
       sumSquare_ = 0.0;
   }
 
+  void reset()
+  {
+    size_ = 0;
+    origin_ = 0.0;
+    scale_ = 1.0;
+    mean_ = 0.0;
+    sumSquare_ = 0.0;
+  }
+
   void remove(const Scalar value)
   {
     if (size_ == 0)
@@ -162,6 +171,11 @@ public:
   Scalar getScale() const
   {
     return scale_;
+  }
+
+  Scalar getOrigin() const
+  {
+    return origin_;
   }
 
   Scalar getNormalizedMean() const
@@ -407,6 +421,25 @@ public:
       middleTrimmed_.erase(it);
       upperTrimmed_.insert(moved);
       middleMoments_.remove(moved);
+    }
+    // When the trimming removes the value that defined the coordinate
+    // origin and the scale is much larger than the retained spread, the
+    // coordinates of the retained values lose most of their digits.
+    // Rebase the moments on the retained middle values in that case.
+    if (!middleTrimmed_.empty())
+    {
+      const Scalar minMiddle = *middleTrimmed_.begin();
+      const Scalar maxMiddle = *std::prev(middleTrimmed_.end());
+      const Scalar origin = middleMoments_.getOrigin();
+      const Scalar span = maxMiddle - minMiddle;
+      if (((origin < minMiddle) || (origin > maxMiddle))
+          && (middleMoments_.getScale() > 16.0 * span))
+      {
+        middleMoments_.reset();
+        for (std::multiset<Scalar>::const_iterator it = middleTrimmed_.begin();
+             it != middleTrimmed_.end(); ++it)
+          middleMoments_.add(*it);
+      }
     }
     const Scalar middleSize = 1.0 * middleTrimmed_.size();
     estimate = middleMoments_.getMean();

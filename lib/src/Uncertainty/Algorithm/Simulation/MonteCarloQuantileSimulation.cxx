@@ -267,6 +267,10 @@ Scalar interpolatedQuantile(const WeightedSample & data, const Scalar alpha)
       return data.values[0];
     const UnsignedInteger index = static_cast<UnsignedInteger>(std::floor(scalarIndex));
     const Scalar beta = scalarIndex - index;
+    if (beta <= 0.0)
+      return data.values[index];
+    if (beta >= 1.0)
+      return data.values[index + 1];
     return (1.0 - beta) * data.values[index] + beta * data.values[index + 1];
   }
   // Zero-weight observations carry no probability mass: they must not
@@ -292,38 +296,44 @@ Scalar interpolatedQuantile(const WeightedSample & data, const Scalar alpha)
     const Scalar lowerWeight = data.cumulative[lower];
     const Scalar upperWeight = data.cumulative[i];
     const Scalar fraction = (alpha - lowerWeight) / (upperWeight - lowerWeight);
+    if (fraction <= 0.0)
+      return data.values[lower];
+    if (fraction >= 1.0)
+      return data.values[i];
     return (1.0 - fraction) * data.values[lower] + fraction * data.values[i];
   }
   return data.values[lower];
 }
 
-/** Whether the experiment reuses a Latin hypercube stratum permutation across draws. */
-Bool reusesLHSShuffle(const WeightedExperiment & experiment)
+/** Whether the experiment reuses a Latin hypercube randomization across draws.
+    A Sobol wrapper doubles the distribution dimension, so an inner Latin
+    hypercube is multivariate there even when its own law is scalar. */
+Bool reusesLHSShuffle(const WeightedExperiment & experiment, const Bool doubledDimension)
 {
   const LHSExperiment * lhs = dynamic_cast<const LHSExperiment *>(experiment.getImplementation().get());
   if (lhs != nullptr)
-    // With randomShift off, every replicate contains the same stratum
-    // points whatever the shuffle: the empirical quantile is invariant to
-    // their order, so the replicate estimates are identical.
-    return !lhs->getAlwaysShuffle() || !lhs->getRandomShift();
-  // A Sobol wrapper expands the underlying design deterministically.  A
-  // Latin hypercube with a fixed random shift then produces the same points
-  // in every replicate, even when the stratum permutation is redrawn.
+  {
+    if (!lhs->getAlwaysShuffle())
+      return true;
+    // With randomShift off and a scalar input, every replicate contains
+    // the same stratum points whatever the shuffle: the empirical
+    // quantile is invariant to their order, so the replicate estimates
+    // are identical.  In dimension greater than one the independent
+    // coordinate permutations change the multivariate point sets.
+    return !lhs->getRandomShift() && !doubledDimension
+           && (lhs->getDistribution().getDimension() == 1);
+  }
+  // A Sobol wrapper expands the underlying design deterministically, so
+  // the wrapped experiment has to be inspected with its doubled dimension.
   const SobolIndicesExperiment * sobol = dynamic_cast<const SobolIndicesExperiment *>(experiment.getImplementation().get());
   if (sobol != nullptr)
-  {
-    const WeightedExperiment inner(sobol->getWeightedExperiment());
-    const LHSExperiment * innerLHS = dynamic_cast<const LHSExperiment *>(inner.getImplementation().get());
-    if ((innerLHS != nullptr) && !innerLHS->getRandomShift())
-      return true;
-    return reusesLHSShuffle(inner);
-  }
+    return reusesLHSShuffle(sobol->getWeightedExperiment(), true);
   const TensorProductExperiment * tensor = dynamic_cast<const TensorProductExperiment *>(experiment.getImplementation().get());
   if (tensor != nullptr)
   {
     const TensorProductExperiment::WeightedExperimentCollection collection(tensor->getWeightedExperimentCollection());
     for (UnsignedInteger i = 0; i < collection.getSize(); ++i)
-      if (reusesLHSShuffle(collection[i]))
+      if (reusesLHSShuffle(collection[i], doubledDimension))
         return true;
   }
   return false;
@@ -422,10 +432,16 @@ Interval replicateInterval(const Point & estimates,
     throw InvalidArgumentException(HERE)
         << "At least two replicates are required for a replicate interval, but replicateCount = " << size;
 
-  Scalar mean = 0.0;
+  Scalar scale = 0.0;
   for (UnsignedInteger i = 0; i < size; ++i)
-    mean += estimates[i];
-  mean /= size;
+    scale = std::max(scale, std::abs(estimates[i]));
+  Scalar mean = 0.0;
+  if (scale > 0.0)
+  {
+    for (UnsignedInteger i = 0; i < size; ++i)
+      mean += estimates[i] / scale;
+    mean = (mean / size) * scale;
+  }
   Scalar variance = 0.0;
   for (UnsignedInteger i = 0; i < size; ++i)
   {
@@ -734,11 +750,11 @@ QuantileSimulationResult MonteCarloQuantileSimulation::runFixedSample()
     // the Student interval is not valid.  The same holds when such an
     // experiment is nested in a tensor product.  Reject the configuration
     // instead of reporting a coverage that the design cannot support.
-    if (reusesLHSShuffle(experiment))
+    if (reusesLHSShuffle(experiment, false))
       throw InvalidArgumentException(HERE)
           << "The replicate interval requires independent draws, but the Latin hypercube experiment "
-          << "reuses its shuffle (alwaysShuffle=false) or keeps a fixed random shift, possibly inside "
-          << "a Sobol or tensor-product wrapper. Set alwaysShuffle=true and randomShift=true, "
+          << "reuses its shuffle (alwaysShuffle=false) or, for a scalar input, keeps a fixed random shift, "
+          << "possibly inside a Sobol or tensor-product wrapper. Set alwaysShuffle=true and randomShift=true, "
           << "or use another experiment.";
     const UnsignedInteger replicateCount = replicateCount_;
     if (replicateCount < 2)

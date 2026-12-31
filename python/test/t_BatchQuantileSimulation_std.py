@@ -273,6 +273,26 @@ assert result.getQuantileEstimate() == 0.0
 history = result.getConvergenceHistory()
 assert history[history.getSize() - 1, 1] == result.getQuantileEstimate()
 
+# Trimming a large outlier that defined the moment origin must not lose the
+# precision of the retained values in the prefix history.
+outlier_distribution = ot.FiniteDiscreteDistribution(
+    ot.Sample([[1.0e16], [2.0], [4.0], [6.0], [8.0], [10.0], [12.0]]),
+    ot.Point(7, 1.0 / 7.0))
+ot.RandomGenerator.SetSeed(175)
+algo = otexp.BatchQuantileSimulation(
+    ot.RandomVector(outlier_distribution), 0.5, 0.95)
+algo.setSampleSize(7)
+algo.setBlockLength(1)
+algo.setCombinationType(TRIMMED_MEAN)
+algo.setTrimmingFraction(0.2)
+algo.run()
+result = algo.getResult()
+assert block_values(result) == [1.0e16, 4.0, 8.0, 6.0, 2.0, 12.0, 10.0]
+history = result.getConvergenceHistory()
+assert history[5, 1] == 7.5
+assert history[6, 1] == 8.0
+assert result.getQuantileEstimate() == 8.0
+
 # ---------------------------------------------------------------------
 # 4. Memory-bound policy
 # ---------------------------------------------------------------------
@@ -319,8 +339,8 @@ assert result.getPeakMemory() <= algo.getMemoryBudget()
 
 # The combination and interval workspaces are part of the same peak.
 # With scalar input, 20 blocks and budget 103, b=1 fits the mean but not
-# the median (120 values) or trimmed mean (140 values); the trimmed-mean
-# run must fail before drawing any block.
+# the median (140 values) or trimmed mean (160 values); the non-mean runs
+# must fail before drawing any block.
 for combination, trimming in [(MEDIAN, 0.1), (TRIMMED_MEAN, 0.2)]:
     algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
     algo.setSampleSize(20)
