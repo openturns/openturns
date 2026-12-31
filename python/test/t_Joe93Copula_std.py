@@ -156,3 +156,31 @@ validation = ott.DistributionValidation(copula)
 # against a finite-difference estimate of the CDF at interior points
 validation.skipDDF()
 validation.run()
+
+# Edge cases: default constructor, equality, boundary values and throws
+c_def = otexp.Joe93Copula()
+assert c_def.getTheta() == 2.0
+assert c_def == otexp.Joe93Copula()
+assert not c_def == otexp.Joe93Copula(3.0)
+assert c_def.computeCDF([0.0, 0.5]) == 0.0
+assert c_def.computeCDF([0.0, 0.0]) == 0.0
+assert c_def.computeCDF([1.0, 0.5]) == 0.5
+assert c_def.computeCDF([0.5, 1.0]) == 0.5
+assert c_def.computeCDF([1.0, 1.0]) == 1.0
+assert c_def.computePDF([0.0, 0.5]) == 0.0
+assert c_def.computePDF([1.0, 0.5]) == 0.0
+with ott.assert_raises(TypeError):
+    c_def.computePDF([0.5])
+with ott.assert_raises(TypeError):
+    c_def.computeQuantile(-0.1)
+c_def.computeQuantile(0.0)
+c_def.computeQuantile(1.0)
+assert list(c_def.computeDDF([0.0, 0.5])) == [0.0, 0.0]
+with ott.assert_raises(TypeError):
+    c_def.computeDDF([0.5])
+with ott.assert_raises(TypeError):
+    c_def.computeConditionalCDF(0.5, ot.Point([0.5, 0.5]))
+with ott.assert_raises(TypeError):
+    c_def.setParameter(ot.Point([0.5, 0.5]))
+c_def.setParameter(ot.Point([3.0]))
+assert c_def.getTheta() == 3.0
