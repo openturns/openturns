@@ -44,9 +44,11 @@ copula, an all-flipped copula is the survival copula of the base, and a
 bivariate single flip uses a one-term marginal subtraction. When the base
 copula is independent, the CDF and survival function factor as products. When
 the base is a :class:`~openturns.NormalCopula`,
-:class:`~openturns.StudentCopula` or a qualifying
-:class:`~openturns.BlockIndependentCopula`, the CDF and survival function are
-evaluated through the equivalent copula with reflected shape matrix.
+a :class:`~openturns.StudentCopula` with integral degrees of freedom or a
+qualifying :class:`~openturns.BlockIndependentCopula`, the CDF and survival
+function are evaluated through the equivalent copula with reflected shape
+matrix. Non-integral Student degrees of freedom use the general reflection
+formulas.
 
 For singular base copulas, the continuity and other type predicates follow
 the base copula: reflecting a singular copula keeps it singular.

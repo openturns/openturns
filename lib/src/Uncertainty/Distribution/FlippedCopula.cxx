@@ -34,6 +34,10 @@
 #include "openturns/SpecFunc.hxx"
 #include "openturns/StudentCopula.hxx"
 
+#ifdef OPENTURNS_HAVE_MPFR
+#include <boost/multiprecision/mpfr.hpp>
+#endif
+
 BEGIN_NAMESPACE_OPENTURNS
 
 CLASSNAMEINIT(FlippedCopula)
@@ -360,7 +364,12 @@ Scalar FlippedCopula::computeCDF(const Point & point) const
     throw NotYetImplementedException(HERE) << "Error: the CDF computation with " << activeDimension
                                             << " active flipped coordinates is too large";
   const UnsignedInteger numberOfTerms = UnsignedInteger(1) << activeDimension;
-  Point terms(numberOfTerms);
+#ifdef OPENTURNS_HAVE_MPFR
+  boost::multiprecision::mpfr_float_500 sum(0.0);
+#else
+  Scalar sum = 0.0;
+  Scalar error = 0.0;
+#endif
   for (UnsignedInteger mask = 0; mask < numberOfTerms; ++mask)
   {
     Bool odd = false;
@@ -376,9 +385,21 @@ Scalar FlippedCopula::computeCDF(const Point & point) const
         basePoint[index] = 1.0;
     }
     const Scalar term = copula_.computeCDF(basePoint);
-    terms[mask] = odd ? -term : term;
+    const Scalar signedTerm = odd ? -term : term;
+#ifdef OPENTURNS_HAVE_MPFR
+    sum += signedTerm;
+#else
+    const Scalar y = signedTerm - error;
+    const Scalar t = sum + y;
+    error = (t - sum) - y;
+    sum = t;
+#endif
   }
-  return SpecFunc::AccurateSum(terms);
+#ifdef OPENTURNS_HAVE_MPFR
+  return sum.convert_to<Scalar>();
+#else
+  return sum;
+#endif
 }
 
 /* Get the survival function of the FlippedCopula distribution */
