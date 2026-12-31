@@ -140,6 +140,31 @@ for theta in [0.5]:
             if p > atom:
                 ott.assert_almost_equal(c.computeConditionalCDF(q, [u]), p, 1e-9, 1e-9)
 
+# Generator and pseudo-inverse: the finite endpoint clips values past phi(0),
+# and the theta=1 branch preserves small representable arguments
+c = otexp.Nelsen2Copula(0.5)
+phi0 = -m.log(1.0 - 0.5)
+t_past_endpoint = 2.0 * c.computeArchimedeanGenerator(0.1)
+assert t_past_endpoint > phi0
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(phi0), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(
+    c.computeInverseArchimedeanGenerator(t_past_endpoint), 0.0, 0.0, 0.0
+)
+ott.assert_almost_equal(c.computeCDF([0.1, 0.1]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(
+    c.computeInverseArchimedeanGenerator(c.computeArchimedeanGenerator(0.3)),
+    0.3,
+    1e-12,
+    1e-12,
+)
+c = otexp.Nelsen2Copula(1.0)
+ott.assert_almost_equal(
+    c.computeArchimedeanGenerator(1e-20), -m.log(1e-20), 1e-12, 1e-12
+)
+ott.assert_almost_equal(
+    c.computeInverseArchimedeanGenerator(50.0), m.exp(-50.0), 1e-12, 0.0
+)
+
 # nan theta is rejected, not silently accepted
 with ott.assert_raises(TypeError):
     otexp.Nelsen2Copula(float("nan"))

@@ -315,12 +315,24 @@ Scalar Nelsen2Copula::computeConditionalQuantile(const Scalar p, const Point &xc
 /* Compute the archimedean generator of the archimedean copula, i.e.
  * phi(t) = -log(theta*t + 1 - theta)
  */
-Scalar Nelsen2Copula::computeArchimedeanGenerator(const Scalar t) const { return -std::log(theta_ * t + 1.0 - theta_); }
+Scalar Nelsen2Copula::computeArchimedeanGenerator(const Scalar t) const
+{
+  if (theta_ == 1.0)
+    return -std::log(t);
+  return -std::log((1.0 - theta_) + theta_ * t);
+}
 
-/* Compute the inverse of the archimedean generator */
+/* Compute the inverse of the archimedean generator
+ *
+ * The finite generator endpoint phi(0)=-log(1-theta) clips the pseudo-inverse
+ * to zero for t>=phi(0) when theta<1.  The independent case theta=1 uses
+ * exp(-t) directly so small representable values are not lost to cancellation.
+ */
 Scalar Nelsen2Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
-  return (std::expm1(-t) + theta_) / theta_;
+  if (theta_ == 1.0)
+    return std::exp(-t);
+  return std::max(0.0, (std::expm1(-t) + theta_) / theta_);
 }
 
 /* Compute the derivative of the archimedean generator */
