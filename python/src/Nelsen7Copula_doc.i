@@ -30,7 +30,7 @@ theta : float, optional
 
 See also
 --------
-ArchimedeanCopula
+:class:`~openturns.ArchimedeanCopula`
 
 Examples
 --------
@@ -61,6 +61,6 @@ theta : float
 R"RAW(Set the parameter :math:`\theta`.
 
 Parameters
----------
+----------
 theta : float
     Parameter :math:`0 < \theta < +\infty` of the copula.)RAW"
