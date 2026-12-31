@@ -259,8 +259,7 @@ Scalar Nelsen12Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   const Scalar logS = Nelsen12CopulaLogSumExp2(theta_ / Du, theta_ / (v - 1.0));
   if (logS > -theta_)
     return 0.0;
-  const Scalar logF =
-      2.0 * std::log(theta_) + theta_ / Du - 2.0 * std::log(-Du) - logS - 2.0 * std::log(-logS);
+  const Scalar logF = 2.0 * std::log(theta_) + theta_ / Du - 2.0 * std::log(-Du) - logS - 2.0 * std::log(-logS);
   return SpecFunc::Clip01(std::exp(logF));
 }
 

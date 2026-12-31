@@ -194,8 +194,7 @@ Scalar Nelsen9Copula::computePDF(const Point &point) const
   const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
   const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
   const Scalar logPpsi = (theta_ - 1.0) * logW + ((1.0 - theta_) / theta_) * logPsi;
-  const Scalar logQpsi =
-      std::log((theta_ - 1.0) / theta_) + (theta_ - 2.0) * logW + (1.0 / theta_ - 2.0) * logPsi;
+  const Scalar logQpsi = std::log((theta_ - 1.0) / theta_) + (theta_ - 2.0) * logW + (1.0 / theta_ - 2.0) * logPsi;
   return std::exp(logQpsi + logPu + logPv - 3.0 * logPpsi);
 }
 
@@ -247,8 +246,7 @@ Point Nelsen9Copula::computeDDF(const Point &point) const
   const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
   const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
   const Scalar logPpsi = (theta_ - 1.0) * logW + ((1.0 - theta_) / theta_) * logPsi;
-  const Scalar logQpsi =
-      std::log((theta_ - 1.0) / theta_) + (theta_ - 2.0) * logW + (1.0 / theta_ - 2.0) * logPsi;
+  const Scalar logQpsi = std::log((theta_ - 1.0) / theta_) + (theta_ - 2.0) * logW + (1.0 / theta_ - 2.0) * logPsi;
   const Scalar density = std::exp(logQpsi + logPu + logPv - 3.0 * logPpsi);
   // dlog(c)/du = (R/Q - 3*Q/P)*(phi'(u)/phi'(psi)) + phi''(u)/phi'(u), with
   // Q/P = -((theta-1)/theta)/(psi*W) and
@@ -330,8 +328,7 @@ Scalar Nelsen9Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   if (logS >= 0.0)
     return 0.0;
   const Scalar logB = Nelsen9CopulaLog1mExp(logS / theta_);
-  const Scalar logF =
-      ((1.0 - theta_) / theta_) * (std::log(u) + logS) + (theta_ - 1.0) * (logXu + logB);
+  const Scalar logF = ((1.0 - theta_) / theta_) * (std::log(u) + logS) + (theta_ - 1.0) * (logXu + logB);
   return SpecFunc::Clip01(std::exp(logF));
 }
 

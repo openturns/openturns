@@ -170,8 +170,8 @@ Point Joe93Copula::computeDDF(const Point &point) const
   // T = theta S + (theta-1) (1-A)(1-B); the derivative T_u of T wrt u equals
   // S_u = -theta a^{theta-1} (1-B), and symmetrically for v
   const Scalar logT = Joe93CopulaLogT(theta_, terms);
-  const Scalar logDensity = (theta_ - 1.0) * (std::log1p(-u) + std::log1p(-v)) +
-                            (1.0 / theta_ - 2.0) * terms.logS + logT;
+  const Scalar logDensity =
+      (theta_ - 1.0) * (std::log1p(-u) + std::log1p(-v)) + (1.0 / theta_ - 2.0) * terms.logS + logT;
   const Scalar density = std::exp(logDensity);
   const Scalar oneMinusA = -std::expm1(terms.logA);
   const Scalar oneMinusB = -std::expm1(terms.logB);
@@ -202,8 +202,8 @@ Scalar Joe93Copula::computePDF(const Point &point) const
     return 0.0;
   const Joe93CopulaLogTerms terms = Joe93CopulaComputeLogTerms(u, v, theta_);
   const Scalar logT = Joe93CopulaLogT(theta_, terms);
-  const Scalar logDensity = (theta_ - 1.0) * (std::log1p(-u) + std::log1p(-v)) +
-                            (1.0 / theta_ - 2.0) * terms.logS + logT;
+  const Scalar logDensity =
+      (theta_ - 1.0) * (std::log1p(-u) + std::log1p(-v)) + (1.0 / theta_ - 2.0) * terms.logS + logT;
   return std::exp(logDensity);
 }
 
@@ -282,8 +282,7 @@ Scalar Joe93Copula::computeConditionalCDF(const Scalar xj, const Point &xcond) c
     return 0.0;
   const Joe93CopulaLogTerms terms = Joe93CopulaComputeLogTerms(u, v, theta_);
   const Scalar oneMinusB = -std::expm1(terms.logB);
-  const Scalar logF = (theta_ - 1.0) * std::log1p(-u) + std::log(oneMinusB) +
-                      (1.0 / theta_ - 1.0) * terms.logS;
+  const Scalar logF = (theta_ - 1.0) * std::log1p(-u) + std::log(oneMinusB) + (1.0 / theta_ - 1.0) * terms.logS;
   return SpecFunc::Clip01(std::exp(logF));
 }
 

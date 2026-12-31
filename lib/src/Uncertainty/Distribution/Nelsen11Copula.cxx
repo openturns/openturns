@@ -93,8 +93,7 @@ Scalar Nelsen11CopulaLogOnePlusX(const Scalar u, const Scalar v, const Scalar th
     return Nelsen11CopulaLog1mExp(logR);
   }
   const Scalar logB = std::min(logU, logV);
-  const Scalar logNumerator =
-      logA + std::log(1.0 + std::exp(logB - logA) - std::exp(logB) - std::exp(logC - logA));
+  const Scalar logNumerator = logA + std::log(1.0 + std::exp(logB - logA) - std::exp(logB) - std::exp(logC - logA));
   return logNumerator - Nelsen11CopulaLog1mExp(logC);
 }
 
@@ -144,7 +143,8 @@ Scalar Nelsen11CopulaGeneratorThirdOverSecond(const Scalar t, const Scalar theta
     // C=(theta+1)(1+t)^theta-1 has the sign of theta, so the sign of
     // theta*(theta+1)/C is the sign of theta+1
     const Scalar sign = (thetaPlusOne > 0.0) ? 1.0 : -1.0;
-    cOverC = sign * std::exp(std::log(std::fabs(theta)) + std::log(std::fabs(thetaPlusOne)) + z - std::log1p(t) - Nelsen11CopulaLogAbsC(t, theta));
+    cOverC = sign * std::exp(std::log(std::fabs(theta)) + std::log(std::fabs(thetaPlusOne)) + z - std::log1p(t) -
+                             Nelsen11CopulaLogAbsC(t, theta));
   }
   // B'/B = theta*(1+t)^theta/((1+t)*B), positive since sign(B)=sign(theta)
   const Scalar bOverB = std::exp(std::log(std::fabs(theta)) + z - std::log1p(t) - Nelsen11CopulaLogAbsB(t, theta));
@@ -267,8 +267,8 @@ Scalar Nelsen11Copula::computePDF(const Point &point) const
     return 0.0;
   const Scalar psi = computeCDF(point);
   const Scalar logPpsi = Nelsen11CopulaLogAbsGeneratorDerivative(psi, theta_);
-  const Scalar logQpsi =
-      std::log(std::fabs(theta_)) + Nelsen11CopulaLogAbsC(psi, theta_) - 2.0 * std::log1p(psi) - 2.0 * Nelsen11CopulaLogAbsB(psi, theta_);
+  const Scalar logQpsi = std::log(std::fabs(theta_)) + Nelsen11CopulaLogAbsC(psi, theta_) - 2.0 * std::log1p(psi) -
+                         2.0 * Nelsen11CopulaLogAbsB(psi, theta_);
   const Scalar logPu = Nelsen11CopulaLogAbsGeneratorDerivative(u, theta_);
   const Scalar logPv = Nelsen11CopulaLogAbsGeneratorDerivative(v, theta_);
   return std::exp(logQpsi + logPu + logPv - 3.0 * logPpsi);
@@ -299,13 +299,14 @@ Point Nelsen11Copula::computeDDF(const Point &point) const
   // the generator argument s=2*log|A1|-log|Au|-log|Av| for large theta
   const Scalar psi = computeCDF(point);
   const Scalar logPpsi = Nelsen11CopulaLogAbsGeneratorDerivative(psi, theta_);
-  const Scalar logQpsi =
-      std::log(std::fabs(theta_)) + Nelsen11CopulaLogAbsC(psi, theta_) - 2.0 * std::log1p(psi) - 2.0 * Nelsen11CopulaLogAbsB(psi, theta_);
+  const Scalar logQpsi = std::log(std::fabs(theta_)) + Nelsen11CopulaLogAbsC(psi, theta_) - 2.0 * std::log1p(psi) -
+                         2.0 * Nelsen11CopulaLogAbsB(psi, theta_);
   const Scalar logPu = Nelsen11CopulaLogAbsGeneratorDerivative(u, theta_);
   const Scalar logPv = Nelsen11CopulaLogAbsGeneratorDerivative(v, theta_);
   const Scalar logDensity = logQpsi + logPu + logPv - 3.0 * logPpsi;
   const Scalar density = std::exp(logDensity);
-  const Scalar ratioOverP = Nelsen11CopulaGeneratorThirdOverSecond(psi, theta_) - 3.0 * Nelsen11CopulaGeneratorSecondOverFirst(psi, theta_);
+  const Scalar ratioOverP =
+      Nelsen11CopulaGeneratorThirdOverSecond(psi, theta_) - 3.0 * Nelsen11CopulaGeneratorSecondOverFirst(psi, theta_);
   const Scalar psu = std::exp(logPu - logPpsi);
   const Scalar psv = std::exp(logPv - logPpsi);
   Point ddf(2);
@@ -382,8 +383,7 @@ Scalar Nelsen11Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
     const Scalar logAu = Nelsen11CopulaLogAbsA(u, theta_);
     logOnePlusX = Nelsen11CopulaLog1pExp(logAu + logAv - logA1);
   }
-  const Scalar logF =
-      -((theta_ + 1.0) / theta_) * logOnePlusX - (theta_ + 1.0) * std::log1p(u) + (logAv - logA1);
+  const Scalar logF = -((theta_ + 1.0) / theta_) * logOnePlusX - (theta_ + 1.0) * std::log1p(u) + (logAv - logA1);
   return SpecFunc::Clip01(std::exp(logF));
 }
 

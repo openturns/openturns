@@ -228,8 +228,8 @@ Scalar Nelsen6Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   }
   // F(v|u)=v^{theta+1}(1-u)^{theta-1}*W0^{(1-theta)/theta}/(u*v+W)^2 with
   // W0=u^theta(1-v)^theta+v^theta(1-u)^theta and W=W0^{1/theta}
-  const Scalar logW0 =
-      Nelsen6CopulaLogSumExp2(theta_ * std::log(u) + theta_ * std::log1p(-v), theta_ * std::log(v) + theta_ * std::log1p(-u));
+  const Scalar logW0 = Nelsen6CopulaLogSumExp2(theta_ * std::log(u) + theta_ * std::log1p(-v),
+                                               theta_ * std::log(v) + theta_ * std::log1p(-u));
   const Scalar W = std::exp(logW0 / theta_);
   const Scalar logF = (theta_ + 1.0) * std::log(v) + (theta_ - 1.0) * std::log1p(-u) +
                       ((1.0 - theta_) / theta_) * logW0 - 2.0 * std::log(u * v + W);
@@ -309,10 +309,8 @@ Sample Nelsen6Copula::getSample(const UnsignedInteger size) const
     const Scalar logGenerator = Nelsen6CopulaLogGeneratorArgument(t);
     const Scalar logTermU = logGenerator + std::log(s) / theta;
     const Scalar logTermV = logGenerator + std::log1p(-s) / theta;
-    data[0] = (logTermU > 0.0) ? std::exp(-logTermU) / (1.0 + std::exp(-logTermU))
-                               : 1.0 / (1.0 + std::exp(logTermU));
-    data[1] = (logTermV > 0.0) ? std::exp(-logTermV) / (1.0 + std::exp(-logTermV))
-                               : 1.0 / (1.0 + std::exp(logTermV));
+    data[0] = (logTermU > 0.0) ? std::exp(-logTermU) / (1.0 + std::exp(-logTermU)) : 1.0 / (1.0 + std::exp(logTermU));
+    data[1] = (logTermV > 0.0) ? std::exp(-logTermV) / (1.0 + std::exp(-logTermV)) : 1.0 / (1.0 + std::exp(logTermV));
     data += 2;
   }
   result.setName(getName());

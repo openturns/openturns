@@ -243,11 +243,9 @@ Scalar Nelsen14Copula::computePDF(const Point &point) const
   const Nelsen14CopulaScaledTerms terms = Nelsen14CopulaComputeScaledTerms(u, v, theta_);
   if (terms.overflow)
     return (u == v) ? SpecFunc::Infinity : 0.0;
-  const Scalar logThetaL = std::log(theta_) + terms.logL +
-                           std::log1p((1.0 + 1.0 / theta_) * std::exp(-terms.logL));
-  const Scalar logDensity =
-      -(2.0 * theta_ + 1.0) / theta_ * terms.logL + logThetaL + terms.offsetA + terms.offsetB - 2.0 * terms.logZ -
-      (theta_ + 1.0) * (std::log(u) + std::log(v));
+  const Scalar logThetaL = std::log(theta_) + terms.logL + std::log1p((1.0 + 1.0 / theta_) * std::exp(-terms.logL));
+  const Scalar logDensity = -(2.0 * theta_ + 1.0) / theta_ * terms.logL + logThetaL + terms.offsetA + terms.offsetB -
+                            2.0 * terms.logZ - (theta_ + 1.0) * (std::log(u) + std::log(v));
   return Nelsen14CopulaClippedExp(logDensity, 1.0);
 }
 
@@ -280,11 +278,9 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
     const Scalar component = (u == v) ? -SpecFunc::Infinity : 0.0;
     return Point(2, component);
   }
-  const Scalar logThetaL = std::log(theta_) + terms.logL +
-                           std::log1p((1.0 + 1.0 / theta_) * std::exp(-terms.logL));
-  const Scalar logDensity =
-      -(2.0 * theta_ + 1.0) / theta_ * terms.logL + logThetaL + terms.offsetA + terms.offsetB - 2.0 * terms.logZ -
-      (theta_ + 1.0) * (std::log(u) + std::log(v));
+  const Scalar logThetaL = std::log(theta_) + terms.logL + std::log1p((1.0 + 1.0 / theta_) * std::exp(-terms.logL));
+  const Scalar logDensity = -(2.0 * theta_ + 1.0) / theta_ * terms.logL + logThetaL + terms.offsetA + terms.offsetB -
+                            2.0 * terms.logZ - (theta_ + 1.0) * (std::log(u) + std::log(v));
   const Scalar expNegativeLogL = std::exp(-terms.logL);
   // A*K_u and B*K_v are formed from the scaled differences:
   // diffU=A*(E_B-E_A), diffV=B*(E_A-E_B), third=A*E_e or B*E_e and
@@ -321,12 +317,9 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
     thirdU = std::exp(terms.logA + eMinusE);
     thirdV = std::exp(terms.logB + eMinusE);
   }
-  const Scalar deltaBracket =
-      1.0 / (1.0 + (1.0 + 1.0 / theta_) * expNegativeLogL) - (2.0 + 1.0 / theta_);
-  const Scalar fourthU =
-      Nelsen14CopulaClippedExp(terms.logA + terms.offsetA - terms.logL, 1.0) * deltaBracket;
-  const Scalar fourthV =
-      Nelsen14CopulaClippedExp(terms.logB + terms.offsetB - terms.logL, 1.0) * deltaBracket;
+  const Scalar deltaBracket = 1.0 / (1.0 + (1.0 + 1.0 / theta_) * expNegativeLogL) - (2.0 + 1.0 / theta_);
+  const Scalar fourthU = Nelsen14CopulaClippedExp(terms.logA + terms.offsetA - terms.logL, 1.0) * deltaBracket;
+  const Scalar fourthV = Nelsen14CopulaClippedExp(terms.logB + terms.offsetB - terms.logL, 1.0) * deltaBracket;
   const Scalar scaledKU = (diffU - thirdU + fourthU) / terms.sumTerms;
   const Scalar scaledKV = (diffV - thirdV + fourthV) / terms.sumTerms;
   const Scalar dlogU = (-theta_ / u) * scaledKU - (theta_ + 1.0) / u;
@@ -401,8 +394,8 @@ Scalar Nelsen14Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
       return 0.0;
     return 0.5;
   }
-  const Scalar logF = -(theta_ + 1.0) * std::log(u) + (terms.offsetA - terms.logZ) -
-                      (theta_ + 1.0) / theta_ * terms.logL;
+  const Scalar logF =
+      -(theta_ + 1.0) * std::log(u) + (terms.offsetA - terms.logZ) - (theta_ + 1.0) / theta_ * terms.logL;
   return SpecFunc::Clip01(Nelsen14CopulaClippedExp(logF, 1.0));
 }
 

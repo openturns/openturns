@@ -157,7 +157,8 @@ Scalar Nelsen15CopulaLogAbsGeneratorFirst(const Scalar t, const Nelsen15CopulaGe
 }
 
 /** log|phi''(t)| for theta>1 */
-Scalar Nelsen15CopulaLogAbsGeneratorSecond(const Scalar t, const Nelsen15CopulaGeneratorTerms &terms, const Scalar theta)
+Scalar Nelsen15CopulaLogAbsGeneratorSecond(const Scalar t, const Nelsen15CopulaGeneratorTerms &terms,
+                                           const Scalar theta)
 {
   if (t >= 1.0)
   {
@@ -339,8 +340,7 @@ Scalar Nelsen15Copula::computePDF(const Point &point) const
     if (theta_ > 2.0)
       return 0.0;
     const Scalar logBoundary =
-        Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) +
-        Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_);
+        Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) + Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_);
     return Nelsen15CopulaClippedExp(logBoundary, 1.0);
   }
   const Nelsen15CopulaCopulaTerms copula = Nelsen15CopulaComputeCopulaTerms(logH, theta_);
@@ -350,9 +350,10 @@ Scalar Nelsen15Copula::computePDF(const Point &point) const
     return 0.0;
   const Nelsen15CopulaGeneratorTerms termsPsi = Nelsen15CopulaComputeGeneratorTerms(psi, theta_);
   // c=-phi''(psi)*phi'(u)*phi'(v)/phi'(psi)^3
-  const Scalar logDensity =
-      Nelsen15CopulaLogAbsGeneratorSecond(psi, termsPsi, theta_) + Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) +
-      Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_) - 3.0 * Nelsen15CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
+  const Scalar logDensity = Nelsen15CopulaLogAbsGeneratorSecond(psi, termsPsi, theta_) +
+                            Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) +
+                            Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_) -
+                            3.0 * Nelsen15CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
   return Nelsen15CopulaClippedExp(logDensity, 1.0);
 }
 
@@ -401,25 +402,25 @@ Point Nelsen15Copula::computeDDF(const Point &point) const
   if (psi <= 0.0)
     return Point(2, 0.0);
   const Nelsen15CopulaGeneratorTerms termsPsi = Nelsen15CopulaComputeGeneratorTerms(psi, theta_);
-  const Scalar logDensity =
-      Nelsen15CopulaLogAbsGeneratorSecond(psi, termsPsi, theta_) + Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) +
-      Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_) - 3.0 * Nelsen15CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
+  const Scalar logDensity = Nelsen15CopulaLogAbsGeneratorSecond(psi, termsPsi, theta_) +
+                            Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) +
+                            Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_) -
+                            3.0 * Nelsen15CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
   const Scalar density = Nelsen15CopulaClippedExp(logDensity, 1.0);
   // dlog(c)/du=(R/Q-3*Q/P)*(phi'(u)/phi'(psi))+phi''(u)/phi'(u), with
   // R/Q-3*Q/P=(2*theta-1-(theta+1)*(1-psi)^theta)/((1-psi)*(1-(1-psi)^theta))
   // and phi''(u)/phi'(u)=-(theta-1)/((1-u)*(1-(1-u)^theta))
   const Scalar tTheta = (termsPsi.logTPow < -745.0) ? 0.0 : std::exp(termsPsi.logTPow);
   const Scalar logZPsi = termsPsi.logZ;
-  const Scalar common =
-      (2.0 * theta_ - 1.0 - (theta_ + 1.0) * tTheta) * std::exp(-std::log1p(-psi) - logZPsi);
-  const Scalar logRatioU = Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) - Nelsen15CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
-  const Scalar logRatioV = Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_) - Nelsen15CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
+  const Scalar common = (2.0 * theta_ - 1.0 - (theta_ + 1.0) * tTheta) * std::exp(-std::log1p(-psi) - logZPsi);
+  const Scalar logRatioU =
+      Nelsen15CopulaLogAbsGeneratorFirst(u, termsU, theta_) - Nelsen15CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
+  const Scalar logRatioV =
+      Nelsen15CopulaLogAbsGeneratorFirst(v, termsV, theta_) - Nelsen15CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
   const Scalar ratioU = Nelsen15CopulaClippedExp(logRatioU, 1.0);
   const Scalar ratioV = Nelsen15CopulaClippedExp(logRatioV, 1.0);
-  const Scalar dlogU =
-      common * ratioU - (theta_ - 1.0) * std::exp(-std::log1p(-u) - termsU.logZ);
-  const Scalar dlogV =
-      common * ratioV - (theta_ - 1.0) * std::exp(-std::log1p(-v) - termsV.logZ);
+  const Scalar dlogU = common * ratioU - (theta_ - 1.0) * std::exp(-std::log1p(-u) - termsU.logZ);
+  const Scalar dlogV = common * ratioV - (theta_ - 1.0) * std::exp(-std::log1p(-v) - termsV.logZ);
   Point ddf(2);
   ddf[0] = (dlogU == 0.0) ? 0.0 : density * dlogU;
   ddf[1] = (dlogV == 0.0) ? 0.0 : density * dlogV;
@@ -492,8 +493,7 @@ Scalar Nelsen15Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   const Nelsen15CopulaCopulaTerms copula = Nelsen15CopulaComputeCopulaTerms(logH, theta_);
   const Scalar logOneMinusU = std::log1p(-u);
   const Scalar logF =
-      (theta_ - 1.0) * (logOneMinusU + copula.logW) +
-      ((1.0 - theta_) / theta_) * (termsU.logZ + copula.logR);
+      (theta_ - 1.0) * (logOneMinusU + copula.logW) + ((1.0 - theta_) / theta_) * (termsU.logZ + copula.logR);
   return SpecFunc::Clip01(Nelsen15CopulaClippedExp(logF, 1.0));
 }
 
@@ -563,9 +563,8 @@ Scalar Nelsen15Copula::computeArchimedeanGeneratorThirdDerivative(const Scalar t
   if (lastFactor == 0.0)
     return 0.0;
   // phi^(3)(t)=(1-t)^{theta-3}*X^{1-4*theta}*(T-1)*(theta-1)*(T*(theta+1)+theta-2)
-  const Scalar logAbs =
-      (theta_ - 3.0) * std::log1p(-t) + (1.0 - 4.0 * theta_) * terms.logX + std::log1p(-T) +
-      std::log(theta_ - 1.0) + std::log(std::fabs(lastFactor));
+  const Scalar logAbs = (theta_ - 3.0) * std::log1p(-t) + (1.0 - 4.0 * theta_) * terms.logX + std::log1p(-T) +
+                        std::log(theta_ - 1.0) + std::log(std::fabs(lastFactor));
   const Scalar sign = (lastFactor > 0.0) ? -1.0 : 1.0;
   return Nelsen15CopulaClippedExp(logAbs, sign);
 }

@@ -199,7 +199,8 @@ Point Nelsen13Copula::computeDDF(const Point &point) const
   const Scalar psu = std::exp(logPu - logPpsi);
   const Scalar psv = std::exp(logPv - logPpsi);
   const Scalar qOverPPsi = -(2.0 * psi + theta_) / (psi * psi);
-  const Scalar rOverQPpsi = -(6.0 * psi * psi + 6.0 * theta_ * psi + theta_ * theta_) / (psi * psi * (2.0 * psi + theta_));
+  const Scalar rOverQPpsi =
+      -(6.0 * psi * psi + 6.0 * theta_ * psi + theta_ * theta_) / (psi * psi * (2.0 * psi + theta_));
   const Scalar commonRatio = rOverQPpsi - 3.0 * qOverPPsi;
   Point ddf(2);
   ddf[0] = density * (commonRatio * psu - (2.0 * u + theta_) / (u * u));
