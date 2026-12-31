@@ -108,6 +108,24 @@ Scalar Nelsen14CopulaClippedExp(const Scalar x, const Scalar sign)
   return sign * std::exp(x);
 }
 
+/** Signed derivative density*logDerivative combined in the exponent domain */
+Scalar Nelsen14CopulaClippedDerivative(const Scalar logDensity, const Scalar logDerivative)
+{
+  if (logDensity != logDensity)
+    return logDensity;
+  if (logDerivative != logDerivative)
+    return logDerivative;
+  if (logDerivative == 0.0)
+    return 0.0;
+  const Scalar sign = (logDerivative > 0.0) ? 1.0 : -1.0;
+  // An underflowed density times an overflowed derivative still decays to zero
+  if (logDensity == -SpecFunc::Infinity)
+    return 0.0;
+  if (logDensity == SpecFunc::Infinity || !std::isfinite(logDerivative))
+    return sign * SpecFunc::Infinity;
+  return Nelsen14CopulaClippedExp(logDensity + std::log(std::abs(logDerivative)), sign);
+}
+
 } // namespace
 
 /* Default constructor */
@@ -187,6 +205,8 @@ Point Nelsen14Copula::computeQuantile(const Scalar prob, const Bool tail) const
   // large-theta log(A) are evaluated without materializing exp(E) when it
   // overflows.
   const Scalar logQ = -theta_ * std::log(q);
+  if (!std::isfinite(logQ))
+    return Point(2, q);
   Scalar logA = 0.0;
   if (logQ > 40.0)
     logA = logQ + std::log1p(-std::log(2.0) * std::exp(-logQ));
@@ -265,7 +285,6 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
   const Scalar logDensity =
       -(2.0 * theta_ + 1.0) / theta_ * terms.logL + logThetaL + terms.offsetA + terms.offsetB - 2.0 * terms.logZ -
       (theta_ + 1.0) * (std::log(u) + std::log(v));
-  const Scalar density = Nelsen14CopulaClippedExp(logDensity, 1.0);
   const Scalar expNegativeLogL = std::exp(-terms.logL);
   // A*K_u and B*K_v are formed from the scaled differences:
   // diffU=A*(E_B-E_A), diffV=B*(E_A-E_B), third=A*E_e or B*E_e and
@@ -313,8 +332,8 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
   const Scalar dlogU = (-theta_ / u) * scaledKU - (theta_ + 1.0) / u;
   const Scalar dlogV = (-theta_ / v) * scaledKV - (theta_ + 1.0) / v;
   Point ddf(2);
-  ddf[0] = (dlogU == 0.0) ? 0.0 : density * dlogU;
-  ddf[1] = (dlogV == 0.0) ? 0.0 : density * dlogV;
+  ddf[0] = Nelsen14CopulaClippedDerivative(logDensity, dlogU);
+  ddf[1] = Nelsen14CopulaClippedDerivative(logDensity, dlogV);
   return ddf;
 }
 

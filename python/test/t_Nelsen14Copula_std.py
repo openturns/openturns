@@ -226,6 +226,14 @@ ott.assert_almost_equal(c.computeCDF([0.1, 0.2]), 0.1, 1e-12, 1e-12)
 ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.5, 1e-12, 1e-12)
 ott.assert_almost_equal(c.computeConditionalCDF(0.2, [0.1]), 1.0, 0.0, 0.0)
 ott.assert_almost_equal(c.computeConditionalCDF(0.1, [0.2]), 0.0, 0.0, 0.0)
+for q in [0.1, 0.5, 0.9]:
+    ott.assert_almost_equal(c.computeQuantile(q), [q, q], 1e-12, 1e-12)
+
+# Off-diagonal underflow: the zero density times an exploding log derivative
+# must return zero instead of zero times infinity
+c = otexp.Nelsen14Copula(1000.0)
+ott.assert_almost_equal(c.computePDF([0.3, 0.5]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(c.computeDDF([0.3, 0.5]), [0.0, 0.0], 0.0, 0.0)
 
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:
