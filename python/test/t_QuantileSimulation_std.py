@@ -860,6 +860,33 @@ assert dirac_result.getQuantileEstimate() == 0.0
 assert dirac_result.getStandardError() == 0.0
 assert dirac_result.getConfidenceInterval() == ot.Interval(0.0, 0.0)
 
+# An unbounded exact interval has no finite standard error: its spacing
+# fallback is non-finite, so a zero standard error must not be reported.
+exact_inf_values = [0.0] * 95 + [float("inf")] * 5
+exact_inf_calls = []
+
+
+def exact_inf_output_function(x):
+    value = exact_inf_values[len(exact_inf_calls)]
+    exact_inf_calls.append(value)
+    return [value]
+
+
+exact_inf_output = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, exact_inf_output_function),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
+algo = otexp.MonteCarloQuantileSimulation(
+    exact_inf_output,
+    ot.MonteCarloExperiment(ot.Uniform(0.0, 1.0), 100),
+    0.95,
+    0.95)
+with ott.assert_raises(TypeError):
+    try:
+        algo.run()
+    except TypeError as exc:
+        assert "exact standard error" in str(exc)
+        raise
+
 # A degenerate randomized design exercises the zero-variance replicate path.
 # The random shift keeps the design stochastic: the zero variance comes from
 # the Dirac output, not from a fixed stratum layout, which is rejected.
@@ -893,12 +920,27 @@ unbounded_experiment = ot.FixedExperiment(
 algo = otexp.MonteCarloQuantileSimulation(
     unbounded_output, unbounded_experiment, 0.5, 0.95)
 algo.setEstimatorType(INTERPOLATED)
-try:
-    algo.run()
-except TypeError as exc:
-    assert "Woodruff standard error" in str(exc)
-else:
-    raise AssertionError("An unbounded Woodruff interval must be rejected")
+with ott.assert_raises(TypeError):
+    try:
+        algo.run()
+    except TypeError as exc:
+        assert "Woodruff standard error" in str(exc)
+        raise
+
+# Finite extreme endpoints must still produce a finite standard error:
+# halving each bound before subtracting avoids overflowing the spread.
+extreme_fixed = ot.FixedExperiment(ot.Sample([[-1.0e308], [0.0], [1.0e308]]))
+algo = otexp.MonteCarloQuantileSimulation(
+    output, extreme_fixed, 0.5, 0.95)
+algo.run()
+extreme_result = algo.getResult()
+assert extreme_result.getQuantileEstimate() == 0.0
+extreme_interval = extreme_result.getConfidenceInterval()
+assert extreme_interval.getLowerBound()[0] == -1.0e308
+assert extreme_interval.getUpperBound()[0] == 1.0e308
+extreme_z = ot.Normal().computeQuantile(0.5 * (1.0 + 0.95))[0]
+ott.assert_almost_equal(
+    extreme_result.getStandardError(), 1.0e308 / extreme_z, 1.0e-12, 0.0)
 
 # A non-finite replicate estimate must be rejected before entering the
 # moment accumulator instead of producing a zero-width interval.
@@ -908,12 +950,12 @@ inf_output = ot.CompositeRandomVector(
 algo = otexp.MonteCarloQuantileSimulation(
     inf_output, ot.LHSExperiment(ot.Uniform(0.0, 1.0), 20, True, True), 0.5, 0.5)
 algo.setReplicateCount(2)
-try:
-    algo.run()
-except TypeError as exc:
-    assert "The replicate estimate is not finite at replicate 0" in str(exc)
-else:
-    raise AssertionError("An infinite replicate estimate must be rejected")
+with ott.assert_raises(TypeError):
+    try:
+        algo.run()
+    except TypeError as exc:
+        assert "The replicate estimate is not finite at replicate 0" in str(exc)
+        raise
 
 # A finite first replicate followed by a NaN interpolated replicate must be
 # rejected instead of letting the moment accumulator ignore the NaN.
@@ -936,12 +978,12 @@ algo = otexp.MonteCarloQuantileSimulation(
     0.5, 0.5)
 algo.setEstimatorType(INTERPOLATED)
 algo.setReplicateCount(2)
-try:
-    algo.run()
-except TypeError as exc:
-    assert "The replicate estimate is not finite at replicate 1" in str(exc)
-else:
-    raise AssertionError("A NaN interpolated replicate must be rejected")
+with ott.assert_raises(TypeError):
+    try:
+        algo.run()
+    except TypeError as exc:
+        assert "The replicate estimate is not finite at replicate 1" in str(exc)
+        raise
 
 # ---------------------------------------------------------------------
 # 11. Required coverage combinations

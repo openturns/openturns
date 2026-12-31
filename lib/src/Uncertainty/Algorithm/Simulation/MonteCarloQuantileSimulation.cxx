@@ -434,7 +434,9 @@ Interval woodruffInterval(const WeightedSample & data,
   Scalar upper = weightedQuantile(data, alpha + halfWidth);
   lower = std::min(lower, estimate);
   upper = std::max(upper, estimate);
-  standardError = (upper - lower) / (2.0 * z);
+  // Halve each endpoint before subtracting so finite extreme endpoints do
+  // not overflow the spread.
+  standardError = (0.5 * upper - 0.5 * lower) / z;
   if (!(standardError >= 0.0) || !std::isfinite(standardError))
     throw InvalidArgumentException(HERE)
         << "The Woodruff standard error is not finite and non-negative, but standardError = "
@@ -503,9 +505,15 @@ Interval exactInterval(const Sample & sample,
     standardError = 0.0;
     if (z > 0.0)
     {
-      const Scalar fallback = (interval.getUpperBound()[0] - interval.getLowerBound()[0]) / (2.0 * z);
-      if ((fallback >= 0.0) && std::isfinite(fallback))
-        standardError = fallback;
+      // Halve each endpoint before subtracting so finite extreme endpoints
+      // do not overflow the spread.
+      const Scalar fallback = (0.5 * interval.getUpperBound()[0]
+                               - 0.5 * interval.getLowerBound()[0]) / z;
+      if (!(fallback >= 0.0) || !std::isfinite(fallback))
+        throw InvalidArgumentException(HERE)
+            << "The exact standard error is not finite and non-negative, but standardError = "
+            << fallback;
+      standardError = fallback;
     }
   }
   return interval;
