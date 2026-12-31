@@ -83,6 +83,12 @@ public:
   static Bool isBracketResolved(const Scalar lowerBound,
                                 const Scalar upperBound,
                                 const Scalar tolerance);
+  /** Whether a finite bracket meets the relative tolerance of a solve whose
+      initial bracket width is given, or its floating-point resolution */
+  static Bool isBracketResolved(const Scalar lowerBound,
+                                const Scalar upperBound,
+                                const Scalar tolerance,
+                                const Scalar initialWidth);
 
   /** Tolerance accessor */
   void setTolerance(const Scalar tolerance);

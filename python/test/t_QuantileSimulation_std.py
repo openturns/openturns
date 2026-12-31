@@ -293,6 +293,19 @@ algo.setReplicateCount(5)
 algo.run()
 assert algo.getResult().getReplicateEstimates().getSize() == 5
 
+# A tensor product wrapper keeps its member distributions, so it cannot
+# apply the doubled dimension requested by a Sobol wrapper: reject the
+# nested configuration before drawing.
+sobol_tensor = ot.SobolIndicesExperiment(
+    ot.TensorProductExperiment([ot.LHSExperiment(distribution, 10, True, False)]),
+    False,
+)
+tensor_output = ot.RandomVector(sobol_tensor.getDistribution())
+algo = otexp.MonteCarloQuantileSimulation(tensor_output, sobol_tensor, alpha, beta)
+algo.setReplicateCount(2)
+with ott.assert_raises(TypeError):
+    algo.run()
+
 # Deterministic quasi-Monte Carlo: no coverage guarantee.
 qmc = ot.LowDiscrepancyExperiment(ot.SobolSequence(), distribution, 1024, False)
 algo = otexp.MonteCarloQuantileSimulation(output, qmc, alpha, beta)

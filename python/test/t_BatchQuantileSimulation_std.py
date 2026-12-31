@@ -337,6 +337,35 @@ assert result.getBlockCount() == 2
 assert result.getPeakMemory() == 3 * 7 + 5 * 2 == 31
 assert result.getPeakMemory() <= algo.getMemoryBudget()
 
+# The block-length search uses the same retained factor as computePeakMemory,
+# so it moves to a smaller block length when the median or trimmed-mean
+# prefix storage makes the first candidate exceed the budget.
+algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(20)
+algo.setMinimumBlockCount(2)
+algo.setMemoryBudget(41)
+algo.setBlockLengthPolicy(MEMORY_BOUND)
+algo.setCombinationType(MEDIAN)
+algo.run()
+result = algo.getResult()
+assert result.getBlockLength() == 9
+assert result.getBlockCount() == 2
+assert result.getPeakMemory() == 3 * 9 + 6 * 2 == 39
+assert result.getPeakMemory() <= algo.getMemoryBudget()
+
+algo = otexp.BatchQuantileSimulation(output, 0.95, 0.95)
+algo.setSampleSize(10000)
+algo.setMinimumBlockCount(30)
+algo.setMemoryBudget(1160)
+algo.setBlockLengthPolicy(MEMORY_BOUND)
+algo.setCombinationType(MEDIAN)
+algo.run()
+result = algo.getResult()
+assert result.getBlockLength() == 326
+assert result.getBlockCount() == 30
+assert result.getPeakMemory() == 3 * 326 + 6 * 30 == 1158
+assert result.getPeakMemory() <= algo.getMemoryBudget()
+
 # The combination and interval workspaces are part of the same peak.
 # With scalar input, 20 blocks and budget 103, b=1 fits the mean but not
 # the median (140 values) or trimmed mean (160 values); the non-mean runs

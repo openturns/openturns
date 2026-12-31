@@ -967,7 +967,10 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
   // vector alive at the same time; the block quantiles and the four-column
   // convergence history accumulate while the blocks are drawn.
   const Scalar dimensionFactor = 2.0 + 1.0 * inputDimension;
-  const Scalar retainedFactor = 5.0;
+  // The block-drawing phase retains the four-column history plus one scalar
+  // per block in the prefix multisets for the median and trimmed mean,
+  // matching computePeakMemory.
+  const Scalar retainedFactor = (combinationType_ == QuantileSimulationResultImplementation::MEAN) ? 5.0 : 6.0;
   UnsignedInteger blockLength = 0;
 
   switch (blockLengthPolicy_)
@@ -994,9 +997,10 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
       const UnsignedInteger maximumBlockLength = std::max<UnsignedInteger>(1, sampleSize / blockCountFloor);
       // The continuous model replaces floor(sampleSize / b) by the larger
       // sampleSize / b, so it overestimates the memory by less than
-      // retainedFactor = 5 values.  An integer block length b can therefore
-      // fit the budget only when
-      //   (d + 2)*b + 5*sampleSize/b < budget + 5,
+      // retainedFactor values (5 for the mean, 6 for the median and trimmed
+      // mean).  An integer block length b can therefore fit the budget only
+      // when
+      //   (d + 2)*b + retainedFactor*sampleSize/b < budget + retainedFactor,
       // i.e. between the roots of the shifted continuous model, whether or
       // not the unshifted discriminant is positive.  Start from the larger
       // root and scan down to the first feasible integer, which is the
@@ -1047,8 +1051,9 @@ UnsignedInteger BatchQuantileSimulation::computeBlockLength(const UnsignedIntege
         throw InvalidArgumentException(HERE)
             << "The memory budget (" << memoryBudget_ << " values) is too small for a sample size of "
             << sampleSize << " and an input dimension of " << inputDimension
-            << ": no integer block length fits the memory model (d + 2)*b + 5*floor(N/b), "
-            << "whose continuous minimum is 2*sqrt((d + 2)*5*N) = "
+            << ": no integer block length fits the memory model (d + 2)*b + "
+            << retainedFactor << "*floor(N/b), whose continuous minimum is 2*sqrt((d + 2)*"
+            << retainedFactor << "*N) = "
             << 2.0 * std::sqrt(dimensionFactor * retainedFactor * (1.0 * sampleSize)) << " values";
       // Keep at least the minimum number of blocks requested by the user.
       if (blockLength > maximumBlockLength)

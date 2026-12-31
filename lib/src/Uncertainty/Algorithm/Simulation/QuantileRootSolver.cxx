@@ -216,6 +216,7 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
 
   iterationCount = 0;
   converged = false;
+  const Scalar initialWidth = upperBound - lowerBound;
   Scalar lastEvaluatedMidpoint = 0.0;
   Scalar lastEvaluatedValue = 0.0;
   Bool hasLastEvaluatedValue = false;
@@ -224,7 +225,7 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
     // The relative width is compared after normalization by its scale so
     // neither the width nor the tolerance product can overflow.  The
     // midpoint equality also checks the floating-point resolution.
-    if (isBracketResolved(lowerBound, upperBound, tolerance_))
+    if (isBracketResolved(lowerBound, upperBound, tolerance_, initialWidth))
     {
       converged = true;
       break;
@@ -252,7 +253,7 @@ Scalar QuantileRootSolver::solveBisection(const FunctionType & function,
   // The loop exits as soon as the iteration budget is exhausted, which
   // may happen on the midpoint update that first makes the bracket meet
   // the tolerance.  Recheck the final width before reporting convergence.
-  if (!converged && isBracketResolved(lowerBound, upperBound, tolerance_))
+  if (!converged && isBracketResolved(lowerBound, upperBound, tolerance_, initialWidth))
     converged = true;
   const Scalar estimate = QuantileRootSolver::midpoint(lowerBound, upperBound);
   // Evaluate the residual at the returned estimate.  It is an extra
@@ -284,7 +285,21 @@ Bool QuantileRootSolver::isBracketResolved(const Scalar lowerBound,
                                            const Scalar upperBound,
                                            const Scalar tolerance)
 {
-  const Scalar scale = std::max(1.0, std::max(std::abs(lowerBound), std::abs(upperBound)));
+  return isBracketResolved(lowerBound, upperBound, tolerance, upperBound - lowerBound);
+}
+
+Bool QuantileRootSolver::isBracketResolved(const Scalar lowerBound,
+                                           const Scalar upperBound,
+                                           const Scalar tolerance,
+                                           const Scalar initialWidth)
+{
+  // Measure the width against the larger endpoint for order-one and large
+  // outputs, and against the initial bracket width for small outputs so the
+  // relative tolerance does not become an absolute one.
+  const Scalar scale = std::max(std::max(std::abs(lowerBound), std::abs(upperBound)),
+                                std::min(1.0, initialWidth));
+  if (scale <= 0.0)
+    return true;
   if (upperBound / scale - lowerBound / scale <= tolerance)
     return true;
   const Scalar midpoint = QuantileRootSolver::midpoint(lowerBound, upperBound);

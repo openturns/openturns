@@ -456,12 +456,14 @@ InverseProbabilityQuantile::invert(const Scalar start,
                  step, ResourceMap::GetAsUnsignedInteger("QuantileRootSolver-DefaultBracketExpansion"));
 
   const Scalar z = DistFunc::qNormal(0.5 * (1.0 + beta_));
+  const Scalar initialWidth = upperBound - lowerBound;
   inversion.converged = false;
   while (inversion.iterationCount < maximumRootIteration_)
   {
-    // Compare the normalized width so huge finite brackets cannot overflow
-    // and stop when the midpoint reaches the floating-point resolution.
-    if (QuantileRootSolver::isBracketResolved(lowerBound, upperBound, rootTolerance_))
+    // Compare the normalized width so huge finite brackets cannot overflow,
+    // keep small outputs relative to the initial bracket width and stop when
+    // the midpoint reaches the floating-point resolution.
+    if (QuantileRootSolver::isBracketResolved(lowerBound, upperBound, rootTolerance_, initialWidth))
     {
       inversion.converged = true;
       break;
@@ -511,7 +513,7 @@ InverseProbabilityQuantile::invert(const Scalar start,
   // caused by a straddling confidence bound leaves the bracket too wide
   // and keeps the stalled classification.
   if (!inversion.converged
-      && QuantileRootSolver::isBracketResolved(lowerBound, upperBound, rootTolerance_))
+      && QuantileRootSolver::isBracketResolved(lowerBound, upperBound, rootTolerance_, initialWidth))
     inversion.converged = true;
 
   inversion.estimate = QuantileRootSolver::midpoint(lowerBound, upperBound);

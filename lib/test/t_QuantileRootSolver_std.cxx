@@ -251,6 +251,25 @@ int main(int, char *[])
       checkCond(std::isfinite(residual), "The normalized-width residual must be finite");
     }
 
+    // A small-output bracket must still bisect relative to its own width.
+    {
+      const QuantileRootSolver solver(1.0e-4, 100);
+      const QuantileRootSolver::FunctionType objective =
+          [](const Scalar threshold) { return 1.25e-6 - threshold; };
+      Scalar residual = 0.0;
+      Interval bracket;
+      UnsignedInteger iterationCount = 0;
+      Bool converged = false;
+      const Scalar estimate = solver.solveBisection(objective, 1.0e-6, 2.0e-6,
+                                                    2.5e-7, -7.5e-7, residual,
+                                                    bracket, iterationCount, converged);
+      checkCond(converged, "The small-output bracket must converge");
+      checkCond(iterationCount >= 1, "The small-output bracket must bisect");
+      checkCond(std::abs(estimate - 1.25e-6) <= 1.0e-4 * 1.25e-6,
+                "The small-output estimate must meet the relative tolerance");
+      checkCond(std::isfinite(residual), "The small-output residual must be finite");
+    }
+
     // The final floating-point resolution check must apply after the last
     // allowed update, so budgets of one and two bisections agree.
     {
