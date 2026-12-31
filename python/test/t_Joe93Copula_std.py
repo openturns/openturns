@@ -150,11 +150,12 @@ for theta in [2.0, 5.0]:
             if 0.0 < p < 1.0:
                 ott.assert_almost_equal(c.computeConditionalCDF(q, [u]), p, 1e-9, 1e-9)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Joe93Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Joe93Copula(2.0).setTheta(float("nan"))
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Joe93Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Joe93Copula(2.0).setTheta(bad)
 # theta<1 is outside the parameter range
 with ott.assert_raises(TypeError):
     otexp.Joe93Copula(0.5)

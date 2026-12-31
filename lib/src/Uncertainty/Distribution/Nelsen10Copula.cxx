@@ -198,6 +198,9 @@ Scalar Nelsen10Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
+  // F(v|u) tends to 1 as u->0+ for positive theta and 0<v<1
+  if ((u == 0.0) && (theta_ > 0.0))
+    return 1.0;
   // F(v|u)=0.5*(1+theta/u^2)*(1+S/sqrt(S^2+4*theta)) with S as in computeCDF
   const Scalar S = u + v - 1.0 - theta_ * (1.0 / u + 1.0 / v - 1.0);
   const Scalar root = std::hypot(S, 2.0 * std::sqrt(theta_));
@@ -221,10 +224,16 @@ Scalar Nelsen10Copula::computeInverseArchimedeanGenerator(const Scalar t) const
   if (theta_ == 0.0)
     return 1.0 - t;
   const Scalar x = t + theta_ - 1.0;
-  const Scalar root = std::hypot(x, 2.0 * std::sqrt(theta_));
+  const Scalar twoRoot = 2.0 * std::sqrt(theta_);
+  const Scalar root = std::hypot(x, twoRoot);
   if (x < 0.0)
     return 0.5 * (root - x);
-  return 2.0 * theta_ / (root + x);
+  // Scale x and 2*sqrt(theta) before forming 2*theta/(root+x), whose raw
+  // numerator and denominator overflow for large finite theta.
+  const Scalar scale = std::max(x, twoRoot);
+  const Scalar scaledX = x / scale;
+  const Scalar scaledTwoRoot = twoRoot / scale;
+  return 2.0 * (theta_ / scale) / (std::hypot(scaledX, scaledTwoRoot) + scaledX);
 }
 
 /* Compute the derivative of the archimedean generator */
@@ -313,7 +322,7 @@ Description Nelsen10Copula::getParameterDescription() const { return Description
 /* Theta accessor */
 void Nelsen10Copula::setTheta(const Scalar theta)
 {
-  if (!(theta >= 0.0))
+  if (!(theta >= 0.0) || !std::isfinite(theta))
     throw InvalidArgumentException(HERE) << "Theta MUST be in [0, +inf[, here theta=" << theta;
   if (theta != theta_)
   {

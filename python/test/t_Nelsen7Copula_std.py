@@ -182,11 +182,12 @@ ott.assert_almost_equal(
     1e-9,
 )
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen7Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen7Copula(2.0).setTheta(float("nan"))
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen7Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen7Copula(2.0).setTheta(bad)
 # non-positive theta is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen7Copula(0.0)

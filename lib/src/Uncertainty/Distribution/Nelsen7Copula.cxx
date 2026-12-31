@@ -329,7 +329,7 @@ Description Nelsen7Copula::getParameterDescription() const { return Description(
 /* Theta accessor */
 void Nelsen7Copula::setTheta(const Scalar theta)
 {
-  if (!(theta > 0.0))
+  if (!(theta > 0.0) || !std::isfinite(theta))
     throw InvalidArgumentException(HERE) << "Theta MUST be in ]0, +inf[, here theta=" << theta;
   if (theta != theta_)
   {

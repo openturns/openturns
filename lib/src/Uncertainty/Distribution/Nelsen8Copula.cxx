@@ -300,7 +300,7 @@ Description Nelsen8Copula::getParameterDescription() const { return Description(
 /* Theta accessor */
 void Nelsen8Copula::setTheta(const Scalar theta)
 {
-  if (!(theta >= 1.0))
+  if (!(theta >= 1.0) || !std::isfinite(theta))
     throw InvalidArgumentException(HERE) << "Theta MUST be in [1, +inf[, here theta=" << theta;
   if (theta != theta_)
   {

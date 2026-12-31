@@ -219,11 +219,12 @@ for theta in [1.0, 2.0]:
     c = otexp.Nelsen14Copula(theta)
     ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.0]), 1.0, 0.0, 0.0)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen14Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen14Copula(2.0).setTheta(float("nan"))
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen14Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen14Copula(2.0).setTheta(bad)
 # theta <= 0 is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen14Copula(0.0)

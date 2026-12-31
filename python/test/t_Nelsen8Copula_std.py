@@ -184,11 +184,12 @@ for theta in [1.0, 2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen8Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen8Copula(2.0).setTheta(float("nan"))
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen8Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen8Copula(2.0).setTheta(bad)
 # theta below 1 is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen8Copula(0.5)

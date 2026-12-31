@@ -179,11 +179,21 @@ s = c.computeArchimedeanGenerator(0.7) + c.computeArchimedeanGenerator(0.8)
 ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(s), 0.5, 1e-12, 1e-12)
 ott.assert_almost_equal(c.computePDF([0.7, 0.8]), 1.6e-19, 1e-8, 0.0)
 
-# nan theta is rejected, not silently accepted
-with ott.assert_raises(TypeError):
-    otexp.Nelsen10Copula(float("nan"))
-with ott.assert_raises(TypeError):
-    otexp.Nelsen10Copula(2.0).setTheta(float("nan"))
+# Conditioning at u=0 with positive theta gives the positive-u limit 1
+for theta in [1.0, 2.0]:
+    c = otexp.Nelsen10Copula(theta)
+    ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.0]), 1.0, 0.0, 0.0)
+
+# Huge finite theta: the scaled inverse generator must not overflow to NaN
+c = otexp.Nelsen10Copula(1e308)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(0.0), 1.0, 1e-12, 1e-12)
+
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen10Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen10Copula(2.0).setTheta(bad)
 # negative theta is rejected
 with ott.assert_raises(TypeError):
     otexp.Nelsen10Copula(-1.0)
