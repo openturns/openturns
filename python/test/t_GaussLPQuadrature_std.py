@@ -1144,6 +1144,37 @@ ott.assert_almost_equal(
 for node in mixtureNodes:
     assert mixtureMeasure.computePDF(node) > 0.0
 
+# Dependent bounded measure: at order 100 the transformed-normal rule has
+# extreme tail nodes that round onto the support boundary with a negligible
+# total weight. They are dropped, and the filtered rule preserves the
+# unfiltered requested-order moments.
+correlatedUniformCopula = ot.NormalCopula(
+    ot.CorrelationMatrix([[1.0, 0.5], [0.5, 1.0]])
+)
+correlatedUniformMeasure = ot.JointDistribution(
+    [ot.Uniform(-1.0, 1.0), ot.Uniform(-1.0, 1.0)], correlatedUniformCopula
+)
+correlatedUniformFunctions = [
+    ot.SymbolicFunction(["x", "y"], ["1"]),
+    ot.SymbolicFunction(["x", "y"], ["x * y"]),
+]
+correlatedUniformQuad = otexp.GaussLPQuadrature(
+    correlatedUniformFunctions, correlatedUniformMeasure
+)
+correlatedUniformNodes, correlatedUniformWeights = correlatedUniformQuad.build(2)
+correlatedUniformResult = correlatedUniformQuad.getResult()
+ott.assert_almost_equal(sum(correlatedUniformWeights), 1.0, 1.0e-10, 1.0e-10)
+ott.assert_almost_equal(
+    correlatedUniformResult.getMoments(),
+    [1.0, 2.0 * math.asin(0.25) / math.pi],
+    1.0e-10,
+    1.0e-10,
+)
+for node in correlatedUniformNodes:
+    assert correlatedUniformMeasure.computePDF(node) > 0.0
+for node in correlatedUniformResult.getMomentRuleNodes():
+    assert correlatedUniformMeasure.computePDF(node) > 0.0
+
 # Disconnected support: clustering must not leave the support when the
 # barycenter of two merged nodes falls inside the gap.
 disconnectedMeasure = ot.Mixture(

@@ -61,38 +61,51 @@ namespace
 
 using namespace OrthogonalBasisHelpers;
 
-/* Keep the nodes with a positive weight; a rule whose positive-weight nodes
-   are not all supported by the target density is rejected. Zero-weight nodes
-   carry no mass and are dropped without renormalizing the remaining weights. */
+/* Keep the nodes with a positive weight that are supported by the target
+   density. Unsupported nodes are dropped only when their combined weight is
+   negligible at working precision: such nodes carry no numerically significant
+   mass, whereas a node in a real support gap carries a significant weight and
+   rejects the rule. Zero-weight nodes are dropped without renormalizing the
+   remaining weights. When droppedWeight is not null it receives the total
+   positive weight of the dropped unsupported nodes. */
 Bool FilterSupportedRule(const Distribution & distribution,
                          const Sample & nodes,
                          const Point & weights,
                          Sample & filteredNodes,
-                         Point & filteredWeights)
+                         Point & filteredWeights,
+                         Scalar * droppedWeight = nullptr)
 {
   const UnsignedInteger size = nodes.getSize();
   if (size == 0 || size != weights.getDimension()) return false;
   const Sample logDensity(distribution.computeLogPDF(nodes));
   if ((logDensity.getSize() != size) || (logDensity.getDimension() != 1))
     throw InvalidArgumentException(HERE) << "Error: the log-PDF evaluation returned an inconsistent sample";
+  Scalar totalWeight = 0.0;
+  Scalar unsupportedWeight = 0.0;
   UnsignedInteger keptSize = 0;
   for (UnsignedInteger i = 0; i < size; ++i)
   {
-    if (weights[i] == 0.0) continue;
-    if (!(weights[i] > 0.0) || !IsPositiveLogDensity(logDensity(i, 0))) return false;
-    ++keptSize;
+    const Scalar weight = weights[i];
+    if (!std::isfinite(weight) || !(weight >= 0.0)) return false;
+    if (weight == 0.0) continue;
+    totalWeight += weight;
+    if (IsPositiveLogDensity(logDensity(i, 0))) ++keptSize;
+    else unsupportedWeight += weight;
   }
-  if (keptSize == 0) return false;
+  if ((keptSize == 0) || !(totalWeight > 0.0)) return false;
+  if (!(unsupportedWeight <= SpecFunc::Precision * totalWeight)) return false;
   filteredNodes = Sample(keptSize, nodes.getDimension());
   filteredWeights = Point(keptSize);
   UnsignedInteger index = 0;
   for (UnsignedInteger i = 0; i < size; ++i)
   {
     if (weights[i] == 0.0) continue;
+    if (!IsPositiveLogDensity(logDensity(i, 0))) continue;
     filteredNodes[index] = nodes[i];
     filteredWeights[index] = weights[i];
     ++index;
   }
+  if (droppedWeight) *droppedWeight = unsupportedWeight;
   return true;
 }
 
@@ -103,18 +116,20 @@ using RuleBuilder = Bool (*)(const Distribution &,
                               Point &);
 
 /* Try one rule builder at a given marginal order and keep the rule only when
-   all its positive-weight nodes are supported by the target density. */
+   its unsupported positive-weight nodes are negligible and dropped. */
 Bool TryBuildSupportedRule(const Distribution & distribution,
                            const RuleBuilder builder,
                            const UnsignedInteger order,
                            const UnsignedInteger maximumNodes,
                            Sample & nodes,
-                           Point & weights)
+                           Point & weights,
+                           Scalar * droppedWeight = nullptr)
 {
   Sample rawNodes;
   Point rawWeights;
   return builder(distribution, order, maximumNodes, rawNodes, rawWeights)
-         && FilterSupportedRule(distribution, rawNodes, rawWeights, nodes, weights);
+         && FilterSupportedRule(distribution, rawNodes, rawWeights, nodes, weights,
+                                droppedWeight);
 }
 
 /* Try one rule builder from the requested marginal order downwards until a
@@ -712,10 +727,14 @@ Bool BuildSupportedMomentRule(const Distribution & distribution,
   const UnsignedInteger requestedOrder = std::max<UnsignedInteger>(2, requestedSize);
   const UnsignedInteger effectiveOrder = ComputeMarginalSize(requestedOrder, dimension, maximumNodes);
   if (effectiveOrder < 2) return false;
-  // Fast path: the preferred builder already returns a supported rule at the
-  // requested order, so no replacement or reference moment is needed.
+  // Fast path: the preferred builder already returns a fully supported rule at
+  // the requested order, so no replacement or reference moment is needed. A
+  // rule accepted only after dropping negligible unsupported nodes must still
+  // be compared with the unfiltered requested-order moments below.
+  Scalar droppedWeight = 0.0;
   if (TryBuildSupportedRule(distribution, OrthogonalBasisHelpers::BuildGaussProductRule,
-                            effectiveOrder, maximumNodes, nodes, weights))
+                            effectiveOrder, maximumNodes, nodes, weights, &droppedWeight)
+      && (droppedWeight == 0.0))
     return true;
   Point referenceMoments;
   if (!ComputeReferenceMoments(distribution, functions, effectiveOrder, maximumNodes, referenceMoments))
