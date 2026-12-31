@@ -1172,6 +1172,53 @@ for clusterPath in [True, False]:
     for node in disconnectedNodes:
         assert disconnectedMeasure.computePDF(node) > 0.0
 ot.ResourceMap.SetAsBool("GaussLPQuadrature-ClusterPath", True)
+
+# Preserve the requested moments when the requested order has an unsupported
+# node: order three of this symmetric mixture has its middle node at zero,
+# inside the gap, so the supported order-four rule must be used rather than
+# the less accurate order-two rule.
+ot.ResourceMap.SetAsUnsignedInteger(ngaussKey, 3)
+fourthMomentFunctions = [
+    ot.SymbolicFunction(["x"], ["1"]),
+    ot.SymbolicFunction(["x"], ["x^4"]),
+]
+fourthMomentQuad = otexp.GaussLPQuadrature(
+    fourthMomentFunctions,
+    disconnectedMeasure,
+    ot.Sample([[1.1], [1.9]]),
+)
+fourthMomentNodes, fourthMomentWeights = fourthMomentQuad.build(2)
+fourthMomentResult = fourthMomentQuad.getResult()
+ott.assert_almost_equal(sum(fourthMomentWeights), 1.0, 1.0e-10, 1.0e-10)
+ott.assert_almost_equal(
+    fourthMomentResult.getMoments(), [1.0, 6.2], 1.0e-10, 1.0e-10
+)
+for node in fourthMomentNodes:
+    assert disconnectedMeasure.computePDF(node) > 0.0
+
+# When the tensor budget prevents a supported rule that preserves the
+# requested moments, the build must fail instead of lowering the target
+# fourth moment from 6.2 to 49/9.
+maximumTensorNodesKey = "GaussLPQuadrature-MaximumTensorNodes"
+savedMaximumTensorNodes = ot.ResourceMap.GetAsUnsignedInteger(maximumTensorNodesKey)
+try:
+    ot.ResourceMap.SetAsUnsignedInteger(maximumTensorNodesKey, 9)
+    jointMeasure = ot.JointDistribution([disconnectedMeasure, disconnectedMeasure])
+    jointFunctions = [
+        ot.SymbolicFunction(["x", "y"], ["1"]),
+        ot.SymbolicFunction(["x", "y"], ["x^4"]),
+    ]
+    jointQuad = otexp.GaussLPQuadrature(
+        jointFunctions,
+        jointMeasure,
+        ot.Sample([[1.1, 1.1], [1.9, 1.9]]),
+    )
+    with ott.assert_raises(TypeError):
+        jointQuad.build(2)
+finally:
+    ot.ResourceMap.SetAsUnsignedInteger(
+        maximumTensorNodesKey, savedMaximumTensorNodes
+    )
 ot.ResourceMap.SetAsUnsignedInteger(ngaussKey, savedNgauss)
 
 # Restore the production settings.

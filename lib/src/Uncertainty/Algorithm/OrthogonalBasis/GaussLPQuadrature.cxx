@@ -102,6 +102,21 @@ using RuleBuilder = Bool (*)(const Distribution &,
                               Sample &,
                               Point &);
 
+/* Try one rule builder at a given marginal order and keep the rule only when
+   all its positive-weight nodes are supported by the target density. */
+Bool TryBuildSupportedRule(const Distribution & distribution,
+                           const RuleBuilder builder,
+                           const UnsignedInteger order,
+                           const UnsignedInteger maximumNodes,
+                           Sample & nodes,
+                           Point & weights)
+{
+  Sample rawNodes;
+  Point rawWeights;
+  return builder(distribution, order, maximumNodes, rawNodes, rawWeights)
+         && FilterSupportedRule(distribution, rawNodes, rawWeights, nodes, weights);
+}
+
 /* Try one rule builder from the requested marginal order downwards until a
    supported rule is found. */
 Bool BuildSupportedRule(const Distribution & distribution,
@@ -115,10 +130,7 @@ Bool BuildSupportedRule(const Distribution & distribution,
   UnsignedInteger order = std::max<UnsignedInteger>(2, requestedSize);
   while (order >= 2)
   {
-    Sample rawNodes;
-    Point rawWeights;
-    if (builder(distribution, order, maximumNodes, rawNodes, rawWeights)
-        && FilterSupportedRule(distribution, rawNodes, rawWeights, nodes, weights))
+    if (TryBuildSupportedRule(distribution, builder, order, maximumNodes, nodes, weights))
       return true;
     const UnsignedInteger effectiveOrder = ComputeMarginalSize(order, dimension, maximumNodes);
     if (effectiveOrder <= 2) break;
@@ -539,6 +551,192 @@ Point ComputeMoments(const Collection<Function> & orthoFunctions,
     moments[k] = sum;
   }
   return moments;
+}
+
+/* Evaluate the target functions on a candidate rule. A rule whose function
+   evaluation throws or is not finite cannot serve as a moment reference. */
+Bool ComputeRuleMomentsSafe(const Collection<Function> & functions,
+                            const Sample & nodes,
+                            const Point & weights,
+                            Point & moments)
+{
+  try
+  {
+    moments = ComputeMoments(functions, nodes, weights);
+  }
+  catch (const Exception &)
+  {
+    return false;
+  }
+  return true;
+}
+
+/* Moments of the requested-order rule for one builder, used only to check
+   that a replacement rule does not degrade the target moments. */
+Bool ComputeReferenceMomentsFromBuilder(const Distribution & distribution,
+                                        const Collection<Function> & functions,
+                                        const RuleBuilder builder,
+                                        const UnsignedInteger order,
+                                        const UnsignedInteger maximumNodes,
+                                        Point & moments)
+{
+  Sample rawNodes;
+  Point rawWeights;
+  if (!builder(distribution, order, maximumNodes, rawNodes, rawWeights))
+    return false;
+  return ComputeRuleMomentsSafe(functions, rawNodes, rawWeights, moments);
+}
+
+/* Requested-order target moments, taken from the first rule builder that can
+   evaluate the target functions. */
+Bool ComputeReferenceMoments(const Distribution & distribution,
+                             const Collection<Function> & functions,
+                             const UnsignedInteger order,
+                             const UnsignedInteger maximumNodes,
+                             Point & moments)
+{
+  if (ComputeReferenceMomentsFromBuilder(distribution, functions,
+                                         OrthogonalBasisHelpers::BuildGaussProductRule,
+                                         order, maximumNodes, moments))
+    return true;
+  if (ComputeReferenceMomentsFromBuilder(distribution, functions,
+                                         OrthogonalBasisHelpers::BuildTransformedNormalRule,
+                                         order, maximumNodes, moments))
+    return true;
+  if (HasUsableGaussLegendreFallback(distribution)
+      && ComputeReferenceMomentsFromBuilder(distribution, functions,
+                                            OrthogonalBasisHelpers::BuildGaussLegendreRule,
+                                            order, maximumNodes, moments))
+    return true;
+  return false;
+}
+
+Bool MomentsMatch(const Point & candidateMoments,
+                  const Point & referenceMoments,
+                  const Scalar absoluteTolerance,
+                  const Scalar relativeTolerance)
+{
+  if (candidateMoments.getDimension() != referenceMoments.getDimension()) return false;
+  for (UnsignedInteger k = 0; k < candidateMoments.getDimension(); ++k)
+  {
+    const Scalar scale = std::max(std::abs(candidateMoments[k]),
+                                  std::abs(referenceMoments[k]));
+    if (!(std::abs(candidateMoments[k] - referenceMoments[k])
+          <= absoluteTolerance + relativeTolerance * scale))
+      return false;
+  }
+  return true;
+}
+
+/* Try a supported rule from one builder at a given order, accepting it only
+   when its target moments agree with the requested-order moments. */
+Bool TrySupportedMomentRuleAtOrder(const Distribution & distribution,
+                                   const Collection<Function> & functions,
+                                   const RuleBuilder builder,
+                                   const UnsignedInteger order,
+                                   const UnsignedInteger maximumNodes,
+                                   const Point & referenceMoments,
+                                   const Scalar absoluteTolerance,
+                                   const Scalar relativeTolerance,
+                                   Sample & nodes,
+                                   Point & weights)
+{
+  Sample candidateNodes;
+  Point candidateWeights;
+  if (!TryBuildSupportedRule(distribution, builder, order, maximumNodes,
+                             candidateNodes, candidateWeights))
+    return false;
+  Point candidateMoments;
+  if (!ComputeRuleMomentsSafe(functions, candidateNodes, candidateWeights, candidateMoments))
+    return false;
+  if (!MomentsMatch(candidateMoments, referenceMoments, absoluteTolerance, relativeTolerance))
+    return false;
+  nodes = candidateNodes;
+  weights = candidateWeights;
+  return true;
+}
+
+/* Search one builder for a supported rule preserving the requested moments.
+   The next higher order is tried first: increasing the order preserves or
+   improves polynomial exactness, whereas a lower order is accepted only when
+   its target moments agree with the requested-order reference. */
+Bool BuildSupportedMomentRuleForBuilder(const Distribution & distribution,
+                                        const Collection<Function> & functions,
+                                        const RuleBuilder builder,
+                                        const UnsignedInteger requestedOrder,
+                                        const UnsignedInteger maximumNodes,
+                                        const Point & referenceMoments,
+                                        const Scalar absoluteTolerance,
+                                        const Scalar relativeTolerance,
+                                        Sample & nodes,
+                                        Point & weights)
+{
+  const UnsignedInteger dimension = distribution.getDimension();
+  if (TrySupportedMomentRuleAtOrder(distribution, functions, builder, requestedOrder,
+                                    maximumNodes, referenceMoments, absoluteTolerance,
+                                    relativeTolerance, nodes, weights))
+    return true;
+  if ((requestedOrder < std::numeric_limits<UnsignedInteger>::max())
+      && PowerWithinBudget(requestedOrder + 1, dimension, maximumNodes)
+      && TrySupportedMomentRuleAtOrder(distribution, functions, builder, requestedOrder + 1,
+                                       maximumNodes, referenceMoments, absoluteTolerance,
+                                       relativeTolerance, nodes, weights))
+    return true;
+  UnsignedInteger order = requestedOrder - 1;
+  while (order >= 2)
+  {
+    if (TrySupportedMomentRuleAtOrder(distribution, functions, builder, order,
+                                      maximumNodes, referenceMoments, absoluteTolerance,
+                                      relativeTolerance, nodes, weights))
+      return true;
+    if (order == 2) break;
+    --order;
+  }
+  return false;
+}
+
+/* Supported measure-adapted rule used for the target moments. When the
+   requested-order rule is unsupported, every replacement must preserve the
+   requested-order moments; otherwise the build fails instead of silently
+   changing the target moments. */
+Bool BuildSupportedMomentRule(const Distribution & distribution,
+                              const Collection<Function> & functions,
+                              const UnsignedInteger requestedSize,
+                              const UnsignedInteger maximumNodes,
+                              const Scalar absoluteTolerance,
+                              const Scalar relativeTolerance,
+                              Sample & nodes,
+                              Point & weights)
+{
+  const UnsignedInteger dimension = distribution.getDimension();
+  const UnsignedInteger requestedOrder = std::max<UnsignedInteger>(2, requestedSize);
+  const UnsignedInteger effectiveOrder = ComputeMarginalSize(requestedOrder, dimension, maximumNodes);
+  if (effectiveOrder < 2) return false;
+  // Fast path: the preferred builder already returns a supported rule at the
+  // requested order, so no replacement or reference moment is needed.
+  if (TryBuildSupportedRule(distribution, OrthogonalBasisHelpers::BuildGaussProductRule,
+                            effectiveOrder, maximumNodes, nodes, weights))
+    return true;
+  Point referenceMoments;
+  if (!ComputeReferenceMoments(distribution, functions, effectiveOrder, maximumNodes, referenceMoments))
+    return false;
+  if (BuildSupportedMomentRuleForBuilder(distribution, functions,
+                                         OrthogonalBasisHelpers::BuildGaussProductRule,
+                                         effectiveOrder, maximumNodes, referenceMoments,
+                                         absoluteTolerance, relativeTolerance, nodes, weights))
+    return true;
+  if (BuildSupportedMomentRuleForBuilder(distribution, functions,
+                                         OrthogonalBasisHelpers::BuildTransformedNormalRule,
+                                         effectiveOrder, maximumNodes, referenceMoments,
+                                         absoluteTolerance, relativeTolerance, nodes, weights))
+    return true;
+  if (HasUsableGaussLegendreFallback(distribution)
+      && BuildSupportedMomentRuleForBuilder(distribution, functions,
+                                            OrthogonalBasisHelpers::BuildGaussLegendreRule,
+                                            effectiveOrder, maximumNodes, referenceMoments,
+                                            absoluteTolerance, relativeTolerance, nodes, weights))
+    return true;
+  return false;
 }
 
 /* Design matrix of the target functions at the given nodes. Its rows are the
@@ -1217,9 +1415,11 @@ Sample GaussLPQuadrature::buildImpl(const UnsignedInteger n,
   // supported; zero-weight nodes outside the support are filtered out.
   Sample momentNodes;
   Point momentWeights;
-  if (!BuildSupportedMeasureAdaptedRule(measure_, Ngauss, maximumNodes, momentNodes, momentWeights))
+  if (!BuildSupportedMomentRule(measure_, functions, Ngauss, maximumNodes,
+                                maximumAbsoluteError, maximumRelativeError,
+                                momentNodes, momentWeights))
     throw InvalidArgumentException(HERE) << "Error: unable to build a supported measure-adapted rule for the moments"
-                                         << "; increase GaussLPQuadrature-MaximumTensorNodes or GaussLPQuadrature-Ngauss";
+                                         << " preserving the requested accuracy; increase GaussLPQuadrature-MaximumTensorNodes or adjust GaussLPQuadrature-Ngauss";
   result.momentRuleNodes_ = momentNodes;
   result.momentRuleWeights_ = momentWeights;
   const Point moments(ComputeMoments(functions, momentNodes, momentWeights));
