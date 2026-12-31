@@ -1,8 +1,8 @@
-%feature("docstring") OT::Nelsen9Copula
+%feature("docstring") OT::GenestGhoudiCopula
 R"RAW(One-parameter family of Archimedean copulas, family (4.2.15) of Table 4.1
 in Nelsen, "An Introduction to Copulas", 2nd ed., Springer, 2006.
 
-This family is unnamed in the book; it is denoted ``Nelsen9Copula`` here.
+This family is the Genest-Ghoudi family.
 It is defined by:
 
 .. math::
@@ -40,7 +40,7 @@ Create a distribution:
 
 >>> import openturns as ot
 >>> import openturns.experimental as otexp
->>> copula = otexp.Nelsen9Copula(2.0)
+>>> copula = otexp.GenestGhoudiCopula(2.0)
 
 Draw a sample:
 
@@ -49,7 +49,7 @@ Draw a sample:
 
 // ---------------------------------------------------------------------
 
-%feature("docstring") OT::Nelsen9Copula::getTheta
+%feature("docstring") OT::GenestGhoudiCopula::getTheta
 R"RAW(Get the parameter :math:`\theta`.
 
 Returns
@@ -59,7 +59,7 @@ theta : float
 
 // ---------------------------------------------------------------------
 
-%feature("docstring") OT::Nelsen9Copula::setTheta
+%feature("docstring") OT::GenestGhoudiCopula::setTheta
 R"RAW(Set the parameter :math:`\theta`.
 
 Parameters

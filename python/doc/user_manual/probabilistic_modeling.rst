@@ -288,7 +288,7 @@ Refer to :ref:`copula`.
     experimental.Nelsen6Copula
     experimental.Nelsen7Copula
     experimental.Nelsen8Copula
-    experimental.Nelsen9Copula
+    experimental.GenestGhoudiCopula
     experimental.Nelsen10Copula
     experimental.Nelsen11Copula
     experimental.Nelsen12Copula

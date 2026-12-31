@@ -1,6 +1,6 @@
 //                                               -*- C++ -*-
 /**
- *  @brief The Nelsen9Copula distribution
+ *  @brief The GenestGhoudiCopula distribution
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -18,15 +18,15 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#ifndef OPENTURNS_NELSEN9COPULA_HXX
-#define OPENTURNS_NELSEN9COPULA_HXX
+#ifndef OPENTURNS_GENESTGHOUDICOPULA_HXX
+#define OPENTURNS_GENESTGHOUDICOPULA_HXX
 
 #include "openturns/ArchimedeanCopula.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
 /**
- * @class Nelsen9Copula
+ * @class GenestGhoudiCopula
  *
  * Family (4.2.15) of Table 4.1 in Nelsen, R.B., "An Introduction to
  * Copulas", 2nd ed., Springer, 2006: an unnamed one-parameter family
@@ -38,19 +38,19 @@ BEGIN_NAMESPACE_OPENTURNS
  * curve (1-u^{1/theta})^theta+(1-v^{1/theta})^theta=1. The upper tail
  * dependence index is 2-2^{1/theta} and the lower one is 0.
  */
-class OT_API Nelsen9Copula : public ArchimedeanCopula
+class OT_API GenestGhoudiCopula : public ArchimedeanCopula
 {
   CLASSNAME
 public:
   /** Default constructor */
-  Nelsen9Copula();
+  GenestGhoudiCopula();
 
   /** Parameters constructor */
-  explicit Nelsen9Copula(const Scalar theta);
+  explicit GenestGhoudiCopula(const Scalar theta);
 
   /** Comparison operator */
   using ArchimedeanCopula::operator==;
-  Bool operator==(const Nelsen9Copula &other) const;
+  Bool operator==(const GenestGhoudiCopula &other) const;
 
 protected:
   Bool equals(const DistributionImplementation &other) const override;
@@ -61,7 +61,7 @@ public:
   String __str__(const String &offset = "") const override;
 
   /** Virtual constructor */
-  Nelsen9Copula *clone() const override;
+  GenestGhoudiCopula *clone() const override;
 
   /** Get the quantile of the distribution */
   using ArchimedeanCopula::computeQuantile;
@@ -136,8 +136,8 @@ private:
   /** The parameter theta */
   Scalar theta_;
 
-}; /* class Nelsen9Copula */
+}; /* class GenestGhoudiCopula */
 
 END_NAMESPACE_OPENTURNS
 
-#endif /* OPENTURNS_NELSEN9COPULA_HXX */
+#endif /* OPENTURNS_GENESTGHOUDICOPULA_HXX */

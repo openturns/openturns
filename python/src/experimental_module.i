@@ -108,7 +108,7 @@
 %include Nelsen6Copula.i
 %include Nelsen7Copula.i
 %include Nelsen8Copula.i
-%include Nelsen9Copula.i
+%include GenestGhoudiCopula.i
 %include Nelsen10Copula.i
 %include Nelsen12Copula.i
 %include Nelsen13Copula.i

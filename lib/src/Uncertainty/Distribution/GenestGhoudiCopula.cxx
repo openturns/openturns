@@ -1,6 +1,6 @@
 //                                               -*- C++ -*-
 /**
- *  @brief The Nelsen9Copula distribution
+ *  @brief The GenestGhoudiCopula distribution
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -18,7 +18,7 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#include "openturns/Nelsen9Copula.hxx"
+#include "openturns/GenestGhoudiCopula.hxx"
 #include "openturns/Exception.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/SpecFunc.hxx"
@@ -26,22 +26,22 @@
 
 BEGIN_NAMESPACE_OPENTURNS
 
-CLASSNAMEINIT(Nelsen9Copula)
+CLASSNAMEINIT(GenestGhoudiCopula)
 
-static const Factory<Nelsen9Copula> Factory_Nelsen9Copula;
+static const Factory<GenestGhoudiCopula> Factory_GenestGhoudiCopula;
 
 namespace
 {
 
 /** Log-sum-exp of two logs, evaluated in the max-shifted form */
-Scalar Nelsen9CopulaLogSumExp2(const Scalar la, const Scalar lb)
+Scalar GenestGhoudiCopulaLogSumExp2(const Scalar la, const Scalar lb)
 {
   const Scalar m = std::max(la, lb);
   return m + std::log1p(std::exp(-std::fabs(la - lb)));
 }
 
 /** log(1-exp(x)) for x<=0, cancellation-free near 0 and without underflow */
-Scalar Nelsen9CopulaLog1mExp(const Scalar x)
+Scalar GenestGhoudiCopulaLog1mExp(const Scalar x)
 {
   if (x == 0.0)
     return -SpecFunc::Infinity;
@@ -51,7 +51,7 @@ Scalar Nelsen9CopulaLog1mExp(const Scalar x)
 }
 
 /** log(1-t^{1/theta}), cancellation-free near t=1 */
-Scalar Nelsen9CopulaLogGeneratorTerm(const Scalar t, const Scalar theta)
+Scalar GenestGhoudiCopulaLogGeneratorTerm(const Scalar t, const Scalar theta)
 {
   return std::log(-std::expm1(std::log(t) / theta));
 }
@@ -59,47 +59,47 @@ Scalar Nelsen9CopulaLogGeneratorTerm(const Scalar t, const Scalar theta)
 } // namespace
 
 /* Default constructor */
-Nelsen9Copula::Nelsen9Copula() : ArchimedeanCopula(), theta_(1.0)
+GenestGhoudiCopula::GenestGhoudiCopula() : ArchimedeanCopula(), theta_(1.0)
 {
-  setName("Nelsen9Copula");
+  setName("GenestGhoudiCopula");
   setDimension(2);
   computeRange();
 }
 
 /* Parameters constructor */
-Nelsen9Copula::Nelsen9Copula(const Scalar theta) : ArchimedeanCopula(), theta_(0.0)
+GenestGhoudiCopula::GenestGhoudiCopula(const Scalar theta) : ArchimedeanCopula(), theta_(0.0)
 {
-  setName("Nelsen9Copula");
-  // We set the dimension of the Nelsen9Copula distribution
+  setName("GenestGhoudiCopula");
+  // We set the dimension of the GenestGhoudiCopula distribution
   setDimension(2);
   setTheta(theta);
   computeRange();
 }
 
 /* Comparison operator */
-Bool Nelsen9Copula::operator==(const Nelsen9Copula &other) const
+Bool GenestGhoudiCopula::operator==(const GenestGhoudiCopula &other) const
 {
   if (this == &other)
     return true;
   return hasEqualBase(other) && theta_ == other.theta_;
 }
 
-Bool Nelsen9Copula::equals(const DistributionImplementation &other) const
+Bool GenestGhoudiCopula::equals(const DistributionImplementation &other) const
 {
-  const Nelsen9Copula *p_other = dynamic_cast<const Nelsen9Copula *>(&other);
+  const GenestGhoudiCopula *p_other = dynamic_cast<const GenestGhoudiCopula *>(&other);
   return p_other && (*this == *p_other);
 }
 
 /* String converter */
-String Nelsen9Copula::__repr__() const
+String GenestGhoudiCopula::__repr__() const
 {
   OSS oss(true);
-  oss << "class=" << Nelsen9Copula::GetClassName() << " name=" << getName() << " dimension=" << getDimension()
+  oss << "class=" << GenestGhoudiCopula::GetClassName() << " name=" << getName() << " dimension=" << getDimension()
       << " theta=" << theta_;
   return oss;
 }
 
-String Nelsen9Copula::__str__(const String &) const
+String GenestGhoudiCopula::__str__(const String &) const
 {
   OSS oss(false);
   oss << getClassName() << "(theta = " << theta_ << ")";
@@ -107,10 +107,10 @@ String Nelsen9Copula::__str__(const String &) const
 }
 
 /* Virtual constructor */
-Nelsen9Copula *Nelsen9Copula::clone() const { return new Nelsen9Copula(*this); }
+GenestGhoudiCopula *GenestGhoudiCopula::clone() const { return new GenestGhoudiCopula(*this); }
 
 /* Get the Kendall concordance of the distribution */
-CorrelationMatrix Nelsen9Copula::getKendallTau() const
+CorrelationMatrix GenestGhoudiCopula::getKendallTau() const
 {
   // tau = 1 + 4 * int_0^1 phi/phi' dt = (2*theta-3)/(2*theta-1), obtained
   // symbolically; the outer power ^theta of row 15 makes it differ from row 2's
@@ -128,7 +128,7 @@ CorrelationMatrix Nelsen9Copula::getKendallTau() const
  * (1-v^{1/theta}) inside W0 and is not invertible in closed form; the base
  * Rosenblatt inversion with the Brent conditional quantile (method M6) is used.
  */
-Point Nelsen9Copula::computeQuantile(const Scalar prob, const Bool tail) const
+Point GenestGhoudiCopula::computeQuantile(const Scalar prob, const Bool tail) const
 {
   if (!((prob >= 0.0) && (prob <= 1.0)))
     throw InvalidArgumentException(HERE) << "Error: cannot compute a quantile for a probability level outside "
@@ -144,7 +144,7 @@ Point Nelsen9Copula::computeQuantile(const Scalar prob, const Bool tail) const
 }
 
 /* Get the PDF of the distribution */
-Scalar Nelsen9Copula::computePDF(const Point &point) const
+Scalar GenestGhoudiCopula::computePDF(const Point &point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension)
@@ -158,9 +158,9 @@ Scalar Nelsen9Copula::computePDF(const Point &point) const
     return 0.0;
   const Scalar logT = std::log(u);
   const Scalar logU = std::log(v);
-  const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
-  const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
-  const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
+  const Scalar logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta_);
+  const Scalar logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta_);
+  const Scalar logS = GenestGhoudiCopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
   // The copula is singular only at theta=1 (W), along the curve S=1, where
   // the Clayton W convention returns Infinity. For theta>1 it is absolutely
   // continuous; the density behaves like psi^{1-2/theta} as psi->0, so its
@@ -189,7 +189,7 @@ Scalar Nelsen9Copula::computePDF(const Point &point) const
   // Everything is evaluated through logarithms: psi=B^theta, X(psi)=S^{1/theta}
   // with B=1-S^{1/theta}, so log(psi)=theta*log(B), log(X(psi))=log(S)/theta.
   const Scalar logW = logS / theta_;
-  const Scalar logB = Nelsen9CopulaLog1mExp(logW);
+  const Scalar logB = GenestGhoudiCopulaLog1mExp(logW);
   const Scalar logPsi = theta_ * logB;
   const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
   const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
@@ -207,7 +207,7 @@ Scalar Nelsen9Copula::computePDF(const Point &point) const
  * psu=pu/P is the derivative of psi along u and phi2u=phi''(u); dc/dv is
  * symmetric.
  */
-Point Nelsen9Copula::computeDDF(const Point &point) const
+Point GenestGhoudiCopula::computeDDF(const Point &point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension)
@@ -221,9 +221,9 @@ Point Nelsen9Copula::computeDDF(const Point &point) const
     return Point(2, 0.0);
   const Scalar logT = std::log(u);
   const Scalar logU = std::log(v);
-  const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
-  const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
-  const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
+  const Scalar logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta_);
+  const Scalar logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta_);
+  const Scalar logS = GenestGhoudiCopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
   // Same boundary convention as computePDF; the density and its gradient are
   // regular on theta>1 and singular only on the theta=1 clip curve
   if (theta_ == 1.0)
@@ -241,7 +241,7 @@ Point Nelsen9Copula::computeDDF(const Point &point) const
     return Point(2, 0.0);
   }
   const Scalar logW = logS / theta_;
-  const Scalar logB = Nelsen9CopulaLog1mExp(logW);
+  const Scalar logB = GenestGhoudiCopulaLog1mExp(logW);
   const Scalar logPsi = theta_ * logB;
   const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
   const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
@@ -266,7 +266,7 @@ Point Nelsen9Copula::computeDDF(const Point &point) const
 }
 
 /* Get the CDF of the distribution */
-Scalar Nelsen9Copula::computeCDF(const Point &point) const
+Scalar GenestGhoudiCopula::computeCDF(const Point &point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension)
@@ -289,16 +289,16 @@ Scalar Nelsen9Copula::computeCDF(const Point &point) const
     return u;
   // C=[max(1-S^{1/theta},0)]^theta with S=(1-u^{1/theta})^theta+(1-v^{1/theta})^theta,
   // evaluated in log space so that S never underflows
-  const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
-  const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
-  const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
+  const Scalar logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta_);
+  const Scalar logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta_);
+  const Scalar logS = GenestGhoudiCopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
   if (logS >= 0.0)
     return 0.0;
-  return SpecFunc::Clip01(std::exp(theta_ * Nelsen9CopulaLog1mExp(logS / theta_)));
+  return SpecFunc::Clip01(std::exp(theta_ * GenestGhoudiCopulaLog1mExp(logS / theta_)));
 }
 
 /* Compute the CDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
-Scalar Nelsen9Copula::computeConditionalCDF(const Scalar xj, const Point &xcond) const
+Scalar GenestGhoudiCopula::computeConditionalCDF(const Scalar xj, const Point &xcond) const
 {
   const UnsignedInteger conditioningDimension = xcond.getDimension();
   if (conditioningDimension >= getDimension())
@@ -322,12 +322,12 @@ Scalar Nelsen9Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   // F(v|u)=[max(1-S^{1/theta},0)]^{theta-1}*(u*S)^{(1-theta)/theta}*
   // (1-u^{1/theta})^{theta-1}, with S=(1-u^{1/theta})^theta+
   // (1-v^{1/theta})^theta evaluated in log space
-  const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
-  const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
-  const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
+  const Scalar logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta_);
+  const Scalar logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta_);
+  const Scalar logS = GenestGhoudiCopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
   if (logS >= 0.0)
     return 0.0;
-  const Scalar logB = Nelsen9CopulaLog1mExp(logS / theta_);
+  const Scalar logB = GenestGhoudiCopulaLog1mExp(logS / theta_);
   const Scalar logF = ((1.0 - theta_) / theta_) * (std::log(u) + logS) + (theta_ - 1.0) * (logXu + logB);
   return SpecFunc::Clip01(std::exp(logF));
 }
@@ -338,7 +338,7 @@ Scalar Nelsen9Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
  * 1-t^{1/theta} is evaluated with expm1 so that t close to 1 keeps full
  * precision.
  */
-Scalar Nelsen9Copula::computeArchimedeanGenerator(const Scalar t) const
+Scalar GenestGhoudiCopula::computeArchimedeanGenerator(const Scalar t) const
 {
   const Scalar X = -std::expm1(std::log(t) / theta_);
   return std::exp(theta_ * std::log(X));
@@ -348,7 +348,7 @@ Scalar Nelsen9Copula::computeArchimedeanGenerator(const Scalar t) const
  *
  * psi(s)=(1-s^{1/theta})^theta.
  */
-Scalar Nelsen9Copula::computeInverseArchimedeanGenerator(const Scalar t) const
+Scalar GenestGhoudiCopula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
   // 1-t^{1/theta} is clipped at 0 so that t>1 (outside the range of phi) maps
   // to 0 instead of a complex power
@@ -357,7 +357,7 @@ Scalar Nelsen9Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 }
 
 /* Compute the derivative of the archimedean generator */
-Scalar Nelsen9Copula::computeArchimedeanGeneratorDerivative(const Scalar t) const
+Scalar GenestGhoudiCopula::computeArchimedeanGeneratorDerivative(const Scalar t) const
 {
   const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
@@ -365,7 +365,7 @@ Scalar Nelsen9Copula::computeArchimedeanGeneratorDerivative(const Scalar t) cons
 }
 
 /* Compute the second derivative of the archimedean generator */
-Scalar Nelsen9Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t) const
+Scalar GenestGhoudiCopula::computeArchimedeanGeneratorSecondDerivative(const Scalar t) const
 {
   const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
@@ -373,7 +373,7 @@ Scalar Nelsen9Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t
 }
 
 /* Compute the third derivative of the archimedean generator */
-Scalar Nelsen9Copula::computeArchimedeanGeneratorThirdDerivative(const Scalar t) const
+Scalar GenestGhoudiCopula::computeArchimedeanGeneratorThirdDerivative(const Scalar t) const
 {
   const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
@@ -383,7 +383,7 @@ Scalar Nelsen9Copula::computeArchimedeanGeneratorThirdDerivative(const Scalar t)
 }
 
 /* Compute the upper tail dependence matrix */
-CorrelationMatrix Nelsen9Copula::computeUpperTailDependenceMatrix() const
+CorrelationMatrix GenestGhoudiCopula::computeUpperTailDependenceMatrix() const
 {
   // lambdaU = 2-2^{1/theta}
   CorrelationMatrix result(getDimension());
@@ -393,7 +393,7 @@ CorrelationMatrix Nelsen9Copula::computeUpperTailDependenceMatrix() const
 }
 
 /* Compute the lower tail dependence matrix */
-CorrelationMatrix Nelsen9Copula::computeLowerTailDependenceMatrix() const
+CorrelationMatrix GenestGhoudiCopula::computeLowerTailDependenceMatrix() const
 {
   // lambdaL = 0
   CorrelationMatrix result(getDimension());
@@ -404,7 +404,7 @@ CorrelationMatrix Nelsen9Copula::computeLowerTailDependenceMatrix() const
  *
  * Table 4.1 row 15: C_1=W and C_inf=M; no theta gives C=uv.
  */
-Bool Nelsen9Copula::hasIndependentCopula() const { return false; }
+Bool GenestGhoudiCopula::hasIndependentCopula() const { return false; }
 
 /* Tell if the distribution is continuous
  *
@@ -412,22 +412,22 @@ Bool Nelsen9Copula::hasIndependentCopula() const { return false; }
  * curve (1-u^{1/theta})^theta+(1-v^{1/theta})^theta=1; only theta=1 reduces
  * to the singular countermonotonic W copula.
  */
-Bool Nelsen9Copula::isContinuous() const { return theta_ > 1.0; }
+Bool GenestGhoudiCopula::isContinuous() const { return theta_ > 1.0; }
 
 /* Parameters value accessors */
-void Nelsen9Copula::setParameter(const Point &parameter)
+void GenestGhoudiCopula::setParameter(const Point &parameter)
 {
   if (parameter.getSize() != 1)
     throw InvalidArgumentException(HERE) << "Error: expected 1 value, got " << parameter.getSize();
-  *this = Nelsen9Copula(parameter[0]);
+  *this = GenestGhoudiCopula(parameter[0]);
 }
 
-Point Nelsen9Copula::getParameter() const { return Point(1, theta_); }
+Point GenestGhoudiCopula::getParameter() const { return Point(1, theta_); }
 
-Description Nelsen9Copula::getParameterDescription() const { return Description(1, "theta"); }
+Description GenestGhoudiCopula::getParameterDescription() const { return Description(1, "theta"); }
 
 /* Theta accessor */
-void Nelsen9Copula::setTheta(const Scalar theta)
+void GenestGhoudiCopula::setTheta(const Scalar theta)
 {
   if (!(theta >= 1.0) || !std::isfinite(theta))
     throw InvalidArgumentException(HERE) << "Theta MUST be finite and in [1, +inf[, here theta=" << theta;
@@ -439,17 +439,17 @@ void Nelsen9Copula::setTheta(const Scalar theta)
 }
 
 /* Theta accessor */
-Scalar Nelsen9Copula::getTheta() const { return theta_; }
+Scalar GenestGhoudiCopula::getTheta() const { return theta_; }
 
 /* Method save() stores the object through the StorageManager */
-void Nelsen9Copula::save(Advocate &adv) const
+void GenestGhoudiCopula::save(Advocate &adv) const
 {
   ArchimedeanCopula::save(adv);
   adv.saveAttribute("theta_", theta_);
 }
 
 /* Method load() reloads the object from the StorageManager */
-void Nelsen9Copula::load(Advocate &adv)
+void GenestGhoudiCopula::load(Advocate &adv)
 {
   ArchimedeanCopula::load(adv);
   adv.loadAttribute("theta_", theta_);
