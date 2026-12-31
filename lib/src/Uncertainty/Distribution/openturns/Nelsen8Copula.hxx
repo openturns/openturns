@@ -50,11 +50,11 @@ public:
   /** Comparison operator */
   using ArchimedeanCopula::operator==;
   Bool operator==(const Nelsen8Copula &other) const;
+
 protected:
   Bool equals(const DistributionImplementation &other) const override;
 
 public:
-
   /** String converter */
   String __repr__() const override;
   String __str__(const String &offset = "") const override;

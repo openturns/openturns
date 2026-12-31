@@ -205,8 +205,7 @@ Scalar Nelsen8Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   const Scalar logW0 = SpecFunc::LogSumExp(std::log(u) + theta_ * std::log(dv), std::log(v) + theta_ * std::log(du));
   const Scalar W = std::exp(logW0 / theta_);
   const Scalar logDuTerm = (theta_ == 1.0) ? 0.0 : (theta_ - 1.0) * std::log(du);
-  const Scalar logF = 2.0 * std::log(v) + logDuTerm -
-                      (theta_ + 1.0) * std::log(std::exp((logU + logV) / theta_) + W) +
+  const Scalar logF = 2.0 * std::log(v) + logDuTerm - (theta_ + 1.0) * std::log(std::exp((logU + logV) / theta_) + W) +
                       ((1.0 - theta_) / theta_) * logW0;
   return std::exp(logF);
 }
