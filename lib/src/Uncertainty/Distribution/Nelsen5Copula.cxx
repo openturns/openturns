@@ -141,6 +141,10 @@ Point Nelsen5Copula::computeDDF(const Point &point) const
   const Scalar bv = yv * (2.0 - x);
   const Scalar buv = -xu * yv;
   const Scalar b = 2.0 - (2.0 - x) * (2.0 - y);
+  if (std::fabs(b) <= 1e-12)
+    return Point(2, SpecFunc::Infinity);
+  if (b < 0.0)
+    return Point(2, 0.0);
   const Scalar oneOverTheta = 1.0 / theta_;
   const Scalar p = (oneOverTheta - 1.0) * bu * bv - xu * yv * b;
   const Scalar logB = std::log(b);
@@ -320,7 +324,10 @@ void Nelsen5Copula::setTheta(const Scalar theta)
   if (!(theta > 0.0 && theta <= 0.5))
     throw InvalidArgumentException(HERE) << "Theta MUST be in ]0, 1/2], here theta=" << theta;
   if (theta != theta_)
+  {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
+  }
 }
 
 /* Theta accessor */

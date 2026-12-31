@@ -49,7 +49,10 @@ public:
   /** Comparison operator */
   using ArchimedeanCopula::operator==;
   Bool operator==(const Nelsen3Copula &other) const;
+protected:
   Bool equals(const DistributionImplementation &other) const override;
+
+public:
 
   /** String converter */
   String __repr__() const override;

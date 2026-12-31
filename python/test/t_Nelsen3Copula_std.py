@@ -223,3 +223,9 @@ with ott.assert_raises(TypeError):
     c_def.setParameter(ot.Point([0.5, 0.5]))
 c_def.setParameter(ot.Point([3.0]))
 assert c_def.getTheta() == 3.0
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen3Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(3.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen3Copula(3.0).getCovariance(), 1e-12, 1e-12)

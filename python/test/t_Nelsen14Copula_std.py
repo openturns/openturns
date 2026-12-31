@@ -140,10 +140,24 @@ for theta in [0.5, 2.0]:
         )
         ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
 
-# The overflow guard makes the density vanish where exp(t^{-theta}) would
-# overflow (t^{-theta}>200): the exact density is <exp(-200) there
-assert otexp.Nelsen14Copula(2.0).computePDF([1e-4, 0.5]) == 0.0
-assert otexp.Nelsen14Copula(2.0).computeDDF([1e-4, 0.5]) == ot.Point(2, 0.0)
+# Large theta: the exponential factors cancel in the density, so the
+# logarithmic evaluation must keep a finite, nonzero density and gradient
+c = otexp.Nelsen14Copula(5.0)
+ott.assert_almost_equal(c.computePDF([0.3, 0.3]), 1716.1998364290537, 1e-9, 1e-9)
+ott.assert_almost_equal(
+    c.computeDDF([0.3, 0.3]),
+    [-17149.413649667506, -17149.413649667506],
+    1e-9,
+    1e-9,
+)
+c = otexp.Nelsen14Copula(10.0)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 5121.682588181498, 1e-9, 1e-9)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]),
+    [-56321.73354848508, -56321.73354848508],
+    1e-9,
+    1e-9,
+)
 
 # Kendall tau: base numerical evaluation vs empirical
 for theta in [0.5, 2.0]:
@@ -192,3 +206,9 @@ with ott.assert_raises(TypeError):
 
 validation = ott.DistributionValidation(copula)
 validation.run()
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen14Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen14Copula(4.0).getCovariance(), 1e-12, 1e-12)

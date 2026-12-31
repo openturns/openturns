@@ -153,6 +153,24 @@ for theta in [1.0, 2.0, 5.0]:
         )
         ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
 
+# Large theta: the tiny generator complements must stay available in log space
+c = otexp.Nelsen15Copula(20.0)
+ott.assert_almost_equal(c.computeCDF([0.9, 0.9]), 0.8964735076158623, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computePDF([0.9, 0.9]), 49.175083882466886, 1e-10, 1e-10)
+ott.assert_almost_equal(
+    c.computeDDF([0.9, 0.9]), [245.87541941244484, 245.87541941244484], 1e-10, 1e-10
+)
+ott.assert_almost_equal(c.computeConditionalCDF(0.9, [0.9]), 0.5176324619206908, 1e-12, 1e-12)
+c = otexp.Nelsen15Copula(100.0)
+ott.assert_almost_equal(
+    c.computeQuantile(0.5), [0.503453752281482, 0.503453752281482], 1e-12, 1e-12
+)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 49.84429972780776, 1e-10, 1e-10)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]), [49.84429972779926, 49.84429972779926], 1e-10, 1e-10
+)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 0.503477775028359, 1e-12, 1e-12)
+
 # Kendall tau: base numerical evaluation vs empirical
 for theta in [1.0, 2.0, 5.0]:
     c = otexp.Nelsen15Copula(theta)
@@ -211,3 +229,9 @@ validation.skipDDF()
 # (same reason as MinCopula)
 validation.skipConditional()
 validation.run()
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen15Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen15Copula(4.0).getCovariance(), 1e-12, 1e-12)

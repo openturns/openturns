@@ -31,6 +31,28 @@ CLASSNAMEINIT(Nelsen1Copula)
 
 static const Factory<Nelsen1Copula> Factory_Nelsen1Copula;
 
+namespace
+{
+
+/** Log-sum-exp of two logs, evaluated in the max-shifted form */
+Scalar logSumExp2(const Scalar la, const Scalar lb)
+{
+  const Scalar m = std::max(la, lb);
+  return m + std::log1p(std::exp(-std::fabs(la - lb)));
+}
+
+/** log(1-exp(x)) for x<=0, cancellation-free near 0 and without underflow */
+Scalar log1mExp(const Scalar x)
+{
+  if (x == 0.0)
+    return -SpecFunc::Infinity;
+  if (x < -std::log(2.0))
+    return std::log1p(-std::exp(x));
+  return std::log(-std::expm1(x));
+}
+
+} // namespace
+
 /* Default constructor */
 Nelsen1Copula::Nelsen1Copula() : ArchimedeanCopula(), theta_(2.0)
 {
@@ -108,20 +130,31 @@ Point Nelsen1Copula::getRealization() const
     return realization;
   }
   const Scalar a = 1.0 - u;
+  if (a <= 0.0)
+  {
+    realization[1] = 1.0;
+    return realization;
+  }
   // The conditional CDF F(v|u) = (1-u)^{theta-1} *
   // ((1-u)^theta+(1-v)^theta)^{(1-theta)/theta} has range [(1-u)^{theta-1}, 1]
   // on the support, hence the singular component (atom of mass (1-u)^{theta-1})
-  // on the curve (1-u)^theta+(1-v)^theta=1
-  const Scalar atom = std::pow(a, theta_ - 1.0);
-  if (w < atom)
+  // on the curve (1-u)^theta+(1-v)^theta=1. All powers are combined in log
+  // space so that (1-u)^theta underflowing at large theta does not lose them.
+  const Scalar logA = theta_ * std::log(a);
+  const Scalar logAtom = (theta_ - 1.0) * std::log(a);
+  const Scalar logW = (w > 0.0) ? std::log(w) : -SpecFunc::Infinity;
+  if (logW < logAtom)
   {
-    realization[1] = 1.0 - std::pow(1.0 - std::pow(a, theta_), 1.0 / theta_);
+    const Scalar logB = log1mExp(logA) / theta_;
+    realization[1] = SpecFunc::Clip01(-std::expm1(logB));
     return realization;
   }
   // Invert F(v|u)=w on the absolutely continuous part:
-  // S = ((1-u)^{theta-1}/w)^{theta/(theta-1)}, (1-v)^theta = S-(1-u)^theta
-  const Scalar S = std::pow(atom / w, theta_ / (theta_ - 1.0));
-  realization[1] = 1.0 - std::pow(S - std::pow(a, theta_), 1.0 / theta_);
+  // log S = (log(atom)-log(w))*theta/(theta-1), (1-v)^theta = S-(1-u)^theta
+  const Scalar logS = (logAtom - logW) * theta_ / (theta_ - 1.0);
+  const Scalar diff = -theta_ * logW / (theta_ - 1.0);
+  const Scalar logB = (logS + log1mExp(-diff)) / theta_;
+  realization[1] = SpecFunc::Clip01(-std::expm1(logB));
   return realization;
 }
 
@@ -140,23 +173,30 @@ Point Nelsen1Copula::computeDDF(const Point &point) const
     return Point(2, 0.0);
   const Scalar a = 1.0 - u;
   const Scalar b = 1.0 - v;
-  const Scalar S = std::pow(a, theta_) + std::pow(b, theta_);
+  const Scalar logA = theta_ * std::log(a);
+  const Scalar logB = theta_ * std::log(b);
+  const Scalar logS = logSumExp2(logA, logB);
   // The copula measure has a singular component on the curve S=1: follow the
   // Clayton W convention (Infinity on the curve, 0 where the CDF vanishes)
-  if (std::abs(S - 1.0) <= 1.0e-12)
+  if (std::fabs(std::expm1(logS)) <= 1.0e-12)
     return Point(2, SpecFunc::Infinity);
-  if (S > 1.0)
+  if (logS > 0.0)
+    return Point(2, 0.0);
+  if (theta_ == 1.0)
     return Point(2, 0.0);
   // Density c(u,v) = (theta-1) * (1-u)^{theta-1} * (1-v)^{theta-1} *
-  // S^{1/theta-2}
-  const Scalar density =
-      (theta_ - 1.0) * std::pow(a, theta_ - 1.0) * std::pow(b, theta_ - 1.0) * std::pow(S, 1.0 / theta_ - 2.0);
+  // S^{1/theta-2}, evaluated in log space
+  const Scalar logDensity =
+      std::log(theta_ - 1.0) + (theta_ - 1.0) * (std::log(a) + std::log(b)) + (1.0 / theta_ - 2.0) * logS;
+  const Scalar density = std::exp(logDensity);
   // OT's DDF convention is the gradient of the PDF (ClaytonCopula::computeDDF):
   // dc/du = density*((2*theta-1)*a^{theta-1}/S-(theta-1)/a) and symmetrically
   // for dc/dv
+  const Scalar ratioA = std::exp((theta_ - 1.0) * std::log(a) - logS);
+  const Scalar ratioB = std::exp((theta_ - 1.0) * std::log(b) - logS);
   Point ddf(2);
-  ddf[0] = density * ((2.0 * theta_ - 1.0) * std::pow(a, theta_ - 1.0) / S - (theta_ - 1.0) / a);
-  ddf[1] = density * ((2.0 * theta_ - 1.0) * std::pow(b, theta_ - 1.0) / S - (theta_ - 1.0) / b);
+  ddf[0] = density * ((2.0 * theta_ - 1.0) * ratioA - (theta_ - 1.0) / a);
+  ddf[1] = density * ((2.0 * theta_ - 1.0) * ratioB - (theta_ - 1.0) / b);
   return ddf;
 }
 
@@ -175,14 +215,18 @@ Scalar Nelsen1Copula::computePDF(const Point &point) const
     return 0.0;
   const Scalar a = 1.0 - u;
   const Scalar b = 1.0 - v;
-  const Scalar S = std::pow(a, theta_) + std::pow(b, theta_);
+  const Scalar logA = theta_ * std::log(a);
+  const Scalar logB = theta_ * std::log(b);
+  const Scalar logS = logSumExp2(logA, logB);
   // The copula measure has a singular component on the curve S=1: follow the
   // Clayton W convention (Infinity on the curve, 0 where the CDF vanishes)
-  if (std::abs(S - 1.0) <= 1.0e-12)
+  if (std::fabs(std::expm1(logS)) <= 1.0e-12)
     return SpecFunc::Infinity;
-  if (S > 1.0)
+  if (logS > 0.0)
     return 0.0;
-  return (theta_ - 1.0) * std::pow(a, theta_ - 1.0) * std::pow(b, theta_ - 1.0) * std::pow(S, 1.0 / theta_ - 2.0);
+  if (theta_ == 1.0)
+    return 0.0;
+  return std::exp(std::log(theta_ - 1.0) + (theta_ - 1.0) * (std::log(a) + std::log(b)) + (1.0 / theta_ - 2.0) * logS);
 }
 
 /* Get the CDF of the distribution */
@@ -207,8 +251,12 @@ Scalar Nelsen1Copula::computeCDF(const Point &point) const
   // If we are outside of the support for v, in the upper part
   if (v >= 1.0)
     return u;
-  // If we are in the support
-  return SpecFunc::Clip01(1.0 - std::pow(std::pow(1.0 - u, theta_) + std::pow(1.0 - v, theta_), 1.0 / theta_));
+  // If we are in the support: C=1-S^{1/theta}=-expm1(log(S)/theta), with
+  // log(S) evaluated without underflow
+  const Scalar logS = logSumExp2(theta_ * std::log1p(-u), theta_ * std::log1p(-v));
+  if (logS >= 0.0)
+    return 0.0;
+  return SpecFunc::Clip01(-std::expm1(logS / theta_));
 }
 
 /* Get the Kendall concordance of the distribution */
@@ -260,13 +308,15 @@ Scalar Nelsen1Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   // Degenerate conditioning u=1: C(1,v)=v
   if (a <= 0.0)
     return SpecFunc::Clip01(v);
-  const Scalar S = std::pow(a, theta_) + std::pow(1.0 - v, theta_);
+  const Scalar logA = theta_ * std::log(a);
+  const Scalar logB = theta_ * std::log1p(-v);
+  const Scalar logS = logSumExp2(logA, logB);
   // The conditional CDF has an atom of mass a^{theta-1} on the curve S=1; the
   // value at the atom is the atom mass itself (right-continuity), so only S
   // strictly above 1 (up to rounding) gives the zero branch.
-  if (S > 1.0 + 4.0 * SpecFunc::Precision)
+  if (std::expm1(logS) > 4.0 * SpecFunc::Precision)
     return 0.0;
-  return SpecFunc::Clip01(std::pow(a, theta_ - 1.0) * std::pow(S, (1.0 - theta_) / theta_));
+  return SpecFunc::Clip01(std::exp((theta_ - 1.0) * std::log(a) + ((1.0 - theta_) / theta_) * logS));
 }
 
 /* Compute the quantile of Xi | X1, ..., Xi-1, i.e. x such that CDF(x|y) = q
@@ -299,10 +349,18 @@ Scalar Nelsen1Copula::computeConditionalQuantile(const Scalar p, const Point &xc
   if (theta_ == 1.0)
     return 1.0 - u;
   // The conditional CDF has an atom of mass a^{theta-1} at the support boundary
-  if (p < std::pow(a, theta_ - 1.0))
-    return 1.0 - std::pow(1.0 - std::pow(a, theta_), 1.0 / theta_);
-  const Scalar S = std::pow(std::pow(a, theta_ - 1.0) / p, theta_ / (theta_ - 1.0));
-  return 1.0 - std::pow(S - std::pow(a, theta_), 1.0 / theta_);
+  const Scalar logA = theta_ * std::log(a);
+  const Scalar logAtom = (theta_ - 1.0) * std::log(a);
+  const Scalar logP = std::log(p);
+  if (logP < logAtom)
+  {
+    const Scalar logB = log1mExp(logA) / theta_;
+    return -std::expm1(logB);
+  }
+  const Scalar logS = (logAtom - logP) * theta_ / (theta_ - 1.0);
+  const Scalar diff = -theta_ * logP / (theta_ - 1.0);
+  const Scalar logB = (logS + log1mExp(-diff)) / theta_;
+  return -std::expm1(logB);
 }
 
 /* Compute the archimedean generator of the archimedean copula, i.e.
@@ -372,6 +430,7 @@ void Nelsen1Copula::setTheta(const Scalar theta)
   if (theta != theta_)
   {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
   }
 }
 

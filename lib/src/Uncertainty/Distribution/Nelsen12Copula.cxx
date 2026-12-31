@@ -30,6 +30,18 @@ CLASSNAMEINIT(Nelsen12Copula)
 
 static const Factory<Nelsen12Copula> Factory_Nelsen12Copula;
 
+namespace
+{
+
+/** Log-sum-exp of two logs, evaluated in the max-shifted form */
+Scalar logSumExp2(const Scalar la, const Scalar lb)
+{
+  const Scalar m = std::max(la, lb);
+  return m + std::log1p(std::exp(-std::fabs(la - lb)));
+}
+
+} // namespace
+
 /* Default constructor */
 Nelsen12Copula::Nelsen12Copula() : ArchimedeanCopula(), theta_(2.0)
 {
@@ -120,20 +132,26 @@ Scalar Nelsen12Copula::computePDF(const Point &point) const
   // A copula has a null PDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return 0.0;
-  const Scalar S = std::exp(theta_ / (u - 1.0)) + std::exp(theta_ / (v - 1.0));
-  // The copula measure has a singular component on the clip curve
-  // S=exp(-theta): follow the Clayton W convention (Infinity on the curve,
-  // 0 where the CDF vanishes)
-  const Scalar clip = std::exp(-theta_);
-  if (std::abs(S - clip) <= 1.0e-12)
+  // log S = log(exp(theta/(u-1)) + exp(theta/(v-1))), evaluated without
+  // underflow; the clip curve is S=exp(-theta), i.e. log S = -theta
+  const Scalar logS = logSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
+  const Scalar delta = logS + theta_;
+  // Relative tolerance on S/exp(-theta)=exp(delta): the Rosenblatt sampler
+  // lands on the singular curve within a few 1e-12 in relative terms
+  if (std::fabs(std::expm1(delta)) <= 1.0e-10)
     return SpecFunc::Infinity;
-  if (S >= clip)
+  if (delta >= 0.0)
     return 0.0;
-  // c=-phi''(psi)*phi'(u)*phi'(v)/phi'(psi)^3 with psi=phi^{-1}(S)
-  const Scalar psi = computeInverseArchimedeanGenerator(S);
-  const Scalar P = computeArchimedeanGeneratorDerivative(psi);
-  const Scalar Q = computeArchimedeanGeneratorSecondDerivative(psi);
-  return -Q * computeArchimedeanGeneratorDerivative(u) * computeArchimedeanGeneratorDerivative(v) / (P * P * P);
+  // c=-phi''(psi)*phi'(u)*phi'(v)/phi'(psi)^3 with psi=1+theta/log(S).
+  // Every factor is evaluated through its logarithm so that exp(theta/(t-1))
+  // underflowing individually does not produce 0/0.
+  const Scalar Dpsi = theta_ / logS;
+  const Scalar psi = 1.0 + Dpsi;
+  const Scalar logPhi2 = std::log(theta_) + std::log(2.0 * psi + theta_ - 2.0) + logS - 4.0 * std::log(-Dpsi);
+  const Scalar logPu = std::log(theta_) + theta_ / (u - 1.0) - 2.0 * std::log(1.0 - u);
+  const Scalar logPv = std::log(theta_) + theta_ / (v - 1.0) - 2.0 * std::log(1.0 - v);
+  const Scalar logPpsi = std::log(theta_) + logS - 2.0 * std::log(-Dpsi);
+  return std::exp(logPhi2 + logPu + logPv - 3.0 * logPpsi);
 }
 
 /* Get the DDF of the distribution
@@ -157,31 +175,33 @@ Point Nelsen12Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  const Scalar S = std::exp(theta_ / (u - 1.0)) + std::exp(theta_ / (v - 1.0));
-  // The copula measure has a singular component on the clip curve
-  // S=exp(-theta): follow the Clayton W convention (Infinity on the curve,
-  // 0 where the CDF vanishes)
-  const Scalar clip = std::exp(-theta_);
-  if (std::abs(S - clip) <= 1.0e-12)
+  const Scalar logS = logSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
+  const Scalar delta = logS + theta_;
+  if (std::fabs(std::expm1(delta)) <= 1.0e-10)
     return Point(2, SpecFunc::Infinity);
-  if (S >= clip)
+  if (delta >= 0.0)
     return Point(2, 0.0);
-  const Scalar s = computeArchimedeanGenerator(u) + computeArchimedeanGenerator(v);
-  const Scalar psi = computeInverseArchimedeanGenerator(s);
-  const Scalar P = computeArchimedeanGeneratorDerivative(psi);
-  const Scalar Q = computeArchimedeanGeneratorSecondDerivative(psi);
-  const Scalar R = computeArchimedeanGeneratorThirdDerivative(psi);
-  const Scalar pu = computeArchimedeanGeneratorDerivative(u);
-  const Scalar pv = computeArchimedeanGeneratorDerivative(v);
-  const Scalar phi2u = computeArchimedeanGeneratorSecondDerivative(u);
-  const Scalar phi2v = computeArchimedeanGeneratorSecondDerivative(v);
-  const Scalar psu = pu / P;
-  const Scalar psv = pv / P;
-  const Scalar P3 = P * P * P;
-  const Scalar P4 = P3 * P;
+  const Scalar Du = u - 1.0;
+  const Scalar Dv = v - 1.0;
+  const Scalar Dpsi = theta_ / logS;
+  const Scalar psi = 1.0 + Dpsi;
+  const Scalar logPhi2 = std::log(theta_) + std::log(2.0 * psi + theta_ - 2.0) + logS - 4.0 * std::log(-Dpsi);
+  const Scalar logPu = std::log(theta_) + theta_ / Du - 2.0 * std::log(-Du);
+  const Scalar logPv = std::log(theta_) + theta_ / Dv - 2.0 * std::log(-Dv);
+  const Scalar logPpsi = std::log(theta_) + logS - 2.0 * std::log(-Dpsi);
+  const Scalar density = std::exp(logPhi2 + logPu + logPv - 3.0 * logPpsi);
+  // logarithmic derivatives of the density factors, using
+  // Q/P = -(theta+2D)/D^2 and R/Q = -(theta^2+6theta D+6D^2)/(D^2(theta+2D))
+  const Scalar QoverPpsi = -(theta_ + 2.0 * Dpsi) / (Dpsi * Dpsi);
+  const Scalar RoverQpsi =
+      -(theta_ * theta_ + 6.0 * theta_ * Dpsi + 6.0 * Dpsi * Dpsi) / (Dpsi * Dpsi * (theta_ + 2.0 * Dpsi));
+  const Scalar ratioPu = std::exp(theta_ / Du - logS) * (Dpsi * Dpsi) / (Du * Du);
+  const Scalar ratioPv = std::exp(theta_ / Dv - logS) * (Dpsi * Dpsi) / (Dv * Dv);
+  const Scalar dlogcdu = (RoverQpsi - 3.0 * QoverPpsi) * ratioPu - (theta_ + 2.0 * Du) / (Du * Du);
+  const Scalar dlogcdv = (RoverQpsi - 3.0 * QoverPpsi) * ratioPv - (theta_ + 2.0 * Dv) / (Dv * Dv);
   Point ddf(2);
-  ddf[0] = (-R * psu * pu * pv / P3) + (-Q * phi2u * pv / P3) + (3.0 * Q * Q * psu * pu * pv / P4);
-  ddf[1] = (-R * psv * pu * pv / P3) + (-Q * phi2v * pu / P3) + (3.0 * Q * Q * psv * pu * pv / P4);
+  ddf[0] = density * dlogcdu;
+  ddf[1] = density * dlogcdv;
   return ddf;
 }
 
@@ -207,10 +227,9 @@ Scalar Nelsen12Copula::computeCDF(const Point &point) const
   // If we are outside of the support for v, in the upper part
   if (v >= 1.0)
     return u;
-  // C=max(1+theta/log(S),0) with S=exp(theta/(u-1))+exp(theta/(v-1)); the
-  // exponentials underflow to 0 near u=v=1, so log(S)=-infinity and C=1 there
-  const Scalar S = std::exp(theta_ / (u - 1.0)) + std::exp(theta_ / (v - 1.0));
-  const Scalar B = 1.0 + theta_ / std::log(S);
+  // C=max(1+theta/log(S),0); log(S) is evaluated without underflow
+  const Scalar logS = logSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
+  const Scalar B = 1.0 + theta_ / logS;
   if (B <= 0.0)
     return 0.0;
   return B;
@@ -235,12 +254,14 @@ Scalar Nelsen12Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   if (!(v < 1.0))
     return 1.0;
   // F(v|u)=dC/du=theta^2*exp(theta/(u-1))/((u-1)^2*S*log(S)^2) in the
-  // support S<exp(-theta) and 0 in the clip region
-  const Scalar S = std::exp(theta_ / (u - 1.0)) + std::exp(theta_ / (v - 1.0));
-  if (S >= std::exp(-theta_))
+  // support S<exp(-theta) and 0 in the clip region; evaluated in log space
+  const Scalar Du = u - 1.0;
+  const Scalar logS = logSumExp2(theta_ / Du, theta_ / (v - 1.0));
+  if (logS >= -theta_)
     return 0.0;
-  const Scalar logS = std::log(S);
-  return theta_ * theta_ * std::exp(theta_ / (u - 1.0)) / ((u - 1.0) * (u - 1.0) * S * logS * logS);
+  const Scalar logF =
+      2.0 * std::log(theta_) + theta_ / Du - 2.0 * std::log(-Du) - logS - 2.0 * std::log(-logS);
+  return SpecFunc::Clip01(std::exp(logF));
 }
 
 /* Compute the archimedean generator of the archimedean copula, i.e.
@@ -342,7 +363,10 @@ void Nelsen12Copula::setTheta(const Scalar theta)
   if (!(theta >= 2.0))
     throw InvalidArgumentException(HERE) << "Theta MUST be in [2, +inf[, here theta=" << theta;
   if (theta != theta_)
+  {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
+  }
 }
 
 /* Theta accessor */

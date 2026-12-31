@@ -120,6 +120,24 @@ for theta in [2.0, 5.0]:
         )
         ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
 
+# Large theta: the clip curve must not swallow the whole square
+c = otexp.Nelsen12Copula(30.0)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 29.669872425430626, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]),
+    [59.69378912008058, 59.69378912008058],
+    1e-12,
+    1e-12,
+)
+
+# Near the upper corner the exponential sum underflows: the log-space
+# representation must preserve CDF <= min(u, v) and the conditional CDF
+c = otexp.Nelsen12Copula(2.0)
+ott.assert_almost_equal(c.computeCDF([0.999, 0.999]), 0.9989996533062548, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(0.999, [0.999]), 0.5003467538433974, 1e-12, 1e-12
+)
+
 # Kendall tau: closed form 1-4/(3*theta) vs empirical (the base numerical
 # evaluation is wrong here because of the clip region and the singular curve)
 for theta in [2.0, 5.0]:
@@ -179,3 +197,9 @@ validation.skipDDF()
 # (same reason as MinCopula)
 validation.skipConditional()
 validation.run()
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen12Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen12Copula(4.0).getCovariance(), 1e-12, 1e-12)

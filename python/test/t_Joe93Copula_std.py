@@ -77,10 +77,21 @@ for theta in [1.5, 2.0, 5.0]:
             + c.computeCDF([u - h, v - h])
         ) / (4.0 * h * h)
         ott.assert_almost_equal(c.computePDF([u, v]), fd, 1e-5, 1e-5)
-        ott.assert_almost_equal(c.computeDDF([u, v]), [fd, fd], 1e-5, 1e-5)
+        hd = 1e-6
+        ddfU = (c.computePDF([u + hd, v]) - c.computePDF([u - hd, v])) / (2.0 * hd)
+        ddfV = (c.computePDF([u, v + hd]) - c.computePDF([u, v - hd])) / (2.0 * hd)
+        ott.assert_almost_equal(c.computeDDF([u, v]), [ddfU, ddfV], 1e-5, 1e-5)
         ott.assert_almost_equal(
             c.computeLogPDF([u, v]), m.log(c.computePDF([u, v])), 1e-12, 1e-12
         )
+
+# Independently checked gradient values from high-precision differentiation
+ott.assert_almost_equal(
+    otexp.Joe93Copula(2.0).computeDDF([0.3, 0.4]),
+    [0.03980277327787432, -0.8512568937822369],
+    1e-10,
+    1e-10,
+)
 
 # Tail dependence: lambdaU = 2-2^{1/theta}, lambdaL = 0
 for theta in [2.0, 5.0]:
@@ -105,6 +116,7 @@ for theta in [2.0, 5.0]:
 c = otexp.Joe93Copula(1.0)
 for u, v in [(0.3, 0.4), (0.5, 0.5), (0.9, 0.95)]:
     ott.assert_almost_equal(c.computeCDF([u, v]), u * v, 1e-12, 1e-12)
+    ott.assert_almost_equal(c.computeDDF([u, v]), [0.0, 0.0], 1e-12, 1e-12)
 sample = c.getSample(1000)
 ott.assert_almost_equal(sample.computeKendallTau()[0, 1], 0.0, 0.05, 0.05)
 
@@ -184,3 +196,9 @@ with ott.assert_raises(TypeError):
     c_def.setParameter(ot.Point([0.5, 0.5]))
 c_def.setParameter(ot.Point([3.0]))
 assert c_def.getTheta() == 3.0
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Joe93Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Joe93Copula(4.0).getCovariance(), 1e-12, 1e-12)

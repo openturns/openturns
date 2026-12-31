@@ -305,7 +305,10 @@ void Nelsen4Copula::setTheta(const Scalar theta)
   if (!(theta > 0.0 && theta <= 1.0))
     throw InvalidArgumentException(HERE) << "Theta MUST be in ]0, 1], here theta=" << theta;
   if (theta != theta_)
+  {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
+  }
 }
 
 /* Theta accessor */

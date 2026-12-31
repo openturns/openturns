@@ -177,7 +177,7 @@ for theta in [1.0, 2.0, 5.0]:
         c.getKendallTau()[0, 1], sample.computeKendallTau()[0, 1], 0.02, 0.02
     )
 
-# Tail dependence indices: lambda_U=2-2^{1/theta}, lambda_L=1/2 at theta=1 else 0
+# Tail dependence indices: lambda_U=2-2^{1/theta}, lambda_L=2^(-1/theta)
 for theta in [1.0, 2.0, 5.0]:
     c = otexp.Nelsen6Copula(theta)
     ott.assert_almost_equal(
@@ -188,7 +188,7 @@ for theta in [1.0, 2.0, 5.0]:
     )
     ott.assert_almost_equal(
         c.computeLowerTailDependenceMatrix()[0, 1],
-        0.5 if theta == 1.0 else 0.0,
+        2.0 ** (-1.0 / theta),
         1e-12,
         1e-12,
     )
@@ -222,3 +222,17 @@ with ott.assert_raises(TypeError):
 
 validation = ott.DistributionValidation(copula)
 validation.run()
+
+# Large theta: the logarithmic sampler must not create endpoint atoms
+c = otexp.Nelsen6Copula(500.0)
+ot.RandomGenerator.SetSeed(42)
+sample = c.getSample(5000)
+assert sample.getMin()[0] > 0.0 and sample.getMax()[0] < 1.0
+assert sample.getMin()[1] > 0.0 and sample.getMax()[1] < 1.0
+ott.assert_almost_equal(sample.computeMean(), [0.5, 0.5], 0.02, 0.02)
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen6Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen6Copula(4.0).getCovariance(), 1e-12, 1e-12)

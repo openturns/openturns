@@ -116,10 +116,17 @@ for theta in [0.5, 2.0, 5.0]:
         )
         ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
 
-# The overflow guard makes the density vanish where exp(theta/t) would overflow
-# (theta/t>200): the exact density is <exp(-200) there
-assert otexp.Nelsen13Copula(2.0).computePDF([1e-4, 0.5]) == 0.0
-assert otexp.Nelsen13Copula(2.0).computeDDF([1e-4, 0.5]) == ot.Point(2, 0.0)
+# Large theta: the density must stay nonzero and finite over the square
+c = otexp.Nelsen13Copula(1.0)
+ott.assert_almost_equal(c.computePDF([0.004, 0.004]), 15662.681632825957, 1e-9, 1e-9)
+c = otexp.Nelsen13Copula(250.0)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 250.30414414011034, 1e-9, 1e-9)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]),
+    [-500.3068440020935, -500.3068440020935],
+    1e-9,
+    1e-9,
+)
 
 # Kendall tau: base numerical evaluation vs empirical
 for theta in [0.5, 2.0, 5.0]:
@@ -168,3 +175,9 @@ with ott.assert_raises(TypeError):
 
 validation = ott.DistributionValidation(copula)
 validation.run()
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen13Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen13Copula(4.0).getCovariance(), 1e-12, 1e-12)

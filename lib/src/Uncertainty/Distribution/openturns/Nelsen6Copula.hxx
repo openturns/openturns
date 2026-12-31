@@ -50,7 +50,10 @@ public:
   /** Comparison operator */
   using ArchimedeanCopula::operator==;
   Bool operator==(const Nelsen6Copula &other) const;
+protected:
   Bool equals(const DistributionImplementation &other) const override;
+
+public:
 
   /** String converter */
   String __repr__() const override;
@@ -89,11 +92,6 @@ public:
   /** Compute the second derivative of the archimedean generator */
   Scalar computeArchimedeanGeneratorSecondDerivative(const Scalar t) const override;
 
-  /** Compute the third derivative of the archimedean generator, needed by
-   * computeDDF only
-   */
-  Scalar computeArchimedeanGeneratorThirdDerivative(const Scalar t) const;
-
   /** Sample accessor
    *
    * Overridden with the exact Wu-Valdez-Sherris sampler: the Kendall
@@ -127,6 +125,11 @@ public:
   void load(Advocate &adv) override;
 
 private:
+  /** Compute the third derivative of the archimedean generator, needed by
+   * computeDDF only
+   */
+  Scalar computeArchimedeanGeneratorThirdDerivative(const Scalar t) const;
+
   /** The parameter theta */
   Scalar theta_;
 

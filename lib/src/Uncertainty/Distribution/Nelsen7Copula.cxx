@@ -308,7 +308,10 @@ void Nelsen7Copula::setTheta(const Scalar theta)
   if (!(theta > 0.0))
     throw InvalidArgumentException(HERE) << "Theta MUST be in ]0, +inf[, here theta=" << theta;
   if (theta != theta_)
+  {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
+  }
 }
 
 /* Theta accessor */

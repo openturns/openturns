@@ -30,6 +30,91 @@ CLASSNAMEINIT(Nelsen11Copula)
 
 static const Factory<Nelsen11Copula> Factory_Nelsen11Copula;
 
+namespace
+{
+
+/** log(1-exp(x)) for x<=0, cancellation-free near 0 and without underflow */
+Scalar log1mExp(const Scalar x)
+{
+  if (x == 0.0)
+    return -SpecFunc::Infinity;
+  if (x < -std::log(2.0))
+    return std::log1p(-std::exp(x));
+  return std::log(-std::expm1(x));
+}
+
+/** log(1+exp(x)), overflow-free for large x */
+Scalar log1pExp(const Scalar x)
+{
+  if (x > 0.0)
+    return x + std::log1p(std::exp(-x));
+  return std::log1p(std::exp(x));
+}
+
+/** log |A(t)| with A(t)=(1+t)^(-theta)-1, cancellation-free near t=1 */
+Scalar logAbsA(const Scalar t, const Scalar theta)
+{
+  const Scalar z = theta * std::log1p(t);
+  if (z > 0.0)
+    return log1mExp(-z);
+  return -z + log1mExp(z);
+}
+
+/** log |B(t)| with B(t)=(1+t)^theta-1 */
+Scalar logAbsB(const Scalar t, const Scalar theta)
+{
+  const Scalar z = theta * std::log1p(t);
+  if (z > 0.0)
+    return z + log1mExp(-z);
+  return log1mExp(z);
+}
+
+/** log |C(t)| with C(t)=(theta+1)(1+t)^theta-1, the numerator of the second derivative */
+Scalar logAbsC(const Scalar t, const Scalar theta)
+{
+  const Scalar z = theta * std::log1p(t);
+  if (theta > 0.0)
+    return z + std::log(theta - std::expm1(-z));
+  if (theta == -1.0)
+    return 0.0;
+  if (theta > -1.0)
+    return log1mExp(std::log1p(theta) + z);
+  return log1pExp(std::log(-(theta + 1.0)) + z);
+}
+
+/** log |phi'(t)| for the generator phi(t)=-log(A(t)/A(1)) */
+Scalar logAbsGeneratorDerivative(const Scalar t, const Scalar theta)
+{
+  return std::log(std::fabs(theta)) - std::log1p(t) - logAbsB(t, theta);
+}
+
+/** phi''(t)/phi'(t), negative for every admissible theta */
+Scalar generatorSecondOverFirst(const Scalar t, const Scalar theta)
+{
+  return -std::exp(logAbsC(t, theta) - std::log1p(t) - logAbsB(t, theta));
+}
+
+/** phi^(3)(t)/phi''(t), obtained from the logarithmic derivative of phi''/phi' */
+Scalar generatorThirdOverSecond(const Scalar t, const Scalar theta)
+{
+  const Scalar z = theta * std::log1p(t);
+  const Scalar ratio = generatorSecondOverFirst(t, theta);
+  Scalar cOverC = 0.0;
+  const Scalar thetaPlusOne = theta + 1.0;
+  if (thetaPlusOne != 0.0)
+  {
+    // C=(theta+1)(1+t)^theta-1 has the sign of theta, so the sign of
+    // theta*(theta+1)/C is the sign of theta+1
+    const Scalar sign = (thetaPlusOne > 0.0) ? 1.0 : -1.0;
+    cOverC = sign * std::exp(std::log(std::fabs(theta)) + std::log(std::fabs(thetaPlusOne)) + z - std::log1p(t) - logAbsC(t, theta));
+  }
+  // B'/B = theta*(1+t)^theta/((1+t)*B), positive since sign(B)=sign(theta)
+  const Scalar bOverB = std::exp(std::log(std::fabs(theta)) + z - std::log1p(t) - logAbsB(t, theta));
+  return ratio + cOverC - 1.0 / (1.0 + t) - bOverB;
+}
+
+} // namespace
+
 /* Default constructor */
 Nelsen11Copula::Nelsen11Copula() : ArchimedeanCopula(), theta_(1.0)
 {
@@ -102,11 +187,17 @@ Point Nelsen11Copula::computeQuantile(const Scalar prob, const Bool tail) const
     return tail ? getRange().getUpperBound() : getRange().getLowerBound();
   if (prob == 1.0)
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
-  const Scalar A1 = std::expm1(-theta_ * std::log(2.0));
-  const Scalar x = std::expm1(-theta_ * std::log1p(q));
-  const Scalar signA1 = (A1 < 0.0) ? -1.0 : 1.0;
-  const Scalar oneMinus = 1.0 + signA1 * std::sqrt(A1 * x);
-  return Point(2, std::exp(-std::log(oneMinus) / theta_) - 1.0);
+  // A1 and A(q) share the sign of theta, so |A1*A(q)| is evaluated through
+  // its logarithm; for theta>0 the sqrt is close to 1 and 1-sqrt is recovered
+  // with expm1/log1mExp
+  const Scalar logA1 = logAbsA(1.0, theta_);
+  const Scalar logAq = logAbsA(q, theta_);
+  Scalar logOneMinus = 0.0;
+  if (theta_ > 0.0)
+    logOneMinus = log1mExp(0.5 * (logA1 + logAq));
+  else
+    logOneMinus = log1pExp(0.5 * (logA1 + logAq));
+  return Point(2, std::expm1(-logOneMinus / theta_));
 }
 
 /* Get the DDF of the distribution
@@ -130,22 +221,23 @@ Point Nelsen11Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  const Scalar s = computeArchimedeanGenerator(u) + computeArchimedeanGenerator(v);
+  const Scalar logA1 = logAbsA(1.0, theta_);
+  const Scalar logAu = logAbsA(u, theta_);
+  const Scalar logAv = logAbsA(v, theta_);
+  const Scalar s = 2.0 * logA1 - logAu - logAv;
   const Scalar psi = computeInverseArchimedeanGenerator(s);
-  const Scalar P = computeArchimedeanGeneratorDerivative(psi);
-  const Scalar Q = computeArchimedeanGeneratorSecondDerivative(psi);
-  const Scalar R = computeArchimedeanGeneratorThirdDerivative(psi);
-  const Scalar pu = computeArchimedeanGeneratorDerivative(u);
-  const Scalar pv = computeArchimedeanGeneratorDerivative(v);
-  const Scalar phi2u = computeArchimedeanGeneratorSecondDerivative(u);
-  const Scalar phi2v = computeArchimedeanGeneratorSecondDerivative(v);
-  const Scalar psu = pu / P;
-  const Scalar psv = pv / P;
-  const Scalar P3 = P * P * P;
-  const Scalar P4 = P3 * P;
+  const Scalar logPpsi = logAbsGeneratorDerivative(psi, theta_);
+  const Scalar logQpsi =
+      std::log(std::fabs(theta_)) + logAbsC(psi, theta_) - 2.0 * std::log1p(psi) - 2.0 * logAbsB(psi, theta_);
+  const Scalar logPu = logAbsGeneratorDerivative(u, theta_);
+  const Scalar logPv = logAbsGeneratorDerivative(v, theta_);
+  const Scalar density = std::exp(logQpsi + logPu + logPv - 3.0 * logPpsi);
+  const Scalar ratioOverP = generatorThirdOverSecond(psi, theta_) - 3.0 * generatorSecondOverFirst(psi, theta_);
+  const Scalar psu = std::exp(logPu - logPpsi);
+  const Scalar psv = std::exp(logPv - logPpsi);
   Point ddf(2);
-  ddf[0] = (-R * psu * pu * pv / P3) + (-Q * phi2u * pv / P3) + (3.0 * Q * Q * psu * pu * pv / P4);
-  ddf[1] = (-R * psv * pu * pv / P3) + (-Q * phi2v * pu / P3) + (3.0 * Q * Q * psv * pu * pv / P4);
+  ddf[0] = density * (ratioOverP * psu + generatorSecondOverFirst(u, theta_));
+  ddf[1] = density * (ratioOverP * psv + generatorSecondOverFirst(v, theta_));
   return ddf;
 }
 
@@ -171,13 +263,15 @@ Scalar Nelsen11Copula::computeCDF(const Point &point) const
   // If we are outside of the support for v, in the upper part
   if (v >= 1.0)
     return u;
-  // C=(1+x)^{-1/theta}-1 with x=A(u)*A(v)/A1; the power is evaluated in log
-  // space, C=expm1(-log1p(x)/theta), to keep full precision for x tiny
-  const Scalar A1 = std::expm1(-theta_ * std::log(2.0));
-  const Scalar Au = std::expm1(-theta_ * std::log1p(u));
-  const Scalar Av = std::expm1(-theta_ * std::log1p(v));
-  const Scalar x = Au * Av / A1;
-  return std::expm1(-std::log1p(x) / theta_);
+  // C=(1+x)^{-1/theta}-1 with x=A(u)*A(v)/A1; A(u), A(v) and A1 share the
+  // sign of theta, so 1+x is computed from logarithms of |A| to keep the small
+  // difference from 1 when theta is large
+  const Scalar logA1 = logAbsA(1.0, theta_);
+  const Scalar logAu = logAbsA(u, theta_);
+  const Scalar logAv = logAbsA(v, theta_);
+  const Scalar logR = logAu + logAv - logA1;
+  const Scalar logOnePlusX = (theta_ > 0.0) ? log1mExp(logR) : log1pExp(logR);
+  return SpecFunc::Clip01(std::expm1(-logOnePlusX / theta_));
 }
 
 /* Compute the CDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
@@ -199,13 +293,15 @@ Scalar Nelsen11Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   if (!(v < 1.0))
     return 1.0;
   // F(v|u)=dC/du=(1+x)^{-(theta+1)/theta}*(1+u)^{-theta-1}*A(v)/A1 with
-  // x=A(u)*A(v)/A1; the power of (1+x) is evaluated in log space
-  const Scalar A1 = std::expm1(-theta_ * std::log(2.0));
-  const Scalar Au = std::expm1(-theta_ * std::log1p(u));
-  const Scalar Av = std::expm1(-theta_ * std::log1p(v));
-  const Scalar x = Au * Av / A1;
-  const Scalar logOnePlusX = std::log1p(x);
-  return std::exp(-(theta_ + 1.0) / theta_ * logOnePlusX) * std::exp(-(theta_ + 1.0) * std::log1p(u)) * Av / A1;
+  // x=A(u)*A(v)/A1; every term is evaluated through logarithms of |A|
+  const Scalar logA1 = logAbsA(1.0, theta_);
+  const Scalar logAu = logAbsA(u, theta_);
+  const Scalar logAv = logAbsA(v, theta_);
+  const Scalar logR = logAu + logAv - logA1;
+  const Scalar logOnePlusX = (theta_ > 0.0) ? log1mExp(logR) : log1pExp(logR);
+  const Scalar logF =
+      -((theta_ + 1.0) / theta_) * logOnePlusX - (theta_ + 1.0) * std::log1p(u) + (logAv - logA1);
+  return SpecFunc::Clip01(std::exp(logF));
 }
 
 /* Compute the archimedean generator of the archimedean copula, i.e.
@@ -216,43 +312,40 @@ Scalar Nelsen11Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
  */
 Scalar Nelsen11Copula::computeArchimedeanGenerator(const Scalar t) const
 {
-  const Scalar A1 = std::expm1(-theta_ * std::log(2.0));
-  const Scalar A = std::expm1(-theta_ * std::log1p(t));
-  return -std::log(A / A1);
+  return logAbsA(1.0, theta_) - logAbsA(t, theta_);
 }
 
 /* Compute the inverse of the archimedean generator
  *
  * phi(t)=s gives A(t)=A1*exp(-s), hence (1+t)^{-theta}=1+A1*exp(-s) and
- * t=(1+A1*exp(-s))^{-1/theta}-1.
+ * t=(1+A1*exp(-s))^{-1/theta}-1. The logarithm of the remaining factor is
+ * obtained from logAbsA(1) so that it keeps full precision when close to 0.
  */
 Scalar Nelsen11Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
-  const Scalar A1 = std::expm1(-theta_ * std::log(2.0));
-  return std::exp(-std::log1p(A1 * std::exp(-t)) / theta_) - 1.0;
+  const Scalar logA1 = logAbsA(1.0, theta_);
+  const Scalar logOne = (theta_ > 0.0) ? log1mExp(logA1 - t) : log1pExp(logA1 - t);
+  return std::expm1(-logOne / theta_);
 }
 
 /* Compute the derivative of the archimedean generator */
 Scalar Nelsen11Copula::computeArchimedeanGeneratorDerivative(const Scalar t) const
 {
   // phi'(t)=-theta/((1+t)*((1+t)^theta-1))
-  return -theta_ / ((1.0 + t) * std::expm1(theta_ * std::log1p(t)));
+  return -std::exp(logAbsGeneratorDerivative(t, theta_));
 }
 
 /* Compute the second derivative of the archimedean generator */
 Scalar Nelsen11Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t) const
 {
-  const Scalar B = std::expm1(theta_ * std::log1p(t));
-  return theta_ * (theta_ + (theta_ + 1.0) * B) / ((1.0 + t) * (1.0 + t) * B * B);
+  return std::exp(std::log(std::fabs(theta_)) + logAbsC(t, theta_) - 2.0 * std::log1p(t) -
+                  2.0 * logAbsB(t, theta_));
 }
 
 /* Compute the third derivative of the archimedean generator */
 Scalar Nelsen11Copula::computeArchimedeanGeneratorThirdDerivative(const Scalar t) const
 {
-  const Scalar B = std::expm1(theta_ * std::log1p(t));
-  const Scalar coef =
-      2.0 * theta_ * theta_ + 3.0 * theta_ * (theta_ + 1.0) * B + B * B * (theta_ * theta_ + 3.0 * theta_ + 2.0);
-  return -theta_ * coef / ((1.0 + t) * (1.0 + t) * (1.0 + t) * B * B * B);
+  return computeArchimedeanGeneratorSecondDerivative(t) * generatorThirdOverSecond(t, theta_);
 }
 
 /* Compute the upper tail dependence matrix */
@@ -302,7 +395,10 @@ void Nelsen11Copula::setTheta(const Scalar theta)
   if (std::isnan(theta) || theta == 0.0)
     throw InvalidArgumentException(HERE) << "Theta MUST be in ]-inf,+inf]\\{0}, here theta=" << theta;
   if (theta != theta_)
+  {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
+  }
 }
 
 /* Theta accessor */

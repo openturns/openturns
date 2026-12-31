@@ -57,6 +57,18 @@ for theta in [1.0, 2.0, 5.0, 50.0]:
         ref = max(0.0, 1.0 - ((1.0 - u) ** theta + (1.0 - v) ** theta) ** (1.0 / theta))
         ott.assert_almost_equal(c.computeCDF([u, v]), ref, 1e-12, 1e-12)
 
+# Large theta: underflowing powers must not collapse the CDF to 1 or the
+# conditional inversion/sampler to endpoint atoms
+c = otexp.Nelsen1Copula(400.0)
+ott.assert_almost_equal(c.computeCDF([0.9, 0.9]), 0.8998265629765304, 1e-12, 1e-12)
+q = c.computeConditionalQuantile(0.5, [0.9])
+ott.assert_almost_equal(q, 0.899999132143912, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeConditionalCDF(q, [0.9]), 0.5, 1e-9, 1e-9)
+ot.RandomGenerator.SetSeed(42)
+sample = c.getSample(1000)
+assert sample.getMin()[0] > 0.0 and sample.getMax()[0] < 1.0
+assert sample.getMin()[1] > 0.0 and sample.getMax()[1] < 1.0
+
 # PDF must match the symbolic density (theta-1)(1-u)^{theta-1}(1-v)^{theta-1}S^{1/theta-2}
 for theta in [2.0, 5.0]:
     c = otexp.Nelsen1Copula(theta)
@@ -217,3 +229,9 @@ with ott.assert_raises(TypeError):
     c_def.setParameter(ot.Point([0.5, 0.5]))
 c_def.setParameter(ot.Point([3.0]))
 assert c_def.getTheta() == 3.0
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen1Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen1Copula(4.0).getCovariance(), 1e-12, 1e-12)

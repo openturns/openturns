@@ -126,6 +126,24 @@ for theta in [2.0, 5.0]:
         )
         ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
 
+# Large theta: the generator sum underflows in double precision, so the CDF,
+# density, gradient and conditional CDF require the log-space representation
+c = otexp.Nelsen9Copula(100.0)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.4975867999938723, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 71.81831111373887, 1e-9, 1e-9)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]),
+    [31.927907502888463, 31.927907502888463],
+    1e-9,
+    1e-9,
+)
+c = otexp.Nelsen9Copula(200.0)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.49879614057286353, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 143.9523226837665, 1e-9, 1e-9)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(0.5, [0.5]), 0.5005338682839914, 1e-12, 1e-12
+)
+
 # Kendall tau: closed form (theta-2)/theta vs empirical for theta>1
 for theta in [1.0, 2.0, 5.0]:
     c = otexp.Nelsen9Copula(theta)
@@ -190,3 +208,9 @@ validation.skipDDF()
 # (same reason as MinCopula)
 validation.skipConditional()
 validation.run()
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen9Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen9Copula(4.0).getCovariance(), 1e-12, 1e-12)

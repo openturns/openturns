@@ -112,11 +112,17 @@ Point Joe93Copula::computeDDF(const Point &point) const
   const Scalar A = std::pow(a, theta_);
   const Scalar B = std::pow(b, theta_);
   const Scalar S = A + B - A * B;
-  // c(u,v) = (1-u)^{theta-1}(1-v)^{theta-1} S^{1/theta-2} [theta S +
-  // (theta-1)(1-A)(1-B)]
-  const Scalar density = std::pow(a, theta_ - 1.0) * std::pow(b, theta_ - 1.0) * std::pow(S, 1.0 / theta_ - 2.0) *
-                         (theta_ * S + (theta_ - 1.0) * (1.0 - A) * (1.0 - B));
-  return Point(2, density);
+  // c(u,v) = (1-u)^{theta-1}(1-v)^{theta-1} S^{1/theta-2} T with
+  // T = theta S + (theta-1) (1-A)(1-B); the derivative T_u of T wrt u equals
+  // S_u = -theta a^{theta-1} (1-B), and symmetrically for v
+  const Scalar T = theta_ * S + (theta_ - 1.0) * (1.0 - A) * (1.0 - B);
+  const Scalar density = std::pow(a, theta_ - 1.0) * std::pow(b, theta_ - 1.0) * std::pow(S, 1.0 / theta_ - 2.0) * T;
+  const Scalar Su = -theta_ * std::pow(a, theta_ - 1.0) * (1.0 - B);
+  const Scalar Sv = -theta_ * std::pow(b, theta_ - 1.0) * (1.0 - A);
+  Point ddf(2);
+  ddf[0] = density * (-(theta_ - 1.0) / a + (1.0 / theta_ - 2.0) * Su / S + Su / T);
+  ddf[1] = density * (-(theta_ - 1.0) / b + (1.0 / theta_ - 2.0) * Sv / S + Sv / T);
+  return ddf;
 }
 
 /* Get the PDF of the distribution */
@@ -296,7 +302,10 @@ void Joe93Copula::setTheta(const Scalar theta)
   if (!(theta >= 1.0))
     throw InvalidArgumentException(HERE) << "Theta MUST be in [1, +inf[, here theta=" << theta;
   if (theta != theta_)
+  {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
+  }
 }
 
 /* Theta accessor */

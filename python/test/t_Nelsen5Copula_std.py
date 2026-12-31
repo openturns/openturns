@@ -88,6 +88,16 @@ for theta in [0.1, 0.25, 0.5]:
         ddfV = ref * (pv / p + (1.0 / theta - 2.0) * bv / b)
         ott.assert_almost_equal(c.computeDDF([u, v]), [ddfU, ddfV], 1e-12, 1e-12)
 
+# In the strictly clipped region the density and its gradient vanish, without
+# taking the logarithm of a negative argument
+c = otexp.Nelsen5Copula(0.5)
+assert c.computePDF([0.01, 0.01]) == 0.0
+assert list(c.computeDDF([0.01, 0.01])) == [0.0, 0.0]
+ott.assert_almost_equal(c.computePDF([0.8, 0.8]), 0.27786404500042095, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeDDF([0.8, 0.8]), [-0.9462075140626318, -0.9462075140626318], 1e-12, 1e-12
+)
+
 # Conditional CDF F(v|u) = u^{theta-1}(2-v^theta)*B^{(1-theta)/theta} and its
 # inversion round-trip
 for theta in [0.1, 0.25, 0.5]:
@@ -193,3 +203,9 @@ with ott.assert_raises(TypeError):
     c_def.setParameter(ot.Point([0.5, 0.5]))
 c_def.setParameter(ot.Point([0.25]))
 assert c_def.getTheta() == 0.25
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen5Copula(0.1)
+c_cov.getCovariance()
+c_cov.setTheta(0.25)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen5Copula(0.25).getCovariance(), 1e-12, 1e-12)

@@ -128,6 +128,18 @@ for theta in [-3.0, -1.0, 1.0, 2.0]:
         )
         ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
 
+# Large theta: the powers close to 1 must be combined in log space
+c = otexp.Nelsen11Copula(100.0)
+ott.assert_almost_equal(c.computeCDF([0.9, 0.9]), 0.8869316815129444, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computePDF([0.9, 0.9]), 13.276555747033735, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeDDF([0.9, 0.9]), [-1.4087829720111604, -1.4087829720111604], 1e-10, 1e-10
+)
+ott.assert_almost_equal(c.computeConditionalCDF(0.9, [0.9]), 0.4980352850481325, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeQuantile(0.5), [0.5104333250850733, 0.5104333250850733], 1e-12, 1e-12
+)
+
 # Kendall tau: base numerical evaluation vs empirical
 for theta in [-3.0, -1.0, 1.0, 2.0]:
     c = otexp.Nelsen11Copula(theta)
@@ -175,3 +187,9 @@ with ott.assert_raises(TypeError):
 
 validation = ott.DistributionValidation(copula)
 validation.run()
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen11Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen11Copula(4.0).getCovariance(), 1e-12, 1e-12)

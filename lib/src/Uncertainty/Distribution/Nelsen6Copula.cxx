@@ -293,9 +293,15 @@ Sample Nelsen6Copula::getSample(const UnsignedInteger size) const
     const Scalar D = std::sqrt((theta + 1.0) * (theta + 1.0) - 4.0 * theta * w1);
     // stable root of t^2-(theta+1)*t+theta*w1=0 (rationalized numerator)
     const Scalar t = 2.0 * theta * w1 / ((theta + 1.0) + D);
-    const Scalar phiT = computeArchimedeanGenerator(t);
-    data[0] = computeInverseArchimedeanGenerator(s * phiT);
-    data[1] = computeInverseArchimedeanGenerator((1.0 - s) * phiT);
+    // psi(a*phi(t)) = 1 / (1 + exp(log(A(t)) + log(a)/theta)); keep the
+    // logarithmic form so that phi(t) never overflows or underflows
+    const Scalar logGenerator = logGeneratorArgument(t);
+    const Scalar logTermU = logGenerator + std::log(s) / theta;
+    const Scalar logTermV = logGenerator + std::log1p(-s) / theta;
+    data[0] = (logTermU > 0.0) ? std::exp(-logTermU) / (1.0 + std::exp(-logTermU))
+                               : 1.0 / (1.0 + std::exp(logTermU));
+    data[1] = (logTermV > 0.0) ? std::exp(-logTermV) / (1.0 + std::exp(-logTermV))
+                               : 1.0 / (1.0 + std::exp(logTermV));
     data += 2;
   }
   result.setName(getName());
@@ -316,9 +322,9 @@ CorrelationMatrix Nelsen6Copula::computeUpperTailDependenceMatrix() const
 /* Compute the lower tail dependence matrix */
 CorrelationMatrix Nelsen6Copula::computeLowerTailDependenceMatrix() const
 {
-  // lambdaL = 1/2 at theta=1, 0 otherwise
+  // lambdaL = 2^(-1/theta)
   CorrelationMatrix result(getDimension());
-  result(0, 1) = (theta_ == 1.0) ? 0.5 : 0.0;
+  result(0, 1) = std::exp(-std::log(2.0) / theta_);
   result(1, 0) = result(0, 1);
   return result;
 }
@@ -347,7 +353,10 @@ void Nelsen6Copula::setTheta(const Scalar theta)
   if (!(theta >= 1.0))
     throw InvalidArgumentException(HERE) << "Theta MUST be in [1, +inf[, here theta=" << theta;
   if (theta != theta_)
+  {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
+  }
 }
 
 /* Theta accessor */

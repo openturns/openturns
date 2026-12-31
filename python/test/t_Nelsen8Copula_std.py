@@ -195,3 +195,9 @@ with ott.assert_raises(TypeError):
 
 validation = ott.DistributionValidation(copula)
 validation.run()
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen8Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen8Copula(4.0).getCovariance(), 1e-12, 1e-12)

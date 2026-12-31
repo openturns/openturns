@@ -30,6 +30,21 @@ CLASSNAMEINIT(Nelsen13Copula)
 
 static const Factory<Nelsen13Copula> Factory_Nelsen13Copula;
 
+namespace
+{
+
+/** log(1-exp(x)) for x<=0, cancellation-free near 0 and without underflow */
+Scalar log1mExp(const Scalar x)
+{
+  if (x == 0.0)
+    return -SpecFunc::Infinity;
+  if (x < -std::log(2.0))
+    return std::log1p(-std::exp(x));
+  return std::log(-std::expm1(x));
+}
+
+} // namespace
+
 /* Default constructor */
 Nelsen13Copula::Nelsen13Copula() : ArchimedeanCopula(), theta_(1.0)
 {
@@ -113,10 +128,10 @@ Point Nelsen13Copula::computeQuantile(const Scalar prob, const Bool tail) const
 
 /* Get the PDF of the distribution
  *
- * The generator exp(theta/t) overflows the double precision range for
- * t<theta/709, so the product form of the density would produce inf/inf there.
- * Below the guard threshold theta/min(u,v)>200 the density is returned as 0:
- * the exact density is <exp(-200)<1e-86 there, far below any tolerance.
+ * The exponential factors of the generator cancel in the density, so the
+ * combined expression is evaluated in logarithmic form: with
+ * L=log(exp(theta/u)+exp(theta/v)-exp(theta)) and psi=theta/L,
+ * log(c)=log(2*psi+theta)-2*L+2*log(psi)+theta/u+theta/v-2*log(u)-2*log(v).
  */
 Scalar Nelsen13Copula::computePDF(const Point &point) const
 {
@@ -130,25 +145,24 @@ Scalar Nelsen13Copula::computePDF(const Point &point) const
   // A copula has a null PDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return 0.0;
-  if ((theta_ / u > 200.0) || (theta_ / v > 200.0))
-    return 0.0;
-  // c=-phi''(psi)*phi'(u)*phi'(v)/phi'(psi)^3 with psi=phi^{-1}(S)
-  const Scalar psi =
-      computeInverseArchimedeanGenerator(computeArchimedeanGenerator(u) + computeArchimedeanGenerator(v));
-  const Scalar P = computeArchimedeanGeneratorDerivative(psi);
-  const Scalar Q = computeArchimedeanGeneratorSecondDerivative(psi);
-  return -Q * computeArchimedeanGeneratorDerivative(u) * computeArchimedeanGeneratorDerivative(v) / (P * P * P);
+  const Scalar A = theta_ / u;
+  const Scalar B = theta_ / v;
+  const Scalar M = std::max(A, B);
+  const Scalar L = M + std::log(std::exp(A - M) + std::exp(B - M) - std::exp(theta_ - M));
+  const Scalar psi = theta_ / L;
+  const Scalar logDensity =
+      std::log(2.0 * psi + theta_) - 2.0 * L + 2.0 * std::log(psi) + A + B - 2.0 * std::log(u) - 2.0 * std::log(v);
+  return std::exp(logDensity);
 }
 
 /* Get the DDF of the distribution
  *
- * OT's DDF convention is the gradient of the PDF (ClaytonCopula::computeDDF),
- * verified by DistributionValidation::checkDDF against a finite difference of
- * the PDF. With c=-Q*pu*pv/P^3, P=phi'(psi), Q=phi''(psi), the product rule
- * gives dc/du=-R*psu*pu*pv/P^3-Q*phi2u*pv/P^3+3*Q^2*psu*pu*pv/P^4, where
- * psu=pu/P is the derivative of psi along u and phi2u=phi''(u); dc/dv is
- * symmetric. As in computePDF, the density vanishes below the overflow guard
- * threshold theta/min(u,v)>200.
+ * OT's DDF convention is the gradient of the PDF (ClaytonCopula::computeDDF).
+ * The density is evaluated in log space as in computePDF, and its logarithmic
+ * derivative is
+ * dlog(c)/du=(R/Q-3*Q/P)*(phi'(u)/phi'(psi))+phi''(u)/phi'(u),
+ * with Q/P=-(2*t+theta)/t^2 and R/Q=-(6*t^2+6*theta*t+theta^2)/
+ * (t^2*(2*t+theta)).
  */
 Point Nelsen13Copula::computeDDF(const Point &point) const
 {
@@ -162,24 +176,25 @@ Point Nelsen13Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  if ((theta_ / u > 200.0) || (theta_ / v > 200.0))
-    return Point(2, 0.0);
-  const Scalar s = computeArchimedeanGenerator(u) + computeArchimedeanGenerator(v);
-  const Scalar psi = computeInverseArchimedeanGenerator(s);
-  const Scalar P = computeArchimedeanGeneratorDerivative(psi);
-  const Scalar Q = computeArchimedeanGeneratorSecondDerivative(psi);
-  const Scalar R = computeArchimedeanGeneratorThirdDerivative(psi);
-  const Scalar pu = computeArchimedeanGeneratorDerivative(u);
-  const Scalar pv = computeArchimedeanGeneratorDerivative(v);
-  const Scalar phi2u = computeArchimedeanGeneratorSecondDerivative(u);
-  const Scalar phi2v = computeArchimedeanGeneratorSecondDerivative(v);
-  const Scalar psu = pu / P;
-  const Scalar psv = pv / P;
-  const Scalar P3 = P * P * P;
-  const Scalar P4 = P3 * P;
+  const Scalar A = theta_ / u;
+  const Scalar B = theta_ / v;
+  const Scalar M = std::max(A, B);
+  const Scalar L = M + std::log(std::exp(A - M) + std::exp(B - M) - std::exp(theta_ - M));
+  const Scalar psi = theta_ / L;
+  const Scalar logDensity =
+      std::log(2.0 * psi + theta_) - 2.0 * L + 2.0 * std::log(psi) + A + B - 2.0 * std::log(u) - 2.0 * std::log(v);
+  const Scalar density = std::exp(logDensity);
+  const Scalar logPpsi = std::log(theta_) + L - 2.0 * std::log(psi);
+  const Scalar logPu = std::log(theta_) + A - 2.0 * std::log(u);
+  const Scalar logPv = std::log(theta_) + B - 2.0 * std::log(v);
+  const Scalar psu = std::exp(logPu - logPpsi);
+  const Scalar psv = std::exp(logPv - logPpsi);
+  const Scalar qOverPPsi = -(2.0 * psi + theta_) / (psi * psi);
+  const Scalar rOverQPpsi = -(6.0 * psi * psi + 6.0 * theta_ * psi + theta_ * theta_) / (psi * psi * (2.0 * psi + theta_));
+  const Scalar commonRatio = rOverQPpsi - 3.0 * qOverPPsi;
   Point ddf(2);
-  ddf[0] = (-R * psu * pu * pv / P3) + (-Q * phi2u * pv / P3) + (3.0 * Q * Q * psu * pu * pv / P4);
-  ddf[1] = (-R * psv * pu * pv / P3) + (-Q * phi2v * pu / P3) + (3.0 * Q * Q * psv * pu * pv / P4);
+  ddf[0] = density * (commonRatio * psu - (2.0 * u + theta_) / (u * u));
+  ddf[1] = density * (commonRatio * psv - (2.0 * v + theta_) / (v * v));
   return ddf;
 }
 
@@ -245,44 +260,52 @@ Scalar Nelsen13Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
 }
 
 /* Compute the archimedean generator of the archimedean copula, i.e.
- * phi(t)=exp(theta/t)-exp(theta)
+ * phi(t)=exp(theta/t)-exp(theta)=exp(theta)*(exp(theta*(1/t-1))-1)
  *
- * exp(theta/t) overflows for t<theta/709: the exponent is capped at 200, which
- * keeps every product of three generator derivatives below DBL_MAX (exp(200)^3
- * ~ 4e260) while leaving phi unchanged on the region where the density is
- * non-negligible.
+ * The factored logarithmic form avoids the inf-inf cancellation when
+ * exp(theta/t) and exp(theta) both overflow.
  */
 Scalar Nelsen13Copula::computeArchimedeanGenerator(const Scalar t) const
 {
-  return std::exp(std::min(theta_ / t, 200.0)) - std::exp(theta_);
+  if (t <= 0.0)
+    return SpecFunc::Infinity;
+  const Scalar x = theta_ * (1.0 / t - 1.0);
+  const Scalar logExpm1 = x + log1mExp(-x);
+  return std::exp(theta_ + logExpm1);
 }
 
 /* Compute the inverse of the archimedean generator
  *
- * psi(s)=theta/log(s+exp(theta)).
+ * psi(s)=theta/log(s+exp(theta)); the logarithm of the sum is evaluated with
+ * the max-shift trick so that exp(theta) never overflows.
  */
 Scalar Nelsen13Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
-  return theta_ / std::log(t + std::exp(theta_));
+  if (t <= 0.0)
+    return 1.0;
+  const Scalar logT = std::log(t);
+  const Scalar M = std::max(theta_, logT);
+  const Scalar logSum = M + std::log(std::exp(theta_ - M) + std::exp(logT - M));
+  return theta_ / logSum;
 }
 
 /* Compute the derivative of the archimedean generator */
 Scalar Nelsen13Copula::computeArchimedeanGeneratorDerivative(const Scalar t) const
 {
-  return -theta_ * std::exp(std::min(theta_ / t, 200.0)) / (t * t);
+  return -std::exp(std::log(theta_) + theta_ / t - 2.0 * std::log(t));
 }
 
 /* Compute the second derivative of the archimedean generator */
 Scalar Nelsen13Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t) const
 {
-  return theta_ * (2.0 * t + theta_) * std::exp(std::min(theta_ / t, 200.0)) / (t * t * t * t);
+  return std::exp(std::log(theta_) + std::log(2.0 * t + theta_) - 4.0 * std::log(t) + theta_ / t);
 }
 
 /* Compute the third derivative of the archimedean generator */
 Scalar Nelsen13Copula::computeArchimedeanGeneratorThirdDerivative(const Scalar t) const
 {
-  return -theta_ * (6.0 * t * t + 6.0 * theta_ * t + theta_ * theta_) * std::exp(std::min(theta_ / t, 200.0)) /
-         (t * t * t * t * t * t);
+  return -std::exp(std::log(theta_) + std::log(6.0 * t * t + 6.0 * theta_ * t + theta_ * theta_) - 6.0 * std::log(t) +
+                   theta_ / t);
 }
 
 /* Compute the upper tail dependence matrix */
@@ -333,7 +356,10 @@ void Nelsen13Copula::setTheta(const Scalar theta)
   if (!(theta > 0.0))
     throw InvalidArgumentException(HERE) << "Theta MUST be in ]0, +inf[, here theta=" << theta;
   if (theta != theta_)
+  {
     theta_ = theta;
+    isAlreadyComputedCovariance_ = false;
+  }
 }
 
 /* Theta accessor */
