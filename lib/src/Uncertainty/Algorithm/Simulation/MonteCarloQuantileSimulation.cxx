@@ -436,7 +436,9 @@ Interval woodruffInterval(const WeightedSample & data,
   upper = std::max(upper, estimate);
   standardError = (upper - lower) / (2.0 * z);
   if (!(standardError >= 0.0) || !std::isfinite(standardError))
-    standardError = 0.0;
+    throw InvalidArgumentException(HERE)
+        << "The Woodruff standard error is not finite and non-negative, but standardError = "
+        << standardError;
   return Interval(lower, upper);
 }
 

@@ -876,6 +876,30 @@ assert dirac_result.getConfidenceInterval() == ot.Interval(0.0, 0.0)
 assert algo.getInputSample().getSize() == 20
 assert algo.getWeights().getSize() == 20
 
+# An unbounded Woodruff interval has no finite standard error and must not
+# be reported with a zero standard error.
+unbounded_values = [1.0, 2.0, float("inf")]
+
+
+def unbounded_output_function(x):
+    return [unbounded_values[int(round(x[0]))]]
+
+
+unbounded_output = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, unbounded_output_function),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
+unbounded_experiment = ot.FixedExperiment(
+    ot.Sample([[0.0], [1.0], [2.0]]), ot.Point(3, 1.0))
+algo = otexp.MonteCarloQuantileSimulation(
+    unbounded_output, unbounded_experiment, 0.5, 0.95)
+algo.setEstimatorType(INTERPOLATED)
+try:
+    algo.run()
+except TypeError as exc:
+    assert "Woodruff standard error" in str(exc)
+else:
+    raise AssertionError("An unbounded Woodruff interval must be rejected")
+
 # A non-finite replicate estimate must be rejected before entering the
 # moment accumulator instead of producing a zero-width interval.
 inf_output = ot.CompositeRandomVector(
@@ -884,8 +908,40 @@ inf_output = ot.CompositeRandomVector(
 algo = otexp.MonteCarloQuantileSimulation(
     inf_output, ot.LHSExperiment(ot.Uniform(0.0, 1.0), 20, True, True), 0.5, 0.5)
 algo.setReplicateCount(2)
-with ott.assert_raises(TypeError):
+try:
     algo.run()
+except TypeError as exc:
+    assert "The replicate estimate is not finite at replicate 0" in str(exc)
+else:
+    raise AssertionError("An infinite replicate estimate must be rejected")
+
+# A finite first replicate followed by a NaN interpolated replicate must be
+# rejected instead of letting the moment accumulator ignore the NaN.
+replicate_values = [0.0, 1.0, -float("inf"), float("inf")]
+replicate_calls = []
+
+
+def sequential_output(x):
+    value = replicate_values[len(replicate_calls)]
+    replicate_calls.append(value)
+    return [value]
+
+
+sequential_output_vector = ot.CompositeRandomVector(
+    ot.PythonFunction(1, 1, sequential_output),
+    ot.RandomVector(ot.Uniform(0.0, 1.0)))
+algo = otexp.MonteCarloQuantileSimulation(
+    sequential_output_vector,
+    ot.LHSExperiment(ot.Uniform(0.0, 1.0), 2, True, True),
+    0.5, 0.5)
+algo.setEstimatorType(INTERPOLATED)
+algo.setReplicateCount(2)
+try:
+    algo.run()
+except TypeError as exc:
+    assert "The replicate estimate is not finite at replicate 1" in str(exc)
+else:
+    raise AssertionError("A NaN interpolated replicate must be rejected")
 
 # ---------------------------------------------------------------------
 # 11. Required coverage combinations
