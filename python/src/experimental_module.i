@@ -92,6 +92,7 @@
 /* Uncertainty/Distribution */
 %include ChristoffelDistribution.i
 %include CumulativeDistributionNetworkFactory.i
+%include FlippedCopula.i
 %include Kent.i
 %include KentFactory.i
 %include MarginalUniformOrderStatistics.i

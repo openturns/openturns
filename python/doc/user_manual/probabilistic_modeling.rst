@@ -301,6 +301,7 @@ Combining and transforming copulas
     BlockIndependentCopula
 
     :template: Copula.rst_t
+    experimental.FlippedCopula
     SklarCopula
 
     :template: classWithPlot.rst_t
