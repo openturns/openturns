@@ -187,6 +187,12 @@ for theta in [1.0, 2.0]:
 # Huge finite theta: the scaled inverse generator must not overflow to NaN
 c = otexp.Nelsen10Copula(1e308)
 ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(0.0), 1.0, 1e-12, 1e-12)
+# The infinite inverse-generator argument is outside phi([0,1]) and maps to 0
+for theta in [1.0, 1e308]:
+    c = otexp.Nelsen10Copula(theta)
+    ott.assert_almost_equal(
+        c.computeInverseArchimedeanGenerator(float("inf")), 0.0, 0.0, 0.0
+    )
 
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:

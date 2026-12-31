@@ -102,7 +102,7 @@ Point Nelsen8Copula::computeQuantile(const Scalar prob, const Bool tail) const
   if (prob == 1.0)
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
   // A=(q^{-1/theta}-1)/2^{1/theta}, evaluated with expm1 and log
-  const Scalar Lq = std::log1p(q - 1.0);
+  const Scalar Lq = std::log(q);
   const Scalar A = std::expm1(-Lq / theta_) * std::exp(-std::log(2.0) / theta_);
   return Point(2, std::exp(-theta_ * std::log1p(A)));
 }
@@ -171,8 +171,8 @@ Scalar Nelsen8Copula::computeCDF(const Point &point) const
     return u;
   // C=[1+(g^theta+h^theta)^{1/theta}]^{-theta} with g=u^(-1/theta)-1,
   // h=v^(-1/theta)-1
-  const Scalar g = std::expm1(-std::log1p(u - 1.0) / theta_);
-  const Scalar h = std::expm1(-std::log1p(v - 1.0) / theta_);
+  const Scalar g = std::expm1(-std::log(u) / theta_);
+  const Scalar h = std::expm1(-std::log(v) / theta_);
   const Scalar logS = SpecFunc::LogSumExp(theta_ * std::log(g), theta_ * std::log(h));
   const Scalar W = std::exp(logS / theta_);
   return std::exp(-theta_ * std::log1p(W));
@@ -198,13 +198,14 @@ Scalar Nelsen8Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
     return 1.0;
   // F(v|u)=v^2*(1-u^{1/theta})^{theta-1}*((uv)^{1/theta}+W)^{-theta-1}*
   // W0^{(1-theta)/theta} with W0=u(1-v^{1/theta})^theta+v(1-u^{1/theta})^theta
-  const Scalar logU = std::log1p(u - 1.0);
-  const Scalar logV = std::log1p(v - 1.0);
+  const Scalar logU = std::log(u);
+  const Scalar logV = std::log(v);
   const Scalar du = 1.0 - std::exp(logU / theta_);
   const Scalar dv = 1.0 - std::exp(logV / theta_);
   const Scalar logW0 = SpecFunc::LogSumExp(std::log(u) + theta_ * std::log(dv), std::log(v) + theta_ * std::log(du));
   const Scalar W = std::exp(logW0 / theta_);
-  const Scalar logF = 2.0 * std::log(v) + (theta_ - 1.0) * std::log(du) -
+  const Scalar logDuTerm = (theta_ == 1.0) ? 0.0 : (theta_ - 1.0) * std::log(du);
+  const Scalar logF = 2.0 * std::log(v) + logDuTerm -
                       (theta_ + 1.0) * std::log(std::exp((logU + logV) / theta_) + W) +
                       ((1.0 - theta_) / theta_) * logW0;
   return std::exp(logF);
@@ -218,7 +219,7 @@ Scalar Nelsen8Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
  */
 Scalar Nelsen8Copula::computeArchimedeanGenerator(const Scalar t) const
 {
-  const Scalar g = std::expm1(-std::log1p(t - 1.0) / theta_);
+  const Scalar g = std::expm1(-std::log(t) / theta_);
   return std::exp(theta_ * std::log(g));
 }
 
@@ -234,14 +235,14 @@ Scalar Nelsen8Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 /* Compute the derivative of the archimedean generator */
 Scalar Nelsen8Copula::computeArchimedeanGeneratorDerivative(const Scalar t) const
 {
-  const Scalar d = -std::expm1(std::log1p(t - 1.0) / theta_);
-  return -std::exp((theta_ - 1.0) * std::log(d) - 2.0 * std::log1p(t - 1.0));
+  const Scalar d = -std::expm1(std::log(t) / theta_);
+  return -std::exp((theta_ - 1.0) * std::log(d) - 2.0 * std::log(t));
 }
 
 /* Compute the second derivative of the archimedean generator */
 Scalar Nelsen8Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t) const
 {
-  const Scalar logT = std::log1p(t - 1.0);
+  const Scalar logT = std::log(t);
   const Scalar x = std::exp(logT / theta_);
   const Scalar d = -std::expm1(logT / theta_);
   const Scalar polynomial = (theta_ + 1.0) * x * x - (3.0 * theta_ + 1.0) * x + 2.0 * theta_;
@@ -251,7 +252,7 @@ Scalar Nelsen8Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t
 /* Compute the third derivative of the archimedean generator */
 Scalar Nelsen8Copula::computeArchimedeanGeneratorThirdDerivative(const Scalar t) const
 {
-  const Scalar logT = std::log1p(t - 1.0);
+  const Scalar logT = std::log(t);
   const Scalar x = std::exp(logT / theta_);
   const Scalar d = -std::expm1(logT / theta_);
   const Scalar polynomial = -(2.0 * theta_ * theta_ + 3.0 * theta_ + 1.0) * x * x +

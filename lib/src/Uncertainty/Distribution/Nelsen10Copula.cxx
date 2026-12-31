@@ -221,6 +221,8 @@ Scalar Nelsen10Copula::computeArchimedeanGenerator(const Scalar t) const { retur
  */
 Scalar Nelsen10Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
+  if (t == SpecFunc::Infinity)
+    return 0.0;
   if (theta_ == 0.0)
     return 1.0 - t;
   const Scalar x = t + theta_ - 1.0;

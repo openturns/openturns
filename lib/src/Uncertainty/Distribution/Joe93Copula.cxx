@@ -30,6 +30,62 @@ CLASSNAMEINIT(Joe93Copula)
 
 static const Factory<Joe93Copula> Factory_Joe93Copula;
 
+namespace
+{
+
+struct Joe93CopulaLogTerms
+{
+  Scalar logA = 0.0;
+  Scalar logB = 0.0;
+  Scalar logS = 0.0;
+};
+
+/** logarithms of A=(1-u)^theta, B=(1-v)^theta and S=A+B-A*B */
+Joe93CopulaLogTerms Joe93CopulaComputeLogTerms(const Scalar u, const Scalar v, const Scalar theta)
+{
+  Joe93CopulaLogTerms terms;
+  terms.logA = theta * std::log1p(-u);
+  terms.logB = theta * std::log1p(-v);
+  const Scalar maxLog = std::max(terms.logA, terms.logB);
+  if (maxLog > -std::log(2.0))
+  {
+    // At least one of A,B exceeds 1/2: S=1-(1-A)(1-B) keeps S away from 0
+    const Scalar oneMinusA = -std::expm1(terms.logA);
+    const Scalar oneMinusB = -std::expm1(terms.logB);
+    terms.logS = std::log1p(-oneMinusA * oneMinusB);
+  }
+  else
+  {
+    // Both A,B are at most 1/2: factor out max(A,B), no cancellation can occur
+    const Scalar expMax = std::exp(maxLog);
+    const Scalar termA = std::exp(terms.logA - maxLog);
+    const Scalar termB = std::exp(terms.logB - maxLog);
+    terms.logS = maxLog + std::log(termA + termB - expMax * termA * termB);
+  }
+  return terms;
+}
+
+/** log of T=theta*S+(theta-1)*(1-A)*(1-B) */
+Scalar Joe93CopulaLogT(const Scalar theta, const Joe93CopulaLogTerms &terms)
+{
+  if (theta == 1.0)
+    return terms.logS;
+  const Scalar oneMinusA = -std::expm1(terms.logA);
+  const Scalar oneMinusB = -std::expm1(terms.logB);
+  return SpecFunc::LogSumExp(std::log(theta) + terms.logS,
+                             std::log(theta - 1.0) + std::log(oneMinusA) + std::log(oneMinusB));
+}
+
+/** sign*exp(logValue), clipped to the double range */
+Scalar Joe93CopulaClippedExp(const Scalar logValue, const Scalar sign)
+{
+  if (logValue > std::log(SpecFunc::MaxScalar))
+    return sign * SpecFunc::Infinity;
+  return sign * std::exp(logValue);
+}
+
+} // namespace
+
 /* Default constructor */
 Joe93Copula::Joe93Copula() : ArchimedeanCopula(), theta_(2.0)
 {
@@ -109,19 +165,25 @@ Point Joe93Copula::computeDDF(const Point &point) const
     return Point(2, 0.0);
   const Scalar a = 1.0 - u;
   const Scalar b = 1.0 - v;
-  const Scalar A = std::pow(a, theta_);
-  const Scalar B = std::pow(b, theta_);
-  const Scalar S = A + B - A * B;
+  const Joe93CopulaLogTerms terms = Joe93CopulaComputeLogTerms(u, v, theta_);
   // c(u,v) = (1-u)^{theta-1}(1-v)^{theta-1} S^{1/theta-2} T with
   // T = theta S + (theta-1) (1-A)(1-B); the derivative T_u of T wrt u equals
   // S_u = -theta a^{theta-1} (1-B), and symmetrically for v
-  const Scalar T = theta_ * S + (theta_ - 1.0) * (1.0 - A) * (1.0 - B);
-  const Scalar density = std::pow(a, theta_ - 1.0) * std::pow(b, theta_ - 1.0) * std::pow(S, 1.0 / theta_ - 2.0) * T;
-  const Scalar Su = -theta_ * std::pow(a, theta_ - 1.0) * (1.0 - B);
-  const Scalar Sv = -theta_ * std::pow(b, theta_ - 1.0) * (1.0 - A);
+  const Scalar logT = Joe93CopulaLogT(theta_, terms);
+  const Scalar logDensity = (theta_ - 1.0) * (std::log1p(-u) + std::log1p(-v)) +
+                            (1.0 / theta_ - 2.0) * terms.logS + logT;
+  const Scalar density = std::exp(logDensity);
+  const Scalar oneMinusA = -std::expm1(terms.logA);
+  const Scalar oneMinusB = -std::expm1(terms.logB);
+  const Scalar logSuMagnitude = std::log(theta_) + (theta_ - 1.0) * std::log1p(-u) + std::log(oneMinusB);
+  const Scalar logSvMagnitude = std::log(theta_) + (theta_ - 1.0) * std::log1p(-v) + std::log(oneMinusA);
+  const Scalar SuOverS = Joe93CopulaClippedExp(logSuMagnitude - terms.logS, -1.0);
+  const Scalar SvOverS = Joe93CopulaClippedExp(logSvMagnitude - terms.logS, -1.0);
+  const Scalar SuOverT = Joe93CopulaClippedExp(logSuMagnitude - logT, -1.0);
+  const Scalar SvOverT = Joe93CopulaClippedExp(logSvMagnitude - logT, -1.0);
   Point ddf(2);
-  ddf[0] = density * (-(theta_ - 1.0) / a + (1.0 / theta_ - 2.0) * Su / S + Su / T);
-  ddf[1] = density * (-(theta_ - 1.0) / b + (1.0 / theta_ - 2.0) * Sv / S + Sv / T);
+  ddf[0] = density * (-(theta_ - 1.0) / a + (1.0 / theta_ - 2.0) * SuOverS + SuOverT);
+  ddf[1] = density * (-(theta_ - 1.0) / b + (1.0 / theta_ - 2.0) * SvOverS + SvOverT);
   return ddf;
 }
 
@@ -138,13 +200,11 @@ Scalar Joe93Copula::computePDF(const Point &point) const
   // A copula has a null PDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return 0.0;
-  const Scalar a = 1.0 - u;
-  const Scalar b = 1.0 - v;
-  const Scalar A = std::pow(a, theta_);
-  const Scalar B = std::pow(b, theta_);
-  const Scalar S = A + B - A * B;
-  return std::pow(a, theta_ - 1.0) * std::pow(b, theta_ - 1.0) * std::pow(S, 1.0 / theta_ - 2.0) *
-         (theta_ * S + (theta_ - 1.0) * (1.0 - A) * (1.0 - B));
+  const Joe93CopulaLogTerms terms = Joe93CopulaComputeLogTerms(u, v, theta_);
+  const Scalar logT = Joe93CopulaLogT(theta_, terms);
+  const Scalar logDensity = (theta_ - 1.0) * (std::log1p(-u) + std::log1p(-v)) +
+                            (1.0 / theta_ - 2.0) * terms.logS + logT;
+  return std::exp(logDensity);
 }
 
 /* Get the CDF of the distribution */
@@ -170,11 +230,8 @@ Scalar Joe93Copula::computeCDF(const Point &point) const
   if (v >= 1.0)
     return u;
   // If we are in the support
-  const Scalar a = 1.0 - u;
-  const Scalar b = 1.0 - v;
-  const Scalar A = std::pow(a, theta_);
-  const Scalar B = std::pow(b, theta_);
-  return SpecFunc::Clip01(1.0 - std::pow(A + B - A * B, 1.0 / theta_));
+  const Joe93CopulaLogTerms terms = Joe93CopulaComputeLogTerms(u, v, theta_);
+  return SpecFunc::Clip01(-std::expm1(terms.logS / theta_));
 }
 
 /* Get the quantile of the distribution */
@@ -196,10 +253,10 @@ Point Joe93Copula::computeQuantile(const Scalar prob, const Bool tail) const
   // complementary forms 1-sqrt(1-x) = x/(1+sqrt(1-x)) and
   // 1-(1-q)^theta = -expm1(theta*log1p(-q)).
   const Scalar logTerm = std::log1p(-q);
-  const Scalar x = std::exp(theta_ * logTerm);
-  const Scalar oneMinusX = -std::expm1(theta_ * logTerm);
-  const Scalar oneMinusSqrt = oneMinusX == 0.0 ? 0.0 : x / (1.0 + std::sqrt(oneMinusX));
-  return Point(2, 1.0 - std::pow(oneMinusSqrt, 1.0 / theta_));
+  const Scalar logX = theta_ * logTerm;
+  const Scalar oneMinusX = -std::expm1(logX);
+  const Scalar logOneMinusSqrt = logX - std::log1p(std::sqrt(oneMinusX));
+  return Point(2, -std::expm1(logOneMinusSqrt / theta_));
 }
 
 /* Compute the CDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
@@ -220,15 +277,14 @@ Scalar Joe93Copula::computeConditionalCDF(const Scalar xj, const Point &xcond) c
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
-  // If we are in the support
-  const Scalar a = 1.0 - u;
-  // Degenerate conditioning u=1: C(1,v)=v
-  if (a <= 0.0)
-    return SpecFunc::Clip01(v);
-  const Scalar A = std::pow(a, theta_);
-  const Scalar B = std::pow(1.0 - v, theta_);
-  const Scalar S = A + B - A * B;
-  return SpecFunc::Clip01(std::pow(a, theta_ - 1.0) * (1.0 - B) * std::pow(S, 1.0 / theta_ - 1.0));
+  // The conditional CDF tends to 0 as the conditioning coordinate approaches 1
+  if (u >= 1.0)
+    return 0.0;
+  const Joe93CopulaLogTerms terms = Joe93CopulaComputeLogTerms(u, v, theta_);
+  const Scalar oneMinusB = -std::expm1(terms.logB);
+  const Scalar logF = (theta_ - 1.0) * std::log1p(-u) + std::log(oneMinusB) +
+                      (1.0 / theta_ - 1.0) * terms.logS;
+  return SpecFunc::Clip01(std::exp(logF));
 }
 
 /* Compute the archimedean generator of the archimedean copula, i.e.
@@ -236,13 +292,19 @@ Scalar Joe93Copula::computeConditionalCDF(const Scalar xj, const Point &xcond) c
  */
 Scalar Joe93Copula::computeArchimedeanGenerator(const Scalar t) const
 {
-  return -std::log(1.0 - std::pow(1.0 - t, theta_));
+  const Scalar power = std::exp(theta_ * std::log1p(-t));
+  return -std::log1p(-power);
 }
 
-/* Compute the inverse of the archimedean generator */
+/* Compute the inverse of the archimedean generator
+ *
+ * psi(s)=1-(1-exp(-s))^{1/theta}, evaluated with expm1 and log so that the
+ * small generator values near theta=0 keep full precision.
+ */
 Scalar Joe93Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
-  return 1.0 - std::pow(1.0 - std::exp(-t), 1.0 / theta_);
+  const Scalar oneMinusExp = -std::expm1(-t);
+  return -std::expm1(std::log(oneMinusExp) / theta_);
 }
 
 /* Compute the derivative of the archimedean generator */

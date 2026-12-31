@@ -219,6 +219,14 @@ for theta in [1.0, 2.0]:
     c = otexp.Nelsen14Copula(theta)
     ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.0]), 1.0, 0.0, 0.0)
 
+# Huge finite theta: overflow of theta*(-log u) must not collapse the CDF
+c = otexp.Nelsen14Copula(1e308)
+ott.assert_almost_equal(c.computeCDF([0.1, 0.1]), 0.1, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeCDF([0.1, 0.2]), 0.1, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.5, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeConditionalCDF(0.2, [0.1]), 1.0, 0.0, 0.0)
+ott.assert_almost_equal(c.computeConditionalCDF(0.1, [0.2]), 0.0, 0.0, 0.0)
+
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:
     with ott.assert_raises(TypeError):

@@ -143,12 +143,36 @@ for theta in [1.0, 2.0, 5.0]:
 # Conditional CDF/quantile round trip (strict generator, no atom)
 for theta in [2.0, 5.0]:
     c = otexp.Joe93Copula(theta)
-    for u in [0.0, 0.2, 0.5, 0.8, 1.0]:
+    for u in [0.0, 0.2, 0.5, 0.8]:
         for p in [0.0, 0.25, 0.5, 0.75, 1.0]:
             q = c.computeConditionalQuantile(p, [u])
             assert 0.0 <= q <= 1.0 and m.isfinite(q)
             if 0.0 < p < 1.0:
                 ott.assert_almost_equal(c.computeConditionalCDF(q, [u]), p, 1e-9, 1e-9)
+    # As the conditioning coordinate approaches one, the conditional law
+    # concentrates at v=1: the CDF vanishes at every interior response
+    ott.assert_almost_equal(c.computeConditionalCDF(0.5, [1.0]), 0.0, 0.0, 0.0)
+    ott.assert_almost_equal(c.computeConditionalCDF(1.0, [1.0]), 1.0, 0.0, 0.0)
+
+# Large theta: the powers underflow, but the log-domain forms stay exact
+c = otexp.Joe93Copula(1100.0)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.49968483381174003, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 549.8463676408977, 1e-9, 1e-6)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]), [549.8463676408977, 549.8463676408977], 1e-9, 1e-6
+)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(0.5, [0.5]), 0.50031516618826, 1e-12, 1e-12
+)
+ott.assert_almost_equal(
+    c.computeQuantile(0.5), [0.5003149676539501, 0.5003149676539501], 1e-12, 1e-12
+)
+
+# Small generator values are preserved in both directions
+c = otexp.Joe93Copula(50.0)
+g = c.computeArchimedeanGenerator(0.6)
+ott.assert_almost_equal(g, 1.2676506002282294e-20, 1e-12, 0.0)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(g), 0.6, 1e-12, 1e-12)
 
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:

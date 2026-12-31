@@ -184,6 +184,19 @@ for theta in [1.0, 2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
+# Tiny coordinates: logs of the coordinates themselves keep the CDF nonzero
+c = otexp.Nelsen8Copula(1.0)
+ott.assert_almost_equal(c.computeCDF([1e-20, 0.5]), 1e-20, 1e-12, 0.0)
+ott.assert_almost_equal(c.computeQuantile(1e-20), [2e-20, 2e-20], 1e-12, 0.0)
+# At theta=1 the conditional zero exponent must not form 0*log(0)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [1.0]), 0.25, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(0.5, [1.0 - 1e-9]), 0.25000000025, 1e-9, 1e-12
+)
+ott.assert_almost_equal(
+    otexp.Nelsen8Copula(2.0).computeConditionalCDF(0.5, [1.0]), 0.0, 0.0, 0.0
+)
+
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:
     with ott.assert_raises(TypeError):

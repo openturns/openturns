@@ -175,6 +175,16 @@ for theta in [1.5, 2.0]:
             else:
                 ott.assert_almost_equal(q, v0, 1e-12, 1e-12)
 
+# Upper conditional probability endpoint above the atom returns the upper bound
+ott.assert_almost_equal(
+    otexp.Nelsen3Copula(1e10).computeConditionalQuantile(1.0, [1e-8]), 1.0, 0.0, 0.0
+)
+
+# The pseudo-inverse vanishes beyond phi(0)=1
+c = otexp.Nelsen3Copula(2.0)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(1.0), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(1.5), 0.0, 0.0, 0.0)
+
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:
     with ott.assert_raises(TypeError):

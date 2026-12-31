@@ -314,6 +314,8 @@ Scalar Nelsen3Copula::computeConditionalQuantile(const Scalar p, const Point &xc
   const Scalar atom = (1.0 + theta2minus1 * v0) / (theta_ * theta_ - theta1sq * beta * (1.0 - v0));
   if (p <= atom)
     return v0;
+  if (p == 1.0)
+    return 1.0;
   // F(v|u)=p reads A*v^2+B*v+C=0 with
   // A = epsilon*(theta^2-1)+theta1sq*alpha-p*epsilon^2
   // B = epsilon+(theta^2-1)*delta-theta1sq*(alpha+beta)-2*p*delta*epsilon
@@ -355,6 +357,8 @@ Scalar Nelsen3Copula::computeArchimedeanGenerator(const Scalar t) const
 /* Compute the inverse of the archimedean generator */
 Scalar Nelsen3Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
+  if (t >= 1.0)
+    return 0.0;
   return (1.0 - t) / (1.0 + (theta_ - 1.0) * t);
 }
 
