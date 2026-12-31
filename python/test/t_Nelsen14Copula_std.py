@@ -235,6 +235,24 @@ c = otexp.Nelsen14Copula(1000.0)
 ott.assert_almost_equal(c.computePDF([0.3, 0.5]), 0.0, 0.0, 0.0)
 ott.assert_almost_equal(c.computeDDF([0.3, 0.5]), [0.0, 0.0], 0.0, 0.0)
 
+# Accepted subnormal theta: the product limit avoids forming 1/theta
+c = otexp.Nelsen14Copula(1e-309)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 1.0, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeDDF([0.5, 0.5]), [0.0, 0.0], 0.0, 0.0)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 0.5, 1e-12, 1e-12)
+
+# Huge theta: the density coefficient is normalized before multiplication
+c = otexp.Nelsen14Copula(1e308)
+assert m.isinf(c.computePDF([0.5, 0.5])) and c.computePDF([0.5, 0.5]) > 0.0
+
+# Huge theta: conditional probabilities combine the common terms before
+# multiplying by theta, retaining the bounded -log(Z) correction
+for theta in [1e16, 1e308]:
+    c = otexp.Nelsen14Copula(theta)
+    ott.assert_almost_equal(
+        c.computeConditionalCDF(0.5, [0.5]), 0.5, 1e-12, 1e-12
+    )
+
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:
     with ott.assert_raises(TypeError):
