@@ -7,7 +7,7 @@ It is defined by:
 
 .. math::
 
-    C(u_1, u_2) = \max\left(2u_1^\theta+2u_2^\theta-u_1^\theta u_2^\theta-2, 0\right)^{1/theta}
+    C(u_1, u_2) = \max\left(2u_1^\theta+2u_2^\theta-u_1^\theta u_2^\theta-2, 0\right)^{1/\theta}
 
 for :math:`(u_1, u_2) \in [0, 1]^2`
 
