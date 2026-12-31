@@ -148,6 +148,13 @@ ott.assert_almost_equal(c.computeCDF([0.9, 0.9]), 0.8989028338686234, 1e-12, 1e-
 ott.assert_almost_equal(
     c.computeConditionalCDF(0.9, [0.9]), 0.4997112720706746, 1e-12, 1e-12
 )
+ott.assert_almost_equal(
+    c.computeDDF([0.9, 0.9]),
+    [-41.561858564935577, -41.561858564935577],
+    1e-8,
+    1e-8,
+)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(0.0), 1.0, 0.0, 0.0)
 c = otexp.Nelsen11Copula(2000.0)
 ott.assert_almost_equal(
     c.computeQuantile(0.5), [0.500519950480768, 0.500519950480768], 1e-12, 1e-12

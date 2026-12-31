@@ -116,6 +116,10 @@ for theta in [0.5, 2.0, 5.0]:
         )
         ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
 
+# Positive infinity is the generator limit at t=0: its inverse is 0
+c = otexp.Nelsen13Copula(1.0)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(float("inf")), 0.0, 0.0, 0.0)
+
 # Large theta: the density must stay nonzero and finite over the square
 c = otexp.Nelsen13Copula(1.0)
 ott.assert_almost_equal(c.computePDF([0.004, 0.004]), 15662.681632825957, 1e-9, 1e-9)
