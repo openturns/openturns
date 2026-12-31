@@ -220,6 +220,59 @@ c = otexp.GenestGhoudiCopula(1.0)
 ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 1.0, 1e-12, 1e-12)
 ott.assert_almost_equal(c.computeConditionalCDF(0.499, [0.5]), 0.0, 1e-12, 1e-12)
 
+# Very large theta: normalized logarithms retain the density, gradient and
+# conditional probability, and the Kendall tau ratio does not overflow
+ott.assert_almost_equal(
+    otexp.GenestGhoudiCopula(1e308).getKendallTau()[0, 1], 1.0, 1e-12, 1e-12
+)
+c = otexp.GenestGhoudiCopula(1e16)
+ott.assert_almost_equal(
+    c.computePDF([0.5, 0.5]), 7.213475204444817e15, 1e-9, 1e-9
+)
+c = otexp.GenestGhoudiCopula(1e8)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]),
+    [3.1933697004416356e7, 3.1933697004416356e7],
+    1e-9,
+    1e-9,
+)
+c = otexp.GenestGhoudiCopula(1e306)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.5, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(0.5, [0.5]), 0.5, 1e-12, 1e-12
+)
+ott.assert_almost_equal(
+    c.computePDF([0.5, 0.5]), 7.213475204444817e305, 1e-9, 1e-9
+)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]),
+    [3.1933697005812347e305, 3.1933697005812347e305],
+    1e-9,
+    1e-9,
+)
+
+# Inverse generator near one keeps the small base representable
+t_near_one = m.nextafter(1.0, 0.0)
+ott.assert_almost_equal(
+    otexp.GenestGhoudiCopula(2.0).computeInverseArchimedeanGenerator(t_near_one),
+    3.0814879110195774e-33,
+    1e-12,
+    0.0,
+)
+
+# Endpoint limits of the generator derivatives are finite
+c = otexp.GenestGhoudiCopula(1.0)
+for t in [0.0, 1.0]:
+    ott.assert_almost_equal(c.computeArchimedeanGeneratorDerivative(t), -1.0, 0.0, 0.0)
+    ott.assert_almost_equal(
+        c.computeArchimedeanGeneratorSecondDerivative(t), 0.0, 0.0, 0.0
+    )
+c = otexp.GenestGhoudiCopula(2.0)
+ott.assert_almost_equal(c.computeArchimedeanGeneratorDerivative(1.0), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(
+    c.computeArchimedeanGeneratorSecondDerivative(1.0), 0.5, 0.0, 0.0
+)
+
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:
     with ott.assert_raises(TypeError):

@@ -33,13 +33,6 @@ static const Factory<GenestGhoudiCopula> Factory_GenestGhoudiCopula;
 namespace
 {
 
-/** Log-sum-exp of two logs, evaluated in the max-shifted form */
-Scalar GenestGhoudiCopulaLogSumExp2(const Scalar la, const Scalar lb)
-{
-  const Scalar m = std::max(la, lb);
-  return m + std::log1p(std::exp(-std::fabs(la - lb)));
-}
-
 /** log(1-exp(x)) for x<=0, cancellation-free near 0 and without underflow */
 Scalar GenestGhoudiCopulaLog1mExp(const Scalar x)
 {
@@ -54,6 +47,83 @@ Scalar GenestGhoudiCopulaLog1mExp(const Scalar x)
 Scalar GenestGhoudiCopulaLogGeneratorTerm(const Scalar t, const Scalar theta)
 {
   return std::log(-std::expm1(std::log(t) / theta));
+}
+
+/**
+ * Scaled quantities of the GenestGhoudi copula at (u, v).
+ *
+ * With L_u=log(1-u^{1/theta}), L_v=log(1-v^{1/theta}) and
+ * S=(1-u^{1/theta})^theta+(1-v^{1/theta})^theta, the generator sum S may
+ * overflow or underflow before log(S)/theta is taken.  The fields below keep
+ * log(S)/theta, log(1-S^{1/theta}) and the small offsets L_u-log(S)/theta,
+ * L_v-log(S)/theta bounded, so that the cancelling theta-scaled terms of the
+ * density and its gradient are combined without forming the overflowing
+ * products theta*L_u and theta*L_v.
+ */
+struct GenestGhoudiCopulaScaledTerms
+{
+  Scalar logT = 0.0;
+  Scalar logU = 0.0;
+  Scalar logXu = 0.0;
+  Scalar logYv = 0.0;
+  Scalar logW = 0.0;
+  Scalar logB = 0.0;
+  Scalar diffU = 0.0;
+  Scalar diffV = 0.0;
+  Scalar weightU = 0.5;
+  Scalar weightV = 0.5;
+  Scalar oneMinus2WeightU = 0.0;
+};
+
+GenestGhoudiCopulaScaledTerms GenestGhoudiCopulaComputeScaledTerms(const Scalar u, const Scalar v, const Scalar theta)
+{
+  GenestGhoudiCopulaScaledTerms terms;
+  terms.logT = std::log(u);
+  terms.logU = std::log(v);
+  terms.logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta);
+  terms.logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta);
+  const Scalar gap = std::fabs(terms.logXu - terms.logYv);
+  const Scalar softplus = (gap == 0.0) ? std::log(2.0) : std::log1p(std::exp(-theta * gap));
+  terms.logW = std::max(terms.logXu, terms.logYv) + softplus / theta;
+  if (terms.logW <= 0.0)
+    terms.logB = GenestGhoudiCopulaLog1mExp(terms.logW);
+  if (terms.logXu == terms.logYv)
+  {
+    terms.diffU = -softplus / theta;
+    terms.diffV = terms.diffU;
+  }
+  else if (terms.logXu > terms.logYv)
+  {
+    terms.diffU = -softplus / theta;
+    terms.diffV = -gap - softplus / theta;
+  }
+  else
+  {
+    terms.diffV = -softplus / theta;
+    terms.diffU = -gap - softplus / theta;
+  }
+  const Scalar delta = theta * (terms.logXu - terms.logYv);
+  if (terms.logXu == terms.logYv)
+  {
+    terms.weightU = 0.5;
+    terms.weightV = 0.5;
+    terms.oneMinus2WeightU = 0.0;
+  }
+  else if (delta > 0.0)
+  {
+    const Scalar ratio = std::exp(-delta);
+    terms.weightU = 1.0 / (1.0 + ratio);
+    terms.weightV = ratio / (1.0 + ratio);
+    terms.oneMinus2WeightU = -std::tanh(0.5 * delta);
+  }
+  else
+  {
+    const Scalar ratio = std::exp(delta);
+    terms.weightV = 1.0 / (1.0 + ratio);
+    terms.weightU = ratio / (1.0 + ratio);
+    terms.oneMinus2WeightU = -std::tanh(0.5 * delta);
+  }
+  return terms;
 }
 
 } // namespace
@@ -116,7 +186,7 @@ CorrelationMatrix GenestGhoudiCopula::getKendallTau() const
   // symbolically; the outer power ^theta of row 15 makes it differ from row 2's
   // (theta-2)/theta
   CorrelationMatrix tau(2);
-  tau(0, 1) = (2.0 * theta_ - 3.0) / (2.0 * theta_ - 1.0);
+  tau(0, 1) = 1.0 - 1.0 / (theta_ - 0.5);
   return tau;
 }
 
@@ -156,11 +226,7 @@ Scalar GenestGhoudiCopula::computePDF(const Point &point) const
   // A copula has a null PDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return 0.0;
-  const Scalar logT = std::log(u);
-  const Scalar logU = std::log(v);
-  const Scalar logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta_);
-  const Scalar logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta_);
-  const Scalar logS = GenestGhoudiCopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
+  const GenestGhoudiCopulaScaledTerms terms = GenestGhoudiCopulaComputeScaledTerms(u, v, theta_);
   // The copula is singular only at theta=1 (W), along the curve S=1, where
   // the Clayton W convention returns Infinity. For theta>1 it is absolutely
   // continuous; the density behaves like psi^{1-2/theta} as psi->0, so its
@@ -168,44 +234,44 @@ Scalar GenestGhoudiCopula::computePDF(const Point &point) const
   // theta>2.
   if (theta_ == 1.0)
   {
-    if (std::fabs(std::expm1(logS)) <= 1.0e-12)
+    if (std::fabs(std::expm1(terms.logW)) <= 1.0e-12)
       return SpecFunc::Infinity;
     return 0.0;
   }
-  if (logS > 0.0)
+  if (terms.logW > 0.0)
     return 0.0;
-  if (logS == 0.0)
+  if (terms.logW == 0.0)
   {
     if (theta_ < 2.0)
       return SpecFunc::Infinity;
     if (theta_ > 2.0)
       return 0.0;
     // theta=2: c_limit=((theta-1)/theta)*|phi'(u)*phi'(v)|
-    const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
-    const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
+    const Scalar logPu = (theta_ - 1.0) * terms.logXu + ((1.0 - theta_) / theta_) * terms.logT;
+    const Scalar logPv = (theta_ - 1.0) * terms.logYv + ((1.0 - theta_) / theta_) * terms.logU;
     return std::exp(std::log((theta_ - 1.0) / theta_) + logPu + logPv);
   }
-  // c=-phi''(psi)*phi'(u)*phi'(v)/phi'(psi)^3 with psi=phi^{-1}(S).
-  // Everything is evaluated through logarithms: psi=B^theta, X(psi)=S^{1/theta}
-  // with B=1-S^{1/theta}, so log(psi)=theta*log(B), log(X(psi))=log(S)/theta.
-  const Scalar logW = logS / theta_;
-  const Scalar logB = GenestGhoudiCopulaLog1mExp(logW);
-  const Scalar logPsi = theta_ * logB;
-  const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
-  const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
-  const Scalar logPpsi = (theta_ - 1.0) * logW + ((1.0 - theta_) / theta_) * logPsi;
-  const Scalar logQpsi = std::log((theta_ - 1.0) / theta_) + (theta_ - 2.0) * logW + (1.0 / theta_ - 2.0) * logPsi;
-  return std::exp(logQpsi + logPu + logPv - 3.0 * logPpsi);
+  // Write c=((theta-1)/theta)*X(psi)^{theta-2}*... and cancel the
+  // theta-scaled logs analytically.  With w=log(S)/theta, b=log(1-exp(w))
+  // and d_u=log(1-u^{1/theta})-w, the density is
+  // log(c)=log((theta-1)/theta)-w+(theta-2)*b
+  //        +(theta-1)*(d_u+d_v)+(1/theta-1)*(log(u)+log(v)).
+  const Scalar logDensity = std::log((theta_ - 1.0) / theta_) - terms.logW + (theta_ - 2.0) * terms.logB +
+                            (theta_ - 1.0) * (terms.diffU + terms.diffV) +
+                            (1.0 / theta_ - 1.0) * (terms.logT + terms.logU);
+  return std::exp(logDensity);
 }
 
 /* Get the DDF of the distribution
  *
  * OT's DDF convention is the gradient of the PDF (ClaytonCopula::computeDDF),
  * verified by DistributionValidation::checkDDF against a finite difference of
- * the PDF. With c=-Q*pu*pv/P^3, P=phi'(psi), Q=phi''(psi), the product rule
- * gives dc/du=-R*psu*pu*pv/P^3-Q*phi2u*pv/P^3+3*Q^2*psu*pu*pv/P^4, where
- * psu=pu/P is the derivative of psi along u and phi2u=phi''(u); dc/dv is
- * symmetric.
+ * the PDF.  Differentiating the stable log-density expression gives
+ * dlog(c)/du = L_u' * [(theta-1)-p_u*A] + (1/theta-1)/u, where
+ * L_u'=dlog(1-u^{1/theta})/du, p_u=(1-u^{1/theta})^theta/S is the weight of u
+ * in S, and A=(2*theta-1)+(theta-2)*S^{1/theta}/(1-S^{1/theta}).  The
+ * coefficient is regrouped with 1-2*p_u to retain its residual when p_u is
+ * close to 1/2.
  */
 Point GenestGhoudiCopula::computeDDF(const Point &point) const
 {
@@ -219,49 +285,41 @@ Point GenestGhoudiCopula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  const Scalar logT = std::log(u);
-  const Scalar logU = std::log(v);
-  const Scalar logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta_);
-  const Scalar logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta_);
-  const Scalar logS = GenestGhoudiCopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
+  const GenestGhoudiCopulaScaledTerms terms = GenestGhoudiCopulaComputeScaledTerms(u, v, theta_);
   // Same boundary convention as computePDF; the density and its gradient are
   // regular on theta>1 and singular only on the theta=1 clip curve
   if (theta_ == 1.0)
   {
-    if (std::fabs(std::expm1(logS)) <= 1.0e-12)
+    if (std::fabs(std::expm1(terms.logW)) <= 1.0e-12)
       return Point(2, SpecFunc::Infinity);
     return Point(2, 0.0);
   }
-  if (logS > 0.0)
+  if (terms.logW > 0.0)
     return Point(2, 0.0);
-  if (logS == 0.0)
+  if (terms.logW == 0.0)
   {
     if (theta_ < 2.0)
       return Point(2, SpecFunc::Infinity);
     return Point(2, 0.0);
   }
-  const Scalar logW = logS / theta_;
-  const Scalar logB = GenestGhoudiCopulaLog1mExp(logW);
-  const Scalar logPsi = theta_ * logB;
-  const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
-  const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
-  const Scalar logPpsi = (theta_ - 1.0) * logW + ((1.0 - theta_) / theta_) * logPsi;
-  const Scalar logQpsi = std::log((theta_ - 1.0) / theta_) + (theta_ - 2.0) * logW + (1.0 / theta_ - 2.0) * logPsi;
-  const Scalar density = std::exp(logQpsi + logPu + logPv - 3.0 * logPpsi);
-  // dlog(c)/du = (R/Q - 3*Q/P)*(phi'(u)/phi'(psi)) + phi''(u)/phi'(u), with
-  // Q/P = -((theta-1)/theta)/(psi*W) and
-  // R/Q = ((theta+1)*B-(2*theta-1))/(theta*psi*W), psi*W=exp(logPsi+logW)
-  const Scalar invPsiW = std::exp(-(logPsi + logW));
-  const Scalar QoverP = -((theta_ - 1.0) / theta_) * invPsiW;
-  const Scalar B = std::exp(logB);
-  const Scalar RoverQ = ((theta_ + 1.0) * B - (2.0 * theta_ - 1.0)) / theta_ * invPsiW;
-  const Scalar psu = std::exp(logPu - logPpsi);
-  const Scalar psv = std::exp(logPv - logPpsi);
-  const Scalar phi2uOverPhiu = -((theta_ - 1.0) / theta_) * std::exp(-logXu - logT);
-  const Scalar phi2vOverPhiv = -((theta_ - 1.0) / theta_) * std::exp(-logYv - logU);
+  const Scalar logDensity = std::log((theta_ - 1.0) / theta_) - terms.logW + (theta_ - 2.0) * terms.logB +
+                            (theta_ - 1.0) * (terms.diffU + terms.diffV) +
+                            (1.0 / theta_ - 1.0) * (terms.logT + terms.logU);
+  const Scalar density = std::exp(logDensity);
+  if (density == 0.0)
+    return Point(2, 0.0);
+  const Scalar W = std::exp(terms.logW);
+  const Scalar B = -std::expm1(terms.logW);
+  const Scalar scaledCoefficient = (B > 0.0) ? (theta_ - 2.0) * W / B : SpecFunc::Infinity;
+  const Scalar bracketU = theta_ * terms.oneMinus2WeightU - terms.weightV - terms.weightU * scaledCoefficient;
+  const Scalar bracketV = -theta_ * terms.oneMinus2WeightU - terms.weightU - terms.weightV * scaledCoefficient;
+  const Scalar logAbsLprimeU = -std::log(theta_) + terms.logT / theta_ - terms.logT - terms.logXu;
+  const Scalar logAbsLprimeV = -std::log(theta_) + terms.logU / theta_ - terms.logU - terms.logYv;
+  const Scalar dlogU = -std::exp(logAbsLprimeU) * bracketU + (1.0 / theta_ - 1.0) / u;
+  const Scalar dlogV = -std::exp(logAbsLprimeV) * bracketV + (1.0 / theta_ - 1.0) / v;
   Point ddf(2);
-  ddf[0] = density * ((RoverQ - 3.0 * QoverP) * psu + phi2uOverPhiu);
-  ddf[1] = density * ((RoverQ - 3.0 * QoverP) * psv + phi2vOverPhiv);
+  ddf[0] = density * dlogU;
+  ddf[1] = density * dlogV;
   return ddf;
 }
 
@@ -288,13 +346,11 @@ Scalar GenestGhoudiCopula::computeCDF(const Point &point) const
   if (v >= 1.0)
     return u;
   // C=[max(1-S^{1/theta},0)]^theta with S=(1-u^{1/theta})^theta+(1-v^{1/theta})^theta,
-  // evaluated in log space so that S never underflows
-  const Scalar logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta_);
-  const Scalar logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta_);
-  const Scalar logS = GenestGhoudiCopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
-  if (logS >= 0.0)
+  // evaluated through log(S)/theta so that S never overflows or underflows
+  const GenestGhoudiCopulaScaledTerms terms = GenestGhoudiCopulaComputeScaledTerms(u, v, theta_);
+  if (terms.logW >= 0.0)
     return 0.0;
-  return SpecFunc::Clip01(std::exp(theta_ * GenestGhoudiCopulaLog1mExp(logS / theta_)));
+  return SpecFunc::Clip01(std::exp(theta_ * terms.logB));
 }
 
 /* Compute the CDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
@@ -319,16 +375,13 @@ Scalar GenestGhoudiCopula::computeConditionalCDF(const Scalar xj, const Point &x
   // so the right-continuous conditional CDF is a step at v=1-u
   if (theta_ == 1.0)
     return (u + v >= 1.0) ? 1.0 : 0.0;
-  // F(v|u)=[max(1-S^{1/theta},0)]^{theta-1}*(u*S)^{(1-theta)/theta}*
-  // (1-u^{1/theta})^{theta-1}, with S=(1-u^{1/theta})^theta+
-  // (1-v^{1/theta})^theta evaluated in log space
-  const Scalar logXu = GenestGhoudiCopulaLogGeneratorTerm(u, theta_);
-  const Scalar logYv = GenestGhoudiCopulaLogGeneratorTerm(v, theta_);
-  const Scalar logS = GenestGhoudiCopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
-  if (logS >= 0.0)
+  // F(v|u)=B^{theta-1}*S^{(1-theta)/theta}*X_u^{theta-1}*u^{(1-theta)/theta};
+  // combine X_u and S through d_u=log(X_u)-log(S)/theta before multiplying by
+  // theta, so that the large cancelling terms never discard the bounded factor.
+  const GenestGhoudiCopulaScaledTerms terms = GenestGhoudiCopulaComputeScaledTerms(u, v, theta_);
+  if (terms.logW >= 0.0)
     return 0.0;
-  const Scalar logB = GenestGhoudiCopulaLog1mExp(logS / theta_);
-  const Scalar logF = ((1.0 - theta_) / theta_) * (std::log(u) + logS) + (theta_ - 1.0) * (logXu + logB);
+  const Scalar logF = (theta_ - 1.0) * (terms.diffU + terms.logB) + (1.0 / theta_ - 1.0) * terms.logT;
   return SpecFunc::Clip01(std::exp(logF));
 }
 
@@ -351,14 +404,17 @@ Scalar GenestGhoudiCopula::computeArchimedeanGenerator(const Scalar t) const
 Scalar GenestGhoudiCopula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
   // 1-t^{1/theta} is clipped at 0 so that t>1 (outside the range of phi) maps
-  // to 0 instead of a complex power
-  const Scalar base = std::max(0.0, 1.0 - std::exp(std::log(t) / theta_));
+  // to 0 instead of a complex power; expm1 keeps a small base near t=1
+  const Scalar base = std::max(0.0, -std::expm1(std::log(t) / theta_));
   return std::pow(base, theta_);
 }
 
 /* Compute the derivative of the archimedean generator */
 Scalar GenestGhoudiCopula::computeArchimedeanGeneratorDerivative(const Scalar t) const
 {
+  // At theta=1 the generator is 1-t, whose derivative is -1 at both endpoints
+  if (theta_ == 1.0)
+    return -1.0;
   const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
   return -std::exp((theta_ - 1.0) * std::log(X) + ((1.0 - theta_) / theta_) * logT);
@@ -367,6 +423,12 @@ Scalar GenestGhoudiCopula::computeArchimedeanGeneratorDerivative(const Scalar t)
 /* Compute the second derivative of the archimedean generator */
 Scalar GenestGhoudiCopula::computeArchimedeanGeneratorSecondDerivative(const Scalar t) const
 {
+  // At theta=1 the generator is linear, so the second derivative vanishes
+  if (theta_ == 1.0)
+    return 0.0;
+  // At theta=2 and t=1, (theta-2)*log(X) is 0*(-inf)
+  if ((theta_ == 2.0) && (t == 1.0))
+    return 0.5;
   const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
   return ((theta_ - 1.0) / theta_) * std::exp((theta_ - 2.0) * std::log(X) + ((1.0 / theta_) - 2.0) * logT);
@@ -375,6 +437,9 @@ Scalar GenestGhoudiCopula::computeArchimedeanGeneratorSecondDerivative(const Sca
 /* Compute the third derivative of the archimedean generator */
 Scalar GenestGhoudiCopula::computeArchimedeanGeneratorThirdDerivative(const Scalar t) const
 {
+  // At theta=1 the generator is linear, so the third derivative vanishes
+  if (theta_ == 1.0)
+    return 0.0;
   const Scalar logT = std::log(t);
   const Scalar X = -std::expm1(logT / theta_);
   const Scalar coef =
