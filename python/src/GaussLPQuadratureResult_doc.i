@@ -92,8 +92,7 @@ count : int
 Returns
 -------
 count : int
-    Number of nodes with a positive target log-density among the random
-    draws.
+    Number of nodes with a positive target density among the random draws.
 "
 
 %feature("docstring") OT::GaussLPQuadratureResult::getCandidateDrawCount

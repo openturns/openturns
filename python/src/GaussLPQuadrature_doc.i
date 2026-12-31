@@ -50,7 +50,7 @@ The algorithm proceeds by:
    support rather than concentrate where the density is large. For an
    unbounded range, the infinite components are replaced by the extreme
    coordinates of the measure-adapted rule. Candidates with a non-positive
-   target log-density are rejected and replaced by new draws, until the
+   target density are rejected and replaced by new draws, until the
    requested count is reached. The number of candidates is
    :math:`\max(n \alpha_S, n + \delta)`, where :math:`\alpha_S` is
    ``GaussLPQuadrature-AlphaS`` and :math:`\delta` is

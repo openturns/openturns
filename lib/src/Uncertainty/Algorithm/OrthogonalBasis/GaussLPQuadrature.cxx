@@ -61,22 +61,9 @@ namespace
 
 using namespace OrthogonalBasisHelpers;
 
-/* Measure-adapted rule used for the moment kernel. */
-Bool BuildMeasureAdaptedRule(const Distribution & distribution,
-                             const UnsignedInteger requestedSize,
-                             const UnsignedInteger maximumNodes,
-                             Sample & nodes,
-                             Point & weights)
-{
-  return BuildGaussProductRule(distribution, requestedSize, maximumNodes, nodes, weights)
-         || BuildTransformedNormalRule(distribution, requestedSize, maximumNodes, nodes, weights)
-         || (HasUsableGaussLegendreFallback(distribution)
-             && BuildGaussLegendreRule(distribution, requestedSize, maximumNodes, nodes, weights));
-}
-
-/* Keep only the nodes with a positive weight and a positive target density.
-   A measure-adapted rule built on a numerical range can contain zero-weight
-   nodes outside the support (for instance the complement of a simplex). */
+/* Keep the nodes with a positive weight; a rule whose positive-weight nodes
+   are not all supported by the target density is rejected. Zero-weight nodes
+   carry no mass and are dropped without renormalizing the remaining weights. */
 Bool FilterSupportedRule(const Distribution & distribution,
                          const Sample & nodes,
                          const Point & weights,
@@ -90,37 +77,77 @@ Bool FilterSupportedRule(const Distribution & distribution,
     throw InvalidArgumentException(HERE) << "Error: the log-PDF evaluation returned an inconsistent sample";
   UnsignedInteger keptSize = 0;
   for (UnsignedInteger i = 0; i < size; ++i)
-    if ((weights[i] > 0.0) && IsPositiveLogDensity(logDensity(i, 0)))
-      ++keptSize;
+  {
+    if (weights[i] == 0.0) continue;
+    if (!(weights[i] > 0.0) || !IsPositiveLogDensity(logDensity(i, 0))) return false;
+    ++keptSize;
+  }
   if (keptSize == 0) return false;
   filteredNodes = Sample(keptSize, nodes.getDimension());
   filteredWeights = Point(keptSize);
   UnsignedInteger index = 0;
   for (UnsignedInteger i = 0; i < size; ++i)
   {
-    if ((weights[i] > 0.0) && IsPositiveLogDensity(logDensity(i, 0)))
-    {
-      filteredNodes[index] = nodes[i];
-      filteredWeights[index] = weights[i];
-      ++index;
-    }
+    if (weights[i] == 0.0) continue;
+    filteredNodes[index] = nodes[i];
+    filteredWeights[index] = weights[i];
+    ++index;
   }
   return true;
 }
 
+using RuleBuilder = Bool (*)(const Distribution &,
+                              UnsignedInteger,
+                              UnsignedInteger,
+                              Sample &,
+                              Point &);
+
+/* Try one rule builder from the requested marginal order downwards until a
+   supported rule is found. */
+Bool BuildSupportedRule(const Distribution & distribution,
+                        const RuleBuilder builder,
+                        const UnsignedInteger requestedSize,
+                        const UnsignedInteger maximumNodes,
+                        Sample & nodes,
+                        Point & weights)
+{
+  const UnsignedInteger dimension = distribution.getDimension();
+  UnsignedInteger order = std::max<UnsignedInteger>(2, requestedSize);
+  while (order >= 2)
+  {
+    Sample rawNodes;
+    Point rawWeights;
+    if (builder(distribution, order, maximumNodes, rawNodes, rawWeights)
+        && FilterSupportedRule(distribution, rawNodes, rawWeights, nodes, weights))
+      return true;
+    const UnsignedInteger effectiveOrder = ComputeMarginalSize(order, dimension, maximumNodes);
+    if (effectiveOrder <= 2) break;
+    order = effectiveOrder - 1;
+  }
+  return false;
+}
+
 /* Measure-adapted rule restricted to nodes with a positive weight and a
-   positive target density. */
+   positive target density. A builder whose rule has a positive-weight node
+   outside the support is rejected and tried at a lower marginal order, then
+   the next builder is tried before giving up. */
 Bool BuildSupportedMeasureAdaptedRule(const Distribution & distribution,
                                       const UnsignedInteger requestedSize,
                                       const UnsignedInteger maximumNodes,
                                       Sample & nodes,
                                       Point & weights)
 {
-  Sample rawNodes;
-  Point rawWeights;
-  if (!BuildMeasureAdaptedRule(distribution, requestedSize, maximumNodes, rawNodes, rawWeights))
-    return false;
-  return FilterSupportedRule(distribution, rawNodes, rawWeights, nodes, weights);
+  if (BuildSupportedRule(distribution, OrthogonalBasisHelpers::BuildGaussProductRule,
+                         requestedSize, maximumNodes, nodes, weights))
+    return true;
+  if (BuildSupportedRule(distribution, OrthogonalBasisHelpers::BuildTransformedNormalRule,
+                         requestedSize, maximumNodes, nodes, weights))
+    return true;
+  if (HasUsableGaussLegendreFallback(distribution)
+      && BuildSupportedRule(distribution, OrthogonalBasisHelpers::BuildGaussLegendreRule,
+                            requestedSize, maximumNodes, nodes, weights))
+    return true;
+  return false;
 }
 
 /* Squared norm of the moment reproduction error. The target functions
@@ -429,8 +456,10 @@ static const Factory<QuadratureResidualGradient> Factory_GaussLPQuadratureResidu
 
 /* Greedy clustering of Jakeman and Narayan: repeatedly merge the least
    weighted node with its nearest neighbor, replacing both by their weighted
-   barycenter, until targetSize nodes remain. */
-void ClusterNodes(const Sample & nodes,
+   barycenter when it remains in the support, otherwise keeping the heavier
+   merged node at the combined weight, until targetSize nodes remain. */
+void ClusterNodes(const Distribution & measure,
+                  const Sample & nodes,
                   const Point & weights,
                   const UnsignedInteger targetSize,
                   Sample & resultNodes,
@@ -468,9 +497,11 @@ void ClusterNodes(const Sample & nodes,
     const Scalar newW = w1 + w2;
     // A zero merged weight carries no mass, so any finite position gives the
     // same rule; the midpoint avoids dividing by zero when both weights vanish.
-    const Point newX = (newW > 0.0)
-                       ? workingNodes[i1] * (w1 / newW) + workingNodes[i2] * (w2 / newW)
-                       : (workingNodes[i1] + workingNodes[i2]) * 0.5;
+    Point newX = (newW > 0.0)
+                 ? workingNodes[i1] * (w1 / newW) + workingNodes[i2] * (w2 / newW)
+                 : (workingNodes[i1] + workingNodes[i2]) * 0.5;
+    if (!IsPositiveLogDensity(measure.computeLogPDF(newX)))
+      newX = (w1 >= w2) ? workingNodes[i1] : workingNodes[i2];
     workingNodes[i1] = newX;
     workingW[i1] = newW;
     const UnsignedInteger last = workingNodes.getSize() - 1;
@@ -1001,7 +1032,7 @@ Sample GenerateSupportedCandidates(const Distribution & measure,
   return accepted;
 }
 
-/* Number of nodes whose target log-density is not positive. */
+/* Number of nodes whose target density is not positive. */
 UnsignedInteger CountUnsupportedNodes(const Distribution & distribution,
                                       const Sample & sample)
 {
@@ -1419,7 +1450,7 @@ Sample GaussLPQuadrature::buildImpl(const UnsignedInteger n,
     Sample clusteredNodes;
     Point clusteredWeights;
     if (addedCount > targetAddedSize)
-      ClusterNodes(addedSupport, addedSupportWeights, targetAddedSize, clusteredNodes, clusteredWeights);
+      ClusterNodes(measure_, addedSupport, addedSupportWeights, targetAddedSize, clusteredNodes, clusteredWeights);
     else
     {
       clusteredNodes = addedSupport;

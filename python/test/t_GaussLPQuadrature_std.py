@@ -1111,6 +1111,69 @@ with ott.assert_raises(TypeError):
 with ott.assert_raises(TypeError):
     otexp.GaussLPQuadrature().buildRule(1)
 
+# Two-interval mixture: the moment rule must keep every positive-weight node.
+# A Gauss-rule node in the gap was previously dropped, reducing the constant
+# moment below one; the builder now rejects such a rule and tries another order.
+ot.ResourceMap.SetAsUnsignedInteger(ngaussKey, 100)
+mixtureMeasure = ot.Mixture(
+    [ot.Uniform(-1.0, -0.01), ot.Uniform(0.01, 1.5)], [0.3, 0.7]
+)
+mixtureFunctions = [
+    ot.SymbolicFunction(["x"], ["1"]),
+    ot.SymbolicFunction(["x"], ["x"]),
+    ot.SymbolicFunction(["x"], ["x^2"]),
+]
+mixtureQuad = otexp.GaussLPQuadrature(mixtureFunctions, mixtureMeasure)
+mixtureNodes, mixtureWeights = mixtureQuad.build(3)
+mixtureResult = mixtureQuad.getResult()
+ott.assert_almost_equal(sum(mixtureWeights), 1.0, 1.0e-10, 1.0e-10)
+ott.assert_almost_equal(
+    sum(mixtureResult.getMomentRuleWeights()), 1.0, 1.0e-10, 1.0e-10
+)
+ott.assert_almost_equal(
+    mixtureResult.getMoments(),
+    [
+        1.0,
+        0.3 * (-1.0 - 0.01) / 2.0 + 0.7 * (0.01 + 1.5) / 2.0,
+        0.3 * (1.0 + 0.01 + 1.0e-4) / 3.0
+        + 0.7 * (1e-4 + 0.015 + 2.25) / 3.0,
+    ],
+    1.0e-10,
+    1.0e-10,
+)
+for node in mixtureNodes:
+    assert mixtureMeasure.computePDF(node) > 0.0
+
+# Disconnected support: clustering must not leave the support when the
+# barycenter of two merged nodes falls inside the gap.
+disconnectedMeasure = ot.Mixture(
+    [ot.Uniform(-2.0, -1.0), ot.Uniform(1.0, 2.0)], [0.5, 0.5]
+)
+disconnectedFunctions = [
+    ot.SymbolicFunction(["x"], ["1"]),
+    ot.SymbolicFunction(["x"], ["x"]),
+]
+for clusterPath in [True, False]:
+    ot.ResourceMap.SetAsBool("GaussLPQuadrature-ClusterPath", clusterPath)
+    disconnectedQuad = otexp.GaussLPQuadrature(
+        disconnectedFunctions, disconnectedMeasure
+    )
+    disconnectedNodes, disconnectedWeights = disconnectedQuad.build(2)
+    ott.assert_almost_equal(
+        sum(disconnectedWeights), 1.0, 1.0e-10, 1.0e-10
+    )
+    ott.assert_almost_equal(
+        sum(
+            disconnectedWeights[i] * disconnectedNodes[i, 0]
+            for i in range(len(disconnectedNodes))
+        ),
+        0.0,
+    )
+    for node in disconnectedNodes:
+        assert disconnectedMeasure.computePDF(node) > 0.0
+ot.ResourceMap.SetAsBool("GaussLPQuadrature-ClusterPath", True)
+ot.ResourceMap.SetAsUnsignedInteger(ngaussKey, savedNgauss)
+
 # Restore the production settings.
 ot.ResourceMap.SetAsUnsignedInteger(discretizationKey, savedDiscretization)
 ot.ResourceMap.SetAsUnsignedInteger(ngaussKey, savedNgauss)
