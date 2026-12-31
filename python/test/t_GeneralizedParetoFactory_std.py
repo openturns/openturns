@@ -44,15 +44,22 @@ for xi in [-0.75, 0.0, 0.75]:
     )
 
     # pwm
-    if xi >= -0.5:
-        estimatedDistribution = factory.buildMethodOfProbabilityWeightedMoments(sample)
-        print("GeneralizedPareto from pwm=", estimatedDistribution)
-        ott.assert_almost_equal(
-            estimatedDistribution.getParameter(),
-            distribution.getParameter(),
-            1e-1,
-            1e-1,
-        )
+    estimatedDistribution = factory.buildMethodOfProbabilityWeightedMoments(sample)
+    print("GeneralizedPareto from pwm=", estimatedDistribution)
+    ott.assert_almost_equal(
+        estimatedDistribution.getParameter(),
+        distribution.getParameter(),
+        1e-1,
+        1e-1,
+    )
+
+# pwm with a strongly negative shape parameter
+distribution = ot.GeneralizedPareto(2.5, -0.9, 0.5)
+sample = distribution.getSample(size)
+estimatedDistribution = factory.buildMethodOfProbabilityWeightedMoments(sample)
+ott.assert_almost_equal(
+    estimatedDistribution.getParameter(), distribution.getParameter(), 1e-1, 1e-1
+)
 
 estimatedDistribution = factory.build()
 ott.assert_almost_equal(estimatedDistribution.getParameter(), [1.0, 0.0, 0.0])

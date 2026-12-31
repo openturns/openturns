@@ -89,6 +89,10 @@ Bibliography
     multiscale modelling.* PhD thesis. Blaise Pascal University-Clermont II,
     France, 2012.
     `pdf <https://tel.archives-ouvertes.fr/tel-00864175/document>`__
+.. [castillo1997] Castillo, E. and Hadi, A. S. (1997).
+    *Fitting the Generalized Pareto Distribution to Data.*
+    Journal of the American Statistical Association, 92(440), 1609-1620.
+    https://doi.org/10.1080/01621459.1997.10473683
 .. [ceres2012] Sameer Agarwal and Keir Mierle and Others, *Ceres Solver*,
     http://ceres-solver.org
 .. [chacon2018] Chacón, J. E., & Duong, T. (2018).
@@ -164,6 +168,10 @@ Bibliography
     Springer-Verlag, New York, 1986
     `pdf <http://luc.devroye.org/handbooksimulation1.pdf>`__
 .. [devroye1986b] Devroye L, *Non-Uniform RandomVariate Generation - Errata*
+.. [diebolt2004] Diebolt, J., Guillou, A. and Rached, I. (2004).
+    *A new look at probability-weighted moments estimators.*
+    Comptes Rendus Mathématique, 338(8), 629-634.
+    https://doi.org/10.1016/j.crma.2004.02.011
 .. [diebolt2008] Diebolt J., *Improving probability-weighted moment methods for the generalized extreme value distribution*,
     REVSTAT Statistical Journal, 2008.
     `pdf <https://www.ine.pt/revstat/pdf/rs080103.pdf>`__
@@ -270,6 +278,10 @@ Bibliography
 .. [hormann1993] Hormann W., *The generation of Binomial Random Variates* Journal
     of Statistical Computation and Simulation 46, pp. 101-110, 1993.
     `pdf <https://epub.wu.ac.at/1242/1/document.pdf>`__
+.. [hosking1987] Hosking, J. R. M. and Wallis, J. R. (1987).
+    *Parameter and Quantile Estimation for the Generalized Pareto Distribution.*
+    Technometrics, 29(3), 339-349.
+    https://doi.org/10.1080/00401706.1987.10488243
 .. [hahn2005] Thomas Hahn, *Cuba - a library for multidimensional numerical integration*
     Computer Physics Communications, 168(2), 78-95.
     `pdf <https://arxiv.org/pdf/hep-ph/0404043>`__

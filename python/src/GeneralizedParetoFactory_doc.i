@@ -176,22 +176,60 @@ dist : :class:`~openturns.GeneralizedPareto`
 
 Notes
 -----
-Lets denote:
+Let :math:`\left(x_{(i)}\right)_{i\in\{1,\dots,n\}}` be the sample sorted in ascending order, and define the shifted sample
 
-- :math:`\left(x_{(i)}\right)_{i\in\{1,\dots,n\}}` the sample sorted in ascending order
-- :math:`m=\dfrac{1}{n}\sum_{i=1}^n\left(1-\dfrac{i-7/20}{n}\right)x_{(i)}`
-- :math:`\rho=\dfrac{m}{\overline{x}_n}`
+.. math::
+    :label: gpd_pwm_shift
 
-Then we estimate :math:`(\hat{\sigma}, \hat{\xi}, \hat{u})` using:
+    \hat{u}_n & = x_{(1)} - \frac{|x_{(1)}|}{2 + n}\\
+    y_{(i)} & = x_{(i)} - \hat{u}_n,\qquad
+    \overline{y}_n = \frac{1}{n}\sum_{i=1}^n y_{(i)}.
+
+The first probability weighted moment and the ratio :math:`\rho` are
+
+.. math::
+    :label: gpd_pwm_moment
+
+    m = \frac{1}{n}\sum_{i=1}^n \left(1-\frac{i-7/20}{n}\right)y_{(i)},\qquad
+    \rho = \frac{m}{\overline{y}_n}.
+
+Here :math:`\overline{y}_n` is the empirical counterpart of the probability weighted moment :math:`M_{1,0,0}=\mathbb{E}[X-u]`, and :math:`m` is a plotting-position estimator of :math:`M_{1,0,1}=\mathbb{E}[(X-u)(1-F(X-u))]`. For the GeneralizedPareto distribution with the OpenTURNS parameterization
+
+.. math::
+
+    F(x)=1-\left(1+\xi\frac{x-u}{\sigma}\right)^{-1/\xi},
+
+these population moments are, for :math:`\xi<1` [beirlant2004]_ (Equation (5.17), page 151, where the shape parameter :math:`\gamma` is denoted :math:`\xi` here)
+
+.. math::
+    :label: gpd_pwm_population
+
+    M_{1,0,s} = \frac{\sigma}{(s+1)(s+1-\xi)},\qquad s\in\{0,1\}.
+
+In [beirlant2004]_, the empirical counterpart is evaluated either with the product weights (their estimator :math:`\hat{M}_{1,0,s}`) or with the plotting position :math:`i/(n+1)` (their estimator :math:`\tilde{M}_{1,0,s}`). OpenTURNS uses the plotting position :math:`(i-7/20)/n` in :math:`m`; this is the only difference with the ordered-exceedance formulas written in [beirlant2004]_. Introducing :math:`\rho=m/\overline{y}_n` and solving the two equations :eq:`gpd_pwm_population` for :math:`(\sigma,\xi)` gives the same inversion as [beirlant2004]_:
 
 .. math::
     :label: gpd_probability_weighted_moment_estimator
 
-    \hat{u}_n & = x_{(1)} - \frac{x_{(1)}}{2 + n}\\
-    \hat{\xi}_n & = \dfrac{1-4\rho}{1-2\rho} \\
-    \hat{\sigma}_n & = \dfrac{2(\overline{x}_n- \hat{u}_n)}{1-2\rho}
+    \hat{\xi}_n & = 2-\frac{\overline{y}_n}{\overline{y}_n-2m}
+                    = \frac{1-4\rho}{1-2\rho} \\
+    \hat{\sigma}_n & = \frac{2\overline{y}_n m}{\overline{y}_n-2m}
+                    = \frac{2m}{1-2\rho}
+                    = \frac{2\rho\,\overline{y}_n}{1-2\rho}.
 
-This estimator is well-defined only if :math:`\hat{\xi}_n>-1/2`, otherwise the first moment does not exist.)RAW"
+The estimator is defined whenever the shifted sample yields :math:`\overline{y}_n>0` and :math:`\rho<1/2`, which guarantees a positive scale parameter.
+
+For the GeneralizedPareto distribution, the support is bounded when :math:`\xi<0`, so all positive moments exist. When :math:`\xi\ge 0`, the :math:`r`-th moment exists if and only if :math:`\xi<1/r`. In particular, the mean exists if and only if :math:`\xi<1` and the variance if and only if :math:`\xi<1/2` [castillo1997]_. For :math:`\xi<1`,
+
+.. math::
+
+    \mathbb{E}[X-u] = \frac{\sigma}{1-\xi},\qquad
+    \mathbb{E}\bigl[(X-u)(1-F(X-u))\bigr] = \frac{\sigma}{2(2-\xi)},
+
+so :math:`\rho=(1-\xi)/(2(2-\xi))\in(0,1/2)`. There is no singularity at :math:`\xi=-1/2`: at this value :math:`\rho=3/10`.
+
+The standard PWM estimator has its asymptotic normality properties under the condition :math:`\xi<1/2` [diebolt2004]_. The original PWM estimator is due to [hosking1987]_, who use the opposite-sign shape parameter :math:`k=-\xi`; their condition :math:`k>-1/2` is equivalent to :math:`\xi<1/2`. When :math:`1/2\le\xi<1`, the mean exists and the estimator remains computable, but the standard asymptotic-normal approximation does not apply.
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -223,11 +261,12 @@ Then, we estimate :math:`(\hat{\sigma}_n, \hat{\xi}_n, \hat{u}_n)` using:
 .. math::
     :label: gpd_moment_estimator
 
-    \hat{u}_n & = x_{(1)} - \dfrac{x_{(1)}}{2 + n} \\
+    \hat{u}_n & = x_{(1)} - \dfrac{|x_{(1)}|}{2 + n} \\
     \hat{\xi}_n & = -\dfrac{1}{2}\left(\dfrac{(\overline{x}_n - \hat{u}_n)^2}{s_n^2}-1\right) \\
     \hat{\sigma}_n & = \dfrac{(\overline{x}_n- \hat{u}_n)}{2}\left(\dfrac{(\overline{x}_n- \hat{u}_n)^2}{s_n^2}+1\right)
 
-This estimator is well-defined only if :math:`\hat{\xi}>-1/4`, otherwise the second moment does not exist.)RAW"
+For the GeneralizedPareto distribution, the mean exists if and only if :math:`\xi<1`, the second moment if and only if :math:`\xi<1/2` and the fourth moment if and only if :math:`\xi<1/4` [castillo1997]_. The implementation rejects estimates with :math:`\hat{\xi}_n\ge 1/4`, where the fourth moment required for the asymptotic normality of the method of moments is not finite.
+)RAW"
 
 // ---------------------------------------------------------------------
 

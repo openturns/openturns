@@ -258,23 +258,18 @@ GeneralizedPareto GeneralizedParetoFactory::buildMethodOfProbabilityWeightedMome
   const Scalar xMin = sample.getMin()[0];
   const Scalar u = xMin - std::abs(xMin) / (2.0 + size);
   const Scalar mean = sample.computeMean()[0] - u;
-  if (!std::isfinite(mean)) throw InvalidArgumentException(HERE) << "Error: cannot build an GeneralizedPareto distribution if data contains NaN or Inf";
+  if (!std::isfinite(mean)) throw InvalidArgumentException(HERE) << "Error: cannot build a GeneralizedPareto distribution if data contains NaN or Inf";
+  if (!(mean > 0.0)) throw InvalidArgumentException(HERE) << "Error: cannot estimate a GeneralizedPareto distribution with the method of probability weighted moments when the shifted sample mean is not positive";
   const Sample sortedSample(sample.sort(0) - Point(1, u));
   // Compute the first probability weighted moment
   Scalar m = 0.0;
   for (UnsignedInteger i = 0; i < size; ++i) m += (size - (i + 0.65)) * sortedSample(i, 0);
   m /= size * size;
-  // r=m/mu
-  // rho=1/(1-2r)
-  // xi=2-1/(1-2r)=(1-4r)/(1-2r)
+  if (!std::isfinite(m)) throw InvalidArgumentException(HERE) << "Error: cannot estimate a GeneralizedPareto distribution with the method of probability weighted moments when the probability weighted moment is not finite";
+  const Scalar denominator = mean - 2.0 * m;
+  if (!(denominator > 0.0)) throw InvalidArgumentException(HERE) << "Error: cannot estimate a GeneralizedPareto distribution from the given sample, the probability weighted moment estimate is inconsistent";
   const Scalar rho = m / mean;
   const Scalar xi = (1.0 - 4.0 * rho) / (1.0 - 2.0 * rho);
-  if (xi <= -0.5)
-  {
-    const String message(OSS() << "Error: cannot estimate a GeneralizedPareto distribution with the method of probability weighted moments when the estimated xi parameter=" << xi << " is less than -0.5");
-    throw InvalidArgumentException(HERE) << message;
-  }
-  // sigma=2*m*/(1-2r)
   const Scalar sigma = 2.0 * m / (1.0 - 2.0 * rho);
   GeneralizedPareto result(sigma, xi, u);
   result.setDescription(sample.getDescription());
