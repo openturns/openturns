@@ -34,14 +34,14 @@ namespace
 {
 
 /** Log-sum-exp of two logs, evaluated in the max-shifted form */
-Scalar logSumExp2(const Scalar la, const Scalar lb)
+Scalar Nelsen9CopulaLogSumExp2(const Scalar la, const Scalar lb)
 {
   const Scalar m = std::max(la, lb);
   return m + std::log1p(std::exp(-std::fabs(la - lb)));
 }
 
 /** log(1-exp(x)) for x<=0, cancellation-free near 0 and without underflow */
-Scalar log1mExp(const Scalar x)
+Scalar Nelsen9CopulaLog1mExp(const Scalar x)
 {
   if (x == 0.0)
     return -SpecFunc::Infinity;
@@ -51,7 +51,7 @@ Scalar log1mExp(const Scalar x)
 }
 
 /** log(1-t^{1/theta}), cancellation-free near t=1 */
-Scalar logGeneratorTerm(const Scalar t, const Scalar theta)
+Scalar Nelsen9CopulaLogGeneratorTerm(const Scalar t, const Scalar theta)
 {
   return std::log(-std::expm1(std::log1p(t - 1.0) / theta));
 }
@@ -159,9 +159,9 @@ Scalar Nelsen9Copula::computePDF(const Point &point) const
     return 0.0;
   const Scalar logT = std::log1p(u - 1.0);
   const Scalar logU = std::log1p(v - 1.0);
-  const Scalar logXu = logGeneratorTerm(u, theta_);
-  const Scalar logYv = logGeneratorTerm(v, theta_);
-  const Scalar logS = logSumExp2(theta_ * logXu, theta_ * logYv);
+  const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
+  const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
+  const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
   // The copula measure has a singular component on the curve S=1: follow the
   // Clayton W convention (Infinity on the curve, 0 where the CDF vanishes)
   if (std::fabs(std::expm1(logS)) <= 1.0e-12)
@@ -174,7 +174,7 @@ Scalar Nelsen9Copula::computePDF(const Point &point) const
   // Everything is evaluated through logarithms: psi=B^theta, X(psi)=S^{1/theta}
   // with B=1-S^{1/theta}, so log(psi)=theta*log(B), log(X(psi))=log(S)/theta.
   const Scalar logW = logS / theta_;
-  const Scalar logB = log1mExp(logW);
+  const Scalar logB = Nelsen9CopulaLog1mExp(logW);
   const Scalar logPsi = theta_ * logB;
   const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
   const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
@@ -207,9 +207,9 @@ Point Nelsen9Copula::computeDDF(const Point &point) const
     return Point(2, 0.0);
   const Scalar logT = std::log1p(u - 1.0);
   const Scalar logU = std::log1p(v - 1.0);
-  const Scalar logXu = logGeneratorTerm(u, theta_);
-  const Scalar logYv = logGeneratorTerm(v, theta_);
-  const Scalar logS = logSumExp2(theta_ * logXu, theta_ * logYv);
+  const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
+  const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
+  const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
   // The copula measure has a singular component on the curve S=1: follow the
   // Clayton W convention (Infinity on the curve, 0 where the CDF vanishes)
   if (std::fabs(std::expm1(logS)) <= 1.0e-12)
@@ -219,7 +219,7 @@ Point Nelsen9Copula::computeDDF(const Point &point) const
   if (theta_ == 1.0)
     return Point(2, 0.0);
   const Scalar logW = logS / theta_;
-  const Scalar logB = log1mExp(logW);
+  const Scalar logB = Nelsen9CopulaLog1mExp(logW);
   const Scalar logPsi = theta_ * logB;
   const Scalar logPu = (theta_ - 1.0) * logXu + ((1.0 - theta_) / theta_) * logT;
   const Scalar logPv = (theta_ - 1.0) * logYv + ((1.0 - theta_) / theta_) * logU;
@@ -268,12 +268,12 @@ Scalar Nelsen9Copula::computeCDF(const Point &point) const
     return u;
   // C=[max(1-S^{1/theta},0)]^theta with S=(1-u^{1/theta})^theta+(1-v^{1/theta})^theta,
   // evaluated in log space so that S never underflows
-  const Scalar logXu = logGeneratorTerm(u, theta_);
-  const Scalar logYv = logGeneratorTerm(v, theta_);
-  const Scalar logS = logSumExp2(theta_ * logXu, theta_ * logYv);
+  const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
+  const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
+  const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
   if (logS >= 0.0)
     return 0.0;
-  return SpecFunc::Clip01(std::exp(theta_ * log1mExp(logS / theta_)));
+  return SpecFunc::Clip01(std::exp(theta_ * Nelsen9CopulaLog1mExp(logS / theta_)));
 }
 
 /* Compute the CDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
@@ -297,12 +297,12 @@ Scalar Nelsen9Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   // F(v|u)=[max(1-S^{1/theta},0)]^{theta-1}*(u*S)^{(1-theta)/theta}*
   // (1-u^{1/theta})^{theta-1}, with S=(1-u^{1/theta})^theta+
   // (1-v^{1/theta})^theta evaluated in log space
-  const Scalar logXu = logGeneratorTerm(u, theta_);
-  const Scalar logYv = logGeneratorTerm(v, theta_);
-  const Scalar logS = logSumExp2(theta_ * logXu, theta_ * logYv);
+  const Scalar logXu = Nelsen9CopulaLogGeneratorTerm(u, theta_);
+  const Scalar logYv = Nelsen9CopulaLogGeneratorTerm(v, theta_);
+  const Scalar logS = Nelsen9CopulaLogSumExp2(theta_ * logXu, theta_ * logYv);
   if (logS >= 0.0)
     return 0.0;
-  const Scalar logB = log1mExp(logS / theta_);
+  const Scalar logB = Nelsen9CopulaLog1mExp(logS / theta_);
   const Scalar logF =
       ((1.0 - theta_) / theta_) * (std::log(u) + logS) + (theta_ - 1.0) * (logXu + logB);
   return SpecFunc::Clip01(std::exp(logF));

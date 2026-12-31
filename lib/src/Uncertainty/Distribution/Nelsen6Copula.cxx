@@ -34,14 +34,14 @@ namespace
 {
 
 /** Log-sum-exp of two positive logs, evaluated in the max-shifted form */
-Scalar logSumExp2(const Scalar la, const Scalar lb)
+Scalar Nelsen6CopulaLogSumExp2(const Scalar la, const Scalar lb)
 {
   const Scalar m = std::max(la, lb);
   return m + std::log1p(std::exp(-std::fabs(la - lb)));
 }
 
 /** log of the generator argument A(t)=t^(-1)-1, cancellation-free */
-Scalar logGeneratorArgument(const Scalar t)
+Scalar Nelsen6CopulaLogGeneratorArgument(const Scalar t)
 {
   // A(t)=(1-t)/t; 1-t is evaluated as -expm1(log(t)) so that t close to 1
   // keeps full precision
@@ -193,9 +193,9 @@ Scalar Nelsen6Copula::computeCDF(const Point &point) const
   if (v >= 1.0)
     return u;
   // C=[1+(A^theta+B^theta)^{1/theta}]^{-1} with A=u^(-1)-1, B=v^(-1)-1
-  const Scalar logA = logGeneratorArgument(u);
-  const Scalar logB = logGeneratorArgument(v);
-  const Scalar logW0 = logSumExp2(theta_ * logA, theta_ * logB);
+  const Scalar logA = Nelsen6CopulaLogGeneratorArgument(u);
+  const Scalar logB = Nelsen6CopulaLogGeneratorArgument(v);
+  const Scalar logW0 = Nelsen6CopulaLogSumExp2(theta_ * logA, theta_ * logB);
   const Scalar W = std::exp(logW0 / theta_);
   return 1.0 / (1.0 + W);
 }
@@ -221,7 +221,7 @@ Scalar Nelsen6Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   // F(v|u)=v^{theta+1}(1-u)^{theta-1}*W0^{(1-theta)/theta}/(u*v+W)^2 with
   // W0=u^theta(1-v)^theta+v^theta(1-u)^theta and W=W0^{1/theta}
   const Scalar logW0 =
-      logSumExp2(theta_ * std::log(u) + theta_ * std::log1p(-v), theta_ * std::log(v) + theta_ * std::log1p(-u));
+      Nelsen6CopulaLogSumExp2(theta_ * std::log(u) + theta_ * std::log1p(-v), theta_ * std::log(v) + theta_ * std::log1p(-u));
   const Scalar W = std::exp(logW0 / theta_);
   const Scalar logF = (theta_ + 1.0) * std::log(v) + (theta_ - 1.0) * std::log1p(-u) +
                       ((1.0 - theta_) / theta_) * logW0 - 2.0 * std::log(u * v + W);
@@ -295,7 +295,7 @@ Sample Nelsen6Copula::getSample(const UnsignedInteger size) const
     const Scalar t = 2.0 * theta * w1 / ((theta + 1.0) + D);
     // psi(a*phi(t)) = 1 / (1 + exp(log(A(t)) + log(a)/theta)); keep the
     // logarithmic form so that phi(t) never overflows or underflows
-    const Scalar logGenerator = logGeneratorArgument(t);
+    const Scalar logGenerator = Nelsen6CopulaLogGeneratorArgument(t);
     const Scalar logTermU = logGenerator + std::log(s) / theta;
     const Scalar logTermV = logGenerator + std::log1p(-s) / theta;
     data[0] = (logTermU > 0.0) ? std::exp(-logTermU) / (1.0 + std::exp(-logTermU))

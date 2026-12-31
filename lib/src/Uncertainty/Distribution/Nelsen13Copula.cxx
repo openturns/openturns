@@ -34,7 +34,7 @@ namespace
 {
 
 /** log(1-exp(x)) for x<=0, cancellation-free near 0 and without underflow */
-Scalar log1mExp(const Scalar x)
+Scalar Nelsen13CopulaLog1mExp(const Scalar x)
 {
   if (x == 0.0)
     return -SpecFunc::Infinity;
@@ -270,7 +270,7 @@ Scalar Nelsen13Copula::computeArchimedeanGenerator(const Scalar t) const
   if (t <= 0.0)
     return SpecFunc::Infinity;
   const Scalar x = theta_ * (1.0 / t - 1.0);
-  const Scalar logExpm1 = x + log1mExp(-x);
+  const Scalar logExpm1 = x + Nelsen13CopulaLog1mExp(-x);
   return std::exp(theta_ + logExpm1);
 }
 

@@ -35,14 +35,14 @@ namespace
 {
 
 /** Log-sum-exp of two logs, evaluated in the max-shifted form */
-Scalar logSumExp2(const Scalar la, const Scalar lb)
+Scalar Nelsen1CopulaLogSumExp2(const Scalar la, const Scalar lb)
 {
   const Scalar m = std::max(la, lb);
   return m + std::log1p(std::exp(-std::fabs(la - lb)));
 }
 
 /** log(1-exp(x)) for x<=0, cancellation-free near 0 and without underflow */
-Scalar log1mExp(const Scalar x)
+Scalar Nelsen1CopulaLog1mExp(const Scalar x)
 {
   if (x == 0.0)
     return -SpecFunc::Infinity;
@@ -145,7 +145,7 @@ Point Nelsen1Copula::getRealization() const
   const Scalar logW = (w > 0.0) ? std::log(w) : -SpecFunc::Infinity;
   if (logW < logAtom)
   {
-    const Scalar logB = log1mExp(logA) / theta_;
+    const Scalar logB = Nelsen1CopulaLog1mExp(logA) / theta_;
     realization[1] = SpecFunc::Clip01(-std::expm1(logB));
     return realization;
   }
@@ -153,7 +153,7 @@ Point Nelsen1Copula::getRealization() const
   // log S = (log(atom)-log(w))*theta/(theta-1), (1-v)^theta = S-(1-u)^theta
   const Scalar logS = (logAtom - logW) * theta_ / (theta_ - 1.0);
   const Scalar diff = -theta_ * logW / (theta_ - 1.0);
-  const Scalar logB = (logS + log1mExp(-diff)) / theta_;
+  const Scalar logB = (logS + Nelsen1CopulaLog1mExp(-diff)) / theta_;
   realization[1] = SpecFunc::Clip01(-std::expm1(logB));
   return realization;
 }
@@ -175,7 +175,7 @@ Point Nelsen1Copula::computeDDF(const Point &point) const
   const Scalar b = 1.0 - v;
   const Scalar logA = theta_ * std::log(a);
   const Scalar logB = theta_ * std::log(b);
-  const Scalar logS = logSumExp2(logA, logB);
+  const Scalar logS = Nelsen1CopulaLogSumExp2(logA, logB);
   // The copula measure has a singular component on the curve S=1: follow the
   // Clayton W convention (Infinity on the curve, 0 where the CDF vanishes)
   if (std::fabs(std::expm1(logS)) <= 1.0e-12)
@@ -217,7 +217,7 @@ Scalar Nelsen1Copula::computePDF(const Point &point) const
   const Scalar b = 1.0 - v;
   const Scalar logA = theta_ * std::log(a);
   const Scalar logB = theta_ * std::log(b);
-  const Scalar logS = logSumExp2(logA, logB);
+  const Scalar logS = Nelsen1CopulaLogSumExp2(logA, logB);
   // The copula measure has a singular component on the curve S=1: follow the
   // Clayton W convention (Infinity on the curve, 0 where the CDF vanishes)
   if (std::fabs(std::expm1(logS)) <= 1.0e-12)
@@ -253,7 +253,7 @@ Scalar Nelsen1Copula::computeCDF(const Point &point) const
     return u;
   // If we are in the support: C=1-S^{1/theta}=-expm1(log(S)/theta), with
   // log(S) evaluated without underflow
-  const Scalar logS = logSumExp2(theta_ * std::log1p(-u), theta_ * std::log1p(-v));
+  const Scalar logS = Nelsen1CopulaLogSumExp2(theta_ * std::log1p(-u), theta_ * std::log1p(-v));
   if (logS >= 0.0)
     return 0.0;
   return SpecFunc::Clip01(-std::expm1(logS / theta_));
@@ -310,7 +310,7 @@ Scalar Nelsen1Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
     return SpecFunc::Clip01(v);
   const Scalar logA = theta_ * std::log(a);
   const Scalar logB = theta_ * std::log1p(-v);
-  const Scalar logS = logSumExp2(logA, logB);
+  const Scalar logS = Nelsen1CopulaLogSumExp2(logA, logB);
   // The conditional CDF has an atom of mass a^{theta-1} on the curve S=1; the
   // value at the atom is the atom mass itself (right-continuity), so only S
   // strictly above 1 (up to rounding) gives the zero branch.
@@ -354,12 +354,12 @@ Scalar Nelsen1Copula::computeConditionalQuantile(const Scalar p, const Point &xc
   const Scalar logP = std::log(p);
   if (logP < logAtom)
   {
-    const Scalar logB = log1mExp(logA) / theta_;
+    const Scalar logB = Nelsen1CopulaLog1mExp(logA) / theta_;
     return -std::expm1(logB);
   }
   const Scalar logS = (logAtom - logP) * theta_ / (theta_ - 1.0);
   const Scalar diff = -theta_ * logP / (theta_ - 1.0);
-  const Scalar logB = (logS + log1mExp(-diff)) / theta_;
+  const Scalar logB = (logS + Nelsen1CopulaLog1mExp(-diff)) / theta_;
   return -std::expm1(logB);
 }
 

@@ -34,7 +34,7 @@ namespace
 {
 
 /** Log-sum-exp of two logs, evaluated in the max-shifted form */
-Scalar logSumExp2(const Scalar la, const Scalar lb)
+Scalar Nelsen12CopulaLogSumExp2(const Scalar la, const Scalar lb)
 {
   const Scalar m = std::max(la, lb);
   return m + std::log1p(std::exp(-std::fabs(la - lb)));
@@ -134,7 +134,7 @@ Scalar Nelsen12Copula::computePDF(const Point &point) const
     return 0.0;
   // log S = log(exp(theta/(u-1)) + exp(theta/(v-1))), evaluated without
   // underflow; the clip curve is S=exp(-theta), i.e. log S = -theta
-  const Scalar logS = logSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
+  const Scalar logS = Nelsen12CopulaLogSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
   const Scalar delta = logS + theta_;
   // Relative tolerance on S/exp(-theta)=exp(delta): the Rosenblatt sampler
   // lands on the singular curve within a few 1e-12 in relative terms
@@ -175,7 +175,7 @@ Point Nelsen12Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  const Scalar logS = logSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
+  const Scalar logS = Nelsen12CopulaLogSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
   const Scalar delta = logS + theta_;
   if (std::fabs(std::expm1(delta)) <= 1.0e-10)
     return Point(2, SpecFunc::Infinity);
@@ -228,7 +228,7 @@ Scalar Nelsen12Copula::computeCDF(const Point &point) const
   if (v >= 1.0)
     return u;
   // C=max(1+theta/log(S),0); log(S) is evaluated without underflow
-  const Scalar logS = logSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
+  const Scalar logS = Nelsen12CopulaLogSumExp2(theta_ / (u - 1.0), theta_ / (v - 1.0));
   const Scalar B = 1.0 + theta_ / logS;
   if (B <= 0.0)
     return 0.0;
@@ -256,7 +256,7 @@ Scalar Nelsen12Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   // F(v|u)=dC/du=theta^2*exp(theta/(u-1))/((u-1)^2*S*log(S)^2) in the
   // support S<exp(-theta) and 0 in the clip region; evaluated in log space
   const Scalar Du = u - 1.0;
-  const Scalar logS = logSumExp2(theta_ / Du, theta_ / (v - 1.0));
+  const Scalar logS = Nelsen12CopulaLogSumExp2(theta_ / Du, theta_ / (v - 1.0));
   if (logS >= -theta_)
     return 0.0;
   const Scalar logF =
