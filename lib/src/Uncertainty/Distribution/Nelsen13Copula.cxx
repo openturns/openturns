@@ -254,6 +254,9 @@ Scalar Nelsen13Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
+  // F(v|u) tends to 1 as u->0+ for 0<v<1
+  if (u == 0.0)
+    return 1.0;
   // F(v|u)=dC/du=theta^2*exp(theta/u)/(u^2*S*log(S)^2), with S=exp(A)+
   // exp(B)-exp(theta); for small exponents the log sum uses expm1/log1p,
   // and for large ones the numerator is scaled by exp(max(A,B))
@@ -305,7 +308,7 @@ Scalar Nelsen13Copula::computeInverseArchimedeanGenerator(const Scalar t) const
     return 0.0;
   const Scalar logT = std::log(t);
   const Scalar M = std::max(theta_, logT);
-  const Scalar logSum = M + std::log(std::exp(theta_ - M) + std::exp(logT - M));
+  const Scalar logSum = M + std::log1p(std::exp(-std::fabs(theta_ - logT)));
   return theta_ / logSum;
 }
 

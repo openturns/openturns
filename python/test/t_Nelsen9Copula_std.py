@@ -202,6 +202,10 @@ ott.assert_almost_equal(
     0.0,
 )
 
+# Huge theta: the median must retain the O(1/theta) quantile correction
+c = otexp.Nelsen9Copula(1e16)
+ott.assert_almost_equal(c.computeQuantile(0.5), [0.5, 0.5], 1e-12, 1e-12)
+
 # Near-clip regular point at theta=2 must not be snapped to infinity
 c = otexp.Nelsen9Copula(2.0)
 ott.assert_almost_equal(

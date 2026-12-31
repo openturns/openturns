@@ -139,8 +139,7 @@ Point Nelsen9Copula::computeQuantile(const Scalar prob, const Bool tail) const
     return tail ? getRange().getUpperBound() : getRange().getLowerBound();
   if (prob == 1.0)
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
-  const Scalar qth = std::exp(std::log(q) / theta_);
-  const Scalar X = (1.0 - qth) / std::exp(std::log(2.0) / theta_);
+  const Scalar X = -std::expm1(std::log(q) / theta_) / std::exp(std::log(2.0) / theta_);
   return Point(2, std::exp(theta_ * std::log1p(-X)));
 }
 

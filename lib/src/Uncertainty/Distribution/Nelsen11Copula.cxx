@@ -71,6 +71,33 @@ Scalar Nelsen11CopulaLogAbsA(const Scalar t, const Scalar theta)
   return -z + Nelsen11CopulaLog1mExp(z);
 }
 
+/**
+ * log(1+x) with x=A(u)*A(v)/A1 and A(t)=(1+t)^(-theta)-1,
+ * A1=2^(-theta)-1, for theta>0.
+ *
+ * For moderate exponents the ratio |x|=a*b/c1 with a=1-exp(-theta*log1p(u))
+ * is formed from its logarithm, which keeps a coordinate close to zero (a
+ * tiny a) accurate. When both exponents are so negative that exp underflows,
+ * the numerator c1-a*b=e^logU+e^logV-e^(logU+logV)-e^logC is factored by its
+ * largest term so that the tiny 1+x survives.
+ */
+Scalar Nelsen11CopulaLogOnePlusX(const Scalar u, const Scalar v, const Scalar theta)
+{
+  const Scalar logU = -theta * std::log1p(u);
+  const Scalar logV = -theta * std::log1p(v);
+  const Scalar logC = -theta * std::log(2.0);
+  const Scalar logA = std::max(logU, logV);
+  if (logA > SpecFunc::LogMinScalar)
+  {
+    const Scalar logR = Nelsen11CopulaLog1mExp(logU) + Nelsen11CopulaLog1mExp(logV) - Nelsen11CopulaLog1mExp(logC);
+    return Nelsen11CopulaLog1mExp(logR);
+  }
+  const Scalar logB = std::min(logU, logV);
+  const Scalar logNumerator =
+      logA + std::log(1.0 + std::exp(logB - logA) - std::exp(logB) - std::exp(logC - logA));
+  return logNumerator - Nelsen11CopulaLog1mExp(logC);
+}
+
 /** log |B(t)| with B(t)=(1+t)^theta-1 */
 Scalar Nelsen11CopulaLogAbsB(const Scalar t, const Scalar theta)
 {
@@ -198,10 +225,12 @@ Point Nelsen11Copula::computeQuantile(const Scalar prob, const Bool tail) const
     return tail ? getRange().getUpperBound() : getRange().getLowerBound();
   if (prob == 1.0)
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
-  // For theta>0, c=2^-theta and qhat=(1+q)^-theta are tiny for large theta,
-  // so 1-sqrt((1-c)(1-qhat)) and its logarithm are evaluated from logarithms
-  // of the powers. For theta<0, |A1*A(q)| is evaluated through its logarithm.
-  if (theta_ > 0.0)
+  // For large theta, c=2^-theta and qhat=(1+q)^-theta are tiny, so
+  // 1-sqrt((1-c)(1-qhat)) and its logarithm are evaluated from logarithms of
+  // the powers. For small theta the powers are close to 1 and rounding their
+  // difference would dominate after division by theta, so the |A| logarithms
+  // are used there instead.
+  if (theta_ >= 1.0)
   {
     // 1-sqrt((1-c)(1-qhat))=(c+qhat-c*qhat)/(1+sqrt((1-c)(1-qhat))):
     // evaluate the numerator and the square root from logarithms so the
@@ -218,7 +247,8 @@ Point Nelsen11Copula::computeQuantile(const Scalar prob, const Bool tail) const
   }
   const Scalar logA1 = Nelsen11CopulaLogAbsA(1.0, theta_);
   const Scalar logAq = Nelsen11CopulaLogAbsA(q, theta_);
-  const Scalar logOne = Nelsen11CopulaLog1pExp(0.5 * (logA1 + logAq));
+  const Scalar logHalf = 0.5 * (logA1 + logAq);
+  const Scalar logOne = (theta_ > 0.0) ? Nelsen11CopulaLog1mExp(logHalf) : Nelsen11CopulaLog1pExp(logHalf);
   return Point(2, std::expm1(-logOne / theta_));
 }
 
@@ -306,28 +336,18 @@ Scalar Nelsen11Copula::computeCDF(const Point &point) const
   // If we are outside of the support for v, in the upper part
   if (v >= 1.0)
     return u;
-  // C=(1+x)^{-1/theta}-1 with x=A(u)*A(v)/A1. For theta>=1 the powers
-  // (1+u)^-theta, (1+v)^-theta and 2^-theta are evaluated in log space, so
-  // that large theta does not underflow the corrections to 1. For smaller
-  // theta, the logarithms of |A| keep the small difference from 1 accurate.
+  // C=(1+x)^{-1/theta}-1 with x=A(u)*A(v)/A1. The logarithms of |A| keep
+  // small differences from 1 accurate; for theta>0 the helper switches to
+  // the factored log-sum when the powers are too small for exp.
   Scalar logOnePlusX = 0.0;
-  if (theta_ >= 1.0)
-  {
-    const Scalar logU = -theta_ * std::log1p(u);
-    const Scalar logV = -theta_ * std::log1p(v);
-    const Scalar logA = std::max(logU, logV);
-    const Scalar logB = std::min(logU, logV);
-    const Scalar logC = -theta_ * std::log(2.0);
-    const Scalar logNumerator = logA + std::log(1.0 + std::exp(logB - logA) - std::exp(logB) - std::exp(logC - logA));
-    logOnePlusX = logNumerator - Nelsen11CopulaLog1mExp(logC);
-  }
+  if (theta_ > 0.0)
+    logOnePlusX = Nelsen11CopulaLogOnePlusX(u, v, theta_);
   else
   {
     const Scalar logA1 = Nelsen11CopulaLogAbsA(1.0, theta_);
     const Scalar logAu = Nelsen11CopulaLogAbsA(u, theta_);
     const Scalar logAv = Nelsen11CopulaLogAbsA(v, theta_);
-    const Scalar logR = logAu + logAv - logA1;
-    logOnePlusX = (theta_ > 0.0) ? Nelsen11CopulaLog1mExp(logR) : Nelsen11CopulaLog1pExp(logR);
+    logOnePlusX = Nelsen11CopulaLog1pExp(logAu + logAv - logA1);
   }
   return SpecFunc::Clip01(std::expm1(-logOnePlusX / theta_));
 }
@@ -351,25 +371,16 @@ Scalar Nelsen11Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   if (!(v < 1.0))
     return 1.0;
   // F(v|u)=dC/du=(1+x)^{-(theta+1)/theta}*(1+u)^{-theta-1}*A(v)/A1 with
-  // x=A(u)*A(v)/A1; for theta>=1 the powers are evaluated in log space
+  // x=A(u)*A(v)/A1, evaluated from the cancellation-free logarithms of |A|
   const Scalar logA1 = Nelsen11CopulaLogAbsA(1.0, theta_);
-  const Scalar logAu = Nelsen11CopulaLogAbsA(u, theta_);
   const Scalar logAv = Nelsen11CopulaLogAbsA(v, theta_);
   Scalar logOnePlusX = 0.0;
-  if (theta_ >= 1.0)
-  {
-    const Scalar logU = -theta_ * std::log1p(u);
-    const Scalar logV = -theta_ * std::log1p(v);
-    const Scalar logA = std::max(logU, logV);
-    const Scalar logB = std::min(logU, logV);
-    const Scalar logC = -theta_ * std::log(2.0);
-    const Scalar logNumerator = logA + std::log(1.0 + std::exp(logB - logA) - std::exp(logB) - std::exp(logC - logA));
-    logOnePlusX = logNumerator - Nelsen11CopulaLog1mExp(logC);
-  }
+  if (theta_ > 0.0)
+    logOnePlusX = Nelsen11CopulaLogOnePlusX(u, v, theta_);
   else
   {
-    const Scalar logR = logAu + logAv - logA1;
-    logOnePlusX = (theta_ > 0.0) ? Nelsen11CopulaLog1mExp(logR) : Nelsen11CopulaLog1pExp(logR);
+    const Scalar logAu = Nelsen11CopulaLogAbsA(u, theta_);
+    logOnePlusX = Nelsen11CopulaLog1pExp(logAu + logAv - logA1);
   }
   const Scalar logF =
       -((theta_ + 1.0) / theta_) * logOnePlusX - (theta_ + 1.0) * std::log1p(u) + (logAv - logA1);
@@ -390,12 +401,13 @@ Scalar Nelsen11Copula::computeArchimedeanGenerator(const Scalar t) const
 /* Compute the inverse of the archimedean generator
  *
  * phi(t)=s gives A(t)=A1*exp(-s), hence (1+t)^{-theta}=1+A1*exp(-s) and
- * t=(1+A1*exp(-s))^{-1/theta}-1. The logarithm of the remaining factor is
- * obtained from Nelsen11CopulaLogAbsA(1) so that it keeps full precision when close to 0.
+ * t=(1+A1*exp(-s))^{-1/theta}-1. For theta>=1 the two positive terms are
+ * summed in log space so that large theta and s=0 stay finite; for smaller
+ * theta the |A1| logarithm preserves the O(theta) correction in 1+A1*exp(-s).
  */
 Scalar Nelsen11Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
-  if (theta_ > 0.0)
+  if (theta_ >= 1.0)
   {
     // 1+A1*exp(-s)=(1-exp(-s))+2^-theta*exp(-s); evaluate the two positive
     // terms in log space to avoid cancellation for small s
@@ -405,7 +417,7 @@ Scalar Nelsen11Copula::computeInverseArchimedeanGenerator(const Scalar t) const
     return std::expm1(-logArgument / theta_);
   }
   const Scalar logA1 = Nelsen11CopulaLogAbsA(1.0, theta_);
-  const Scalar logOne = Nelsen11CopulaLog1pExp(logA1 - t);
+  const Scalar logOne = (theta_ > 0.0) ? Nelsen11CopulaLog1mExp(logA1 - t) : Nelsen11CopulaLog1pExp(logA1 - t);
   return std::expm1(-logOne / theta_);
 }
 

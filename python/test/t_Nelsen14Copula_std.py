@@ -201,6 +201,23 @@ ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.25, 1e-12, 1e-12)
 ott.assert_almost_equal(
     c.computeQuantile(0.5), [m.sqrt(0.5), m.sqrt(0.5)], 1e-12, 1e-12
 )
+for theta in [1e-16, 1e-20]:
+    c = otexp.Nelsen14Copula(theta)
+    ott.assert_almost_equal(
+        c.computeArchimedeanGenerator(0.5),
+        m.e * m.expm1(theta * m.log(2.0)),
+        1e-12,
+        0.0,
+    )
+    s = c.computeArchimedeanGenerator(0.5)
+    ott.assert_almost_equal(
+        c.computeInverseArchimedeanGenerator(s), 0.5, 1e-12, 1e-12
+    )
+
+# Conditioning coordinate at zero: the positive-u limit is 1
+for theta in [1.0, 2.0]:
+    c = otexp.Nelsen14Copula(theta)
+    ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.0]), 1.0, 0.0, 0.0)
 
 # nan theta is rejected, not silently accepted
 with ott.assert_raises(TypeError):

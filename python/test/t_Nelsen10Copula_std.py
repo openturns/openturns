@@ -172,6 +172,13 @@ for theta in [0.5, 1.0, 2.0, 5.0]:
         ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
         ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
 
+# Tiny theta: the inverse generator keeps 1 at s=0 and 0.5 at the midpoint
+c = otexp.Nelsen10Copula(1e-20)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(0.0), 1.0, 0.0, 0.0)
+s = c.computeArchimedeanGenerator(0.7) + c.computeArchimedeanGenerator(0.8)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(s), 0.5, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computePDF([0.7, 0.8]), 1.6e-19, 1e-8, 0.0)
+
 # nan theta is rejected, not silently accepted
 with ott.assert_raises(TypeError):
     otexp.Nelsen10Copula(float("nan"))

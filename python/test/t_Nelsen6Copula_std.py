@@ -214,6 +214,10 @@ for theta in [1.0, 2.0, 5.0]:
 # Conditioning endpoint at theta=1: zero coefficient must not give NaN
 c = otexp.Nelsen6Copula(1.0)
 ott.assert_almost_equal(c.computeConditionalCDF(0.5, [1.0]), 0.25, 1e-12, 1e-12)
+# Tiny coordinates at theta=1 must not underflow both squares to 0/0
+ott.assert_almost_equal(
+    c.computeConditionalCDF(1e-200, [1e-200]), 0.25, 1e-12, 1e-12
+)
 
 # nan and infinite theta are rejected, not silently accepted
 for bad in [float("nan"), float("inf")]:

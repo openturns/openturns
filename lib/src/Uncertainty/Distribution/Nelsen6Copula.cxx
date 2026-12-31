@@ -223,7 +223,8 @@ Scalar Nelsen6Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   if (theta_ == 1.0)
   {
     const Scalar denominator = u + v - u * v;
-    return (v * v) / (denominator * denominator);
+    const Scalar ratio = v / denominator;
+    return ratio * ratio;
   }
   // F(v|u)=v^{theta+1}(1-u)^{theta-1}*W0^{(1-theta)/theta}/(u*v+W)^2 with
   // W0=u^theta(1-v)^theta+v^theta(1-u)^theta and W=W0^{1/theta}

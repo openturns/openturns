@@ -211,8 +211,9 @@ Scalar Nelsen10Copula::computeArchimedeanGenerator(const Scalar t) const { retur
 
 /* Compute the inverse of the archimedean generator
  *
- * psi(s) rationalized as 2*theta/(sqrt((s+theta-1)^2+4*theta)+s+theta-1),
- * which avoids the cancellation of the naive form (1-s-theta+sqrt(...))/2;
+ * psi(s)=(sqrt((s+theta-1)^2+4*theta)-(s+theta-1))/2, rationalized as
+ * 2*theta/(sqrt(...)+s+theta-1) for nonnegative x=s+theta-1 and with the
+ * opposite sign kept for x<0 so that neither branch cancels near theta=0;
  * theta=0 gives the product-copula limit W, psi(s)=1-s.
  */
 Scalar Nelsen10Copula::computeInverseArchimedeanGenerator(const Scalar t) const
@@ -220,7 +221,10 @@ Scalar Nelsen10Copula::computeInverseArchimedeanGenerator(const Scalar t) const
   if (theta_ == 0.0)
     return 1.0 - t;
   const Scalar x = t + theta_ - 1.0;
-  return 2.0 * theta_ / (std::hypot(x, 2.0 * std::sqrt(theta_)) + x);
+  const Scalar root = std::hypot(x, 2.0 * std::sqrt(theta_));
+  if (x < 0.0)
+    return 0.5 * (root - x);
+  return 2.0 * theta_ / (root + x);
 }
 
 /* Compute the derivative of the archimedean generator */

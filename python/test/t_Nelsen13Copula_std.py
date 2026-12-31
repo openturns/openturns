@@ -157,6 +157,18 @@ ott.assert_almost_equal(
     c.computeQuantile(0.5), [2.0 / 3.0, 2.0 / 3.0], 1e-12, 1e-12
 )
 ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 4.0 / 9.0, 1e-12, 1e-12)
+for theta in [1e-16, 1e-20]:
+    c = otexp.Nelsen13Copula(theta)
+    s = c.computeArchimedeanGenerator(0.5)
+    ott.assert_almost_equal(s, theta, 1e-12, 0.0)
+    ott.assert_almost_equal(
+        c.computeInverseArchimedeanGenerator(s), 0.5, 1e-12, 1e-12
+    )
+
+# Conditioning coordinate at zero: the positive-u limit is 1
+for theta in [1.0, 2.0]:
+    c = otexp.Nelsen13Copula(theta)
+    ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.0]), 1.0, 0.0, 0.0)
 
 # Sampler must reproduce the joint CDF at fixed points
 for theta in [0.5, 2.0, 5.0]:

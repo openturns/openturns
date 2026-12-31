@@ -344,6 +344,9 @@ Scalar Nelsen14Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
+  // F(v|u) tends to 1 as u->0+ for 0<v<1
+  if (u == 0.0)
+    return 1.0;
   // F(v|u)=u^{-theta-1}*exp(u^{-theta})/((exp(u^{-theta})+exp(v^{-theta})-e)
   // *log(...)^{(theta+1)/theta}); in log space the numerator ratio
   // exp(A-log D) is exp(offsetA-zeta), bounded and never overflowing
@@ -356,9 +359,9 @@ Scalar Nelsen14Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
 /* Compute the archimedean generator of the archimedean copula, i.e.
  * phi(t)=exp(t^{-theta})-e
  *
- * The value is written as e*expm1(t^{-theta}-1) to avoid the cancellation of
- * exp(t^{-theta})-e near t=1; it overflows to Infinity where the exact value
- * exceeds the double range.
+ * The value is written as e*expm1(expm1(logX)) with logX=-theta*log(t), so
+ * neither t^{-theta}-1 nor exp(t^{-theta})-e cancels near t=1 or theta=0; it
+ * overflows to Infinity where the exact value exceeds the double range.
  */
 Scalar Nelsen14Copula::computeArchimedeanGenerator(const Scalar t) const
 {
@@ -367,18 +370,19 @@ Scalar Nelsen14Copula::computeArchimedeanGenerator(const Scalar t) const
   const Scalar logX = -theta_ * std::log(t);
   if (logX > std::log(SpecFunc::MaxScalar))
     return SpecFunc::Infinity;
-  const Scalar X = std::exp(logX);
-  return std::exp(1.0) * std::expm1(X - 1.0);
+  const Scalar XminusOne = std::expm1(logX);
+  return std::exp(1.0) * std::expm1(XminusOne);
 }
 
 /* Compute the inverse of the archimedean generator
  *
- * psi(s)=[log(s+e)]^{-1/theta}=[1+log1p(s/e)]^{-1/theta}.
+ * psi(s)=[log(s+e)]^{-1/theta}=[1+log1p(s/e)]^{-1/theta}; the nested log1p
+ * preserves the small increment when theta approaches zero.
  */
 Scalar Nelsen14Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 {
-  const Scalar logArg = 1.0 + std::log1p(t / std::exp(1.0));
-  return std::exp(-std::log(logArg) / theta_);
+  const Scalar logLog = std::log1p(std::log1p(t / std::exp(1.0)));
+  return std::exp(-logLog / theta_);
 }
 
 /* Compute the derivative of the archimedean generator */

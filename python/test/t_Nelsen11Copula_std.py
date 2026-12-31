@@ -106,7 +106,7 @@ for theta in [-3.0, -1.0, 1.0, 2.0]:
         ott.assert_almost_equal(c.computePDF([u, v]), ref, 1e-12, 1e-12)
         if ref > 0.0:
             ott.assert_almost_equal(c.computeLogPDF([u, v]), m.log(ref), 1e-12, 1e-12)
-        h = 1e-5
+        h = 1e-4
         fd = (
             c.computeCDF([u + h, v + h])
             - c.computeCDF([u - h, v + h])
@@ -158,6 +158,33 @@ ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(0.0), 1.0, 0.0, 0.0
 c = otexp.Nelsen11Copula(2000.0)
 ott.assert_almost_equal(
     c.computeQuantile(0.5), [0.500519950480768, 0.500519950480768], 1e-12, 1e-12
+)
+
+# Small theta: the O(theta) corrections in the quantile and inverse generator
+# must survive, and a coordinate close to zero must keep the CDF bound
+for theta in [1e-16, 1e-20]:
+    c = otexp.Nelsen11Copula(theta)
+    ott.assert_almost_equal(
+        c.computeQuantile(0.5),
+        [0.6991678951780038, 0.6991678951780038],
+        1e-12,
+        1e-12,
+    )
+    ott.assert_almost_equal(
+        c.computeInverseArchimedeanGenerator(1.0),
+        0.2904546490875855,
+        1e-12,
+        1e-12,
+    )
+c = otexp.Nelsen11Copula(1.0)
+ott.assert_almost_equal(
+    c.computeCDF([1e-20, 0.5]), 6.666666666666667e-21, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    c.computePDF([1e-20, 0.5]), 0.8888888888888889, 1e-10, 1e-12
+)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(0.5, [1e-20]), 2.0 / 3.0, 1e-12, 1e-12
 )
 
 # Kendall tau: base numerical evaluation vs empirical
