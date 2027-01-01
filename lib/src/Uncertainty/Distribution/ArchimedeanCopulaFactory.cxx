@@ -68,9 +68,8 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
       return result;
     }
   }
-  catch (const InvalidArgumentException &)
+  catch (const Exception &exc)
   {
-    // Fall through to the Spearman stage
   }
   // Second stage: same with Spearman's rho, which covers the tau-degenerate
   // samples (tau=0 for families whose tau vanishes on a whole interval)
@@ -84,9 +83,8 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
       return result;
     }
   }
-  catch (const InvalidArgumentException &)
+  catch (const Exception &exc)
   {
-    // Fall through to the maximum likelihood stage
   }
   // Third stage: maximum log-likelihood
   try
@@ -99,7 +97,7 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
       return result;
     }
   }
-  catch (const InvalidArgumentException &)
+  catch (const Exception &exc)
   {
     throw InvalidArgumentException(HERE)
         << "Error: cannot build an Archimedean copula distribution from this sample: the three fitting stages "
@@ -158,7 +156,7 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   {
     MeanLogLikelihoodGradientFromParameter(start, sample);
   }
-  catch (const InvalidArgumentException &)
+  catch (const Exception &)
   {
     hasAnalyticalScore = false;
   }
@@ -267,9 +265,18 @@ ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::MeanLogLikelihoodEvaluati
 
 Point ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::operator()(const Point &input) const
 {
-  return factory_.MeanLogLikelihoodFromParameter(input, sample_);
+  const Point value = factory_.MeanLogLikelihoodFromParameter(input, sample_);
+  // A parameter value giving a null density yields -inf: clamp it to a finite
+  // penalty so that the solver sees a finite objective everywhere
+  if (!std::isfinite(value[0]))
+    return Point(1, value[0] > 0.0 ? 1.0e300 : -1.0e300);
+  return value;
 }
 
+EvaluationImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::clone() const
+{
+  return new MeanLogLikelihoodEvaluation(*this);
+}
 UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::getInputDimension() const { return 1; }
 
 UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::getOutputDimension() const { return 1; }
@@ -291,6 +298,10 @@ Matrix ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::gradient(const Point
   return Matrix(1, 1, factory_.MeanLogLikelihoodGradientFromParameter(input, sample_)[0]);
 }
 
+GradientImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::clone() const
+{
+  return new MeanLogLikelihoodGradient(*this);
+}
 UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::getInputDimension() const { return 1; }
 
 String ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::__repr__() const

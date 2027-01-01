@@ -105,6 +105,8 @@ protected:
 
     Point operator()(const Point &input) const override;
 
+    EvaluationImplementation *clone() const override;
+
     UnsignedInteger getInputDimension() const override;
 
     UnsignedInteger getOutputDimension() const override;
@@ -126,6 +128,8 @@ protected:
     MeanLogLikelihoodGradient(const ArchimedeanCopulaFactory &factory, const Sample &sample);
 
     Matrix gradient(const Point &input) const override;
+
+    GradientImplementation *clone() const override;
 
     UnsignedInteger getInputDimension() const override;
 
