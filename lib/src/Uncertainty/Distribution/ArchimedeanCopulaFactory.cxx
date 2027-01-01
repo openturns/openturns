@@ -1,0 +1,299 @@
+//                                               -*- C++ -*-
+/**
+ *  @brief Base class of the Archimedean copula factories
+ *
+ *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
+ *
+ *  This library is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU Lesser General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This library is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU Lesser General Public License for more details.
+ *
+ *  You should have received a copy of the GNU Lesser General Public License
+ *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+#include "openturns/ArchimedeanCopulaFactory.hxx"
+#include "openturns/Brent.hxx"
+#include "openturns/Cobyla.hxx"
+#include "openturns/Exception.hxx"
+#include "openturns/MethodBoundEvaluation.hxx"
+#include "openturns/ResourceMap.hxx"
+#include "openturns/SpecFunc.hxx"
+#include "openturns/TNC.hxx"
+#include <cmath>
+
+BEGIN_NAMESPACE_OPENTURNS
+
+CLASSNAMEINIT(ArchimedeanCopulaFactory)
+
+/* Default constructor */
+ArchimedeanCopulaFactory::ArchimedeanCopulaFactory() : DistributionFactoryImplementation()
+{
+  // Nothing to do
+}
+
+/* Here is the interface that all derived class must implement */
+
+Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
+{
+  if (sample.getSize() == 0)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build an Archimedean copula distribution from an empty sample";
+  if (sample.getDimension() != 2)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build an Archimedean copula distribution from a sample of dimension not equal to 2";
+  if (SpecFunc::HasNaN(sample))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build an Archimedean copula distribution from a sample containing NaN";
+  const Scalar tau = sample.computeKendallTau().operator()(0, 1);
+  const Scalar rhoS = sample.computeSpearmanCorrelation().operator()(0, 1);
+  // First stage: invert the relation between Kendall's tau and the parameter.
+  // The inversion is closed-form where the family provides one, else Brent
+  // searches the root of theta -> KendallTauFromParameter(theta) - tau.
+  try
+  {
+    const Scalar theta = thetaFromKendallTau(tau);
+    if (std::isfinite(theta))
+    {
+      Distribution result = build(Point(1, theta));
+      result.setDescription(sample.getDescription());
+      return result;
+    }
+  }
+  catch (const InvalidArgumentException &)
+  {
+    // Fall through to the Spearman stage
+  }
+  // Second stage: same with Spearman's rho, which covers the tau-degenerate
+  // samples (tau=0 for families whose tau vanishes on a whole interval)
+  try
+  {
+    const Scalar theta = thetaFromSpearman(rhoS);
+    if (std::isfinite(theta))
+    {
+      Distribution result = build(Point(1, theta));
+      result.setDescription(sample.getDescription());
+      return result;
+    }
+  }
+  catch (const InvalidArgumentException &)
+  {
+    // Fall through to the maximum likelihood stage
+  }
+  // Third stage: maximum log-likelihood
+  try
+  {
+    const Scalar theta = thetaFromMaximumLikelihood(sample);
+    if (std::isfinite(theta))
+    {
+      Distribution result = build(Point(1, theta));
+      result.setDescription(sample.getDescription());
+      return result;
+    }
+  }
+  catch (const InvalidArgumentException &)
+  {
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build an Archimedean copula distribution from this sample: the three fitting stages "
+           "(Kendall's tau, Spearman's rho, maximum log-likelihood) all failed";
+  }
+  throw InvalidArgumentException(HERE) << "Error: the fitting stages returned a non-finite parameter";
+}
+
+/* Invert the relation between Kendall's tau and the parameter.
+ *
+ * The default implementation searches the root of
+ * theta -> KendallTauFromParameter(theta) - tau by an expanding bracket and
+ * Brent, the bracket being grown in the direction of monotonicity of the
+ * relation until the target is enclosed. Families whose tau(theta) is
+ * analytically invertible override this method.
+ */
+Scalar ArchimedeanCopulaFactory::thetaFromKendallTau(const Scalar tau) const
+{
+  if (!std::isfinite(tau))
+    throw InvalidArgumentException(HERE) << "Error: Kendall's tau must be finite, here tau=" << tau;
+  const Function f(bindMethod<ArchimedeanCopulaFactory, Point, Point>(
+      *this, &ArchimedeanCopulaFactory::KendallTauFromParameter, 1, 1));
+  return solveMonotone(f, tau);
+}
+
+/* Invert the relation between Spearman's rho and the parameter */
+Scalar ArchimedeanCopulaFactory::thetaFromSpearman(const Scalar rho) const
+{
+  if (!std::isfinite(rho))
+    throw InvalidArgumentException(HERE) << "Error: Spearman's rho must be finite, here rho=" << rho;
+  const Function f(bindMethod<ArchimedeanCopulaFactory, Point, Point>(
+      *this, &ArchimedeanCopulaFactory::SpearmanCorrelationFromParameter, 1, 1));
+  return solveMonotone(f, rho);
+}
+
+/* Maximum log-likelihood: TNC when the score is analytical, else Cobyla.
+ *
+ * The objective is the mean log-likelihood in log space, maximized over the
+ * box returned by getThetaBounds().
+ */
+Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample) const
+{
+  const Point bounds = getThetaBounds();
+  const Scalar lower = bounds[0];
+  const Scalar upper = bounds[1];
+  if (!(lower < upper))
+    throw InvalidArgumentException(HERE) << "Error: the parameter bounds must satisfy lower < upper, here [" << lower
+                                         << ", " << upper << "]";
+  if (!std::isfinite(lower) || !std::isfinite(upper))
+    throw InvalidArgumentException(HERE) << "Error: the parameter bounds must be finite, here [" << lower << ", "
+                                         << upper << "]";
+  // Probe the analytical score: its presence selects the TNC solver
+  const Point start(1, 0.5 * (lower + upper));
+  Bool hasAnalyticalScore = true;
+  try
+  {
+    MeanLogLikelihoodGradientFromParameter(start, sample);
+  }
+  catch (const InvalidArgumentException &)
+  {
+    hasAnalyticalScore = false;
+  }
+  MeanLogLikelihoodEvaluation evaluation(*this, sample);
+  Function objective(evaluation);
+  if (hasAnalyticalScore)
+  {
+    MeanLogLikelihoodGradient gradient(*this, sample);
+    objective.setGradient(Gradient(gradient));
+  }
+  OptimizationProblem problem(objective);
+  problem.setMinimization(false);
+  problem.setBounds(Interval(lower, upper));
+  Point theta;
+  if (hasAnalyticalScore)
+  {
+    TNC solver(problem);
+    solver.setStartingPoint(start);
+    solver.run();
+    theta = solver.getResult().getOptimalPoint();
+  }
+  else
+  {
+    Cobyla solver(problem);
+    solver.setStartingPoint(start);
+    solver.run();
+    theta = solver.getResult().getOptimalPoint();
+  }
+  if (!std::isfinite(theta[0]))
+    throw InvalidArgumentException(HERE) << "Error: the maximum log-likelihood stage returned a non-finite parameter";
+  return theta[0];
+}
+
+/* Default mean log-likelihood gradient: not provided, so the derived factory
+ * overrides it when the score is analytical
+ */
+Point ArchimedeanCopulaFactory::MeanLogLikelihoodGradientFromParameter(const Point &, const Sample &) const
+{
+  throw InvalidArgumentException(HERE) << "Error: this factory provides no analytical score";
+}
+
+/* Solve f(theta)=target for a monotone f, by an expanding bracket then Brent */
+Scalar ArchimedeanCopulaFactory::solveMonotone(const Function &f, const Scalar target) const
+{
+  const Scalar theta0 = 1.0;
+  const Scalar f0 = f(Point(1, theta0))[0];
+  if (std::fabs(f0 - target) <= 1.0e-14)
+    return theta0;
+  // Direction of monotonicity, from two evaluations around theta0
+  const Scalar direction = (f(Point(1, theta0 + 1.0))[0] - f0) >= 0.0 ? 1.0 : -1.0;
+  Scalar step = 0.5;
+  Scalar low = theta0;
+  Scalar fLow = f0;
+  Scalar high = theta0;
+  Scalar fHigh = f0;
+  Bool bracketed = false;
+  for (UnsignedInteger iteration = 0; iteration < 200; ++iteration)
+  {
+    const Scalar theta = (direction > 0.0) ? high + step : low - step;
+    const Scalar fTheta = f(Point(1, theta))[0];
+    if (direction > 0.0)
+    {
+      if (fTheta >= target)
+      {
+        high = theta;
+        fHigh = fTheta;
+        bracketed = true;
+        break;
+      }
+      low = theta;
+      fLow = fTheta;
+    }
+    else
+    {
+      if (fTheta <= target)
+      {
+        low = theta;
+        fLow = fTheta;
+        bracketed = true;
+        break;
+      }
+      high = theta;
+      fHigh = fTheta;
+    }
+    step *= 2.0;
+  }
+  if (!bracketed)
+    throw InvalidArgumentException(HERE)
+        << "Error: the target value " << target
+        << " is outside the range of the relation between the parameter and the fitting criterion";
+  Brent solver(ResourceMap::GetAsScalar("ArchimedeanCopulaFactory-AbsolutePrecision"),
+               ResourceMap::GetAsScalar("ArchimedeanCopulaFactory-RelativePrecision"),
+               ResourceMap::GetAsScalar("ArchimedeanCopulaFactory-ResidualPrecision"),
+               ResourceMap::GetAsUnsignedInteger("ArchimedeanCopulaFactory-MaximumIteration"));
+  if (direction > 0.0)
+    return solver.solve(f, target, low, high, fLow, fHigh);
+  return solver.solve(f, target, high, low, fHigh, fLow);
+}
+
+/* Wrapper of the mean log-likelihood as an OptimizationProblem objective */
+ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::MeanLogLikelihoodEvaluation(
+    const ArchimedeanCopulaFactory &factory, const Sample &sample)
+    : factory_(factory), sample_(sample)
+{
+}
+
+Point ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::operator()(const Point &input) const
+{
+  return factory_.MeanLogLikelihoodFromParameter(input, sample_);
+}
+
+UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::getInputDimension() const { return 1; }
+
+UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::getOutputDimension() const { return 1; }
+
+String ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::__repr__() const
+{
+  return OSS(true) << "class=" << GetClassName();
+}
+
+/* Wrapper of the analytical score as the gradient of the objective */
+ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::MeanLogLikelihoodGradient(const ArchimedeanCopulaFactory &factory,
+                                                                               const Sample &sample)
+    : factory_(factory), sample_(sample)
+{
+}
+
+Matrix ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::gradient(const Point &input) const
+{
+  return Matrix(1, 1, factory_.MeanLogLikelihoodGradientFromParameter(input, sample_)[0]);
+}
+
+UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::getInputDimension() const { return 1; }
+
+String ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::__repr__() const
+{
+  return OSS(true) << "class=" << GetClassName();
+}
+
+END_NAMESPACE_OPENTURNS
