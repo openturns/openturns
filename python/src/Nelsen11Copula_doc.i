@@ -1,5 +1,5 @@
 %feature("docstring") OT::Nelsen11Copula
-R"RAW(One-parameter family of Archimedean copulas, family (4.2.17) of Table 4.1
+R"RAW(One-parameter family of Archimedean copulas, family (4.2.18) of Table 4.1
 in Nelsen, "An Introduction to Copulas", 2nd ed., Springer, 2006.
 
 This family is unnamed in the book; it is denoted ``Nelsen11Copula`` here.
@@ -7,7 +7,7 @@ It is defined by:
 
 .. math::
 
-    C(u_1, u_2) = \left[1+\frac{\left((1+u_1)^{-\theta}-1\right)\left((1+u_2)^{-\theta}-1\right)}{2^{-\theta}-1}\right]^{-1/\theta}-1
+    C(u_1, u_2) = \max\left(1+\frac{\theta}{\log(S)}, 0\right), \quad S=e^{\theta/(u_1-1)}+e^{\theta/(u_2-1)}
 
 for :math:`(u_1, u_2) \in [0, 1]^2`
 
@@ -15,19 +15,21 @@ And its additive generator is:
 
 .. math::
 
-    \varphi(t) = -\log\left(\frac{(1+t)^{-\theta}-1}{2^{-\theta}-1}\right)
+    \varphi(t) = e^{\theta/(t-1)}
 
-Since :math:`\varphi(0) = +\infty`, the generator is strict and the copula
-is absolutely continuous.  Limiting cases: :math:`\theta=-1` gives
-:math:`\Pi` and :math:`\theta\to +\infty` gives :math:`M`.  Both tail
-dependence indices are :math:`0`.  :meth:`hasIndependentCopula` is true
-exactly at :math:`\theta=-1`.
+Since :math:`\varphi(0) = e^{-\theta} < +\infty` for :math:`\theta \geq 2`,
+the generator is not strict and the copula has a singular component on the
+clip curve :math:`S = e^{-\theta}`.  Limiting case:
+:math:`\theta \to +\infty` gives :math:`M`.  The upper tail dependence index
+is :math:`\lambda_U = 1` and the lower one is :math:`\lambda_L = 0`.  Kendall's
+tau is :math:`1-4/(3\theta)`.  No admissible theta gives the product copula
+:math:`\Pi`.
 
 Parameters
 ----------
 theta : float, optional
-    Parameter :math:`\theta`, :math:`\theta \in ]-\infty,+\infty[\setminus\{0\}`.
-    Default value is 1.0.
+    Parameter :math:`\theta`, :math:`2 \leq \theta < +\infty`.
+    Default value is 2.0.
 
 See also
 --------
@@ -39,7 +41,7 @@ Create a distribution:
 
 >>> import openturns as ot
 >>> import openturns.experimental as otexp
->>> copula = otexp.Nelsen11Copula(2.0)
+>>> copula = otexp.Nelsen11Copula(3.0)
 
 Draw a sample:
 
@@ -64,4 +66,4 @@ R"RAW(Set the parameter :math:`\theta`.
 Parameters
 ----------
 theta : float
-    Parameter :math:`\theta \in ]-\infty,+\infty[\setminus\{0\}` of the copula.)RAW"
+    Parameter :math:`2 \leq \theta < +\infty` of the copula.)RAW"

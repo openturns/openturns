@@ -28,14 +28,15 @@ BEGIN_NAMESPACE_OPENTURNS
 /**
  * @class Nelsen12Copula
  *
- * Family (4.2.18) of Table 4.1 in Nelsen, R.B., "An Introduction to
- * Copulas", 2nd ed., Springer, 2006: an unnamed one-parameter family of
- * Archimedean copulas with generator phi(t)=exp(theta/(t-1)), theta in
- * [2, +infinity[, copula C_theta(u,v)=max(1+theta/log(S),0) with
- * S=exp(theta/(u-1))+exp(theta/(v-1)). Limiting case: theta->+infinity gives
- * M. Since phi(0)=exp(-theta)<+infinity the generator is not strict: the
- * copula has a singular component on the clip curve S=exp(-theta). The upper
- * tail dependence index is 1 and the lower one is 0.
+ * Family (4.2.19) of Table 4.1 in Nelsen, R.B., "An Introduction to
+ * Copulas", 2nd ed., Springer, 2006: an unnamed one-parameter family
+ * of Archimedean copulas with generator phi(t)=exp(theta/t)-exp(theta),
+ * theta in ]0, +infinity[, copula C_theta(u,v)=theta/log(exp(theta/u)+
+ * exp(theta/v)-exp(theta)). Limiting cases: theta->0+ gives Pi/(Sigma-Pi)
+ * and theta->+infinity gives M. The generator is strict, so the law is
+ * absolutely continuous; the tail dependence indices are lambda_U=0 and
+ * lambda_L=1. The PDF and the DDF are evaluated in logarithmic form so that
+ * generator overflow does not truncate the density.
  */
 class OT_API Nelsen12Copula : public ArchimedeanCopula
 {
@@ -70,7 +71,7 @@ public:
   using ArchimedeanCopula::computeDDF;
   Point computeDDF(const Point &point) const override;
 
-  /** Get the PDF of the distribution */
+  /** Compute the PDF of the distribution */
   using ArchimedeanCopula::computePDF;
   Scalar computePDF(const Point &point) const override;
 
@@ -83,11 +84,14 @@ public:
   Scalar computeConditionalCDF(const Scalar xj, const Point &xcond) const override;
 
   /** Compute the archimedean generator of the archimedean copula, i.e.
-   * phi(t)=exp(theta/(t-1))
+   * phi(t)=exp(theta/t)-exp(theta)
    */
   Scalar computeArchimedeanGenerator(const Scalar t) const override;
 
-  /** Compute the inverse of the archimedean generator */
+  /** Compute the inverse of the archimedean generator
+   *
+   * psi(s)=theta/log(s+exp(theta))
+   */
   Scalar computeInverseArchimedeanGenerator(const Scalar t) const override;
 
   /** Compute the derivative of the archimedean generator */
@@ -101,9 +105,6 @@ public:
 
   /** Compute the lower tail dependence matrix */
   CorrelationMatrix computeLowerTailDependenceMatrix() const override;
-
-  /** Get the Kendall concordance of the distribution */
-  CorrelationMatrix getKendallTau() const override;
 
   /** Tell if the distribution has independent copula */
   Bool hasIndependentCopula() const override;

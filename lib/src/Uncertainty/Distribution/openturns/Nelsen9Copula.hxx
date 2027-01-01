@@ -1,6 +1,6 @@
 //                                               -*- C++ -*-
 /**
- *  @brief The Nelsen15Copula distribution
+ *  @brief The Nelsen9Copula distribution
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -18,39 +18,39 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#ifndef OPENTURNS_NELSEN15COPULA_HXX
-#define OPENTURNS_NELSEN15COPULA_HXX
+#ifndef OPENTURNS_NELSEN9COPULA_HXX
+#define OPENTURNS_NELSEN9COPULA_HXX
 
 #include "openturns/ArchimedeanCopula.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
 /**
- * @class Nelsen15Copula
+ * @class Nelsen9Copula
  *
- * Family (4.2.21) of Table 4.1 in Nelsen, R.B., "An Introduction to
- * Copulas", 2nd ed., Springer, 2006: an unnamed one-parameter family of
- * Archimedean copulas with generator phi(t)=1-[1-(1-t)^theta]^{1/theta},
- * theta in [1, +infinity[, copula C_theta(u,v)=1-(1-max(X+Y-1,0)^theta)^{1/
- * theta} with X=[1-(1-u)^theta]^{1/theta} and Y=[1-(1-v)^theta]^{1/theta}.
- * Limiting cases: theta=1 gives W and theta->+infinity gives M. The copula
- * is absolutely continuous for theta>1; at theta=1 it reduces to W with a
- * singular component on the clip curve X+Y=1. The upper tail dependence
- * index is 2-2^{1/theta} and the lower one is 0.
+ * Family (4.2.16) of Table 4.1 in Nelsen, R.B., "An Introduction to
+ * Copulas", 2nd ed., Springer, 2006: an unnamed one-parameter family
+ * of Archimedean copulas with generator phi(t)=(theta/t+1)(1-t), theta in
+ * [0, +infinity[, copula C_theta(u,v)=(S+sqrt(S^2+4*theta))/2 with
+ * S=u+v-1-theta*(1/u+1/v-1). Limiting cases: theta=0 gives W and
+ * theta->+infinity gives Pi/(Sigma-Pi). The generator is strict for theta>0,
+ * so the law is absolutely continuous for theta>0. The tail dependence
+ * indices are lambda_U=0 and lambda_L=1/2 for theta>0, while theta=0 gives W
+ * with lambda_L=0.
  */
-class OT_API Nelsen15Copula : public ArchimedeanCopula
+class OT_API Nelsen9Copula : public ArchimedeanCopula
 {
   CLASSNAME
 public:
   /** Default constructor */
-  Nelsen15Copula();
+  Nelsen9Copula();
 
   /** Parameters constructor */
-  explicit Nelsen15Copula(const Scalar theta);
+  explicit Nelsen9Copula(const Scalar theta);
 
   /** Comparison operator */
   using ArchimedeanCopula::operator==;
-  Bool operator==(const Nelsen15Copula &other) const;
+  Bool operator==(const Nelsen9Copula &other) const;
 
 protected:
   Bool equals(const DistributionImplementation &other) const override;
@@ -61,7 +61,7 @@ public:
   String __str__(const String &offset = "") const override;
 
   /** Virtual constructor */
-  Nelsen15Copula *clone() const override;
+  Nelsen9Copula *clone() const override;
 
   /** Get the quantile of the distribution */
   using ArchimedeanCopula::computeQuantile;
@@ -70,10 +70,6 @@ public:
   /** Get the DDF of the distribution */
   using ArchimedeanCopula::computeDDF;
   Point computeDDF(const Point &point) const override;
-
-  /** Get the PDF of the distribution */
-  using ArchimedeanCopula::computePDF;
-  Scalar computePDF(const Point &point) const override;
 
   /** Get the CDF of the distribution */
   using ArchimedeanCopula::computeCDF;
@@ -84,11 +80,15 @@ public:
   Scalar computeConditionalCDF(const Scalar xj, const Point &xcond) const override;
 
   /** Compute the archimedean generator of the archimedean copula, i.e.
-   * phi(t)=1-[1-(1-t)^theta]^{1/theta}
+   * phi(t)=(theta/t+1)(1-t)
    */
   Scalar computeArchimedeanGenerator(const Scalar t) const override;
 
-  /** Compute the inverse of the archimedean generator */
+  /** Compute the inverse of the archimedean generator
+   *
+   * psi(s)=(1-s-theta+sqrt((s+theta-1)^2+4*theta))/2, rationalized as
+   * 2*theta/(sqrt((s+theta-1)^2+4*theta)+s+theta-1) to avoid cancellation.
+   */
   Scalar computeInverseArchimedeanGenerator(const Scalar t) const override;
 
   /** Compute the derivative of the archimedean generator */
@@ -96,9 +96,6 @@ public:
 
   /** Compute the second derivative of the archimedean generator */
   Scalar computeArchimedeanGeneratorSecondDerivative(const Scalar t) const override;
-
-  /** Get the Kendall concordance of the distribution */
-  CorrelationMatrix getKendallTau() const override;
 
   /** Compute the upper tail dependence matrix */
   CorrelationMatrix computeUpperTailDependenceMatrix() const override;
@@ -111,6 +108,9 @@ public:
 
   /** Tell if the distribution is continuous */
   Bool isContinuous() const override;
+
+  /** Get the Kendall concordance of the distribution */
+  CorrelationMatrix getKendallTau() const override;
 
   /** Parameters value accessors */
   void setParameter(const Point &parameter) override;
@@ -136,8 +136,8 @@ private:
   /** The parameter theta */
   Scalar theta_;
 
-}; /* class Nelsen15Copula */
+}; /* class Nelsen9Copula */
 
 END_NAMESPACE_OPENTURNS
 
-#endif /* OPENTURNS_NELSEN15COPULA_HXX */
+#endif /* OPENTURNS_NELSEN9COPULA_HXX */

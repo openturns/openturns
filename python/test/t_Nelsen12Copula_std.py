@@ -7,14 +7,15 @@ import openturns.testing as ott
 
 ot.TESTPREAMBLE()
 
-# Table 4.1 row 18: only the limit theta->+infinity gives M; no theta gives C=uv
-for theta in [2.0, 5.0]:
+# Table 4.1 row 19: C_0=Pi/(Sigma-Pi) and C_inf=M; theta=0 is not admissible,
+# so no theta gives C=uv
+for theta in [0.5, 2.0, 5.0]:
     assert not otexp.Nelsen12Copula(theta).hasIndependentCopula()
-    assert not otexp.Nelsen12Copula(theta).isContinuous()
+    assert otexp.Nelsen12Copula(theta).isContinuous()
 
 # Instantiate one distribution object
 dim = 2
-copula = otexp.Nelsen12Copula(3.0)
+copula = otexp.Nelsen12Copula(1.0)
 print("Copula ", repr(copula))
 print("Copula ", copula)
 print("Theta ", copula.getTheta())
@@ -37,9 +38,9 @@ print("oneSample=", repr(oneSample[:2]))
 assert oneSample.getMin()[0] >= 0.0 and oneSample.getMax()[0] <= 1.0
 assert oneSample.getMin()[1] >= 0.0 and oneSample.getMax()[1] <= 1.0
 
-# CDF must match the book formula: C=max(1+theta/log(S),0),
-# S=exp(theta/(u-1))+exp(theta/(v-1))
-for theta in [2.0, 5.0]:
+# CDF must match the book formula: C=theta/log(exp(theta/u)+exp(theta/v)-
+# exp(theta))
+for theta in [0.5, 2.0, 5.0]:
     c = otexp.Nelsen12Copula(theta)
     for u, v in [
         (0.3, 0.4),
@@ -58,36 +59,29 @@ for theta in [2.0, 5.0]:
         elif v >= 1.0:
             ref = u
         else:
-            S = m.exp(theta / (u - 1.0)) + m.exp(theta / (v - 1.0))
-            ref = max(1.0 + theta / m.log(S), 0.0)
+            ref = theta / m.log(m.exp(theta / u) + m.exp(theta / v) - m.exp(theta))
         ott.assert_almost_equal(c.computeCDF([u, v]), ref, 1e-12, 1e-12)
 
 
 def dphi1(theta, t):
-    return -theta * m.exp(theta / (t - 1.0)) / (t - 1.0) ** 2
+    return -theta * m.exp(theta / t) / t**2
 
 
 def dphi2(theta, t):
-    return theta * (2.0 * t + theta - 2.0) * m.exp(theta / (t - 1.0)) / (t - 1.0) ** 4
+    return theta * (2.0 * t + theta) * m.exp(theta / t) / t**4
 
 
 def dphi3(theta, t):
-    d = t - 1.0
-    return -theta * (theta**2 + 6.0 * theta * d + 6.0 * d**2) * m.exp(theta / d) / d**6
+    return -theta * (6.0 * t**2 + 6.0 * theta * t + theta**2) * m.exp(theta / t) / t**6
 
 
 # Density reference via the generic Archimedean formula c=-phi''(psi)*phi'(u)*
 # phi'(v)/phi'(psi)^3, plus an independent finite-difference check against the
 # CDF where the density is positive; DDF is the gradient of the PDF
-for theta in [2.0, 5.0]:
+for theta in [0.5, 2.0, 5.0]:
     c = otexp.Nelsen12Copula(theta)
     for u, v in [(0.5, 0.5), (0.9, 0.95), (0.05, 0.05)]:
         s = c.computeArchimedeanGenerator(u) + c.computeArchimedeanGenerator(v)
-        if s >= m.exp(-theta):
-            # outside the clip curve S=exp(-theta): the density vanishes
-            assert c.computePDF([u, v]) == 0.0
-            assert c.computeDDF([u, v]) == ot.Point(2, 0.0)
-            continue
         psi = c.computeInverseArchimedeanGenerator(s)
         P = dphi1(theta, psi)
         Q = dphi2(theta, psi)
@@ -105,7 +99,9 @@ for theta in [2.0, 5.0]:
             - c.computeCDF([u + h, v - h])
             + c.computeCDF([u - h, v - h])
         ) / (4.0 * h * h)
-        ott.assert_almost_equal(c.computePDF([u, v]), fd, 1e-6, 1e-6)
+        # the density peaks at ~200 here, so the O(h^2) truncation of the
+        # central difference is ~2e-3 absolute
+        ott.assert_almost_equal(c.computePDF([u, v]), fd, 1e-2, 1e-2)
         psu = pu / P
         psv = pv / P
         refU = (
@@ -120,58 +116,62 @@ for theta in [2.0, 5.0]:
         )
         ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
 
-# Large theta: the clip curve must not swallow the whole square
-c = otexp.Nelsen12Copula(30.0)
-ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 29.669872425430626, 1e-12, 1e-12)
+# Positive infinity is the generator limit at t=0: its inverse is 0
+c = otexp.Nelsen12Copula(1.0)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(float("inf")), 0.0, 0.0, 0.0)
+
+# Large theta: the density must stay nonzero and finite over the square
+c = otexp.Nelsen12Copula(1.0)
+ott.assert_almost_equal(c.computePDF([0.004, 0.004]), 15662.681632825957, 1e-9, 1e-9)
+c = otexp.Nelsen12Copula(250.0)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 250.30414414011034, 1e-9, 1e-9)
 ott.assert_almost_equal(
     c.computeDDF([0.5, 0.5]),
-    [59.69378912008058, 59.69378912008058],
-    1e-12,
-    1e-12,
+    [-500.3068440020935, -500.3068440020935],
+    1e-9,
+    1e-9,
 )
 
-# Near the upper corner the exponential sum underflows: the log-space
-# representation must preserve CDF <= min(u, v) and the conditional CDF
-c = otexp.Nelsen12Copula(2.0)
-ott.assert_almost_equal(c.computeCDF([0.999, 0.999]), 0.9989996533062548, 1e-12, 1e-12)
-ott.assert_almost_equal(
-    c.computeConditionalCDF(0.999, [0.999]), 0.5003467538433974, 1e-12, 1e-12
-)
-
-# Boundary of the exact atom: when the computed sum equals exp(-theta) the
-# right-continuous conditional CDF includes the atom mass
-c = otexp.Nelsen12Copula(2.0)
-ott.assert_almost_equal(
-    c.computeConditionalCDF(0.06777875720669034, [0.5]),
-    0.5413411329464508,
-    1e-12,
-    1e-12,
-)
-
-# Kendall tau: closed form 1-4/(3*theta) vs empirical (the base numerical
-# evaluation is wrong here because of the clip region and the singular curve)
-for theta in [2.0, 5.0]:
+# Kendall tau: base numerical evaluation vs empirical
+for theta in [0.5, 2.0, 5.0]:
     c = otexp.Nelsen12Copula(theta)
-    ott.assert_almost_equal(
-        c.getKendallTau()[0, 1], 1.0 - 4.0 / (3.0 * theta), 1e-12, 1e-12
-    )
     sample = c.getSample(20000)
     ott.assert_almost_equal(
         c.getKendallTau()[0, 1], sample.computeKendallTau()[0, 1], 0.02, 0.02
     )
 
-# Tail dependence indices: lambda_U=1, lambda_L=0
-for theta in [2.0, 5.0]:
+# Tail dependence indices: lambda_U=0, lambda_L=1
+for theta in [0.5, 2.0, 5.0]:
     c = otexp.Nelsen12Copula(theta)
     ott.assert_almost_equal(
-        c.computeUpperTailDependenceMatrix()[0, 1], 1.0, 1e-12, 1e-12
+        c.computeUpperTailDependenceMatrix()[0, 1], 0.0, 1e-12, 1e-12
     )
     ott.assert_almost_equal(
-        c.computeLowerTailDependenceMatrix()[0, 1], 0.0, 1e-12, 1e-12
+        c.computeLowerTailDependenceMatrix()[0, 1], 1.0, 1e-12, 1e-12
     )
 
+# Small parameter: the O(theta) correction must survive
+c = otexp.Nelsen12Copula(1e-16)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 1.0 / 3.0, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeQuantile(0.5), [2.0 / 3.0, 2.0 / 3.0], 1e-12, 1e-12
+)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 4.0 / 9.0, 1e-12, 1e-12)
+for theta in [1e-16, 1e-20]:
+    c = otexp.Nelsen12Copula(theta)
+    s = c.computeArchimedeanGenerator(0.5)
+    ott.assert_almost_equal(s, theta, 1e-12, 0.0)
+    ott.assert_almost_equal(
+        c.computeInverseArchimedeanGenerator(s), 0.5, 1e-12, 1e-12
+    )
+
+# Conditioning coordinate at zero: the positive-u limit is 1
+for theta in [1.0, 2.0]:
+    c = otexp.Nelsen12Copula(theta)
+    ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.0]), 1.0, 0.0, 0.0)
+
 # Sampler must reproduce the joint CDF at fixed points
-for theta in [2.0, 5.0]:
+for theta in [0.5, 2.0, 5.0]:
     c = otexp.Nelsen12Copula(theta)
     sample = c.getSample(20000)
     for u0, v0 in [(0.5, 0.5), (0.2, 0.8), (0.9, 0.1)]:
@@ -181,7 +181,7 @@ for theta in [2.0, 5.0]:
         ott.assert_almost_equal(empirical, c.computeCDF([u0, v0]), 0.02, 0.02)
 
 # Quantile round trip on the diagonal
-for theta in [2.0, 5.0]:
+for theta in [0.5, 2.0, 5.0]:
     c = otexp.Nelsen12Copula(theta)
     for q in [1e-12, 0.1, 0.5, 0.9, m.nextafter(1.0, 0.0)]:
         qq = c.computeQuantile(q)
@@ -193,20 +193,12 @@ for bad in [float("nan"), float("inf")]:
     with ott.assert_raises(TypeError):
         otexp.Nelsen12Copula(bad)
     with ott.assert_raises(TypeError):
-        otexp.Nelsen12Copula(3.0).setTheta(bad)
-# theta below 2 is rejected
+        otexp.Nelsen12Copula(2.0).setTheta(bad)
+# theta <= 0 is rejected
 with ott.assert_raises(TypeError):
-    otexp.Nelsen12Copula(1.0)
+    otexp.Nelsen12Copula(0.0)
 
 validation = ott.DistributionValidation(copula)
-# Skip the DDF check: the family has a singular component on the clip curve
-# S=exp(-theta); samples drawn near that curve see a jump of the PDF, so the
-# finite-difference estimate of the DDF there is meaningless
-validation.skipDDF()
-# Skip the conditional check: the conditional CDF has an atom on the clip curve,
-# so CDF(conditionalQuantile(p)) != p for p inside the jump, by construction
-# (same reason as MinCopula)
-validation.skipConditional()
 validation.run()
 
 # Changing theta must invalidate the cached covariance

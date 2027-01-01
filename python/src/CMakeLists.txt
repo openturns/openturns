@@ -241,12 +241,12 @@ ot_add_python_module(experimental experimental_module.i
                      Nelsen7Copula.i Nelsen7Copula_doc.i
                      Nelsen8Copula.i Nelsen8Copula_doc.i
                      GenestGhoudiCopula.i GenestGhoudiCopula_doc.i
+                     Nelsen9Copula.i Nelsen9Copula_doc.i
                      Nelsen10Copula.i Nelsen10Copula_doc.i
+                     Nelsen11Copula.i Nelsen11Copula_doc.i
                      Nelsen12Copula.i Nelsen12Copula_doc.i
                      Nelsen13Copula.i Nelsen13Copula_doc.i
                      Nelsen14Copula.i Nelsen14Copula_doc.i
-                     Nelsen15Copula.i Nelsen15Copula_doc.i
-                     Nelsen11Copula.i Nelsen11Copula_doc.i
                      MultivariateUniformFactory.i MultivariateUniformFactory_doc.i
                      PiecewiseLinearDistribution.i PiecewiseLinearDistribution_doc.i
                      TruncatedDistributionFactory.i TruncatedDistributionFactory_doc.i

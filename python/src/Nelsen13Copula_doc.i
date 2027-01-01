@@ -1,5 +1,5 @@
 %feature("docstring") OT::Nelsen13Copula
-R"RAW(One-parameter family of Archimedean copulas, family (4.2.19) of Table 4.1
+R"RAW(One-parameter family of Archimedean copulas, family (4.2.20) of Table 4.1
 in Nelsen, "An Introduction to Copulas", 2nd ed., Springer, 2006.
 
 This family is unnamed in the book; it is denoted ``Nelsen13Copula`` here.
@@ -7,7 +7,7 @@ It is defined by:
 
 .. math::
 
-    C(u_1, u_2) = \frac{\theta}{\log\left(e^{\theta/u_1}+e^{\theta/u_2}-e^{\theta}\right)}
+    C(u_1, u_2) = \left[\log\left(e^{u_1^{-\theta}}+e^{u_2^{-\theta}}-e\right)\right]^{-1/\theta}
 
 for :math:`(u_1, u_2) \in [0, 1]^2`
 
@@ -15,14 +15,14 @@ And its additive generator is:
 
 .. math::
 
-    \varphi(t) = e^{\theta/t}-e^{\theta}
+    \varphi(t) = e^{t^{-\theta}}-e
 
 Since :math:`\varphi(0) = +\infty` for :math:`\theta>0`, the generator is
 strict and the copula is absolutely continuous.  Limiting cases:
-:math:`\theta\to 0^+` gives :math:`\Pi/(\Sigma-\Pi)` and
-:math:`\theta\to +\infty` gives :math:`M`.  Both tail dependence indices are
-:math:`\lambda_U=0` and :math:`\lambda_L=0`.  No admissible theta gives the
-product copula :math:`\Pi`.
+:math:`\theta\to 0^+` gives :math:`\Pi` and :math:`\theta\to +\infty` gives
+:math:`M`.  The upper tail dependence index is :math:`\lambda_U=0` and the
+lower one is :math:`\lambda_L=1`.  No admissible theta gives the product
+copula :math:`\Pi`.
 
 Parameters
 ----------

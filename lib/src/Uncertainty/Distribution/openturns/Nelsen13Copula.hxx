@@ -28,15 +28,16 @@ BEGIN_NAMESPACE_OPENTURNS
 /**
  * @class Nelsen13Copula
  *
- * Family (4.2.19) of Table 4.1 in Nelsen, R.B., "An Introduction to
+ * Family (4.2.20) of Table 4.1 in Nelsen, R.B., "An Introduction to
  * Copulas", 2nd ed., Springer, 2006: an unnamed one-parameter family
- * of Archimedean copulas with generator phi(t)=exp(theta/t)-exp(theta),
- * theta in ]0, +infinity[, copula C_theta(u,v)=theta/log(exp(theta/u)+
- * exp(theta/v)-exp(theta)). Limiting cases: theta->0+ gives Pi/(Sigma-Pi)
- * and theta->+infinity gives M. The generator is strict, so the law is
- * absolutely continuous; the tail dependence indices are lambda_U=0 and
- * lambda_L=1. The PDF and the DDF are evaluated in logarithmic form so that
- * generator overflow does not truncate the density.
+ * of Archimedean copulas with generator phi(t)=exp(t^{-theta})-e, theta in
+ * ]0, +infinity[, copula C_theta(u,v)=[log(exp(u^{-theta})+exp(v^{-theta})
+ * -e)]^{-1/theta}. Limiting cases: theta->0+ gives Pi and theta->+infinity
+ * gives M. The generator is strict, so the law is absolutely continuous;
+ * the upper tail dependence index is lambda_U=0 and the lower one is
+ * lambda_L=1. The PDF, DDF and generator are evaluated with scaled
+ * logarithmic terms so that generator overflow does not truncate the
+ * density.
  */
 class OT_API Nelsen13Copula : public ArchimedeanCopula
 {
@@ -84,13 +85,13 @@ public:
   Scalar computeConditionalCDF(const Scalar xj, const Point &xcond) const override;
 
   /** Compute the archimedean generator of the archimedean copula, i.e.
-   * phi(t)=exp(theta/t)-exp(theta)
+   * phi(t)=exp(t^(-theta))-e
    */
   Scalar computeArchimedeanGenerator(const Scalar t) const override;
 
   /** Compute the inverse of the archimedean generator
    *
-   * psi(s)=theta/log(s+exp(theta))
+   * psi(s)=[log(s+e)]^(-1/theta)
    */
   Scalar computeInverseArchimedeanGenerator(const Scalar t) const override;
 
