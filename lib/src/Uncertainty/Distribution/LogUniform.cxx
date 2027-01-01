@@ -216,7 +216,9 @@ Scalar LogUniform::computeScalarQuantile(const Scalar prob,
 /* Compute the mean of the distribution */
 void LogUniform::computeMean() const
 {
-  mean_ = Point(1, (b_ - a_) / (bLog_ - aLog_));
+  // (b - a) / (bLog - aLog), without the cancellation in b - a for narrow ranges
+  const Scalar width = bLog_ - aLog_;
+  mean_ = Point(1, -b_ * std::expm1(-width) / width);
   isAlreadyComputedMean_ = true;
 }
 
@@ -226,26 +228,67 @@ Point LogUniform::getStandardDeviation() const
   return Point(1, std::sqrt(getCovariance()(0, 0)));
 }
 
+/* Compute d = t coth(t) - 1 and r = t^2/d - 3 for t > 0, without cancellation.
+   The mean, variance, skewness and kurtosis have short expressions in d and r,
+   where t is half the width of the log-range. */
+static void ComputeCothTerms(const Scalar halfWidth,
+                             Scalar & cothMinusOne,
+                             Scalar & tailRatio)
+{
+  if (!(halfWidth < 4.0))
+  {
+    // Here d >= 3, so that the definitions are accurate. Divide first in r to
+    // avoid an overflow of t^2.
+    cothMinusOne = halfWidth / std::tanh(halfWidth) - 1.0;
+    tailRatio = (halfWidth / cothMinusOne) * halfWidth - 3.0;
+    return;
+  }
+  // d and r satisfy cancellation-free doubling identities:
+  //   d(2u) = d(u) + u^2/(1 + d(u)),
+  //   r(2u) = (r(u) + 9 d(u) + 4 r(u) d(u))/(4 + r(u) + d(u)).
+  // Reduce t by exact powers of two to u <= 0.2, evaluate d(u) and r(u) with
+  // the six-level Lambert continued fraction
+  //   d(u) = u^2/(3 + r(u)), r(u) = u^2/(5 + u^2/(7 + ... + u^2/13)),
+  // then double back to t. All recurrences only involve nonnegative terms.
+  Scalar reducedHalfWidth = halfWidth;
+  UnsignedInteger doublingCount = 0;
+  while (reducedHalfWidth > 0.2)
+  {
+    reducedHalfWidth *= 0.5;
+    ++doublingCount;
+  }
+  const Scalar reducedSquared = reducedHalfWidth * reducedHalfWidth;
+  tailRatio = reducedSquared / 13.0;
+  tailRatio = reducedSquared / (11.0 + tailRatio);
+  tailRatio = reducedSquared / (9.0 + tailRatio);
+  tailRatio = reducedSquared / (7.0 + tailRatio);
+  tailRatio = reducedSquared / (5.0 + tailRatio);
+  cothMinusOne = reducedSquared / (3.0 + tailRatio);
+  Scalar currentHalfWidth = reducedHalfWidth;
+  for (UnsignedInteger step = 0; step < doublingCount; ++step)
+  {
+    const Scalar nextCothMinusOne = cothMinusOne + currentHalfWidth * currentHalfWidth / (1.0 + cothMinusOne);
+    const Scalar nextTailRatio = (tailRatio + 9.0 * cothMinusOne + 4.0 * tailRatio * cothMinusOne) / (4.0 + tailRatio + cothMinusOne);
+    cothMinusOne = nextCothMinusOne;
+    tailRatio = nextTailRatio;
+    currentHalfWidth *= 2.0;
+  }
+}
+
 /* Get the skewness of the distribution */
 Point LogUniform::getSkewness() const
 {
-  Scalar t1 = std::sqrt(2.0);
-  Scalar t2 = a_ * a_;
-  Scalar t4 = b_ * b_;
-  Scalar t6 = bLog_ * aLog_;
-  Scalar t9 = bLog_ * bLog_;
-  Scalar t14 = aLog_ * aLog_;
-  Scalar t30 = a_ * b_;
-  Scalar t39 = 12.0 * t2 + 12.0 * t4 - 4.0 * t4 * t6 + 2.0 * t4 * t9 - 9.0 * t4 * bLog_ + 2.0 * t4 * t14 + 9.0 * t4 *
-               aLog_ - 9.0 * t2 * aLog_ + 2.0 * t2 * t9 + 2.0 * b_ * a_ * t9 + 9.0 * t2 * bLog_ - 4.0 * t2 * t6 - 4.0 * t30 * t6 + 2.0 * b_ * a_ *
-               t14 - 24.0 * t30 + 2.0 * t2 * t14;
-  Scalar t42 = std::sqrt(b_ - a_);
-  Scalar t45 = -bLog_ + aLog_;
-  Scalar t46 = t45 * t45;
-  Scalar t54 = -2.0 * a_ + aLog_ * b_ + 2.0 * b_ + aLog_ * a_ - bLog_ * b_ - bLog_ * a_;
-  Scalar t56 = std::sqrt(-t54 / t46);
-  Scalar t63 = 1 / t45 / t54 / t56 / t42 * t39 * t1 / 3.0;
-  return Point(1, t63);
+  // With d and r as in ComputeCothTerms, the third central moment is
+  // mean^3 d (d + r/3) and the variance is mean^2 d. Both terms of the sum are
+  // positive, so that no digits are lost for narrow ranges.
+  const Scalar width = bLog_ - aLog_;
+  // Leading term of the Taylor series, exact to double precision here. It
+  // avoids 0/0 when width^2 underflows.
+  if (width < 1.0e-8) return Point(1, std::sqrt(3.0) / 5.0 * width);
+  Scalar cothMinusOne = 0.0;
+  Scalar tailRatio = 0.0;
+  ComputeCothTerms(0.5 * width, cothMinusOne, tailRatio);
+  return Point(1, (cothMinusOne + tailRatio / 3.0) / std::sqrt(cothMinusOne));
 }
 
 /* Get the kurtosis of the distribution */
@@ -270,38 +313,10 @@ Point LogUniform::getKurtosis() const
   }
   if (width < 8.0)
   {
-    // Let t = width/2, d = t coth(t) - 1 and r = t^2/d - 3. They satisfy
-    // cancellation-free doubling identities:
-    //   d(2u) = d(u) + u^2/(1 + d(u)),
-    //   r(2u) = (r(u) + 9 d(u) + 4 r(u) d(u))/(4 + r(u) + d(u)).
-    // Reduce t by exact powers of two to u <= 0.2, evaluate d(u) and r(u) with
-    // the six-level Lambert continued fraction
-    //   d(u) = u^2/(3 + r(u)), r(u) = u^2/(5 + u^2/(7 + ... + u^2/13)),
-    // then double back to t. All recurrences only involve nonnegative terms.
     const Scalar halfWidth = 0.5 * width;
-    Scalar reducedHalfWidth = halfWidth;
-    UnsignedInteger doublingCount = 0;
-    while (reducedHalfWidth > 0.2)
-    {
-      reducedHalfWidth *= 0.5;
-      ++doublingCount;
-    }
-    const Scalar reducedSquared = reducedHalfWidth * reducedHalfWidth;
-    Scalar tailRatio = reducedSquared / 13.0;
-    tailRatio = reducedSquared / (11.0 + tailRatio);
-    tailRatio = reducedSquared / (9.0 + tailRatio);
-    tailRatio = reducedSquared / (7.0 + tailRatio);
-    tailRatio = reducedSquared / (5.0 + tailRatio);
-    Scalar cothMinusOne = reducedSquared / (3.0 + tailRatio);
-    Scalar currentHalfWidth = reducedHalfWidth;
-    for (UnsignedInteger step = 0; step < doublingCount; ++step)
-    {
-      const Scalar nextCothMinusOne = cothMinusOne + currentHalfWidth * currentHalfWidth / (1.0 + cothMinusOne);
-      const Scalar nextTailRatio = (tailRatio + 9.0 * cothMinusOne + 4.0 * tailRatio * cothMinusOne) / (4.0 + tailRatio + cothMinusOne);
-      cothMinusOne = nextCothMinusOne;
-      tailRatio = nextTailRatio;
-      currentHalfWidth *= 2.0;
-    }
+    Scalar cothMinusOne = 0.0;
+    Scalar tailRatio = 0.0;
+    ComputeCothTerms(halfWidth, cothMinusOne, tailRatio);
     const Scalar halfWidthSquared = halfWidth * halfWidth;
     const Scalar numerator = 3.0 * cothMinusOne * cothMinusOne * cothMinusOne - 3.0 * cothMinusOne * cothMinusOne + 3.0 * halfWidthSquared * cothMinusOne - halfWidthSquared * tailRatio / (3.0 + tailRatio);
     return Point(1, numerator / (3.0 * cothMinusOne) / cothMinusOne);
@@ -322,8 +337,12 @@ Point LogUniform::getKurtosis() const
 void LogUniform::computeCovariance() const
 {
   covariance_ = CovarianceMatrix(1);
-  const Scalar aLogbLog = bLog_ - aLog_;
-  covariance_(0, 0) = 0.5 * (b_ - a_) * (b_ * (aLogbLog - 2.0) + a_ * (aLogbLog + 2.0)) / std::pow(aLogbLog, 2);
+  // The variance is mean^2 d, with d as in ComputeCothTerms
+  const Scalar mean = getMean()[0];
+  Scalar cothMinusOne = 0.0;
+  Scalar tailRatio = 0.0;
+  ComputeCothTerms(0.5 * (bLog_ - aLog_), cothMinusOne, tailRatio);
+  covariance_(0, 0) = mean * cothMinusOne * mean;
   isAlreadyComputedCovariance_ = true;
 }
 
