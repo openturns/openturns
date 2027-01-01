@@ -216,7 +216,9 @@ Scalar LogUniform::computeScalarQuantile(const Scalar prob,
 /* Compute the mean of the distribution */
 void LogUniform::computeMean() const
 {
-  mean_ = Point(1, (b_ - a_) / (bLog_ - aLog_));
+  // (b - a) / (bLog - aLog), without the cancellation in b - a for narrow ranges
+  const Scalar width = bLog_ - aLog_;
+  mean_ = Point(1, -b_ * std::expm1(-width) / width);
   isAlreadyComputedMean_ = true;
 }
 
@@ -335,8 +337,12 @@ Point LogUniform::getKurtosis() const
 void LogUniform::computeCovariance() const
 {
   covariance_ = CovarianceMatrix(1);
-  const Scalar aLogbLog = bLog_ - aLog_;
-  covariance_(0, 0) = 0.5 * (b_ - a_) * (b_ * (aLogbLog - 2.0) + a_ * (aLogbLog + 2.0)) / std::pow(aLogbLog, 2);
+  // The variance is mean^2 d, with d as in ComputeCothTerms
+  const Scalar mean = getMean()[0];
+  Scalar cothMinusOne = 0.0;
+  Scalar tailRatio = 0.0;
+  ComputeCothTerms(0.5 * (bLog_ - aLog_), cothMinusOne, tailRatio);
+  covariance_(0, 0) = mean * cothMinusOne * mean;
   isAlreadyComputedCovariance_ = true;
 }
 

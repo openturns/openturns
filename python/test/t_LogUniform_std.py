@@ -180,3 +180,18 @@ for aLog, bLog, ref in [
     ott.assert_almost_equal(
         ot.LogUniform(aLog, bLog).getSkewness(), [ref], 1e-14, 0.0
     )
+
+# Mean and standard deviation: compare with exact values, narrow to wide ranges
+for aLog, bLog, refMean, refStd in [
+    (0.0, 1e-7, 1.0000000500000017, 2.8867514902857006e-8),
+    (1.0, 1.00001, 2.7182954199134924, 7.8470429621647767e-6),
+    (0.0, 1e-3, 1.0005001667083417, 2.8881951787983398e-4),
+    (5.0, 5.001, 148.48739042383955, 0.042864617059043589),
+    (0.0, 1.0, 1.7182818284590452, 0.49197114493917766),
+    (0.0, 8.0, 372.49474838021603, 645.468440329116),
+    (-10.0, 10.0, 1101.3232874703393, 3303.969869977673),
+    (-360.0, 0.0, 2.7777777777777778e-3, 0.037164133778499033),
+]:
+    distribution = ot.LogUniform(aLog, bLog)
+    ott.assert_almost_equal(distribution.getMean(), [refMean], 1e-14, 0.0)
+    ott.assert_almost_equal(distribution.getStandardDeviation(), [refStd], 1e-14, 0.0)
