@@ -158,3 +158,25 @@ for aLog, bLog, ref in [
     narrow = ot.LogUniform(aLog, bLog)
     narrow.getCovariance()  # the result must not depend on the cached covariance
     ott.assert_almost_equal(narrow.getKurtosis(), [ref], 1e-8, 0.0)
+
+# Skewness: compare with values from the exact raw moments, narrow to wide ranges
+for aLog, bLog, ref in [
+    (0.0, 1e-300, 3.4641016151377546e-301),
+    (0.0, 9.99e-9, 3.4606375135226165e-9),
+    (0.0, 1e-7, 3.4641016151377542e-8),
+    (1.0, 1.00001, 3.4641016151581117e-6),
+    (0.0, 1e-3, 3.4641015917688156e-4),
+    (5.0, 5.001, 3.4641015917699724e-4),
+    (0.0, 1e-2, 3.4640992782481037e-3),
+    (0.0, 0.35, 0.12114358722492434),
+    (0.0, 1.0, 0.34411531349415034),
+    (200.0, 201.0, 0.34411531349415034),
+    (0.0, 7.999, 2.1805649188738766),
+    (0.0, 8.0, 2.1807577753560642),
+    (-10.0, 10.0, 3.9012345670530232),
+    (-360.0, 0.0, 17.814008897755915),
+    (-1e162, 0.0, 9.4280904158206334e80),
+]:
+    ott.assert_almost_equal(
+        ot.LogUniform(aLog, bLog).getSkewness(), [ref], 1e-14, 0.0
+    )

@@ -276,23 +276,17 @@ static void ComputeCothTerms(const Scalar halfWidth,
 /* Get the skewness of the distribution */
 Point LogUniform::getSkewness() const
 {
-  Scalar t1 = std::sqrt(2.0);
-  Scalar t2 = a_ * a_;
-  Scalar t4 = b_ * b_;
-  Scalar t6 = bLog_ * aLog_;
-  Scalar t9 = bLog_ * bLog_;
-  Scalar t14 = aLog_ * aLog_;
-  Scalar t30 = a_ * b_;
-  Scalar t39 = 12.0 * t2 + 12.0 * t4 - 4.0 * t4 * t6 + 2.0 * t4 * t9 - 9.0 * t4 * bLog_ + 2.0 * t4 * t14 + 9.0 * t4 *
-               aLog_ - 9.0 * t2 * aLog_ + 2.0 * t2 * t9 + 2.0 * b_ * a_ * t9 + 9.0 * t2 * bLog_ - 4.0 * t2 * t6 - 4.0 * t30 * t6 + 2.0 * b_ * a_ *
-               t14 - 24.0 * t30 + 2.0 * t2 * t14;
-  Scalar t42 = std::sqrt(b_ - a_);
-  Scalar t45 = -bLog_ + aLog_;
-  Scalar t46 = t45 * t45;
-  Scalar t54 = -2.0 * a_ + aLog_ * b_ + 2.0 * b_ + aLog_ * a_ - bLog_ * b_ - bLog_ * a_;
-  Scalar t56 = std::sqrt(-t54 / t46);
-  Scalar t63 = 1 / t45 / t54 / t56 / t42 * t39 * t1 / 3.0;
-  return Point(1, t63);
+  // With d and r as in ComputeCothTerms, the third central moment is
+  // mean^3 d (d + r/3) and the variance is mean^2 d. Both terms of the sum are
+  // positive, so that no digits are lost for narrow ranges.
+  const Scalar width = bLog_ - aLog_;
+  // Leading term of the Taylor series, exact to double precision here. It
+  // avoids 0/0 when width^2 underflows.
+  if (width < 1.0e-8) return Point(1, std::sqrt(3.0) / 5.0 * width);
+  Scalar cothMinusOne = 0.0;
+  Scalar tailRatio = 0.0;
+  ComputeCothTerms(0.5 * width, cothMinusOne, tailRatio);
+  return Point(1, (cothMinusOne + tailRatio / 3.0) / std::sqrt(cothMinusOne));
 }
 
 /* Get the kurtosis of the distribution */
