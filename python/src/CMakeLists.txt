@@ -234,6 +234,7 @@ ot_add_python_module(experimental experimental_module.i
                      MultivariateUniform.i MultivariateUniform_doc.i
                      Nelsen1Copula.i Nelsen1Copula_doc.i
                      Nelsen1CopulaFactory.i Nelsen1CopulaFactory_doc.i
+                     Joe93CopulaFactory.i Joe93CopulaFactory_doc.i
                      Joe93Copula.i Joe93Copula_doc.i
                      Nelsen2Copula.i Nelsen2Copula_doc.i
                      Nelsen3Copula.i Nelsen3Copula_doc.i
