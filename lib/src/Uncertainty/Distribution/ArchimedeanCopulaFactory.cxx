@@ -68,7 +68,7 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
       return result;
     }
   }
-  catch (const Exception &exc)
+  catch (const Exception &)
   {
   }
   // Second stage: same with Spearman's rho, which covers the tau-degenerate
@@ -83,7 +83,7 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
       return result;
     }
   }
-  catch (const Exception &exc)
+  catch (const Exception &)
   {
   }
   // Third stage: maximum log-likelihood
@@ -97,7 +97,7 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
       return result;
     }
   }
-  catch (const Exception &exc)
+  catch (const Exception &)
   {
     throw InvalidArgumentException(HERE)
         << "Error: cannot build an Archimedean copula distribution from this sample: the three fitting stages "
