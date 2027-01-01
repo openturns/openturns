@@ -1618,6 +1618,8 @@ void ResourceMap::loadDefaultConfiguration()
   addAsScalar("FrankCopulaFactory-RelativePrecision", 1.0e-14);
   addAsScalar("FrankCopulaFactory-ResidualPrecision", 1.0e-14);
   addAsUnsignedInteger("FrankCopulaFactory-MaximumIteration", 100);
+
+  // ArchimedeanCopulaFactory parameters //
   addAsScalar("ArchimedeanCopulaFactory-AbsolutePrecision", 1.0e-14);
   addAsScalar("ArchimedeanCopulaFactory-RelativePrecision", 1.0e-14);
   addAsScalar("ArchimedeanCopulaFactory-ResidualPrecision", 1.0e-14);

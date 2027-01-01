@@ -88,6 +88,7 @@
 %include DivFreeModel.i
 
 /* Uncertainty/Distribution */
+%include ArchimedeanCopulaFactory.i
 %include ChristoffelDistribution.i
 %include CumulativeDistributionNetworkFactory.i
 %include Kent.i

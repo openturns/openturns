@@ -26,3 +26,137 @@ See also
 --------
 DistributionFactory, Nelsen1Copula
 )RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen1CopulaFactory::build
+R"RAW(Build the distribution.
+
+**Available usages**:
+
+    build()
+
+    build(*sample*)
+
+    build(*param*)
+
+Parameters
+----------
+sample : 2-d sequence of float
+    Data of dimension 2.
+param : sequence of float of size 1
+    The parameter :math:`\theta`.
+
+Returns
+-------
+dist : :class:`~openturns.Distribution`
+    The estimated distribution.
+
+    In the first usage, the default Nelsen1 copula is built.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen1CopulaFactory::buildAsNelsen1Copula
+R"RAW(Estimate the copula as native copula.
+
+**Available usages**:
+
+    buildAsNelsen1Copula()
+
+    buildAsNelsen1Copula(*sample*)
+
+    buildAsNelsen1Copula(*param*)
+
+Parameters
+----------
+sample : 2-d sequence of float
+    Data of dimension 2.
+param : sequence of float of size 1
+    The parameter :math:`\theta`.
+
+Returns
+-------
+copula : :class:`~openturns.experimental.Nelsen1Copula`
+    The estimated copula as a Nelsen1 copula.
+
+    In the first usage, the default Nelsen1 copula is built.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen1CopulaFactory::getThetaBounds
+R"RAW(Accessor to the bounds of the parameter.
+
+Returns
+-------
+bounds : sequence of float
+    Lower and upper bounds of the parameter, used by the maximum
+    log-likelihood stage.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen1CopulaFactory::KendallTauFromParameter
+R"RAW(Kendall's tau of the copula for a given parameter.
+
+Parameters
+----------
+theta : sequence of float of size 1
+    The parameter :math:`\theta`.
+
+Returns
+-------
+tau : :class:`~openturns.Point`
+    Kendall's tau :math:`\tau(\theta)=1-2/\theta`.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen1CopulaFactory::thetaFromKendallTau
+R"RAW(Invert Kendall's tau in closed form.
+
+Parameters
+----------
+tau : float
+    Kendall's tau of the sample.
+
+Returns
+-------
+theta : float
+    Parameter :math:`\theta=2/(1-\tau)`.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen1CopulaFactory::SpearmanCorrelationFromParameter
+R"RAW(Spearman's rho of the copula for a given parameter.
+
+Parameters
+----------
+theta : sequence of float of size 1
+    The parameter :math:`\theta`.
+
+Returns
+-------
+rho : :class:`~openturns.Point`
+    Spearman's rho :math:`\rho_S(\theta)`.
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen1CopulaFactory::MeanLogLikelihoodFromParameter
+R"RAW(Mean log-likelihood of a sample for a given parameter.
+
+Parameters
+----------
+theta : sequence of float of size 1
+    The parameter :math:`\theta`.
+sample : 2-d sequence of float
+    Data of dimension 2.
+
+Returns
+-------
+meanLogLikelihood : :class:`~openturns.Point`
+    Mean log-likelihood, evaluated in log space.
+)RAW"

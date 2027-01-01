@@ -53,3 +53,23 @@ Draw a sample:
 
 >>> sample = copula.getSample(5)
 )RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen15Copula::getTheta
+R"RAW(Get the parameter :math:`\theta`.
+
+Returns
+-------
+theta : float
+    Parameter :math:`\theta` of the copula.)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen15Copula::setTheta
+R"RAW(Set the parameter :math:`\theta`.
+
+Parameters
+----------
+theta : float
+    Parameter :math:`0 < \theta \leq 1` of the copula.)RAW"
