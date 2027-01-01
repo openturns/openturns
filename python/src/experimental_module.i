@@ -107,6 +107,7 @@
 %include Nelsen2Copula.i
 %include Nelsen2CopulaFactory.i
 %include Nelsen3Copula.i
+%include Nelsen3CopulaFactory.i
 %include Nelsen4Copula.i
 %include Nelsen5Copula.i
 %include Nelsen6Copula.i
