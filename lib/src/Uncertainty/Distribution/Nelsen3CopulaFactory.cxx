@@ -86,7 +86,10 @@ Point Nelsen3CopulaFactory::getThetaBounds() const
 /* Kendall's tau of the Nelsen3Copula whose parameter is theta:
  * tau=1-2/theta, an increasing bijection from [1, +inf[ to [-1, 1[
  */
-Point Nelsen3CopulaFactory::KendallTauFromParameter(const Point &theta) const { return Point(1, 1.0 - 2.0 / theta[0]); }
+Point Nelsen3CopulaFactory::KendallTauFromParameter(const Point &theta) const
+{
+  return Point(1, (theta[0] - 4.0) / (3.0 * theta[0]));
+}
 
 /* Invert Kendall's tau in closed form: tau=(theta-4)/(3theta) gives
  * theta=4/(1-3*tau) on tau in [-1, 1/3[
