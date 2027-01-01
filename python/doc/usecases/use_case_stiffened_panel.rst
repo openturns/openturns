@@ -7,16 +7,28 @@ Stiffened panel buckling
 Introduction
 ------------
 
-The following figure presents a stiffed panel subject to buckling on a military aircraft.
+The following figures present a stiffened panel subject to buckling on a military aircraft.
 
 This use-case implements a simplified model of buckling for a stiffened panel (see [ko1994]_).
 
 .. figure:: ../_static/stiffened_panel_illustration.jpg
     :align: center
-    :alt: buckling illustration
+    :alt: buckled skin panels on the side of a B-52 fuselage
     :width: 100%
 
-    **Figure 1.** Buckling of a stiffened panel.
+    **Figure 1.** Buckled skin panels on the side of a B-52 fuselage.
+    Photo: `NeedsGlasses <https://commons.wikimedia.org/wiki/File:B52-buckling.jpg>`_,
+    `CC BY-SA 4.0 <https://creativecommons.org/licenses/by-sa/4.0/>`_, via Wikimedia Commons.
+
+.. figure:: ../_static/stiffened_panel_illustration_zoom.jpg
+    :align: center
+    :alt: close-up of the buckled skin panels on the side of a B-52 fuselage
+    :width: 100%
+
+    **Figure 2.** Close-up of the buckled skin panels shown in Figure 1
+    (cropped and contrast-adjusted). Photo:
+    `NeedsGlasses <https://commons.wikimedia.org/wiki/File:B52-buckling.jpg>`_,
+    `CC BY-SA 4.0 <https://creativecommons.org/licenses/by-sa/4.0/>`_, via Wikimedia Commons.
 
 
 .. figure:: ../_static/stiffened_panel_simulation.png
@@ -24,7 +36,7 @@ This use-case implements a simplified model of buckling for a stiffened panel (s
     :alt: buckling simulation
     :width: 100%
 
-    **Figure 2.** 3D simulation of buckling.
+    **Figure 3.** 3D simulation of buckling.
 
 
 .. figure:: ../_static/stiffened_panel_description.png
@@ -32,7 +44,7 @@ This use-case implements a simplified model of buckling for a stiffened panel (s
     :alt: stiffened panel geometry
     :width: 100%
 
-    **Figure 3.** Parameterization of the stiffened panel.
+    **Figure 4.** Parameterization of the stiffened panel.
 
 
 This test case is composed of ten random variables:
