@@ -134,21 +134,64 @@ Scalar GenestGhoudiCopulaClippedExp(const Scalar x, const Scalar sign)
   return sign * std::exp(x);
 }
 
-/** Signed derivative density*logDerivative combined in the exponent domain */
-Scalar GenestGhoudiCopulaClippedDerivative(const Scalar logDensity, const Scalar logDerivative)
+/** Combine two signed magnitudes exp(logAbsA)*signA + exp(logAbsB)*signB */
+void GenestGhoudiCopulaCombineSigned(const Scalar signA, const Scalar logAbsA, const Scalar signB, const Scalar logAbsB,
+                                     Scalar &signSum, Scalar &logAbsSum)
+{
+  if (signA == 0.0)
+  {
+    signSum = signB;
+    logAbsSum = logAbsB;
+    return;
+  }
+  if (signB == 0.0)
+  {
+    signSum = signA;
+    logAbsSum = logAbsA;
+    return;
+  }
+  if (signA == signB)
+  {
+    signSum = signA;
+    if (logAbsA >= logAbsB)
+      logAbsSum = logAbsA + std::log1p(std::exp(logAbsB - logAbsA));
+    else
+      logAbsSum = logAbsB + std::log1p(std::exp(logAbsA - logAbsB));
+    return;
+  }
+  if (logAbsA == logAbsB)
+  {
+    signSum = 0.0;
+    logAbsSum = -SpecFunc::Infinity;
+    return;
+  }
+  if (logAbsA > logAbsB)
+  {
+    signSum = signA;
+    logAbsSum = logAbsA + std::log(-std::expm1(logAbsB - logAbsA));
+  }
+  else
+  {
+    signSum = signB;
+    logAbsSum = logAbsB + std::log(-std::expm1(logAbsA - logAbsB));
+  }
+}
+
+/** Signed derivative density*logDerivative from a signed log-derivative magnitude */
+Scalar GenestGhoudiCopulaClippedDerivative(const Scalar logDensity, const Scalar logAbsDerivative,
+                                           const Scalar signDerivative)
 {
   if (logDensity != logDensity)
     return logDensity;
-  if (logDerivative != logDerivative)
-    return logDerivative;
-  if (logDerivative == 0.0)
+  if (logAbsDerivative != logAbsDerivative)
+    return logAbsDerivative;
+  if ((signDerivative == 0.0) || (logAbsDerivative == -SpecFunc::Infinity))
     return 0.0;
-  const Scalar sign = (logDerivative > 0.0) ? 1.0 : -1.0;
   if (logDensity == -SpecFunc::Infinity)
     return 0.0;
-  if (logDensity == SpecFunc::Infinity || !std::isfinite(logDerivative))
-    return sign * SpecFunc::Infinity;
-  return GenestGhoudiCopulaClippedExp(logDensity + std::log(std::abs(logDerivative)), sign);
+  if (logDensity == SpecFunc::Infinity || logAbsDerivative == SpecFunc::Infinity)
+    return signDerivative * SpecFunc::Infinity;
+  return GenestGhoudiCopulaClippedExp(logDensity + logAbsDerivative, signDerivative);
 }
 
 } // namespace
@@ -337,11 +380,25 @@ Point GenestGhoudiCopula::computeDDF(const Point &point) const
   const Scalar bracketV = -theta_ * terms.oneMinus2WeightU - terms.weightU - terms.weightV * scaledCoefficient;
   const Scalar logAbsLprimeU = -std::log(theta_) + terms.logT / theta_ - terms.logT - terms.logXu;
   const Scalar logAbsLprimeV = -std::log(theta_) + terms.logU / theta_ - terms.logU - terms.logYv;
-  const Scalar dlogU = -std::exp(logAbsLprimeU) * bracketU + (1.0 / theta_ - 1.0) / u;
-  const Scalar dlogV = -std::exp(logAbsLprimeV) * bracketV + (1.0 / theta_ - 1.0) / v;
+  // theta_ > 1 here: sign(1/theta - 1) is negative and |1/theta - 1| = 1 - 1/theta
+  const Scalar logAbsSecond = std::log1p(-1.0 / theta_);
+  const Scalar signSecond = -1.0;
   Point ddf(2);
-  ddf[0] = GenestGhoudiCopulaClippedDerivative(logDensity, dlogU);
-  ddf[1] = GenestGhoudiCopulaClippedDerivative(logDensity, dlogV);
+  const Scalar bracketValues[2] = {bracketU, bracketV};
+  const Scalar logAbsLprime[2] = {logAbsLprimeU, logAbsLprimeV};
+  const Scalar logCoordinates[2] = {terms.logT, terms.logU};
+  for (UnsignedInteger component = 0; component < 2; ++component)
+  {
+    const Scalar bracket = bracketValues[component];
+    const Scalar signFirst = (bracket > 0.0) ? -1.0 : ((bracket < 0.0) ? 1.0 : 0.0);
+    const Scalar logAbsFirst =
+        (bracket == 0.0) ? -SpecFunc::Infinity : logAbsLprime[component] + std::log(std::abs(bracket));
+    const Scalar logAbsSecondComponent = logAbsSecond - logCoordinates[component];
+    Scalar signDlog = 0.0;
+    Scalar logAbsDlog = -SpecFunc::Infinity;
+    GenestGhoudiCopulaCombineSigned(signFirst, logAbsFirst, signSecond, logAbsSecondComponent, signDlog, logAbsDlog);
+    ddf[component] = GenestGhoudiCopulaClippedDerivative(logDensity, logAbsDlog, signDlog);
+  }
   return ddf;
 }
 
