@@ -38,6 +38,11 @@ namespace
 // accepted subnormal parameters.
 const Scalar Nelsen14CopulaProductLimitTheta = 1.0e-150;
 
+// For theta below this threshold the general gradient expression subtracts
+// O(1/theta) terms, so the cancellation-free small-theta grouping is used.
+// The scaled terms stay O(1) there: theta*(-log u) < 1e-1 for every double u.
+const Scalar Nelsen14CopulaSmallThetaGradient = 1.0e-4;
+
 /**
  * Scaled quantities of the Nelsen14 copula at (u, v).
  *
@@ -129,6 +134,20 @@ Scalar Nelsen14CopulaClippedDerivative(const Scalar logDensity, const Scalar log
   if (logDensity == SpecFunc::Infinity || !std::isfinite(logDerivative))
     return sign * SpecFunc::Infinity;
   return Nelsen14CopulaClippedExp(logDensity + std::log(std::abs(logDerivative)), sign);
+}
+
+/** Cancellation-free gradient component of the Nelsen14 density for small theta */
+Scalar Nelsen14CopulaSmallThetaGradientComponent(const Scalar sideLog, const Scalar sideOffset, const Scalar coordinate,
+                                                 const Scalar logZ, const Scalar logL, const Scalar theta)
+{
+  const Scalar sideValue = std::exp(sideLog);
+  const Scalar expSideMinusL = std::exp(sideOffset - logZ);
+  const Scalar ratioLog = sideLog + sideOffset - logZ - logL;
+  const Scalar generatorValue = std::exp(logL);
+  const Scalar denominator = 1.0 + theta + theta * generatorValue;
+  return ((2.0 * theta + 1.0) * std::expm1(ratioLog) + theta +
+          theta * sideValue * (-1.0 + 2.0 * expSideMinusL - theta * expSideMinusL / denominator)) /
+         coordinate;
 }
 
 } // namespace
@@ -252,7 +271,7 @@ Scalar Nelsen14Copula::computePDF(const Point &point) const
     return (u == v) ? SpecFunc::Infinity : 0.0;
   const Scalar inverseTheta = 1.0 / theta_;
   Scalar logThetaL = 0.0;
-  if (theta_ < 1.0)
+  if ((theta_ < 1.0) && (terms.logL <= 40.0))
     logThetaL = std::log1p(theta_ * (1.0 + std::exp(terms.logL)));
   else
     logThetaL = std::log(theta_) + terms.logL + std::log1p((1.0 + inverseTheta) * std::exp(-terms.logL));
@@ -284,8 +303,14 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
-  if (theta_ < Nelsen14CopulaProductLimitTheta)
-    return Point(2, 0.0);
+  if (theta_ < Nelsen14CopulaSmallThetaGradient)
+  {
+    const Nelsen14CopulaScaledTerms terms = Nelsen14CopulaComputeScaledTerms(u, v, theta_);
+    Point ddf(2);
+    ddf[0] = Nelsen14CopulaSmallThetaGradientComponent(terms.logA, terms.offsetA, u, terms.logZ, terms.logL, theta_);
+    ddf[1] = Nelsen14CopulaSmallThetaGradientComponent(terms.logB, terms.offsetB, v, terms.logZ, terms.logL, theta_);
+    return ddf;
+  }
   const Nelsen14CopulaScaledTerms terms = Nelsen14CopulaComputeScaledTerms(u, v, theta_);
   if (terms.overflow)
   {
@@ -294,7 +319,7 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
   }
   const Scalar inverseTheta = 1.0 / theta_;
   Scalar logThetaL = 0.0;
-  if (theta_ < 1.0)
+  if ((theta_ < 1.0) && (terms.logL <= 40.0))
     logThetaL = std::log1p(theta_ * (1.0 + std::exp(terms.logL)));
   else
     logThetaL = std::log(theta_) + terms.logL + std::log1p((1.0 + inverseTheta) * std::exp(-terms.logL));
@@ -341,8 +366,8 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
   const Scalar fourthV = Nelsen14CopulaClippedExp(terms.logB + terms.offsetB - terms.logL, 1.0) * deltaBracket;
   const Scalar scaledKU = (diffU - thirdU + fourthU) / terms.sumTerms;
   const Scalar scaledKV = (diffV - thirdV + fourthV) / terms.sumTerms;
-  const Scalar dlogU = -theta_ * (scaledKU + 1.0) / u - 1.0 / u;
-  const Scalar dlogV = -theta_ * (scaledKV + 1.0) / v - 1.0 / v;
+  const Scalar dlogU = -(theta_ * (scaledKU + 1.0) + 1.0) / u;
+  const Scalar dlogV = -(theta_ * (scaledKV + 1.0) + 1.0) / v;
   Point ddf(2);
   ddf[0] = Nelsen14CopulaClippedDerivative(logDensity, dlogU);
   ddf[1] = Nelsen14CopulaClippedDerivative(logDensity, dlogV);

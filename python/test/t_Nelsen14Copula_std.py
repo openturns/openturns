@@ -235,10 +235,23 @@ c = otexp.Nelsen14Copula(1000.0)
 ott.assert_almost_equal(c.computePDF([0.3, 0.5]), 0.0, 0.0, 0.0)
 ott.assert_almost_equal(c.computeDDF([0.3, 0.5]), [0.0, 0.0], 0.0, 0.0)
 
+# Large logL must stay in logarithmic form in both density calculations
+c = otexp.Nelsen14Copula(0.99)
+ott.assert_almost_equal(c.computePDF([1e-312, 0.5]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(c.computeDDF([1e-312, 0.5]), [0.0, 0.0], 0.0, 0.0)
+
+# Small-theta gradient retains the theta/u factor even below the product limit
+c = otexp.Nelsen14Copula(1e-151)
+ott.assert_almost_equal(
+    c.computeDDF([1e-200, 0.5])[0], 6.137056388800825e48, 1e-9, 0.0
+)
+
 # Accepted subnormal theta: the product limit avoids forming 1/theta
 c = otexp.Nelsen14Copula(1e-309)
 ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 1.0, 1e-12, 1e-12)
-ott.assert_almost_equal(c.computeDDF([0.5, 0.5]), [0.0, 0.0], 0.0, 0.0)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]), [1.22741127776023e-309, 1.22741127776023e-309], 1e-9, 0.0
+)
 ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 0.5, 1e-12, 1e-12)
 
 # Huge theta: the density coefficient is normalized before multiplication
