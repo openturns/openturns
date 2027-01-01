@@ -37,7 +37,7 @@ This use-case implements a simplified model of buckling for a stiffened panel (s
 
 This test case is composed of ten random variables:
 
-- :math:`E\sim\mathcal{TN}(\num{110.0e9}, \num{55.0e9}, \num{99.0e9}, \num{121.0e9})` : Young modulus (:math:`\unit{\Pa}`)
+- :math:`E\sim\mathcal{TN}(\num{110.0e9}, \num{5.5e9}, \num{99.0e9}, \num{121.0e9})` : Young modulus (:math:`\unit{\Pa}`)
 
 - :math:`nu\sim\mathcal{U}(0.3675, 0.3825)` : Poisson coefficient (-)
 

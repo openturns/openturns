@@ -25,7 +25,7 @@ class StiffenedPanel:
 
     E : :class:`~openturns.TruncatedNormal`
         Young modulus distribution (Pa),
-        `ot.TruncatedNormal(110.0e9, 55.0e9, 99.0e9, 121.0e9)`
+        `ot.TruncatedNormal(110.0e9, 5.5e9, 99.0e9, 121.0e9)`
 
     nu : :class:`~openturns.Uniform`
         Poisson coefficient (-) distribution
@@ -114,7 +114,7 @@ class StiffenedPanel:
         )
         self.model.setOutputDescription([r"(N_{xy})_{cr}"])
 
-        self.youngModulus = ot.TruncatedNormal(110.0e9, 55.0e9, 99.0e9, 121.0e9)
+        self.youngModulus = ot.TruncatedNormal(110.0e9, 5.5e9, 99.0e9, 121.0e9)
         self.youngModulus.setDescription(["E (Pa)"])
 
         self.nu = ot.Uniform(0.3675, 0.3825)

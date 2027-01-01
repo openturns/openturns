@@ -17,6 +17,7 @@ assert sp.dim == 10
 
 # test marginals means
 assert_almost_equal(sp.youngModulus.getMean()[0], 1.1e11, 1e-12)
+assert_almost_equal(sp.youngModulus.getParameter()[1], 5.5e9, 1e-12)
 assert_almost_equal(sp.nu.getMean()[0], 0.375, 1e-12)
 assert_almost_equal(sp.h_c.getMean()[0], 0.03, 1e-12)
 assert_almost_equal(sp.ell.getMean()[0], 0.049, 1e-12)
