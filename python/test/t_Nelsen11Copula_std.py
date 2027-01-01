@@ -198,6 +198,20 @@ for bad in [float("nan"), float("inf")]:
 with ott.assert_raises(TypeError):
     otexp.Nelsen11Copula(1.0)
 
+# Huge theta: normalized exponents keep the CDF, PDF and conditional defined
+c = otexp.Nelsen11Copula(1e308)
+ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.5, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 1e308, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 0.5, 1e-12, 1e-12)
+
+# Generator endpoints and the pseudo-inverse cutoff at phi(0)=exp(-theta)
+c = otexp.Nelsen11Copula(2.0)
+ott.assert_almost_equal(c.computeArchimedeanGenerator(1.0), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(c.computeArchimedeanGeneratorDerivative(1.0), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(c.computeArchimedeanGeneratorSecondDerivative(1.0), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(0.2), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(1.0), 0.0, 0.0, 0.0)
+
 validation = ott.DistributionValidation(copula)
 # Skip the DDF check: the family has a singular component on the clip curve
 # S=exp(-theta); samples drawn near that curve see a jump of the PDF, so the

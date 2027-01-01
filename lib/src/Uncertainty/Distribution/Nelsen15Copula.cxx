@@ -145,12 +145,30 @@ Scalar Nelsen15Copula::computeCDF(const Point &point) const
   if (v >= 1.0)
     return u;
   const Scalar theta = theta_;
-  const Scalar a = 1.0 - std::pow(u, theta);
-  const Scalar b = 1.0 - std::pow(v, theta);
+  // 1-u^theta=-expm1(theta*log(u)) keeps the O(theta) increment near zero
+  const Scalar a = -std::expm1(theta * std::log(u));
+  const Scalar b = -std::expm1(theta * std::log(v));
   if (a * a + b * b > 1.0)
     return 0.0;
-  const Scalar bracket = 1.0 - a * std::sqrt(1.0 - b * b) - b * std::sqrt(1.0 - a * a);
-  return std::exp(std::log(bracket) / theta);
+  const Scalar cosA = std::sqrt((1.0 - a) * (1.0 + a));
+  const Scalar cosB = std::sqrt((1.0 - b) * (1.0 + b));
+  const Scalar sinSum = a * cosB + b * cosA;
+  // 1-sin(A+B) is evaluated from log1p near 1 and from
+  // 2*log(cos(A+B))-log1p(sin(A+B)) when the bracket is small
+  Scalar logBracket = 0.0;
+  if (sinSum <= 0.5)
+    logBracket = std::log1p(-sinSum);
+  else
+  {
+    const Scalar denominator = cosA * cosB + a * b;
+    if (!(denominator > 0.0))
+      return 0.0;
+    const Scalar cosSum = (1.0 - a * a - b * b) / denominator;
+    if (!(cosSum > 0.0))
+      return 0.0;
+    logBracket = 2.0 * std::log(cosSum) - std::log1p(sinSum);
+  }
+  return std::exp(logBracket / theta);
 }
 
 /* Compute the CDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1)

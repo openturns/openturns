@@ -121,6 +121,9 @@ Scalar Nelsen13CopulaClippedExp(const Scalar x, const Scalar sign)
 /** Signed derivative density*logDerivative combined in the exponent domain */
 Scalar Nelsen13CopulaClippedDerivative(const Scalar logDensity, const Scalar logDerivative)
 {
+  // An underflowed density times an overflowed derivative still decays to zero
+  if (logDensity == -SpecFunc::Infinity)
+    return 0.0;
   if (logDensity != logDensity)
     return logDensity;
   if (logDerivative != logDerivative)
@@ -128,12 +131,25 @@ Scalar Nelsen13CopulaClippedDerivative(const Scalar logDensity, const Scalar log
   if (logDerivative == 0.0)
     return 0.0;
   const Scalar sign = (logDerivative > 0.0) ? 1.0 : -1.0;
-  // An underflowed density times an overflowed derivative still decays to zero
-  if (logDensity == -SpecFunc::Infinity)
-    return 0.0;
   if (logDensity == SpecFunc::Infinity || !std::isfinite(logDerivative))
     return sign * SpecFunc::Infinity;
   return Nelsen13CopulaClippedExp(logDensity + std::log(std::abs(logDerivative)), sign);
+}
+
+/** Logarithm of the density with the large O(theta) terms grouped symbolically */
+Scalar Nelsen13CopulaLogDensity(const Nelsen13CopulaScaledTerms &terms, const Scalar theta)
+{
+  const Scalar inverseTheta = 1.0 / theta;
+  Scalar logThetaL = 0.0;
+  if ((theta < 1.0) && (terms.logL <= 40.0))
+    logThetaL = std::log1p(theta * (1.0 + std::exp(terms.logL)));
+  else
+    logThetaL = std::log(theta) + terms.logL + std::log1p((1.0 + inverseTheta) * std::exp(-terms.logL));
+  const Scalar logLIncrement = std::log1p(terms.logZ * std::exp(-terms.maxLog));
+  const Scalar logAShift = terms.logA - terms.maxLog;
+  const Scalar logBShift = terms.logB - terms.maxLog;
+  return logThetaL + terms.offsetA + terms.offsetB - 2.0 * terms.logZ + logAShift + logBShift -
+         2.0 * logLIncrement + inverseTheta * (logAShift + logBShift + terms.maxLog - logLIncrement);
 }
 
 /** Cancellation-free gradient component of the Nelsen14 density for small theta */
@@ -269,14 +285,7 @@ Scalar Nelsen13Copula::computePDF(const Point &point) const
   const Nelsen13CopulaScaledTerms terms = Nelsen13CopulaComputeScaledTerms(u, v, theta_);
   if (terms.overflow)
     return (u == v) ? SpecFunc::Infinity : 0.0;
-  const Scalar inverseTheta = 1.0 / theta_;
-  Scalar logThetaL = 0.0;
-  if ((theta_ < 1.0) && (terms.logL <= 40.0))
-    logThetaL = std::log1p(theta_ * (1.0 + std::exp(terms.logL)));
-  else
-    logThetaL = std::log(theta_) + terms.logL + std::log1p((1.0 + inverseTheta) * std::exp(-terms.logL));
-  const Scalar logDensity = logThetaL - 2.0 * terms.logL + terms.offsetA + terms.offsetB - 2.0 * terms.logZ +
-                            terms.logA + terms.logB + inverseTheta * (terms.logA + terms.logB - terms.logL);
+  const Scalar logDensity = Nelsen13CopulaLogDensity(terms, theta_);
   return Nelsen13CopulaClippedExp(logDensity, 1.0);
 }
 
@@ -320,14 +329,7 @@ Point Nelsen13Copula::computeDDF(const Point &point) const
     const Scalar component = (u == v) ? -SpecFunc::Infinity : 0.0;
     return Point(2, component);
   }
-  const Scalar inverseTheta = 1.0 / theta_;
-  Scalar logThetaL = 0.0;
-  if ((theta_ < 1.0) && (terms.logL <= 40.0))
-    logThetaL = std::log1p(theta_ * (1.0 + std::exp(terms.logL)));
-  else
-    logThetaL = std::log(theta_) + terms.logL + std::log1p((1.0 + inverseTheta) * std::exp(-terms.logL));
-  const Scalar logDensity = logThetaL - 2.0 * terms.logL + terms.offsetA + terms.offsetB - 2.0 * terms.logZ +
-                            terms.logA + terms.logB + inverseTheta * (terms.logA + terms.logB - terms.logL);
+  const Scalar logDensity = Nelsen13CopulaLogDensity(terms, theta_);
   const Scalar expNegativeLogL = std::exp(-terms.logL);
   // A*K_u and B*K_v are formed from the scaled differences:
   // diffU=A*(E_B-E_A), diffV=B*(E_A-E_B), third=A*E_e or B*E_e and

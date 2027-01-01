@@ -233,6 +233,19 @@ for bad in [float("nan"), float("inf"), float("-inf")]:
 with ott.assert_raises(TypeError):
     otexp.Nelsen10Copula(0.0)
 
+# Extreme parameters: underflowed CDF must not leak NaN into PDF/DDF
+c = otexp.Nelsen10Copula(-1500.0)
+assert c.computeCDF([0.1, 0.1]) == 0.0
+assert c.computePDF([0.1, 0.1]) == 0.0
+ott.assert_almost_equal(c.computeDDF([0.1, 0.1]), [0.0, 0.0], 0.0, 0.0)
+# Large theta: cancel the O(theta) terms before forming the density
+c = otexp.Nelsen10Copula(1e16)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 5.0e15 / 3.0, 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]), [-5.0e15 / 9.0, -5.0e15 / 9.0], 1e-12, 1e-12
+)
+ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 0.5, 1e-12, 1e-12)
+
 validation = ott.DistributionValidation(copula)
 validation.run()
 

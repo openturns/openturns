@@ -232,6 +232,20 @@ for bad in [float("nan"), float("inf")]:
 with ott.assert_raises(TypeError):
     otexp.Nelsen14Copula(0.5)
 
+# Large theta: analytically cancelled density and gradient at the diagonal
+for theta in [1e10, 1e308]:
+    c = otexp.Nelsen14Copula(theta)
+    ott.assert_almost_equal(c.computeCDF([0.5, 0.5]), 0.5, 1e-9, 1e-9)
+    ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 0.5 * theta, 1e-9, 1e-9)
+    ott.assert_almost_equal(
+        c.computeDDF([0.5, 0.5]), [0.5 * theta, 0.5 * theta], 1e-9, 1e-9
+    )
+    ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 0.5, 1e-9, 1e-9)
+    for q in [0.1, 0.5, 0.9]:
+        qq = c.computeQuantile(q)
+        ott.assert_almost_equal(qq[0], q, 1e-9, 1e-9)
+        ott.assert_almost_equal(qq[1], q, 1e-9, 1e-9)
+
 validation = ott.DistributionValidation(copula)
 # Skip the DDF check: the family has a singular component on the clip curve
 # X+Y=1; samples drawn near that curve see a jump of the PDF, so the

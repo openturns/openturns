@@ -288,6 +288,11 @@ for bad in [float("nan"), float("inf")]:
 with ott.assert_raises(TypeError):
     otexp.Nelsen13Copula(0.0)
 
+# Huge theta: the off-diagonal density and gradient underflow without NaN
+c = otexp.Nelsen13Copula(1e308)
+assert c.computePDF([0.3, 0.5]) == 0.0
+ott.assert_almost_equal(c.computeDDF([0.3, 0.5]), [0.0, 0.0], 0.0, 0.0)
+
 validation = ott.DistributionValidation(copula)
 validation.run()
 

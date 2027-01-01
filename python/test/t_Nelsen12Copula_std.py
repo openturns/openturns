@@ -206,3 +206,36 @@ c_cov = otexp.Nelsen12Copula(2.0)
 c_cov.getCovariance()
 c_cov.setTheta(4.0)
 ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen12Copula(4.0).getCovariance(), 1e-12, 1e-12)
+
+# Regression checks at extreme theta and probability scales
+# theta/q overflows for q=1e-310, but both diagonal quantile coordinates
+# must still round to q instead of collapsing to 0
+c_tiny_prob = otexp.Nelsen12Copula(1.0)
+q_tiny = c_tiny_prob.computeQuantile(1e-310)
+assert q_tiny[0] > 0.0 and q_tiny[1] > 0.0
+ott.assert_almost_equal(q_tiny, [1e-310, 1e-310], 1e-9, 0.0)
+
+# Large theta: -2*L+A+B must not lose the log(2) offset before cancellation
+c_large = otexp.Nelsen12Copula(1e16)
+ott.assert_almost_equal(c_large.computePDF([0.5, 0.5]), 1e16, 1e-12, 0.0)
+ott.assert_almost_equal(
+    c_large.computeDDF([0.5, 0.5]), [-2e16, -2e16], 1e-12, 0.0
+)
+
+# Huge theta: both theta/u and theta/v overflow, yet the normalized sums
+# give CDF=0.5, PDF~1e308 and conditional CDF=0.5 without NaN
+c_huge = otexp.Nelsen12Copula(1e308)
+cdf_huge = c_huge.computeCDF([0.5, 0.5])
+assert m.isfinite(cdf_huge)
+ott.assert_almost_equal(cdf_huge, 0.5, 1e-12, 0.0)
+pdf_huge = c_huge.computePDF([0.5, 0.5])
+assert m.isfinite(pdf_huge)
+ott.assert_almost_equal(pdf_huge, 1e308, 1e-12, 0.0)
+cond_huge = c_huge.computeConditionalCDF(0.5, [0.5])
+assert m.isfinite(cond_huge)
+ott.assert_almost_equal(cond_huge, 0.5, 1e-12, 0.0)
+# The exact DDF is -2*theta=-2e308, beyond binary64 range: it must overflow
+# to -inf per component rather than becoming NaN
+ddf_huge = c_huge.computeDDF([0.5, 0.5])
+assert all(not m.isnan(value) for value in ddf_huge)
+assert all(value == -m.inf for value in ddf_huge)

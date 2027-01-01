@@ -150,6 +150,164 @@ Nelsen14CopulaCopulaTerms Nelsen14CopulaComputeCopulaTerms(const Scalar logH, co
   return terms;
 }
 
+/**
+ * Normalized pair quantities for the Nelsen14 density, gradient and
+ * conditional CDF.  baseR=theta*max(log(1-u),log(1-v)) and offsetR carries
+ * log(1-W^theta)-baseR, while logPsiComplement is log(1-R) with
+ * R=1-W^theta.  Keeping the large O(theta) scales in baseR prevents the
+ * density and its gradient from forming overflowing intermediate terms.
+ */
+struct Nelsen14CopulaPairTerms
+{
+  Scalar logH = 0.0;
+  Scalar logW = 0.0;
+  Scalar baseR = 0.0;
+  Scalar offsetR = 0.0;
+  Scalar logPsiComplement = 0.0;
+  Scalar logDiff = 0.0;
+  Scalar logMin = 0.0;
+  Scalar logU = 0.0;
+  Scalar logV = 0.0;
+};
+
+Nelsen14CopulaPairTerms Nelsen14CopulaComputePairTerms(const Scalar u, const Scalar v, const Scalar theta,
+                                                           const Nelsen14CopulaGeneratorTerms &termsU,
+                                                           const Nelsen14CopulaGeneratorTerms &termsV)
+{
+  Nelsen14CopulaPairTerms pair;
+  pair.logU = std::log1p(-u);
+  pair.logV = std::log1p(-v);
+  if (u == v)
+    pair.logDiff = 0.0;
+  else if (std::fabs(v - u) <= 0.5 * (1.0 - v))
+    pair.logDiff = std::log1p((v - u) / (1.0 - v));
+  else
+    pair.logDiff = pair.logU - pair.logV;
+  pair.logMin = std::min(pair.logU, pair.logV);
+  const Scalar logTheta = std::log(theta);
+  const Scalar baseU = termsU.logTPow;
+  const Scalar baseV = termsV.logTPow;
+  const Bool stripU = baseU < -700.0;
+  const Bool stripV = baseV < -700.0;
+  const Scalar offsetU = stripU ? 0.0 : termsU.logDelta - baseU;
+  const Scalar offsetV = stripV ? 0.0 : termsV.logDelta - baseV;
+  Scalar diff = 0.0;
+  Bool noDiff = false;
+  if (stripU && stripV)
+    diff = theta * pair.logDiff;
+  else
+  {
+    const Scalar actU = stripU ? baseU - logTheta : termsU.logDelta;
+    const Scalar actV = stripV ? baseV - logTheta : termsV.logDelta;
+    if (actU == -SpecFunc::Infinity && actV == -SpecFunc::Infinity)
+      noDiff = true;
+    else if (actU == -SpecFunc::Infinity)
+      diff = -SpecFunc::Infinity;
+    else if (actV == -SpecFunc::Infinity)
+      diff = SpecFunc::Infinity;
+    else
+      diff = actU - actV;
+  }
+  if (noDiff)
+  {
+    pair.logH = -SpecFunc::Infinity;
+    pair.logW = 0.0;
+    pair.baseR = -SpecFunc::Infinity;
+    pair.offsetR = 0.0;
+    pair.logPsiComplement = 0.0;
+    return pair;
+  }
+  const Bool useU = (diff >= 0.0);
+  const Bool stripMax = useU ? stripU : stripV;
+  const Scalar baseMax = useU ? baseU : baseV;
+  const Scalar offsetMax = useU ? offsetU : offsetV;
+  const Scalar absDiff = std::fabs(diff);
+  const Scalar logTerm = (absDiff < 745.0) ? std::log1p(std::exp(-absDiff)) : 0.0;
+  Scalar logH = 0.0;
+  if (stripMax)
+    logH = (baseMax < -1.0e300) ? -SpecFunc::Infinity : baseMax - logTheta + logTerm;
+  else
+    logH = baseMax + offsetMax + logTerm;
+  pair.logH = logH;
+  if (stripMax && baseMax < -1.0e6)
+  {
+    pair.logW = 0.0;
+    pair.baseR = baseMax;
+    pair.offsetR = logTerm;
+    pair.logPsiComplement = 0.0;
+  }
+  else if (logH >= -37.0)
+  {
+    if (logH < -std::log(2.0))
+      pair.logW = std::log1p(-std::exp(logH));
+    else
+      pair.logW = std::log(-std::expm1(logH));
+    const Scalar logL = std::log(-pair.logW);
+    const Scalar logQ = logTheta + logL;
+    const Scalar logR = (logQ < -700.0) ? logQ : Nelsen14CopulaLog1mExp(-std::exp(logQ));
+    pair.baseR = baseMax;
+    pair.offsetR = logR - baseMax;
+    pair.logPsiComplement = (logR < 0.0) ? Nelsen14CopulaLog1mExp(logR) : 0.0;
+  }
+  else
+  {
+    pair.logW = (logH < -745.0) ? 0.0 : std::log1p(-std::exp(logH));
+    const Scalar baseQ = baseMax;
+    const Scalar offsetQ = stripMax ? logTerm : logTheta + logH - baseMax;
+    if (baseQ < -1.0e6)
+    {
+      pair.baseR = baseQ;
+      pair.offsetR = offsetQ;
+    }
+    else
+    {
+      const Scalar actualQ = baseQ + offsetQ;
+      const Scalar logR = (actualQ < -700.0) ? actualQ : Nelsen14CopulaLog1mExp(-std::exp(actualQ));
+      pair.baseR = baseQ;
+      pair.offsetR = logR - baseQ;
+    }
+    if (pair.baseR < -1.0e6)
+      pair.logPsiComplement = 0.0;
+    else
+    {
+      const Scalar actualLogR = pair.baseR + pair.offsetR;
+      pair.logPsiComplement = (actualLogR < 0.0) ? Nelsen14CopulaLog1mExp(actualLogR) : 0.0;
+    }
+  }
+  return pair;
+}
+
+/** Logarithm of the Nelsen14 density in the normalized pair variables */
+Scalar Nelsen14CopulaLogDensity(const Nelsen14CopulaPairTerms &pair, const Nelsen14CopulaGeneratorTerms &termsU,
+                                 const Nelsen14CopulaGeneratorTerms &termsV, const Scalar theta)
+{
+  return std::log(theta - 1.0) - theta * std::fabs(pair.logDiff) - pair.logMin +
+         (1.0 / theta - 2.0) * pair.offsetR + (1.0 - 2.0 / theta) * pair.logPsiComplement -
+         (1.0 - 1.0 / theta) * (termsU.logZ + termsV.logZ);
+}
+
+/** Signed density*logDerivative computed from the log magnitude */
+Scalar Nelsen14CopulaClipDensityDerivative(const Scalar logDensity, const Scalar logQGradient,
+                                            const Scalar logTwoMinusT, const Scalar R, const Scalar theta,
+                                            const Scalar coordinate, const Scalar logZ)
+{
+  if (logDensity == -SpecFunc::Infinity)
+    return 0.0;
+  const Scalar bracket = std::expm1(logQGradient + logTwoMinusT);
+  const Scalar Q = (logQGradient < std::log(SpecFunc::MaxScalar)) ? std::exp(logQGradient) : SpecFunc::Infinity;
+  const Scalar numerator = theta * bracket + 1.0 - Q * (1.0 + R);
+  if (numerator == 0.0)
+    return 0.0;
+  if (numerator != numerator)
+    return numerator;
+  if (!std::isfinite(numerator))
+    return (numerator > 0.0) ? SpecFunc::Infinity : -SpecFunc::Infinity;
+  const Scalar sign = (numerator > 0.0) ? 1.0 : -1.0;
+  const Scalar logMagnitude =
+      logDensity + std::log(std::fabs(numerator)) - std::log1p(-coordinate) - logZ;
+  return Nelsen14CopulaClippedExp(logMagnitude, sign);
+}
+
 /** log|phi'(t)| for theta>1 */
 Scalar Nelsen14CopulaLogAbsGeneratorFirst(const Scalar t, const Nelsen14CopulaGeneratorTerms &terms, const Scalar theta)
 {
@@ -284,18 +442,19 @@ Point Nelsen14Copula::computeQuantile(const Scalar prob, const Bool tail) const
   // and W=B^{1/theta} is close to 1 for large theta, so the complements are
   // carried in logarithmic form. With B tiny, R=1-X^theta=B/2 to relative
   // O(B); otherwise R is formed from logX=log((1+W)/2), avoiding rounding
-  const Scalar logB = theta_ * std::log1p(-q);
-  Scalar logR = 0.0;
-  if (logB < -37.0)
-    logR = logB - std::log(2.0);
-  else
+  const Scalar logOneMinusQ = std::log1p(-q);
+  if (-logOneMinusQ > 37.0 / theta_)
   {
-    const Scalar logA = Nelsen14CopulaLog1mExp(logB);
-    const Scalar logW = logA / theta_;
-    const Scalar delta = -0.5 * std::expm1(logW);
-    const Scalar logX = std::log1p(-delta);
-    logR = Nelsen14CopulaLog1mExp(theta_ * logX);
+    // R=(1-q)^theta/2 to relative O((1-q)^theta); keep logR/theta
+    // normalized so theta*log(1-q) never overflows for huge theta
+    return Point(2, -std::expm1(logOneMinusQ - std::log(2.0) / theta_));
   }
+  const Scalar logB = theta_ * logOneMinusQ;
+  const Scalar logA = Nelsen14CopulaLog1mExp(logB);
+  const Scalar logW = logA / theta_;
+  const Scalar delta = -0.5 * std::expm1(logW);
+  const Scalar logX = std::log1p(-delta);
+  const Scalar logR = Nelsen14CopulaLog1mExp(theta_ * logX);
   // u=1-R^{1/theta}
   return Point(2, -std::expm1(logR / theta_));
 }
@@ -343,17 +502,10 @@ Scalar Nelsen14Copula::computePDF(const Point &point) const
         Nelsen14CopulaLogAbsGeneratorFirst(u, termsU, theta_) + Nelsen14CopulaLogAbsGeneratorFirst(v, termsV, theta_);
     return Nelsen14CopulaClippedExp(logBoundary, 1.0);
   }
-  const Nelsen14CopulaCopulaTerms copula = Nelsen14CopulaComputeCopulaTerms(logH, theta_);
-  // psi=phi^{-1}(phi(u)+phi(v)) is the CDF, carried by logR
-  const Scalar psi = -std::expm1(copula.logR / theta_);
-  if (psi <= 0.0)
+  const Nelsen14CopulaPairTerms pair = Nelsen14CopulaComputePairTerms(u, v, theta_, termsU, termsV);
+  if (pair.logH > 0.0)
     return 0.0;
-  const Nelsen14CopulaGeneratorTerms termsPsi = Nelsen14CopulaComputeGeneratorTerms(psi, theta_);
-  // c=-phi''(psi)*phi'(u)*phi'(v)/phi'(psi)^3
-  const Scalar logDensity = Nelsen14CopulaLogAbsGeneratorSecond(psi, termsPsi, theta_) +
-                            Nelsen14CopulaLogAbsGeneratorFirst(u, termsU, theta_) +
-                            Nelsen14CopulaLogAbsGeneratorFirst(v, termsV, theta_) -
-                            3.0 * Nelsen14CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
+  const Scalar logDensity = Nelsen14CopulaLogDensity(pair, termsU, termsV, theta_);
   return Nelsen14CopulaClippedExp(logDensity, 1.0);
 }
 
@@ -397,33 +549,23 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
       return Point(2, SpecFunc::Infinity);
     return Point(2, 0.0);
   }
-  const Nelsen14CopulaCopulaTerms copula = Nelsen14CopulaComputeCopulaTerms(logH, theta_);
-  const Scalar psi = -std::expm1(copula.logR / theta_);
-  if (psi <= 0.0)
+  const Nelsen14CopulaPairTerms pair = Nelsen14CopulaComputePairTerms(u, v, theta_, termsU, termsV);
+  if (pair.logH > 0.0)
     return Point(2, 0.0);
-  const Nelsen14CopulaGeneratorTerms termsPsi = Nelsen14CopulaComputeGeneratorTerms(psi, theta_);
-  const Scalar logDensity = Nelsen14CopulaLogAbsGeneratorSecond(psi, termsPsi, theta_) +
-                            Nelsen14CopulaLogAbsGeneratorFirst(u, termsU, theta_) +
-                            Nelsen14CopulaLogAbsGeneratorFirst(v, termsV, theta_) -
-                            3.0 * Nelsen14CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
-  const Scalar density = Nelsen14CopulaClippedExp(logDensity, 1.0);
-  // dlog(c)/du=(R/Q-3*Q/P)*(phi'(u)/phi'(psi))+phi''(u)/phi'(u), with
-  // R/Q-3*Q/P=(2*theta-1-(theta+1)*(1-psi)^theta)/((1-psi)*(1-(1-psi)^theta))
-  // and phi''(u)/phi'(u)=-(theta-1)/((1-u)*(1-(1-u)^theta))
-  const Scalar tTheta = (termsPsi.logTPow < -745.0) ? 0.0 : std::exp(termsPsi.logTPow);
-  const Scalar logZPsi = termsPsi.logZ;
-  const Scalar common = (2.0 * theta_ - 1.0 - (theta_ + 1.0) * tTheta) * std::exp(-std::log1p(-psi) - logZPsi);
-  const Scalar logRatioU =
-      Nelsen14CopulaLogAbsGeneratorFirst(u, termsU, theta_) - Nelsen14CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
-  const Scalar logRatioV =
-      Nelsen14CopulaLogAbsGeneratorFirst(v, termsV, theta_) - Nelsen14CopulaLogAbsGeneratorFirst(psi, termsPsi, theta_);
-  const Scalar ratioU = Nelsen14CopulaClippedExp(logRatioU, 1.0);
-  const Scalar ratioV = Nelsen14CopulaClippedExp(logRatioV, 1.0);
-  const Scalar dlogU = common * ratioU - (theta_ - 1.0) * std::exp(-std::log1p(-u) - termsU.logZ);
-  const Scalar dlogV = common * ratioV - (theta_ - 1.0) * std::exp(-std::log1p(-v) - termsV.logZ);
+  const Scalar logDensity = Nelsen14CopulaLogDensity(pair, termsU, termsV, theta_);
+  const Scalar theta = theta_;
+  const Scalar R = (pair.baseR < -1.0e6) ? 0.0 : std::exp(pair.baseR + pair.offsetR);
+  const Scalar logTwoMinusR = (R == 0.0) ? std::log(2.0) : std::log(2.0 - R);
+  const Scalar absDiff = std::fabs(pair.logDiff);
+  const Scalar scaledU = (pair.logDiff >= 0.0) ? 0.0 : -theta * absDiff;
+  const Scalar scaledV = (pair.logDiff <= 0.0) ? 0.0 : -theta * absDiff;
+  const Scalar logQGradientU =
+      scaledU - pair.offsetR + (termsU.logZ - pair.logPsiComplement) / theta;
+  const Scalar logQGradientV =
+      scaledV - pair.offsetR + (termsV.logZ - pair.logPsiComplement) / theta;
   Point ddf(2);
-  ddf[0] = (dlogU == 0.0) ? 0.0 : density * dlogU;
-  ddf[1] = (dlogV == 0.0) ? 0.0 : density * dlogV;
+  ddf[0] = Nelsen14CopulaClipDensityDerivative(logDensity, logQGradientU, logTwoMinusR, R, theta, u, termsU.logZ);
+  ddf[1] = Nelsen14CopulaClipDensityDerivative(logDensity, logQGradientV, logTwoMinusR, R, theta, v, termsV.logZ);
   return ddf;
 }
 
@@ -490,10 +632,12 @@ Scalar Nelsen14Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   const Scalar logH = Nelsen14CopulaLogSumExp2(termsU.logDelta, termsV.logDelta);
   if (logH >= 0.0)
     return 0.0;
-  const Nelsen14CopulaCopulaTerms copula = Nelsen14CopulaComputeCopulaTerms(logH, theta_);
-  const Scalar logOneMinusU = std::log1p(-u);
-  const Scalar logF =
-      (theta_ - 1.0) * (logOneMinusU + copula.logW) + ((1.0 - theta_) / theta_) * (termsU.logZ + copula.logR);
+  const Nelsen14CopulaPairTerms pair = Nelsen14CopulaComputePairTerms(u, v, theta_, termsU, termsV);
+  if (pair.logH >= 0.0)
+    return 0.0;
+  const Scalar scaledU = (pair.logDiff >= 0.0) ? 0.0 : -theta_ * std::fabs(pair.logDiff);
+  const Scalar logF = (1.0 - 1.0 / theta_) * (scaledU - termsU.logZ - pair.offsetR) +
+                      (theta_ - 1.0) * pair.logW;
   return SpecFunc::Clip01(Nelsen14CopulaClippedExp(logF, 1.0));
 }
 
