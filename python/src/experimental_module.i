@@ -114,6 +114,7 @@
 %include Nelsen7Copula.i
 %include Nelsen8Copula.i
 %include GenestGhoudiCopula.i
+%include GenestGhoudiCopulaFactory.i
 %include Nelsen9Copula.i
 %include Nelsen10Copula.i
 %include Nelsen11Copula.i
