@@ -201,49 +201,30 @@ Point ArchimedeanCopulaFactory::MeanLogLikelihoodGradientFromParameter(const Poi
 /* Solve f(theta)=target for a monotone f, by an expanding bracket then Brent */
 Scalar ArchimedeanCopulaFactory::solveMonotone(const Function &f, const Scalar target) const
 {
-  const Scalar theta0 = 1.0;
-  const Scalar f0 = f(Point(1, theta0))[0];
-  if (std::fabs(f0 - target) <= 1.0e-14)
-    return theta0;
-  // Direction of monotonicity, from two evaluations around theta0
-  const Scalar direction = (f(Point(1, theta0 + 1.0))[0] - f0) >= 0.0 ? 1.0 : -1.0;
-  Scalar step = 0.5;
-  Scalar low = theta0;
-  Scalar fLow = f0;
-  Scalar high = theta0;
-  Scalar fHigh = f0;
-  Bool bracketed = false;
-  for (UnsignedInteger iteration = 0; iteration < 200; ++iteration)
+  // The relation between the parameter and the fitting criterion is monotone on
+  // the box returned by getThetaBounds(): when the target lies inside the image
+  // of the box, its endpoints bracket the root and Brent interpolates
+  const Point bounds = getThetaBounds();
+  const Scalar lower = bounds[0];
+  const Scalar upper = bounds[1];
+  if (!(lower < upper))
+    throw InvalidArgumentException(HERE) << "Error: the parameter bounds must satisfy lower < upper, here [" << lower
+                                         << ", " << upper << "]";
+  const Scalar fLower = f(Point(1, lower))[0];
+  const Scalar fUpper = f(Point(1, upper))[0];
+  if (fLower <= fUpper)
   {
-    const Scalar theta = (direction > 0.0) ? high + step : low - step;
-    const Scalar fTheta = f(Point(1, theta))[0];
-    if (direction > 0.0)
-    {
-      if (fTheta >= target)
-      {
-        high = theta;
-        fHigh = fTheta;
-        bracketed = true;
-        break;
-      }
-      low = theta;
-      fLow = fTheta;
-    }
-    else
-    {
-      if (fTheta <= target)
-      {
-        low = theta;
-        fLow = fTheta;
-        bracketed = true;
-        break;
-      }
-      high = theta;
-      fHigh = fTheta;
-    }
-    step *= 2.0;
+    if (!(fLower <= target && target <= fUpper))
+      throw InvalidArgumentException(HERE)
+          << "Error: the target value " << target
+          << " is outside the range of the relation between the parameter and the fitting criterion";
+    Brent solver(ResourceMap::GetAsScalar("ArchimedeanCopulaFactory-AbsolutePrecision"),
+                 ResourceMap::GetAsScalar("ArchimedeanCopulaFactory-RelativePrecision"),
+                 ResourceMap::GetAsScalar("ArchimedeanCopulaFactory-ResidualPrecision"),
+                 ResourceMap::GetAsUnsignedInteger("ArchimedeanCopulaFactory-MaximumIteration"));
+    return solver.solve(f, target, lower, upper, fLower, fUpper);
   }
-  if (!bracketed)
+  if (!(fUpper <= target && target <= fLower))
     throw InvalidArgumentException(HERE)
         << "Error: the target value " << target
         << " is outside the range of the relation between the parameter and the fitting criterion";
@@ -251,9 +232,7 @@ Scalar ArchimedeanCopulaFactory::solveMonotone(const Function &f, const Scalar t
                ResourceMap::GetAsScalar("ArchimedeanCopulaFactory-RelativePrecision"),
                ResourceMap::GetAsScalar("ArchimedeanCopulaFactory-ResidualPrecision"),
                ResourceMap::GetAsUnsignedInteger("ArchimedeanCopulaFactory-MaximumIteration"));
-  if (direction > 0.0)
-    return solver.solve(f, target, low, high, fLow, fHigh);
-  return solver.solve(f, target, high, low, fHigh, fLow);
+  return solver.solve(f, target, upper, lower, fUpper, fLower);
 }
 
 /* Wrapper of the mean log-likelihood as an OptimizationProblem objective */
