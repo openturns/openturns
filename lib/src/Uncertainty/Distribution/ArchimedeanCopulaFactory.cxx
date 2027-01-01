@@ -31,6 +31,8 @@
 BEGIN_NAMESPACE_OPENTURNS
 
 CLASSNAMEINIT(ArchimedeanCopulaFactory)
+CLASSNAMEINIT(ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation)
+CLASSNAMEINIT(ArchimedeanCopulaFactory::MeanLogLikelihoodGradient)
 
 /* Default constructor */
 ArchimedeanCopulaFactory::ArchimedeanCopulaFactory() : DistributionFactoryImplementation()

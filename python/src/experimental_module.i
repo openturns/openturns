@@ -100,6 +100,7 @@
 %include MultivariatePolya.i
 %include MultivariatePolyaFactory.i
 %include Nelsen1Copula.i
+%include Nelsen1CopulaFactory.i
 %include Joe93Copula.i
 %include Nelsen2Copula.i
 %include Nelsen3Copula.i
