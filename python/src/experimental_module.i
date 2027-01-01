@@ -105,6 +105,7 @@
 %include Joe93Copula.i
 %include Joe93CopulaFactory.i
 %include Nelsen2Copula.i
+%include Nelsen2CopulaFactory.i
 %include Nelsen3Copula.i
 %include Nelsen4Copula.i
 %include Nelsen5Copula.i
