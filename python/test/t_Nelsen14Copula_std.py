@@ -246,6 +246,18 @@ ott.assert_almost_equal(
     c.computeDDF([1e-200, 0.5])[0], 6.137056388800825e48, 1e-9, 0.0
 )
 
+# Small-theta DDF includes the density factor when it differs from one
+c = otexp.Nelsen14Copula(9.9e-5)
+ott.assert_almost_equal(
+    c.computePDF([1e-20, 1e-20]), 1.4905199383436274, 1e-12, 1e-12
+)
+ott.assert_almost_equal(
+    c.computeDDF([1e-20, 1e-20]),
+    [-1.316105381677758e18, -1.316105381677758e18],
+    1e-9,
+    1e-9,
+)
+
 # Accepted subnormal theta: the product limit avoids forming 1/theta
 c = otexp.Nelsen14Copula(1e-309)
 ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 1.0, 1e-12, 1e-12)

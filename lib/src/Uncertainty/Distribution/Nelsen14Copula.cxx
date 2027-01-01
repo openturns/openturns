@@ -306,9 +306,12 @@ Point Nelsen14Copula::computeDDF(const Point &point) const
   if (theta_ < Nelsen14CopulaSmallThetaGradient)
   {
     const Nelsen14CopulaScaledTerms terms = Nelsen14CopulaComputeScaledTerms(u, v, theta_);
+    const Scalar density = computePDF(point);
     Point ddf(2);
-    ddf[0] = Nelsen14CopulaSmallThetaGradientComponent(terms.logA, terms.offsetA, u, terms.logZ, terms.logL, theta_);
-    ddf[1] = Nelsen14CopulaSmallThetaGradientComponent(terms.logB, terms.offsetB, v, terms.logZ, terms.logL, theta_);
+    ddf[0] = density *
+             Nelsen14CopulaSmallThetaGradientComponent(terms.logA, terms.offsetA, u, terms.logZ, terms.logL, theta_);
+    ddf[1] = density *
+             Nelsen14CopulaSmallThetaGradientComponent(terms.logB, terms.offsetB, v, terms.logZ, terms.logL, theta_);
     return ddf;
   }
   const Nelsen14CopulaScaledTerms terms = Nelsen14CopulaComputeScaledTerms(u, v, theta_);
