@@ -123,6 +123,7 @@
 %include Nelsen14Copula.i
 %include Nelsen15Copula.i
 %include GumbelBarnettCopula.i
+%include Nelsen4CopulaFactory.i
 %include GumbelBarnettCopulaFactory.i
 %include PiecewiseLinearDistribution.i
 %include TruncatedDistributionFactory.i
