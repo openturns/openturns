@@ -226,6 +226,53 @@ Point LogUniform::getStandardDeviation() const
   return Point(1, std::sqrt(getCovariance()(0, 0)));
 }
 
+/* Compute d = t coth(t) - 1 and r = t^2/d - 3 for t > 0, without cancellation.
+   The mean, variance, skewness and kurtosis have short expressions in d and r,
+   where t is half the width of the log-range. */
+static void ComputeCothTerms(const Scalar halfWidth,
+                             Scalar & cothMinusOne,
+                             Scalar & tailRatio)
+{
+  if (!(halfWidth < 4.0))
+  {
+    // Here d >= 3, so that the definitions are accurate. Divide first in r to
+    // avoid an overflow of t^2.
+    cothMinusOne = halfWidth / std::tanh(halfWidth) - 1.0;
+    tailRatio = (halfWidth / cothMinusOne) * halfWidth - 3.0;
+    return;
+  }
+  // d and r satisfy cancellation-free doubling identities:
+  //   d(2u) = d(u) + u^2/(1 + d(u)),
+  //   r(2u) = (r(u) + 9 d(u) + 4 r(u) d(u))/(4 + r(u) + d(u)).
+  // Reduce t by exact powers of two to u <= 0.2, evaluate d(u) and r(u) with
+  // the six-level Lambert continued fraction
+  //   d(u) = u^2/(3 + r(u)), r(u) = u^2/(5 + u^2/(7 + ... + u^2/13)),
+  // then double back to t. All recurrences only involve nonnegative terms.
+  Scalar reducedHalfWidth = halfWidth;
+  UnsignedInteger doublingCount = 0;
+  while (reducedHalfWidth > 0.2)
+  {
+    reducedHalfWidth *= 0.5;
+    ++doublingCount;
+  }
+  const Scalar reducedSquared = reducedHalfWidth * reducedHalfWidth;
+  tailRatio = reducedSquared / 13.0;
+  tailRatio = reducedSquared / (11.0 + tailRatio);
+  tailRatio = reducedSquared / (9.0 + tailRatio);
+  tailRatio = reducedSquared / (7.0 + tailRatio);
+  tailRatio = reducedSquared / (5.0 + tailRatio);
+  cothMinusOne = reducedSquared / (3.0 + tailRatio);
+  Scalar currentHalfWidth = reducedHalfWidth;
+  for (UnsignedInteger step = 0; step < doublingCount; ++step)
+  {
+    const Scalar nextCothMinusOne = cothMinusOne + currentHalfWidth * currentHalfWidth / (1.0 + cothMinusOne);
+    const Scalar nextTailRatio = (tailRatio + 9.0 * cothMinusOne + 4.0 * tailRatio * cothMinusOne) / (4.0 + tailRatio + cothMinusOne);
+    cothMinusOne = nextCothMinusOne;
+    tailRatio = nextTailRatio;
+    currentHalfWidth *= 2.0;
+  }
+}
+
 /* Get the skewness of the distribution */
 Point LogUniform::getSkewness() const
 {
@@ -270,38 +317,10 @@ Point LogUniform::getKurtosis() const
   }
   if (width < 8.0)
   {
-    // Let t = width/2, d = t coth(t) - 1 and r = t^2/d - 3. They satisfy
-    // cancellation-free doubling identities:
-    //   d(2u) = d(u) + u^2/(1 + d(u)),
-    //   r(2u) = (r(u) + 9 d(u) + 4 r(u) d(u))/(4 + r(u) + d(u)).
-    // Reduce t by exact powers of two to u <= 0.2, evaluate d(u) and r(u) with
-    // the six-level Lambert continued fraction
-    //   d(u) = u^2/(3 + r(u)), r(u) = u^2/(5 + u^2/(7 + ... + u^2/13)),
-    // then double back to t. All recurrences only involve nonnegative terms.
     const Scalar halfWidth = 0.5 * width;
-    Scalar reducedHalfWidth = halfWidth;
-    UnsignedInteger doublingCount = 0;
-    while (reducedHalfWidth > 0.2)
-    {
-      reducedHalfWidth *= 0.5;
-      ++doublingCount;
-    }
-    const Scalar reducedSquared = reducedHalfWidth * reducedHalfWidth;
-    Scalar tailRatio = reducedSquared / 13.0;
-    tailRatio = reducedSquared / (11.0 + tailRatio);
-    tailRatio = reducedSquared / (9.0 + tailRatio);
-    tailRatio = reducedSquared / (7.0 + tailRatio);
-    tailRatio = reducedSquared / (5.0 + tailRatio);
-    Scalar cothMinusOne = reducedSquared / (3.0 + tailRatio);
-    Scalar currentHalfWidth = reducedHalfWidth;
-    for (UnsignedInteger step = 0; step < doublingCount; ++step)
-    {
-      const Scalar nextCothMinusOne = cothMinusOne + currentHalfWidth * currentHalfWidth / (1.0 + cothMinusOne);
-      const Scalar nextTailRatio = (tailRatio + 9.0 * cothMinusOne + 4.0 * tailRatio * cothMinusOne) / (4.0 + tailRatio + cothMinusOne);
-      cothMinusOne = nextCothMinusOne;
-      tailRatio = nextTailRatio;
-      currentHalfWidth *= 2.0;
-    }
+    Scalar cothMinusOne = 0.0;
+    Scalar tailRatio = 0.0;
+    ComputeCothTerms(halfWidth, cothMinusOne, tailRatio);
     const Scalar halfWidthSquared = halfWidth * halfWidth;
     const Scalar numerator = 3.0 * cothMinusOne * cothMinusOne * cothMinusOne - 3.0 * cothMinusOne * cothMinusOne + 3.0 * halfWidthSquared * cothMinusOne - halfWidthSquared * tailRatio / (3.0 + tailRatio);
     return Point(1, numerator / (3.0 * cothMinusOne) / cothMinusOne);
