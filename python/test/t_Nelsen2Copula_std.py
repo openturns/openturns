@@ -140,6 +140,14 @@ for theta in [0.5]:
             if p > atom:
                 ott.assert_almost_equal(c.computeConditionalCDF(q, [u]), p, 1e-9, 1e-9)
 
+# The conditional CDF atom at the support boundary includes v=0 when u=1
+c = otexp.Nelsen2Copula(0.5)
+ott.assert_almost_equal(c.computeConditionalCDF(0.0, [1.0]), 0.5, 1e-12, 1e-12)
+ott.assert_almost_equal(c.computeConditionalCDF(-1.0, [1.0]), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(
+    c.computeConditionalCDF(float("nan"), [1.0]), 0.0, 0.0, 0.0
+)
+
 # Generator and pseudo-inverse: the finite endpoint clips values past phi(0),
 # and the theta=1 branch preserves small representable arguments
 c = otexp.Nelsen2Copula(0.5)
@@ -164,6 +172,17 @@ ott.assert_almost_equal(
 ott.assert_almost_equal(
     c.computeInverseArchimedeanGenerator(50.0), m.exp(-50.0), 1e-12, 0.0
 )
+ott.assert_almost_equal(
+    c.computeArchimedeanGeneratorDerivative(1e-20), -1e20, 1e-12, 0.0
+)
+ott.assert_almost_equal(
+    c.computeArchimedeanGeneratorSecondDerivative(1e-20), 1e40, 1e-12, 0.0
+)
+# Small positive theta retains the O(theta) generator increment
+c = otexp.Nelsen2Copula(1e-20)
+phi = c.computeArchimedeanGenerator(0.5)
+ott.assert_almost_equal(phi, 5e-21, 1e-12, 0.0)
+ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(phi), 0.5, 1e-12, 1e-12)
 
 # nan theta is rejected, not silently accepted
 with ott.assert_raises(TypeError):

@@ -266,7 +266,7 @@ Scalar Nelsen2Copula::computeConditionalCDF(const Scalar xj, const Point &xcond)
   if (!((u >= 0.0) && (u <= 1.0)))
     return 0.0;
   const Scalar v = xj;
-  if (!(v > 0.0))
+  if ((v < 0.0) || (v != v))
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
@@ -319,6 +319,8 @@ Scalar Nelsen2Copula::computeArchimedeanGenerator(const Scalar t) const
 {
   if (theta_ == 1.0)
     return -std::log(t);
+  if (theta_ < 0.5)
+    return -std::log1p(-theta_ * (1.0 - t));
   return -std::log((1.0 - theta_) + theta_ * t);
 }
 
@@ -338,13 +340,13 @@ Scalar Nelsen2Copula::computeInverseArchimedeanGenerator(const Scalar t) const
 /* Compute the derivative of the archimedean generator */
 Scalar Nelsen2Copula::computeArchimedeanGeneratorDerivative(const Scalar t) const
 {
-  return -theta_ / (theta_ * t + 1.0 - theta_);
+  return -theta_ / ((1.0 - theta_) + theta_ * t);
 }
 
 /* Compute the second derivative of the archimedean generator */
 Scalar Nelsen2Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar t) const
 {
-  const Scalar denominator = theta_ * t + 1.0 - theta_;
+  const Scalar denominator = (1.0 - theta_) + theta_ * t;
   return theta_ * theta_ / (denominator * denominator);
 }
 
