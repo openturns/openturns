@@ -126,6 +126,31 @@ GenestGhoudiCopulaScaledTerms GenestGhoudiCopulaComputeScaledTerms(const Scalar 
   return terms;
 }
 
+/** Signed magnitude exp(x), clipped to the double range */
+Scalar GenestGhoudiCopulaClippedExp(const Scalar x, const Scalar sign)
+{
+  if (x > std::log(SpecFunc::MaxScalar))
+    return sign * SpecFunc::Infinity;
+  return sign * std::exp(x);
+}
+
+/** Signed derivative density*logDerivative combined in the exponent domain */
+Scalar GenestGhoudiCopulaClippedDerivative(const Scalar logDensity, const Scalar logDerivative)
+{
+  if (logDensity != logDensity)
+    return logDensity;
+  if (logDerivative != logDerivative)
+    return logDerivative;
+  if (logDerivative == 0.0)
+    return 0.0;
+  const Scalar sign = (logDerivative > 0.0) ? 1.0 : -1.0;
+  if (logDensity == -SpecFunc::Infinity)
+    return 0.0;
+  if (logDensity == SpecFunc::Infinity || !std::isfinite(logDerivative))
+    return sign * SpecFunc::Infinity;
+  return GenestGhoudiCopulaClippedExp(logDensity + std::log(std::abs(logDerivative)), sign);
+}
+
 } // namespace
 
 /* Default constructor */
@@ -305,9 +330,6 @@ Point GenestGhoudiCopula::computeDDF(const Point &point) const
   const Scalar logDensity = std::log((theta_ - 1.0) / theta_) - terms.logW + (theta_ - 2.0) * terms.logB +
                             (theta_ - 1.0) * (terms.diffU + terms.diffV) +
                             (1.0 / theta_ - 1.0) * (terms.logT + terms.logU);
-  const Scalar density = std::exp(logDensity);
-  if (density == 0.0)
-    return Point(2, 0.0);
   const Scalar W = std::exp(terms.logW);
   const Scalar B = -std::expm1(terms.logW);
   const Scalar scaledCoefficient = (B > 0.0) ? (theta_ - 2.0) * W / B : SpecFunc::Infinity;
@@ -318,8 +340,8 @@ Point GenestGhoudiCopula::computeDDF(const Point &point) const
   const Scalar dlogU = -std::exp(logAbsLprimeU) * bracketU + (1.0 / theta_ - 1.0) / u;
   const Scalar dlogV = -std::exp(logAbsLprimeV) * bracketV + (1.0 / theta_ - 1.0) / v;
   Point ddf(2);
-  ddf[0] = density * dlogU;
-  ddf[1] = density * dlogV;
+  ddf[0] = GenestGhoudiCopulaClippedDerivative(logDensity, dlogU);
+  ddf[1] = GenestGhoudiCopulaClippedDerivative(logDensity, dlogV);
   return ddf;
 }
 

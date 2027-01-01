@@ -251,6 +251,12 @@ ott.assert_almost_equal(
     1e-9,
 )
 
+# An underflowing density can still have a representable gradient component
+c = otexp.GenestGhoudiCopula(200.0)
+ddf = c.computeDDF([1e-300, 0.0119])
+ott.assert_almost_equal(ddf[0], 2.7732085859959836e-26, 1e-9, 0.0)
+assert all(m.isfinite(value) for value in ddf)
+
 # Inverse generator near one keeps the small base representable
 t_near_one = m.nextafter(1.0, 0.0)
 ott.assert_almost_equal(
