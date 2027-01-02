@@ -292,7 +292,7 @@ Sample Nelsen6Copula::getSample(const UnsignedInteger size) const
 {
   const Scalar theta = theta_;
   Sample result(size, 2);
-  const Point uniforms = RandomGenerator::Generate(2 * size);
+  const Point uniforms(RandomGenerator::Generate(2 * size));
   auto data = result.getImplementation()->data_begin();
   for (UnsignedInteger i = 0; i < size; ++i)
   {

@@ -306,7 +306,7 @@ Description Nelsen15Copula::getParameterDescription() const { return Description
 /* Theta accessor */
 void Nelsen15Copula::setTheta(const Scalar theta)
 {
-  if (std::isnan(theta) || theta <= 0.0 || theta > 1.0)
+  if (!(theta > 0.0 && theta <= 1.0))
     throw InvalidArgumentException(HERE) << "Theta MUST be in ]0,1], here theta=" << theta;
   if (theta != theta_)
   {

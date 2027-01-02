@@ -63,7 +63,7 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
     const Scalar theta = thetaFromKendallTau(tau);
     if (std::isfinite(theta))
     {
-      Distribution result = build(Point(1, theta));
+      Distribution result(build(Point(1, theta)));
       result.setDescription(sample.getDescription());
       return result;
     }
@@ -78,7 +78,7 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
     const Scalar theta = thetaFromSpearman(rhoS);
     if (std::isfinite(theta))
     {
-      Distribution result = build(Point(1, theta));
+      Distribution result(build(Point(1, theta)));
       result.setDescription(sample.getDescription());
       return result;
     }
@@ -92,16 +92,16 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
     const Scalar theta = thetaFromMaximumLikelihood(sample);
     if (std::isfinite(theta))
     {
-      Distribution result = build(Point(1, theta));
+      Distribution result(build(Point(1, theta)));
       result.setDescription(sample.getDescription());
       return result;
     }
   }
-  catch (const Exception &)
+  catch (const Exception & exc)
   {
     throw InvalidArgumentException(HERE)
         << "Error: cannot build an Archimedean copula distribution from this sample: the three fitting stages "
-           "(Kendall's tau, Spearman's rho, maximum log-likelihood) all failed";
+           "(Kendall's tau, Spearman's rho, maximum log-likelihood) all failed; last stage: " << exc.what();
   }
   throw InvalidArgumentException(HERE) << "Error: the fitting stages returned a non-finite parameter";
 }
@@ -140,7 +140,7 @@ Scalar ArchimedeanCopulaFactory::thetaFromSpearman(const Scalar rho) const
  */
 Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample) const
 {
-  const Point bounds = getThetaBounds();
+  const Point bounds(getThetaBounds());
   const Scalar lower = bounds[0];
   const Scalar upper = bounds[1];
   if (!(lower < upper))
@@ -149,8 +149,31 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   if (!std::isfinite(lower) || !std::isfinite(upper))
     throw InvalidArgumentException(HERE) << "Error: the parameter bounds must be finite, here [" << lower << ", "
                                          << upper << "]";
+  MeanLogLikelihoodEvaluation evaluation(*this, sample);
+  // The mean log-likelihood can be -inf (clamped to -1e300) on part of the box:
+  // scan a grid so that the solver starts from a point with a finite value
+  const UnsignedInteger grid = 129;
+  Scalar gridMax = -SpecFunc::Infinity;
+  Scalar gridArgMax = lower;
+  for (UnsignedInteger i = 0; i < grid; ++i)
+  {
+    const Scalar theta = lower + (upper - lower) * 1.0 * i / 1.0 * (grid - 1);
+    const Scalar value = evaluation(Point(1, theta))[0];
+    if (value > gridMax)
+    {
+      gridMax = value;
+      gridArgMax = theta;
+    }
+  }
+  // Cobyla needs an interior starting point: nudge a boundary grid maximum
+  // inside the box
+  Scalar startTheta = gridArgMax;
+  if (startTheta >= upper)
+    startTheta = upper - (upper - lower) / 1.0 * (1.0 / grid);
+  else if (startTheta <= lower)
+    startTheta = lower + (upper - lower) / 1.0 * (1.0 / grid);
+  const Point start(1, startTheta);
   // Probe the analytical score: its presence selects the TNC solver
-  const Point start(1, 0.5 * (lower + upper));
   Bool hasAnalyticalScore = true;
   try
   {
@@ -160,7 +183,6 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   {
     hasAnalyticalScore = false;
   }
-  MeanLogLikelihoodEvaluation evaluation(*this, sample);
   Function objective(evaluation);
   if (hasAnalyticalScore)
   {
@@ -187,7 +209,8 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   }
   if (!std::isfinite(theta[0]))
     throw InvalidArgumentException(HERE) << "Error: the maximum log-likelihood stage returned a non-finite parameter";
-  return theta[0];
+  // the solver may return a boundary value one ulp outside of the box
+  return std::min(std::max(theta[0], lower), upper);
 }
 
 /* Default mean log-likelihood gradient: not provided, so the derived factory
@@ -204,7 +227,7 @@ Scalar ArchimedeanCopulaFactory::solveMonotone(const Function &f, const Scalar t
   // The relation between the parameter and the fitting criterion is monotone on
   // the box returned by getThetaBounds(): when the target lies inside the image
   // of the box, its endpoints bracket the root and Brent interpolates
-  const Point bounds = getThetaBounds();
+  const Point bounds(getThetaBounds());
   const Scalar lower = bounds[0];
   const Scalar upper = bounds[1];
   if (!(lower < upper))
@@ -244,7 +267,10 @@ ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::MeanLogLikelihoodEvaluati
 
 Point ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::operator()(const Point &input) const
 {
-  const Point value = factory_.MeanLogLikelihoodFromParameter(input, sample_);
+  // the solver may evaluate the objective outside of the box
+  const Point bounds(factory_.getThetaBounds());
+  const Point clamped(1, std::min(std::max(input[0], bounds[0]), bounds[1]));
+  const Point value(factory_.MeanLogLikelihoodFromParameter(clamped, sample_));
   // A parameter value giving a null density yields -inf: clamp it to a finite
   // penalty so that the solver sees a finite objective everywhere
   if (!std::isfinite(value[0]))
@@ -252,10 +278,8 @@ Point ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::operator()(const Po
   return value;
 }
 
-EvaluationImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::clone() const
-{
-  return new MeanLogLikelihoodEvaluation(*this);
-}
+EvaluationImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::clone() const { return new MeanLogLikelihoodEvaluation(*this); }
+
 UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::getInputDimension() const { return 1; }
 
 UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::getOutputDimension() const { return 1; }
@@ -274,13 +298,14 @@ ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::MeanLogLikelihoodGradient(c
 
 Matrix ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::gradient(const Point &input) const
 {
-  return Matrix(1, 1, factory_.MeanLogLikelihoodGradientFromParameter(input, sample_)[0]);
+  // the solver may evaluate the gradient outside of the box
+  const Point bounds(factory_.getThetaBounds());
+  const Point clamped(1, std::min(std::max(input[0], bounds[0]), bounds[1]));
+  return Matrix(1, 1, factory_.MeanLogLikelihoodGradientFromParameter(clamped, sample_)[0]);
 }
 
-GradientImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::clone() const
-{
-  return new MeanLogLikelihoodGradient(*this);
-}
+GradientImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::clone() const { return new MeanLogLikelihoodGradient(*this); }
+
 UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::getInputDimension() const { return 1; }
 
 String ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::__repr__() const
