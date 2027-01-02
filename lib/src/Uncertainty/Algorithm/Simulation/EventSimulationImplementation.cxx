@@ -23,6 +23,7 @@
 #include "openturns/EventSimulationImplementation.hxx"
 #include "openturns/ThresholdEvent.hxx"
 #include "openturns/Log.hxx"
+#include "openturns/ResourceMap.hxx"
 #include "openturns/Curve.hxx"
 #include "openturns/Point.hxx"
 #include "openturns/Less.hxx"
@@ -114,6 +115,15 @@ String EventSimulationImplementation::__repr__() const
       << " maximumStandardDeviation=" << getMaximumStandardDeviation()
       << " blockSize=" << getBlockSize();
   return oss;
+}
+
+/* Warning for algorithms with a per-stage sample budget. */
+void EventSimulationImplementation::warnUnusedPrecisionTargets() const
+{
+  if (getMaximumCoefficientOfVariation() != ResourceMap::GetAsScalar("SimulationAlgorithm-DefaultMaximumCoefficientOfVariation"))
+    LOGWARN(OSS() << getClassName() << " does not use the maximum coefficient of variation as a stopping criterion.");
+  if (getMaximumStandardDeviation() != ResourceMap::GetAsScalar("SimulationAlgorithm-DefaultMaximumStandardDeviation"))
+    LOGWARN(OSS() << getClassName() << " does not use the maximum standard deviation as a stopping criterion.");
 }
 
 /* Performs the actual computation. */
