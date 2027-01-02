@@ -985,14 +985,6 @@ void ResourceMap::loadDefaultConfiguration()
   addAsUnsignedInteger("CubaIntegration-vegas-nbatch", 1000);
   addAsUnsignedInteger("CubaIntegration-vegas-gridno", 0);
 
-  // CuhreIntegration parameters //
-  addAsScalar("CuhreIntegration-DefaultMaximumAbsoluteError", 1.0e-4);
-  addAsScalar("CuhreIntegration-DefaultMaximumRelativeError", 1.0e-4);
-  addAsUnsignedInteger("CuhreIntegration-DefaultMaximumCallsNumber", 1000000);
-  addAsUnsignedInteger("CuhreIntegration-mineval", 0);
-  addAsUnsignedInteger("CuhreIntegration-key", 0);
-  addAsUnsignedInteger("CuhreIntegration-flags", 0);
-
   // GaussKronrod parameters //
   addAsScalar("GaussKronrod-MaximumError",  1.0e-12);
   addAsUnsignedInteger("GaussKronrod-MaximumSubIntervals", 100);
@@ -1625,6 +1617,12 @@ void ResourceMap::loadDefaultConfiguration()
   addAsScalar("FrankCopulaFactory-RelativePrecision", 1.0e-14);
   addAsScalar("FrankCopulaFactory-ResidualPrecision", 1.0e-14);
   addAsUnsignedInteger("FrankCopulaFactory-MaximumIteration", 100);
+
+  // ArchimedeanCopulaFactory parameters //
+  addAsScalar("ArchimedeanCopulaFactory-AbsolutePrecision", 1.0e-14);
+  addAsScalar("ArchimedeanCopulaFactory-RelativePrecision", 1.0e-14);
+  addAsScalar("ArchimedeanCopulaFactory-ResidualPrecision", 1.0e-14);
+  addAsUnsignedInteger("ArchimedeanCopulaFactory-MaximumIteration", 100);
 
   // LinearCombinationDistribution parameters //
   addAsBool("LinearCombinationDistribution-SimplifyAtoms", true);

@@ -43,10 +43,8 @@
 %include SCIP.i
 
 /* Base/Algo */
-%import algo_module.i
 %include SlicedInverseRegressionResult.i
 %include SlicedInverseRegression.i
-%include CuhreIntegration.i
 
 /* Uncertainty/Distribution */
 %include UncertaintyModelCopulaCollection.i
@@ -90,6 +88,10 @@
 %include DivFreeModel.i
 
 /* Uncertainty/Distribution */
+// ArchimedeanCopulaFactory is wrapped in the model_copula module so that the
+%pythoncode %{
+from openturns.model_copula import ArchimedeanCopulaFactory
+%}
 %include ChristoffelDistribution.i
 %include CumulativeDistributionNetworkFactory.i
 %include Kent.i

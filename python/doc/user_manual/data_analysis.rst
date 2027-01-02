@@ -185,6 +185,13 @@ Building copulas from samples
     PlackettCopulaFactory
     StudentCopulaFactory
 
+    :template: class.rst_t
+
+    experimental.ArchimedeanCopulaFactory
+
+    :template: DistributionFactory.rst_t
+
+
 Statistical tests
 =================
 

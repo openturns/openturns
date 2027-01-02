@@ -21,35 +21,38 @@
 #ifndef OPENTURNS_GUMBELCOPULAFACTORY_HXX
 #define OPENTURNS_GUMBELCOPULAFACTORY_HXX
 
-#include "openturns/OTprivate.hxx"
-#include "openturns/DistributionFactoryImplementation.hxx"
+#include "openturns/ArchimedeanCopulaFactory.hxx"
 #include "openturns/GumbelCopula.hxx"
+#include "openturns/OTprivate.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
 /**
  * @class GumbelCopulaFactory
  */
-class OT_API GumbelCopulaFactory
-  : public DistributionFactoryImplementation
+class OT_API GumbelCopulaFactory : public ArchimedeanCopulaFactory
 {
   CLASSNAME
 public:
-
   /** Default constructor */
   GumbelCopulaFactory();
 
   /** Virtual constructor */
-  GumbelCopulaFactory * clone() const override;
+  GumbelCopulaFactory *clone() const override;
+
+  /* Hooks of the ArchimedeanCopulaFactory base */
+  Point getThetaBounds() const override;
+  Point KendallTauFromParameter(const Point &theta) const override;
+  Point SpearmanCorrelationFromParameter(const Point &theta) const override;
+  Point MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const override;
 
   /* Here is the interface that all derived class must implement */
   using DistributionFactoryImplementation::build;
 
-  Distribution build(const Sample & sample) const override;
-  Distribution build(const Point & parameters) const override;
+  Distribution build(const Point &parameters) const override;
   Distribution build() const override;
-  GumbelCopula buildAsGumbelCopula(const Sample & sample) const;
-  GumbelCopula buildAsGumbelCopula(const Point & parameters) const;
+  GumbelCopula buildAsGumbelCopula(const Sample &sample) const;
+  GumbelCopula buildAsGumbelCopula(const Point &parameters) const;
   GumbelCopula buildAsGumbelCopula() const;
 
 }; /* class GumbelCopulaFactory */

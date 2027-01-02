@@ -340,14 +340,6 @@
   <CubaIntegration-vegas-nbatch value_int="1000" />
   <CubaIntegration-vegas-gridno value_int="0" />
 
-  <!-- OT::CuhreIntegration parameters -->
-  <CuhreIntegration-DefaultMaximumAbsoluteError value_float="1.0e-4" />
-  <CuhreIntegration-DefaultMaximumRelativeError value_float="1.0e-4" />
-  <CuhreIntegration-DefaultMaximumCallsNumber value_int="1000000" />
-  <CuhreIntegration-mineval value_int="0" />
-  <CuhreIntegration-key value_int="0" />
-  <CuhreIntegration-flags value_int="0" />
-
   <!-- OT::GaussKronrod parameters -->
   <GaussKronrod-MaximumError        value_float="1.0e-12"       />
   <GaussKronrod-MaximumSubIntervals value_int="100" />
@@ -976,6 +968,12 @@
   <FrankCopulaFactory-RelativePrecision value_float="1.0e-14"       />
   <FrankCopulaFactory-ResidualPrecision value_float="1.0e-14"       />
   <FrankCopulaFactory-MaximumIteration  value_int="100" />
+
+  <!-- OT::ArchimedeanCopulaFactory parameters -->
+  <ArchimedeanCopulaFactory-AbsolutePrecision value_float="1.0e-14"       />
+  <ArchimedeanCopulaFactory-RelativePrecision value_float="1.0e-14"       />
+  <ArchimedeanCopulaFactory-ResidualPrecision value_float="1.0e-14"       />
+  <ArchimedeanCopulaFactory-MaximumIteration  value_int="100" />
 
   <!-- OT::LinearCombinationDistribution parameters -->
   <LinearCombinationDistribution-SimplifyAtoms                  value_bool="true"              />
