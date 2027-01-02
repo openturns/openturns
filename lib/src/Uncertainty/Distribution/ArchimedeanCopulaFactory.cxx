@@ -158,6 +158,8 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   for (UnsignedInteger i = 0; i < grid; ++i)
   {
     const Scalar theta = lower + (upper - lower) * 1.0 * i / 1.0 * (grid - 1);
+    if (theta == 0.0)
+      continue; // the parameter space may exclude 0
     const Scalar value = evaluation(Point(1, theta))[0];
     if (value > gridMax)
     {
