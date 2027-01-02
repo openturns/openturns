@@ -40,15 +40,9 @@ Nelsen10CopulaFactory *Nelsen10CopulaFactory::clone() const { return new Nelsen1
 
 /* Here is the interface that all derived class must implement */
 
-Distribution Nelsen10CopulaFactory::build(const Sample &sample) const
-{
-  return buildAsNelsen10Copula(sample).clone();
-}
+Distribution Nelsen10CopulaFactory::build(const Sample &sample) const { return buildAsNelsen10Copula(sample).clone(); }
 
-Distribution Nelsen10CopulaFactory::build(const Point &parameters) const
-{
-  return buildAsNelsen10Copula(parameters);
-}
+Distribution Nelsen10CopulaFactory::build(const Point &parameters) const { return buildAsNelsen10Copula(parameters); }
 
 Distribution Nelsen10CopulaFactory::build() const { return buildAsNelsen10Copula(); }
 
