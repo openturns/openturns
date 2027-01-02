@@ -43,4 +43,10 @@ Returns
 copula : :class:`~openturns.GumbelCopula`
     The estimated copula as a Gumbel copula.
     
-    In the first usage, the default Gumbel copula is built.)RAW"
+    In the first usage, the default Gumbel copula is built.
+
+Notes
+-----
+When called with a sample, this method estimates the parameter by inverting
+Kendall's tau only. Use ``build(sample)`` for the full fitting cascade
+(Spearman's rho and maximum likelihood fallbacks).)RAW"

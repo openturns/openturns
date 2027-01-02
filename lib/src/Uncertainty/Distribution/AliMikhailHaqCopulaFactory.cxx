@@ -60,6 +60,13 @@ AliMikhailHaqCopula AliMikhailHaqCopulaFactory::buildAsAliMikhailHaqCopula(const
   if (SpecFunc::HasNaN(sample))
     throw InvalidArgumentException(HERE)
         << "Error: cannot build a AliMikhailHaqCopula distribution from a sample containing NaN";
+  Scalar knownTheta = 0.0;
+  if (getKnownTheta(knownTheta))
+  {
+    AliMikhailHaqCopula result(buildAsAliMikhailHaqCopula(Point(1, knownTheta)));
+    result.setDescription(sample.getDescription());
+    return result;
+  }
   Scalar tau = sample.computeKendallTau().operator()(0, 1);
   if (!std::isfinite(tau))
     throw InvalidArgumentException(HERE)
@@ -113,7 +120,6 @@ AliMikhailHaqCopula AliMikhailHaqCopulaFactory::buildAsAliMikhailHaqCopula(const
   }
   AliMikhailHaqCopula result(theta);
   result.setDescription(sample.getDescription());
-  adaptToKnownParameter(sample, &result);
   return result;
 }
 

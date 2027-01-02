@@ -57,11 +57,17 @@ ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Sample &sample) c
   if (SpecFunc::HasNaN(sample))
     throw InvalidArgumentException(HERE)
         << "Error: cannot build a ClaytonCopula distribution from a sample containing NaN";
+  Scalar knownTheta = 0.0;
+  if (getKnownTheta(knownTheta))
+  {
+    ClaytonCopula result(buildAsClaytonCopula(Point(1, knownTheta)));
+    result.setDescription(sample.getDescription());
+    return result;
+  }
   const Scalar tau = sample.computeKendallTau().operator()(0, 1);
   const Scalar theta = thetaFromKendallTau(tau);
   ClaytonCopula result(theta);
   result.setDescription(sample.getDescription());
-  adaptToKnownParameter(sample, &result);
   return result;
 }
 

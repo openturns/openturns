@@ -40,6 +40,27 @@ ArchimedeanCopulaFactory::ArchimedeanCopulaFactory() : DistributionFactoryImplem
   // Nothing to do
 }
 
+/* Validate the known parameter and return true with theta set when it is provided */
+Bool ArchimedeanCopulaFactory::getKnownTheta(Scalar & theta) const
+{
+  const Indices known = getKnownParameterIndices();
+  const Point knownValues = getKnownParameterValues();
+  if (!known.check(1))
+    throw InvalidArgumentException(HERE)
+        << "Error: the known parameter indices must be in the range [0, 0] and must be different";
+  if (knownValues.getSize() != known.getSize())
+    throw InvalidArgumentException(HERE) << "Error: known parameters values and indices must have the same size";
+  for (UnsignedInteger i = 0; i < known.getSize(); ++i)
+    if (known[i] == 0)
+    {
+      theta = knownValues[i];
+      if (!std::isfinite(theta))
+        throw InvalidArgumentException(HERE) << "Error: the known theta must be finite, here theta=" << theta;
+      return true;
+    }
+  return false;
+}
+
 /* Here is the interface that all derived class must implement */
 
 Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
@@ -54,24 +75,12 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
     throw InvalidArgumentException(HERE)
         << "Error: cannot build an Archimedean copula distribution from a sample containing NaN";
   // A fixed theta supplied through setKnownParameter overrides the fitting
-  const Indices known = getKnownParameterIndices();
-  const Point knownValues = getKnownParameterValues();
-  if (!known.check(1))
-    throw InvalidArgumentException(HERE)
-        << "Error: the known parameter indices must be in the range [0, 0] and must be different";
-  if (knownValues.getSize() != known.getSize())
-    throw InvalidArgumentException(HERE) << "Error: known parameters values and indices must have the same size";
-  for (UnsignedInteger i = 0; i < known.getSize(); ++i)
+  Scalar knownTheta = 0.0;
+  if (getKnownTheta(knownTheta))
   {
-    if (known[i] == 0)
-    {
-      const Scalar theta = knownValues[i];
-      if (!std::isfinite(theta))
-        throw InvalidArgumentException(HERE) << "Error: the known theta must be finite, here theta=" << theta;
-      Distribution result(build(Point(1, theta)));
-      result.setDescription(sample.getDescription());
-      return result;
-    }
+    Distribution result(build(Point(1, knownTheta)));
+    result.setDescription(sample.getDescription());
+    return result;
   }
   const Scalar tau = sample.computeKendallTau().operator()(0, 1);
   const Scalar rhoS = sample.computeSpearmanCorrelation().operator()(0, 1);

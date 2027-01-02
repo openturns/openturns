@@ -97,6 +97,9 @@ public:
   virtual Scalar thetaFromMaximumLikelihood(const Sample &sample) const;
 
 protected:
+  /** Return true and set theta when a valid known parameter is set */
+  Bool getKnownTheta(Scalar & theta) const;
+
   /** Wrapper of the mean log-likelihood as an OptimizationProblem objective */
   class MeanLogLikelihoodEvaluation : public EvaluationImplementation
   {

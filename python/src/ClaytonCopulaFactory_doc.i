@@ -38,4 +38,10 @@ Returns
 copula : :class:`~openturns.ClaytonCopula`
     The estimated copula as a Clayton copula.
     
-    In the first usage, the default Clayton copula is built.)RAW"
+    In the first usage, the default Clayton copula is built.
+
+Notes
+-----
+When called with a sample, this method estimates the parameter by inverting
+Kendall's tau only. Use ``build(sample)`` for the full fitting cascade
+(Spearman's rho and maximum likelihood fallbacks).)RAW"

@@ -44,3 +44,13 @@ for badIndices in ([1], [0, 0]):
     badKnownFactory.setKnownParameter(badIndices, [1.0] * len(badIndices))
     with ott.assert_raises(TypeError):
         badKnownFactory.build(highTauSample)
+
+# The typed sample builder applies a known theta before computing Kendall's tau
+typedKnownFactory = ot.ClaytonCopulaFactory()
+typedKnownFactory.setKnownParameter([0], [2.5])
+tauOneSample = ot.Sample([[0.2, 0.2], [0.8, 0.8]])
+tauOneSample.setDescription(["X", "Y"])
+typedResult = typedKnownFactory.buildAsClaytonCopula(tauOneSample)
+assert isinstance(typedResult, ot.ClaytonCopula)
+ott.assert_almost_equal(typedResult.getTheta(), 2.5)
+assert list(typedResult.getDescription()) == ["X", "Y"]

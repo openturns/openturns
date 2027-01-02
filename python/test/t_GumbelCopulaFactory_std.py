@@ -38,3 +38,13 @@ antiTheta = factory.build(antiSample).getParameter()[0]
 shiftedTheta = factory.build(shiftedSample).getParameter()[0]
 ott.assert_almost_equal(antiTheta, shiftedTheta)
 assert 1.0 <= antiTheta <= 100.0
+
+# The typed sample builder applies a known theta before computing Kendall's tau
+typedKnownFactory = ot.GumbelCopulaFactory()
+typedKnownFactory.setKnownParameter([0], [2.5])
+negativeTauSample = ot.Sample([[0.2, 0.8], [0.8, 0.2]])
+negativeTauSample.setDescription(["X", "Y"])
+typedResult = typedKnownFactory.buildAsGumbelCopula(negativeTauSample)
+assert isinstance(typedResult, ot.GumbelCopula)
+ott.assert_almost_equal(typedResult.getTheta(), 2.5)
+assert list(typedResult.getDescription()) == ["X", "Y"]
