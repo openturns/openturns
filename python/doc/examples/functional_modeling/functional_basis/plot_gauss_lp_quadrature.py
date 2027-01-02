@@ -91,6 +91,12 @@ print(weights)
 # For the uniform measure on :math:`[0, 1]^2`, the exact moment of
 # :math:`x^i y^j` is :math:`1 / ((i + 1)(j + 1))`. The rule reproduces each
 # of them up to the numerical tolerance of the linear program.
+#
+# The detailed result of the build is also available through
+# :meth:`~openturns.experimental.GaussLPQuadrature.getResult`. Its
+# :meth:`~openturns.experimental.GaussLPQuadratureResult.getResidual` method
+# returns the squared norm of the moment reproduction error of the returned
+# rule, which we print below as its Euclidean norm.
 def printMomentReproduction(rule):
     """Print the moment reproduction error of a quadrature rule."""
     integration = ot.ExperimentIntegration(rule)
@@ -113,8 +119,15 @@ def printMomentReproduction(rule):
     return maximumError
 
 
+def printMomentMatchingError(builder):
+    """Print the moment matching error stored in the builder result."""
+    residual = builder.getResult().getResidual()
+    print(f"Moment matching error (norm): {math.sqrt(residual):.2e}")
+
+
 print("Moment reproduction:")
 printMomentReproduction(rule)
+printMomentMatchingError(builder)
 
 # %%
 # Integrate a function outside the moments list
@@ -166,6 +179,7 @@ print(f"Weight of the mean node: {anchoredWeights[meanIndex]:.6f}")
 # The anchored rule reproduces the same moments as the unanchored one.
 print("Moment reproduction of the anchored rule:")
 printMomentReproduction(anchoredRule)
+printMomentMatchingError(anchoredBuilder)
 
 # %%
 # Reuse known nodes as anchors
@@ -207,6 +221,57 @@ for k, expected in enumerate(expectedMoments):
         for i in range(len(anchoredNodes1d))
     )
     print(f"Moment {k}: {value:.8f} (exact {expected:.8f})")
+printMomentMatchingError(anchoredBuilder1d)
+
+# %%
+# Non-rectangular support
+# -----------------------
+#
+# Candidate points are drawn uniformly in the numerical range of the measure,
+# but only those with a positive target density are kept. Consider the
+# two-dimensional Dirichlet distribution: its numerical range is
+# :math:`[0, 1]^2` while its support is the simplex
+# :math:`x \geq 0, y \geq 0, x + y \leq 1`. Candidates outside the simplex are
+# rejected, so every returned node has a positive density.
+simplexMeasure = ot.Dirichlet([1.0, 1.0, 1.0])
+simplexAnchors = ot.Sample([simplexMeasure.getMean()])
+ot.RandomGenerator.SetSeed(2)
+simplexBuilder = otexp.GaussLPQuadrature(functions, simplexMeasure, simplexAnchors)
+simplexRule = simplexBuilder.buildRule(len(functions))
+simplexNodes, simplexWeights = simplexRule.generateWithWeights()
+print(f"Dirichlet rule nodes: {simplexRule.getSize()}")
+print("Dirichlet rule:")
+print(simplexRule)
+
+# %%
+# For :math:`\operatorname{Dirichlet}(1, 1, 1)`, the exact moment of
+# :math:`x^i y^j` is :math:`2 i! j! / (i + j + 2)!`. Every returned node lies
+# inside the simplex and has a positive density.
+insideSimplex = all(
+    node[0] >= 0.0 and node[1] >= 0.0 and node[0] + node[1] <= 1.0
+    for node in simplexNodes
+)
+logDensities = simplexMeasure.computeLogPDF(simplexNodes)
+positiveDensity = all(
+    math.isfinite(logDensities[k, 0]) or logDensities[k, 0] > 0.0
+    for k in range(len(simplexNodes))
+)
+print(f"All nodes inside the simplex: {insideSimplex}")
+print(f"All node densities positive: {positiveDensity}")
+
+maximumSimplexError = 0.0
+for k, function in enumerate(functions):
+    i, j = enumerateFunction(k)
+    value = sum(
+        simplexWeights[q] * function(simplexNodes[q])[0]
+        for q in range(len(simplexNodes))
+    )
+    exact = (
+        2.0 * math.factorial(i) * math.factorial(j) / math.factorial(i + j + 2)
+    )
+    maximumSimplexError = max(maximumSimplexError, abs(value - exact))
+print(f"Maximum Dirichlet moment error: {maximumSimplexError:.2e}")
+printMomentMatchingError(simplexBuilder)
 
 # %%
 # The rule as a finite discrete distribution

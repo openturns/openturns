@@ -70,6 +70,40 @@ inline Bool IsFiniteRule(const Sample & nodes,
   return true;
 }
 
+/* A finite log-density or +infinity denotes a positive density (the latter
+   covers singular densities on the support). A NaN or -infinity denotes an
+   undefined or zero density. This is a necessary condition for support
+   membership, not a proof of absolute continuity of the measure. */
+inline Bool IsPositiveLogDensity(const Scalar logDensity)
+{
+  return std::isfinite(logDensity) || (logDensity > 0.0);
+}
+
+/* Check every node against the measure's log-density in a single batch.
+   When invalidIndex is non null, it receives the index of the first node
+   with a non-positive density. */
+inline Bool IsSupportedSample(const Distribution & distribution,
+                              const Sample & sample,
+                              UnsignedInteger * invalidIndex = nullptr)
+{
+  if (sample.getSize() == 0) return true;
+  if (sample.getDimension() != distribution.getDimension())
+    throw InvalidArgumentException(HERE) << "Error: the sample dimension=" << sample.getDimension()
+                                         << " does not match the measure dimension=" << distribution.getDimension();
+  const Sample logDensity(distribution.computeLogPDF(sample));
+  if ((logDensity.getSize() != sample.getSize()) || (logDensity.getDimension() != 1))
+    throw InvalidArgumentException(HERE) << "Error: the log-PDF evaluation returned an inconsistent sample";
+  for (UnsignedInteger i = 0; i < sample.getSize(); ++i)
+  {
+    if (!IsPositiveLogDensity(logDensity(i, 0)))
+    {
+      if (invalidIndex) *invalidIndex = i;
+      return false;
+    }
+  }
+  return true;
+}
+
 /* True when base^exponent does not exceed limit, computed without overflow. */
 inline Bool PowerWithinBudget(const UnsignedInteger base,
                               const UnsignedInteger exponent,

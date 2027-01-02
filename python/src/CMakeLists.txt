@@ -251,6 +251,7 @@ ot_add_python_module(experimental experimental_module.i
                      SparseMatrix.i SparseMatrix_doc.i
                      BasisOrthonormalizationAlgorithm.i BasisOrthonormalizationAlgorithm_doc.i
                      GaussLPQuadrature.i GaussLPQuadrature_doc.i
+                     GaussLPQuadratureResult.i GaussLPQuadratureResult_doc.i
                      GaussLPQuadratureRule.i GaussLPQuadratureRule_doc.i
                      BasisOrthonormalizationFactory.i BasisOrthonormalizationFactory_doc.i
                      UniVariateDistributionPolynomialFactory.i UniVariateDistributionPolynomialFactory_doc.i

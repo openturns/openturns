@@ -7,6 +7,7 @@
 ==== New classes ====
  * CuhreIntegration (openturns.experimental): native Cuhre adaptive cubature rule for multidimensional integration
 
+ * GaussLPQuadratureResult (openturns.experimental): complete intermediate state of a Gauss-LP quadrature build
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
@@ -32,6 +33,7 @@
  * WrappedNormal computes its mean, covariance and entropy by an adaptive tensor quadrature on the fundamental domain (new WrappedNormal-QuadratureMaximumPoints ResourceMap key)
  * Support vector-valued Gaussian processes in the Gibbs sampler
  * TruncatedDistribution computes the mean and the covariance of a truncated multivariate Normal distribution with correlated components in a single weighted Genz quasi-Monte Carlo pass; dimension 1 and independent components are computed exactly (new TruncatedDistribution-MinimumEffectiveSampleSize ResourceMap key)
+ * GaussLPQuadrature enforces a positive target density at every node of the rule and exposes its full build history through getResult (new GaussLPQuadrature-MaximumRejectionFactor ResourceMap key)
 
 
 == 1.28 release (2026-11-18) == #release-1.28

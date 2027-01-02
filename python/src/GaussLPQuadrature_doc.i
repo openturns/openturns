@@ -25,13 +25,17 @@ and can make the linear program singular.
 
 The anchor nodes are a candidate set which is used strictly: every retained
 anchor has a positive weight in the returned rule. Duplicate anchors are
-removed with a warning, and an anchor whose target probability density
-function is not positive raises an exception. When the number of anchors is
-at least the number of requested functions, the builder first tries to
-reproduce the moments with the anchors alone: if it succeeds, no node is
-added and the returned nodes are a subset of the anchors. Otherwise all
-anchors are forced into the rule and the builder adds new nodes to complete
-the moment constraints.
+removed with a warning, and an anchor whose target density is not positive
+raises an exception. The support test evaluates the log-density in one
+batch: a finite value or :math:`+\infty` is accepted, while ``NaN`` or
+:math:`-\infty` is rejected. It is a necessary density check, not a proof
+that the measure is absolutely continuous. The same check is applied to the
+sampled candidates, the measure-adapted rules, the clustered nodes and the
+final rule. When the number of anchors is at least the number of requested
+functions, the builder first tries to reproduce the moments with the
+anchors alone: if it succeeds, no node is added and the returned nodes are
+a subset of the anchors. Otherwise all anchors are forced into the rule and
+the builder adds new nodes to complete the moment constraints.
 
 The algorithm proceeds by:
 
@@ -45,10 +49,15 @@ The algorithm proceeds by:
    measure, independently of its mass, so that the candidates span the
    support rather than concentrate where the density is large. For an
    unbounded range, the infinite components are replaced by the extreme
-   coordinates of the measure-adapted rule. The number of candidates is
+   coordinates of the measure-adapted rule. Candidates with a non-positive
+   target density are rejected and replaced by new draws, until the
+   requested count is reached. The number of candidates is
    :math:`\max(n \alpha_S, n + \delta)`, where :math:`\alpha_S` is
    ``GaussLPQuadrature-AlphaS`` and :math:`\delta` is
-   ``GaussLPQuadrature-Margin``.
+   ``GaussLPQuadrature-Margin``. The total number of draws is capped at
+   ``GaussLPQuadrature-MaximumRejectionFactor`` times the requested count;
+   exhausting this budget raises an exception reporting the accepted and
+   requested counts.
 3. Solving linear programs to find a sparse set of nodes with positive
    weights. When there are at least :math:`n` anchors, a minimum-weight
    program is first solved on the anchors alone; a feasible solution gives a
@@ -104,14 +113,14 @@ measure : :class:`~openturns.Distribution`
 anchors : 2-d sequence of float
     Optional anchor nodes used as a candidate pool. Duplicates are removed,
     every retained anchor has a positive weight in the rule and every anchor
-    must have a positive target PDF.
+    must have a positive target density (checked through its log-density).
 
 Notes
 -----
 The following :class:`~openturns.ResourceMap` keys are used:
 
 .. list-table::
-   :widths: 40 15 15 30
+   :widths: 30 15 15 40
    :header-rows: 1
 
    * - Key
@@ -134,6 +143,10 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - ``UnsignedInteger``
      - ``1000000``
      - Maximum number of nodes of the tensor rule used for the moments. The marginal order is reduced when the full tensor product would exceed this budget, and the rule is rejected when the budget cannot even hold the order-2 tensor product.
+   * - ``GaussLPQuadrature-MaximumRejectionFactor``
+     - ``UnsignedInteger``
+     - ``1000``
+     - Maximum number of random candidate draws, expressed as a multiple of the requested candidate count, before the positive-density rejection sampling raises an exception.
    * - ``GaussLPQuadrature-Epsilon``
      - ``Scalar``
      - ``1.0e-5``
@@ -191,6 +204,19 @@ reproduce the moments, the builder adds no node.
 >>> anchored.getAnchors().getSize()
 3
 >>> anchoredNodes, anchoredWeights = anchored.build(3) # doctest: +SKIP
+
+A measure whose support is a strict subset of its numerical range is
+supported as well: candidates with a non-positive target density are
+rejected. For the two-dimensional Dirichlet distribution, the numerical
+range is :math:`[0, 1]^2` while the support is the simplex
+:math:`x \geq 0, y \geq 0, x + y \leq 1`.
+
+>>> simplexMeasure = ot.Dirichlet([1.0, 1.0, 1.0])
+>>> simplexFunctions = [ot.SymbolicFunction(['x', 'y'], [formula])
+...                     for formula in ['1.0', 'x', 'y', 'x * y']]
+>>> simplexQuad = otexp.GaussLPQuadrature(
+...     simplexFunctions, simplexMeasure, ot.Sample([simplexMeasure.getMean()]))
+>>> simplexNodes, simplexWeights = simplexQuad.build(3) # doctest: +SKIP
 )RAW"
 
 %feature("docstring") OT::GaussLPQuadrature::build
@@ -216,6 +242,22 @@ nodes : :class:`~openturns.Sample`
 weights : :class:`~openturns.Point`
     The quadrature weights, returned in the second output argument. They
     have one entry per node and are positive.
+"
+
+%feature("docstring") OT::GaussLPQuadrature::getResult
+"Accessor to the detailed result of the last successful build.
+
+Returns
+-------
+result : :class:`~openturns.experimental.GaussLPQuadratureResult`
+    Complete builder state: target moments, candidate box and sampling
+    statistics, retained anchors, measure-adapted rules, every
+    linear-programming solve attempt (including failed attempts and solver
+    retries) and every refinement step with its full optimization result.
+    Before the first successful build, the returned result is empty; a
+    failed build leaves the previous result unchanged. The detailed result
+    is transient: saving and reloading the builder clears it until build()
+    is called again.
 "
 
 %feature("docstring") OT::GaussLPQuadrature::buildRule

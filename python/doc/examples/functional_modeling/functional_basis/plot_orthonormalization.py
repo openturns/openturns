@@ -45,6 +45,8 @@ Orthonormalize a finite set of functions on a multivariate domain
 # functions with respect to the target measure.
 
 # %%
+import math
+
 import matplotlib.pyplot as plt
 import openturns as ot
 import openturns.experimental as otexp
@@ -185,11 +187,23 @@ nodes, weights = factory.buildQuadrature(n)
 print(f"Number of nodes: {len(nodes)}")
 print(f"Sum of weights: {sum(weights):.6f}")
 
+integrals = []
 for k in range(n):
     integral = sum(
         weights[i] * orthonormalFunctions[k](nodes[i])[0] for i in range(len(nodes))
     )
+    integrals.append(integral)
     print(f"Integral of phi_{k}: {integral:.3e}")
+
+# The target moments are 1 for phi_0 and 0 for the other orthonormal
+# functions; print the Euclidean norm of the moment matching error.
+momentMatchingError = math.sqrt(
+    sum(
+        (integral - (1.0 if k == 0 else 0.0)) ** 2
+        for k, integral in enumerate(integrals)
+    )
+)
+print(f"Moment matching error (norm): {momentMatchingError:.2e}")
 
 # %%
 # The quadrature nodes are represented in the next figure. The rule is sparse:
