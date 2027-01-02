@@ -17,3 +17,13 @@ for method in ["MonteCarlo", "LHS", "QMC"]:
             sample = experiment.generate()
             print("sample=", sample)
             print("size=", sample.getSize())
+
+# Wrapped designs that ignore the doubled distribution are rejected before
+# indexing the generated sample.
+fixed = ot.FixedExperiment(ot.Sample([[0.0], [1.0]]))
+try:
+    ot.SobolIndicesExperiment(fixed, False).generate()
+except TypeError as exc:
+    assert "twice the input dimension" in str(exc)
+else:
+    raise AssertionError("A fixed design must not be reorganized as a doubled sample")
