@@ -85,6 +85,10 @@ public:
   /** Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
   Complex computeCharacteristicFunction(const Scalar x) const override;
 
+  /** Get the logarithm of the characteristic function of the distribution */
+  using DistributionImplementation::computeLogCharacteristicFunction;
+  Complex computeLogCharacteristicFunction(const Scalar x) const override;
+
   /** Get the gradient of the PDF w.r.t the parameters of the distribution */
   using DistributionImplementation::computePDFGradient;
   Point computePDFGradient(const Point & point) const override;

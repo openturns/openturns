@@ -158,48 +158,351 @@ Scalar Trapezoidal::computeCDF(const Point & point) const
   return 1.0;
 }
 
+namespace
+{
+// A double-double value high + low used to carry the rounding residual of the
+// endpoint differences through the phase computations.
+struct CompensatedScalar
+{
+  Scalar high;
+  Scalar low;
+};
+
+// Error-free difference first - second as high + low (Knuth TwoDiff).
+CompensatedScalar subtractExact(const Scalar first,
+                                const Scalar second)
+{
+  const Scalar high = first - second;
+  const Scalar secondVirtual = first - high;
+  const Scalar firstVirtual = high + secondVirtual;
+  const Scalar secondRounding = secondVirtual - second;
+  const Scalar firstRounding = first - firstVirtual;
+  return {high, firstRounding + secondRounding};
+}
+
+CompensatedScalar addCompensated(const CompensatedScalar & first,
+                                 const CompensatedScalar & second)
+{
+  const Scalar highSum = first.high + second.high;
+  const Scalar secondVirtual = highSum - first.high;
+  const Scalar firstVirtual = highSum - secondVirtual;
+  const Scalar secondRounding = second.high - secondVirtual;
+  const Scalar firstRounding = first.high - firstVirtual;
+  const Scalar lowSum = firstRounding + secondRounding + first.low + second.low;
+  const Scalar high = highSum + lowSum;
+  const Scalar lowVirtual = high - highSum;
+  const Scalar highVirtual = high - lowVirtual;
+  const Scalar low = (highSum - highVirtual) + (lowSum - lowVirtual);
+  return {high, low};
+}
+
+CompensatedScalar multiplyCompensated(const CompensatedScalar & first,
+                                      const CompensatedScalar & second)
+{
+  const Scalar product = first.high * second.high;
+  const Scalar productError = std::fma(first.high, second.high, -product);
+  const Scalar lowSum = productError + first.high * second.low
+                        + first.low * second.high;
+  const Scalar high = product + lowSum;
+  const Scalar lowVirtual = high - product;
+  const Scalar highVirtual = high - lowVirtual;
+  const Scalar low = (product - highVirtual) + (lowSum - lowVirtual);
+  return {high, low};
+}
+
+CompensatedScalar divideCompensated(const CompensatedScalar & numerator,
+                                    const CompensatedScalar & denominator)
+{
+  const Scalar quotient = numerator.high / denominator.high;
+  // Evaluate the residuals with fused operations so that a leading product
+  // rounding above the maximum finite scalar never materializes as infinity.
+  const Scalar leadingResidual = std::fma(-quotient, denominator.high, numerator.high);
+  const Scalar lowResidual = std::fma(-quotient, denominator.low, numerator.low);
+  const CompensatedScalar remainder = addCompensated(CompensatedScalar{leadingResidual, 0.0},
+                                                     CompensatedScalar{lowResidual, 0.0});
+  const Scalar correction = remainder.high / denominator.high;
+  const Scalar high = quotient + correction;
+  const Scalar correctionVirtual = high - quotient;
+  const Scalar quotientVirtual = high - correctionVirtual;
+  const Scalar low = (quotient - quotientVirtual) + (correction - correctionVirtual);
+  return {high, low};
+}
+
+// (sinc(x) - cos(x)) / x with its Taylor expansion near zero
+Scalar computeSincMinusCosOverX(const Scalar x)
+{
+  const Scalar square = x * x;
+  if (std::abs(x) <= 0.5)
+  {
+    return x * (1.0 / 3.0 + square * (-1.0 / 30.0 + square * (1.0 / 840.0
+               + square * (-1.0 / 45360.0 + square * (1.0 / 3991680.0
+               + square * (-1.0 / 518918400.0 + square / 93405312000.0))))));
+  }
+  return (SpecFunc::Sinc(x) - SpecFunc::SinCos(x).real()) / x;
+}
+
+Scalar computeSincMinusCosOverX(const CompensatedScalar & first,
+                                const Scalar second)
+{
+  const Scalar product = first.high * second;
+  const Scalar productError = std::fma(first.high, second, -product)
+                              + first.low * second;
+  const Scalar total = product + productError;
+  if (std::abs(total) <= 0.5)
+    return computeSincMinusCosOverX(total);
+  const Complex direction = SpecFunc::SinCos(first.high, first.low, second);
+  return (direction.imag() / total - direction.real()) / total;
+}
+
+// Combined boundary expression for large arguments: the derivative of the
+// trapezoidal density is piecewise constant, so integrating by parts combines
+// the O(1/u) ramp and plateau contributions before they are evaluated.
+Complex computeTrapezoidalBoundaryValue(const CompensatedScalar & leftLength,
+                                        const CompensatedScalar & plateauLength,
+                                        const CompensatedScalar & rightLength,
+                                        const Scalar height,
+                                        const Scalar u)
+{
+  const CompensatedScalar leftThetaFactor{0.5 * leftLength.high, 0.5 * leftLength.low};
+  const CompensatedScalar rightThetaFactor{0.5 * rightLength.high, 0.5 * rightLength.low};
+  const Scalar leftSinc = SpecFunc::Sinc(leftThetaFactor.high, leftThetaFactor.low, u);
+  const Scalar rightSinc = SpecFunc::Sinc(rightThetaFactor.high, rightThetaFactor.low, u);
+  // The right-to-left midpoint offset in local coordinates is
+  // (leftLength + rightLength) / 2 + plateauLength.
+  const CompensatedScalar midpointOffset = addCompensated(addCompensated(leftThetaFactor, plateauLength), rightThetaFactor);
+  const Complex relativeDirection = SpecFunc::SinCos(midpointOffset.high, midpointOffset.low, u);
+  const Complex difference = Complex(leftSinc, 0.0)
+                             - relativeDirection * rightSinc;
+  const Complex midpointDirection = SpecFunc::SinCos(leftThetaFactor.high, leftThetaFactor.low, u);
+  // The amplitudes and prefactors both carry u * width; cancel that common
+  // factor before multiplying so that the phase product may overflow the
+  // width times the frequency without producing an infinity.
+  return midpointDirection * difference * Complex(0.0, height / u);
+}
+
+// Characteristic function of X - a for a trapezoidal density with the given
+// local lengths and height, expressed in local coordinates relative to a.
+Complex computeTrapezoidalShiftedValue(const CompensatedScalar & leftLength,
+                                       const CompensatedScalar & plateauLength,
+                                       const CompensatedScalar & rightLength,
+                                       const Scalar height,
+                                       const Scalar u)
+{
+  const CompensatedScalar width = addCompensated(addCompensated(leftLength, plateauLength), rightLength);
+  const Scalar absArgument = std::abs(u);
+  const Scalar scaledArgument = absArgument * (width.high + width.low);
+  if ((leftLength.high > 0.0) && (rightLength.high > 0.0)
+      && std::isfinite(scaledArgument) && (scaledArgument >= 1.0))
+    return computeTrapezoidalBoundaryValue(leftLength, plateauLength, rightLength, height, u);
+  if (!std::isfinite(scaledArgument) && std::isfinite(absArgument))
+  {
+    // When width * frequency overflows, keep the segmented phases if each
+    // segment product is finite; otherwise use the boundary expression. The
+    // boundary also handles a zero-length ramp, and its reduced product phases
+    // stay finite even when the combined midpoint product overflows.
+    const Scalar largestSegment = std::max(leftLength.high, std::max(plateauLength.high, rightLength.high));
+    if (!std::isfinite(largestSegment * absArgument))
+      return computeTrapezoidalBoundaryValue(leftLength, plateauLength, rightLength, height, u);
+  }
+  Complex localValue(0.0);
+  if (leftLength.high > 0.0)
+  {
+    const CompensatedScalar halfLeft{0.5 * leftLength.high, 0.5 * leftLength.low};
+    const Complex midpointPhase = SpecFunc::SinCos(halfLeft.high, halfLeft.low, u);
+    const Complex ramp = midpointPhase * Complex(SpecFunc::Sinc(halfLeft.high, halfLeft.low, u),
+                                                 computeSincMinusCosOverX(halfLeft, u));
+    localValue += ramp * halfLeft.high;
+    localValue += ramp * halfLeft.low;
+  }
+  // Factor the ramp and plateau midpoints into segment phases: the summed
+  // midpoint times u may overflow even when the endpoint products are finite.
+  if (plateauLength.high > 0.0)
+  {
+    const CompensatedScalar halfPlateau{0.5 * plateauLength.high, 0.5 * plateauLength.low};
+    const Complex midpointPhase = SpecFunc::SinCos(leftLength.high, leftLength.low, u)
+                                  * SpecFunc::SinCos(halfPlateau.high, halfPlateau.low, u);
+    const Scalar plateauSinc = SpecFunc::Sinc(halfPlateau.high, halfPlateau.low, u);
+    localValue += midpointPhase * (plateauLength.high * plateauSinc);
+    localValue += midpointPhase * (plateauLength.low * plateauSinc);
+  }
+  if (rightLength.high > 0.0)
+  {
+    const CompensatedScalar halfRight{0.5 * rightLength.high, 0.5 * rightLength.low};
+    const Complex midpointPhase = SpecFunc::SinCos(leftLength.high, leftLength.low, u)
+                                  * SpecFunc::SinCos(plateauLength.high, plateauLength.low, u)
+                                  * SpecFunc::SinCos(halfRight.high, halfRight.low, u);
+    const Complex ramp = midpointPhase * Complex(SpecFunc::Sinc(halfRight.high, halfRight.low, u),
+                                                 -computeSincMinusCosOverX(halfRight, u));
+    localValue += ramp * halfRight.high;
+    localValue += ramp * halfRight.low;
+  }
+  return height * localValue;
+}
+
+// Mean minus the left endpoint, expressed from the local lengths so that the
+// quadratic formula in the absolute endpoints cannot overflow.
+CompensatedScalar computeTrapezoidalMeanOffset(const CompensatedScalar & leftLength,
+                                               const CompensatedScalar & plateauLength,
+                                               const CompensatedScalar & rightLength)
+{
+  const CompensatedScalar doublePlateau = multiplyCompensated(CompensatedScalar{2.0, 0.0}, plateauLength);
+  const CompensatedScalar scale = addCompensated(addCompensated(leftLength, doublePlateau), rightLength);
+  if (!(scale.high > 0.0)) return {0.0, 0.0};
+  const CompensatedScalar l = divideCompensated(leftLength, scale);
+  const CompensatedScalar p = divideCompensated(plateauLength, scale);
+  const CompensatedScalar r = divideCompensated(rightLength, scale);
+  const CompensatedScalar l2 = multiplyCompensated(l, l);
+  const CompensatedScalar lp = multiplyCompensated(l, p);
+  const CompensatedScalar lr = multiplyCompensated(l, r);
+  const CompensatedScalar p2 = multiplyCompensated(p, p);
+  const CompensatedScalar pr = multiplyCompensated(p, r);
+  const CompensatedScalar r2 = multiplyCompensated(r, r);
+  CompensatedScalar polynomial = multiplyCompensated(CompensatedScalar{2.0, 0.0}, l2);
+  polynomial = addCompensated(polynomial, multiplyCompensated(CompensatedScalar{6.0, 0.0}, lp));
+  polynomial = addCompensated(polynomial, multiplyCompensated(CompensatedScalar{3.0, 0.0}, lr));
+  polynomial = addCompensated(polynomial, multiplyCompensated(CompensatedScalar{3.0, 0.0}, p2));
+  polynomial = addCompensated(polynomial, multiplyCompensated(CompensatedScalar{3.0, 0.0}, pr));
+  polynomial = addCompensated(polynomial, r2);
+  return multiplyCompensated(divideCompensated(scale, CompensatedScalar{3.0, 0.0}), polynomial);
+}
+
+Scalar computeBinomialCoefficient(const UnsignedInteger n, const UnsignedInteger k)
+{
+  if (k > n) return 0.0;
+  const UnsignedInteger m = std::min(k, n - k);
+  Scalar coefficient = 1.0;
+  for (UnsignedInteger i = 1; i <= m; ++i)
+    coefficient *= (1.0 * (n - m + i)) / (1.0 * i);
+  return coefficient;
+}
+
+// Raw moment of the local trapezoidal density on [0, leftLength + plateauLength + rightLength].
+Scalar computeTrapezoidalRawMoment(const Scalar leftLength,
+                                   const Scalar plateauLength,
+                                   const Scalar rightLength,
+                                   const Scalar height,
+                                   const UnsignedInteger order)
+{
+  Scalar moment = 0.0;
+  if (leftLength > 0.0)
+    moment += height * std::pow(leftLength, 1.0 * (order + 1)) / (1.0 * (order + 2));
+  if (plateauLength > 0.0)
+  {
+    Scalar plateauMoment = 0.0;
+    for (UnsignedInteger j = 0; j <= order; ++j)
+      plateauMoment += computeBinomialCoefficient(order + 1, j)
+                       * std::pow(leftLength, 1.0 * j)
+                       * std::pow(plateauLength, 1.0 * (order + 1 - j));
+    moment += height * plateauMoment / (1.0 * (order + 1));
+  }
+  if (rightLength > 0.0)
+  {
+    const Scalar width = leftLength + plateauLength + rightLength;
+    Scalar rampMoment = 0.0;
+    for (UnsignedInteger j = 0; j <= order; ++j)
+    {
+      const Scalar term = computeBinomialCoefficient(order, j)
+                          * std::pow(width, 1.0 * (order - j))
+                          * std::pow(rightLength, 1.0 * (j + 1))
+                          / (1.0 * (j + 2));
+      rampMoment += ((j % 2) == 0) ? term : -term;
+    }
+    moment += height * rampMoment;
+  }
+  return moment;
+}
+
+// Log-characteristic-function Taylor expansion for |u| times the support width
+// small enough that the real part -variance*u^2/2 is lost when adding it to 1.
+Complex computeTrapezoidalSmallArgumentLogValue(const Scalar leftLength,
+                                                const Scalar plateauLength,
+                                                const Scalar rightLength,
+                                                const Scalar height,
+                                                const Scalar u)
+{
+  const Scalar width = leftLength + plateauLength + rightLength;
+  if (!(width > 0.0)) return Complex(0.0);
+  // Work in reduced coordinates y = x / width so that high moments of wide
+  // supports neither overflow nor underflow.  The density height becomes
+  // height * width, and the expansion argument becomes u * width.
+  const Scalar scaledLeft = leftLength / width;
+  const Scalar scaledPlateau = plateauLength / width;
+  const Scalar scaledRight = rightLength / width;
+  const Scalar scaledHeight = height * width;
+  const Scalar rawMoment1 = computeTrapezoidalRawMoment(scaledLeft, scaledPlateau, scaledRight, scaledHeight, 1);
+  const Scalar rawMoment2 = computeTrapezoidalRawMoment(scaledLeft, scaledPlateau, scaledRight, scaledHeight, 2);
+  const Scalar rawMoment3 = computeTrapezoidalRawMoment(scaledLeft, scaledPlateau, scaledRight, scaledHeight, 3);
+  const Scalar rawMoment4 = computeTrapezoidalRawMoment(scaledLeft, scaledPlateau, scaledRight, scaledHeight, 4);
+  const Scalar meanSquared = rawMoment1 * rawMoment1;
+  const Scalar meanCubed = meanSquared * rawMoment1;
+  const Scalar meanFourth = meanSquared * meanSquared;
+  const Scalar centralMoment2 = rawMoment2 - meanSquared;
+  const Scalar centralMoment3 = rawMoment3 - 3.0 * rawMoment1 * rawMoment2
+                                + 3.0 * meanSquared * rawMoment1 - meanCubed;
+  const Scalar centralMoment4 = rawMoment4 - 4.0 * rawMoment1 * rawMoment3
+                                + 6.0 * meanSquared * rawMoment2
+                                - 4.0 * meanCubed * rawMoment1 + meanFourth;
+  const Scalar scaledArgument = u * width;
+  const Scalar square = scaledArgument * scaledArgument;
+  const Scalar fourth = square * square;
+  const Scalar logReal = -0.5 * centralMoment2 * square
+                         + (centralMoment4 / 24.0 - centralMoment2 * centralMoment2 / 8.0) * fourth;
+  const Scalar logImaginary = -centralMoment3 * square * scaledArgument / 6.0;
+  return Complex(logReal, logImaginary);
+}
+} // anonymous namespace
+
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Trapezoidal::computeCharacteristicFunction(const Scalar u) const
 {
-  const Scalar au = a_ * u;
-  const Scalar bu = b_ * u;
-  const Scalar cu = c_ * u;
-  const Scalar du = d_ * u;
-
-  Scalar real = 0.0;
-  Scalar imag = 0.0;
-  Complex phi;
-  const Scalar u2 = u * u;
-  const Scalar u3 = u2 * u;
-  const Scalar u4 = u2 * u2;
-  const Scalar a2 = a_ * a_;
-  const Scalar a3 = a2 * a_;
-  const Scalar a4 = a2 * a2;
-  const Scalar c2 = c_ * c_;
-  const Scalar c3 = c2 * c_;
-  const Scalar c4 = c2 * c2;
-  // Use an even power to check if the series can be used
-  const Scalar factor = h_ * ((d_ + c_) * (c2 + d_ * (c_ + d_)) * (c2 + d_ * (d_ - c_)) - (b_ + a_) * (a2 + b_ * (a_ + b_)) * (a2 + b_ * (b_ - a_))) * u4 / 720.0;
-  if (std::abs(factor) < SpecFunc::ScalarEpsilon) phi = Complex(1.0 + ((a_ + b_) * (a2 + b_ * b_) - (c_ + d_) * (c2 + d_ * d_)) * h_ * u2 / 24.0 + factor, (c2 + d_ * (c_ + d_) - (a2 + b_ * (a_ + b_))) * h_ * u / 6.0 + (a4 + b_ * (a3 + b_ * (a2 + b_ * (a_ + b_))) - (c4 + d_ * (c3 + d_ * (c2 + d_ * (c_ + d_))))) * h_ * u3 / 120.0);
-  else
-  {
-    if (a_ < b_)
-    {
-      real += ((b_ - a_) * u * std::sin(bu) + std::cos(bu) - std::cos(au)) * h_ / ((b_ - a_) * u * u);
-      imag += (std::sin(bu) + (a_ - b_) * u * std::cos(bu) - std::sin(au)) * h_ / ((b_ - a_) * u * u);
-    }
-    real +=  (std::sin(cu) - std::sin(bu)) * h_ / u;
-    imag += -(std::cos(cu) - std::cos(bu)) * h_ / u;
-    if(c_ < d_)
-    {
-      real += -(std::cos(du) + (d_ - c_) * u * std::sin(cu) - std::cos(cu)) * h_ / ((d_ - c_) * u * u);
-      imag += -(std::sin(du) - std::sin(cu) - (d_ - c_) * u * std::cos(cu)) * h_ / ((d_ - c_) * u * u);
-    }
-    phi = Complex (real, imag);
-  }
-  return phi;
+  if (u == 0.0) return Complex(1.0);
+  // Restore the location phase separately so that a large location keeps its
+  // phase instead of losing it in an unwrapped logarithm.
+  const CompensatedScalar leftLength = subtractExact(b_, a_);
+  const CompensatedScalar plateauLength = subtractExact(c_, b_);
+  const CompensatedScalar rightLength = subtractExact(d_, c_);
+  const Complex normalizedValue = computeTrapezoidalShiftedValue(leftLength, plateauLength, rightLength, h_, u);
+  return normalizedValue * SpecFunc::SinCos(a_, u);
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Trapezoidal::computeLogCharacteristicFunction(const Scalar u) const
+{
+  if (u == 0.0) return Complex(0.0);
+  // Work with lengths and local midpoints relative to a, then restore the
+  // location phase exp(i a u) to avoid cancellation for shifted supports.
+  const CompensatedScalar leftLength = subtractExact(b_, a_);
+  const CompensatedScalar plateauLength = subtractExact(c_, b_);
+  const CompensatedScalar rightLength = subtractExact(d_, c_);
+  const CompensatedScalar width = addCompensated(addCompensated(leftLength, plateauLength), rightLength);
+  // Center the phase on the mean so that no multiple of 2*pi is picked up
+  // in shifted local coordinates.
+  const CompensatedScalar meanOffset = computeTrapezoidalMeanOffset(leftLength, plateauLength, rightLength);
+  const Scalar mean = a_ + (meanOffset.high + meanOffset.low);
+  const Scalar localWidth = width.high + width.low;
+  const Complex offsetDirection = SpecFunc::SinCos(meanOffset.high, meanOffset.low, u);
+  Complex logCentered;
+  if (std::abs(u) * localWidth < 1.0e-4)
+    logCentered = computeTrapezoidalSmallArgumentLogValue(leftLength.high, plateauLength.high, rightLength.high, h_, u);
+  else
+  {
+    const Complex normalizedValue = computeTrapezoidalShiftedValue(leftLength, plateauLength, rightLength, h_, u);
+    const Complex centeredValue = normalizedValue * std::conj(offsetDirection);
+    if ((centeredValue.imag() == 0.0) && (centeredValue.real() < 0.0))
+      logCentered = Complex(std::log(-centeredValue.real()), (u < 0.0 ? -M_PI : M_PI));
+    else logCentered = std::log(centeredValue);
+  }
+  Scalar phase = mean * u + logCentered.imag();
+  // Detect a local mean offset rounded away from a and use the principal
+  // phase of the separately multiplied factors.
+  const Complex direction = SpecFunc::SinCos(a_, u)
+                            * offsetDirection
+                            * std::exp(Complex(0.0, logCentered.imag()));
+  if (!std::isfinite(phase)
+      || (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8))
+    phase = std::atan2(direction.imag(), direction.real());
+  return Complex(logCentered.real(), phase);
+}
 /* Get the PDFGradient of the distribution */
 Point Trapezoidal::computePDFGradient(const Point & point) const
 {

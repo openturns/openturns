@@ -26,7 +26,8 @@
     case it uses C++ std::complex<double>, or C, in which case it
     uses C99 double complex.) */
 
-/* Available at: http://ab-initio.mit.edu/Faddeeva
+/* Available at: http://ab-initio.mit.edu/Faddeeva (original upstream URL,
+   currently unreachable; this is the verbatim embedded copy).
 
    Computes various error functions (erf, erfc, erfi, erfcx), 
    including the Dawson integral, in the complex plane, based
@@ -713,7 +714,7 @@ cmplx FADDEEVA(w)(cmplx z, double relerr)
                  /* As pointed out by M. Zaghloul, the continued
                     fraction seems to give a large relative error in
                     Re w(z) for |x| ~ 6 and small |y|, so use
-                    algorithm 816 in this region: */
+                    Algorithm 916 in this region: */
                  && (ya > 0.1 || (x > 8 && ya > 1e-10) || x > 28))) {
     
     /* Poppe & Wijers suggest using a number of terms

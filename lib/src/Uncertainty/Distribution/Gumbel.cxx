@@ -193,12 +193,21 @@ Scalar Gumbel::computeEntropy() const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Gumbel::computeCharacteristicFunction(const Scalar x) const
 {
-  return SpecFunc::Gamma(Complex(1.0, -x / (1.0 / beta_))) * std::exp(Complex(0.0, gamma_ * x));
+  // Multiply the centered log-domain exponential and the location phase
+  // separately so that a large location keeps its phase.
+  const Complex centeredLog = SpecFunc::LogGamma(Complex(1.0, -x * beta_));
+  return std::exp(centeredLog) * std::exp(Complex(0.0, gamma_ * x));
 }
 
 Complex Gumbel::computeLogCharacteristicFunction(const Scalar x) const
 {
-  return std::log(SpecFunc::Gamma(Complex(1.0, -x / (1.0 / beta_)))) + Complex(0.0, gamma_ * x);
+  const Complex centeredLog = SpecFunc::LogGamma(Complex(1.0, -x * beta_));
+  Scalar phase = centeredLog.imag() + gamma_ * x;
+  const Complex direction = std::exp(Complex(0.0, centeredLog.imag()))
+                            * std::exp(Complex(0.0, gamma_ * x));
+  if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8)
+    phase = std::atan2(direction.imag(), direction.real());
+  return Complex(centeredLog.real(), phase);
 }
 
 /* Get the PDFGradient of the distribution */

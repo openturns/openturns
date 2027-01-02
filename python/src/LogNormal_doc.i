@@ -28,6 +28,9 @@ Its first moments are:
                       \left(\exp(\sigma_\ell^2) - 1\right)
     \end{eqnarray*}
 
+The characteristic function is computed with the representation of
+[gubner2006]_.
+
 Parameters
 ----------
 muLog : float

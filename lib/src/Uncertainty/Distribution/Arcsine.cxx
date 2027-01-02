@@ -167,10 +167,63 @@ Scalar Arcsine::computeComplementaryCDF(const Point & point) const
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Arcsine::computeCharacteristicFunction(const Scalar x) const
 {
-  //  return std::exp(Complex(0.0, a_)) * SpecFunc::HyperGeom_1_1(0.5, 1.0, (b_ - a_) * x);
-  return std::exp(Complex(0.0, 0.5 * (a_ + b_) * x)) * j0(0.5 * (b_ - a_) * x);
+  if (x == 0.0) return Complex(1.0);
+  const Scalar mean = 0.5 * (a_ + b_);
+  const Scalar halfWidth = 0.5 * (b_ - a_);
+  const Scalar reducedArgument = halfWidth * x;
+  Scalar value;
+  if (std::abs(reducedArgument) <= 0.1)
+  {
+    // J0(z) = sum_{k>=0} (-1)^k (z^2 / 4)^k / (k!)^2
+    const Scalar square = reducedArgument * reducedArgument;
+    Scalar term = 1.0;
+    Scalar delta = 0.0;
+    for (UnsignedInteger k = 1; k <= 6; ++k)
+    {
+      term *= -square / (4.0 * k * k);
+      delta += term;
+    }
+    value = 1.0 + delta;
+  }
+  else value = j0(reducedArgument);
+  // Multiply the signed centered factor by the location exponential so that
+  // a large location keeps its phase.
+  return value * std::exp(Complex(0.0, mean * x));
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Arcsine::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const Scalar mean = 0.5 * (a_ + b_);
+  const Scalar halfWidth = 0.5 * (b_ - a_);
+  const Scalar reducedArgument = halfWidth * x;
+  if (std::abs(reducedArgument) <= 0.1)
+  {
+    // J0(z) = sum_{k>=0} (-1)^k (z^2 / 4)^k / (k!)^2
+    const Scalar square = reducedArgument * reducedArgument;
+    Scalar term = 1.0;
+    Scalar delta = 0.0;
+    for (UnsignedInteger k = 1; k <= 6; ++k)
+    {
+      term *= -square / (4.0 * k * k);
+      delta += term;
+    }
+    return Complex(std::log1p(delta), mean * x);
+  }
+  const Scalar value = j0(reducedArgument);
+  const Bool negative = value < 0.0;
+  Scalar phase = mean * x;
+  // Keep the imaginary part conjugate-symmetric on the negative real axis.
+  if (negative) phase += (x < 0.0 ? -M_PI : M_PI);
+  // Detect a large location phase that rounded away the centered sign and
+  // use the principal phase of the separately multiplied factors.
+  Complex direction = std::exp(Complex(0.0, mean * x));
+  if (negative) direction = -direction;
+  if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8)
+    phase = std::atan2(direction.imag(), direction.real());
+  return Complex(std::log(std::abs(value)), phase);
+}
 /* Get the PDFGradient of the distribution */
 Point Arcsine::computePDFGradient(const Point & point) const
 {

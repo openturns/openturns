@@ -1,5 +1,8 @@
 #! /usr/bin/env python
 
+import cmath
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -114,3 +117,43 @@ ott.assert_almost_equal(arcsine.getMean(), [0.0], 0.0, 0.0)
 ott.assert_almost_equal(arcsine.getKurtosis(), [1.5], 0.0, 0.0)
 with ott.assert_raises(Exception):
     ot.ArcsineMuSigma().setValues([0.0, -1.0])
+
+# --- Arcsine: direct logarithmic characteristic function ---
+arcsine = ot.Arcsine(1.0, 5.0)
+for x, reference in [
+    (1e-6, complex(-1.0000000000002499e-12, 2.9999999999999999e-06)),
+    (0.01, complex(-0.00010000250011111685, 0.03)),
+    (0.5, complex(-0.26762106473743311, 1.5)),
+    (1.5, complex(-1.3468738413833764, 7.641592653589793)),
+    (3.0, complex(-1.8928274958064908, 9.0)),
+    (10.0, complex(-1.7896137868083995, 30.0)),
+]:
+    log_cf = arcsine.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    cf = arcsine.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    neg_log_cf = arcsine.computeLogCharacteristicFunction(-x)
+    ott.assert_almost_equal(cmath.exp(neg_log_cf), cf.conjugate(), 1e-12, 1e-12)
+    phase_diff = (neg_log_cf.imag + log_cf.imag + math.pi) % (2.0 * math.pi) - math.pi
+    ott.assert_almost_equal(phase_diff, 0.0, 0.0, 1e-12)
+assert arcsine.computeLogCharacteristicFunction(0.0) == 0.0
+
+# Large location: the signed Bessel factor and location phase stay separate.
+largePhaseArcsine = ot.Arcsine(1e16, 1e16 + 4.0).computeCharacteristicFunction(2.0)
+ott.assert_almost_equal(largePhaseArcsine.real, 0.23745274505964337, 1e-12, 0.0)
+ott.assert_almost_equal(largePhaseArcsine.imag, -0.3183459837009573, 1e-12, 0.0)
+
+# A large location phase must not erase the centered sign in the log-CF.
+roundedLocationArcsine = ot.Arcsine(1e16, 1e16 + 8.0)
+cf = roundedLocationArcsine.computeCharacteristicFunction(1.0)
+log_cf = roundedLocationArcsine.computeLogCharacteristicFunction(1.0)
+ott.assert_almost_equal(
+    cf, complex(-0.396895902958889, 0.014199073538024753), 1e-12, 0.0
+)
+ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 0.0)
+ott.assert_almost_equal(
+    cmath.exp(roundedLocationArcsine.computeLogCharacteristicFunction(-1.0)),
+    cf.conjugate(),
+    1e-12,
+    0.0,
+)

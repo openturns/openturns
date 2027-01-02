@@ -1,5 +1,8 @@
 #! /usr/bin/env python
 
+import cmath
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -88,6 +91,39 @@ assert ot.Geometric(0.3).computeScalarQuantile(1.0) == ot.SpecFunc.Infinity
 ot.RandomGenerator.SetSeed(3)
 for _ in range(100):
     assert ot.Geometric(0.3).getRealization()[0] >= 1.0
+
+# --- Geometric: direct logarithmic characteristic function ---
+geometric = ot.Geometric(0.2)
+for x, reference in [
+    (1e-9, complex(-1.0000000000000001e-17, 5.0000000000000003e-09)),
+    (1e-4, complex(-9.9999989916668026e-08, 0.00049999997000000364)),
+    (0.5, complex(-0.8871962262841, 1.4103630940949946)),
+    (math.pi, complex(-2.1972245773362194, math.pi)),
+    (10.0, complex(-2.1558212718045639, -2.8211253605187552)),
+]:
+    log_cf = geometric.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    cf = geometric.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        cmath.exp(geometric.computeLogCharacteristicFunction(-x)),
+        cf.conjugate(),
+        1e-12,
+        1e-12,
+    )
+ott.assert_almost_equal(
+    ot.Geometric(1.0).computeLogCharacteristicFunction(0.5),
+    complex(0.0, 0.5),
+    0.0,
+    0.0,
+)
+
+# Subnormal success probability: the log-CF avoids dividing by p before taking
+# the logarithm.
+subnormalGeometric = ot.Geometric(1e-308)
+subnormalLogCF = subnormalGeometric.computeLogCharacteristicFunction(math.pi)
+ott.assert_almost_equal(subnormalLogCF.real, -709.889355822726, 1e-10, 1e-10)
+ott.assert_almost_equal(subnormalLogCF.imag, math.pi, 1e-10, 1e-10)
 
 # nan p is rejected at construction, not silently propagated as nan
 with ott.assert_raises(TypeError):

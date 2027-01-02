@@ -127,6 +127,48 @@ Scalar Epanechnikov::computeComplementaryCDF(const Point & point) const
   return computeComplementaryCDF(point[0]);
 }
 
+/* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
+Complex Epanechnikov::computeCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(1.0);
+  if (std::abs(x) <= 0.5)
+  {
+    // phi(x) = 3 (sin x - x cos x) / x^3 = sum_{n>=0} (-1)^n 6(n+1) x^{2n} / (2n+3)!
+    const Scalar square = x * x;
+    Scalar term = 1.0;
+    Scalar value = 1.0;
+    for (UnsignedInteger n = 1; n <= 10; ++n)
+    {
+      term *= -square / (2.0 * n * (2.0 * n + 3.0));
+      value += term;
+    }
+    return Complex(value);
+  }
+  return Complex(3.0 * ((std::sin(x) / x - std::cos(x)) / x) / x);
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Epanechnikov::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  if (std::abs(x) <= 0.5)
+  {
+    // Accumulate the series without adding 1, so that log(phi) keeps the
+    // small quadratic term even when it is far below the unit scale.
+    const Scalar square = x * x;
+    Scalar term = 1.0;
+    Scalar delta = 0.0;
+    for (UnsignedInteger n = 1; n <= 10; ++n)
+    {
+      term *= -square / (2.0 * n * (2.0 * n + 3.0));
+      delta += term;
+    }
+    return Complex(std::log1p(delta), 0.0);
+  }
+  const Scalar value = 3.0 * ((std::sin(x) / x - std::cos(x)) / x) / x;
+  const Scalar phase = value < 0.0 ? (x < 0.0 ? -M_PI : M_PI) : 0.0;
+  return Complex(std::log(std::abs(value)), phase);
+}
 /** Get the PDFGradient of the distribution */
 Point Epanechnikov::computePDFGradient(const Point & point) const
 {

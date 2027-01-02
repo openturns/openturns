@@ -90,6 +90,10 @@ OT_API Scalar DeltaLogBesselI10(const Scalar x);
 // Modified second kind Bessel function of order nu: BesselK(nu, x)=\frac{\pi}{2}\frac{I_{-\nu}(x)-I_[\nu}(x)}{\sin{\nu\pi}}
 OT_API Scalar LogBesselK(const Scalar nu,
                          const Scalar x);
+// Principal logarithm of the analytic continuation of K_nu(z) for real order
+// nu and complex z off the negative real axis
+OT_API Complex LogBesselK(const Scalar nu,
+                          const Complex & z);
 OT_API Scalar BesselK(const Scalar nu,
                       const Scalar x);
 OT_API Scalar BesselKDerivative(const Scalar nu,
@@ -217,11 +221,17 @@ OT_API Bool LogLauricellaF_A(const Scalar a,
                              Scalar & cancellation,
                              Scalar & sign);
 // Natural logarithm of the hypergeometric function of type (1,1). Uses the
-// optimally-truncated DLMF 13.7.1 asymptotic expansion for large |x| and the
-// logarithm of the direct series otherwise. Requires 1F1(p1;q1;x) > 0.
+// optimally-truncated DLMF 13.7.1 (positive x) and 13.7.2 (large |z|)
+// asymptotic expansions and the logarithm of the direct series otherwise.
+// Requires 1F1(p1;q1;x) > 0.
 OT_API Scalar LogHyperGeom_1_1(const Scalar p1,
                                const Scalar q1,
                                const Scalar x);
+// Complex natural logarithm of 1F1(p1;q1;x), evaluated in the log domain for
+// large |x| so that it stays finite when 1F1 underflows or overflows.
+OT_API Complex LogHyperGeom_1_1(const Scalar p1,
+                                const Scalar q1,
+                                const Complex & x);
 // Erf function erf(x) = 2 / \sqrt(\pi) . \int_0^x \exp(-t^2) dt
 OT_API Scalar Erf(const Scalar x);
 OT_API Complex Erf(const Complex & z);
@@ -245,6 +255,28 @@ OT_API Complex Log1p(const Complex & z);
 OT_API Complex Expm1(const Complex & z);
 // Accurate value of log(1-exp(-x)) for all x
 OT_API Complex Log1MExp(const Scalar x);
+// Phase exp(i*x) = cos(x) + i*sin(x), reduced by a Payne-Hanek bit window
+// when |x| exceeds the exact binary64 product range.
+OT_API Complex SinCos(const Scalar x);
+// Same phase for an exact product first*second, keeping its fma residual and
+// reducing overflowing products without a wider exponent range.
+OT_API Complex SinCos(const Scalar first,
+                      const Scalar second);
+// Same phase for a double-double first argument (firstHigh + firstLow).
+OT_API Complex SinCos(const Scalar firstHigh,
+                      const Scalar firstLow,
+                      const Scalar second);
+// Unnormalized sinc function sinc(x) = sin(x)/x, with its Taylor expansion
+// near zero.
+OT_API Scalar Sinc(const Scalar x);
+// Unnormalized sinc function for an exact product first*second.
+OT_API Scalar Sinc(const Scalar first,
+                   const Scalar second);
+// Unnormalized sinc function for a double-double first argument
+// (firstHigh + firstLow).
+OT_API Scalar Sinc(const Scalar firstHigh,
+                   const Scalar firstLow,
+                   const Scalar second);
 // MarcumQ- function
 //      Scalar MarcumQFunction(const Scalar a,const Scalar b);
 

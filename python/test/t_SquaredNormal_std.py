@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import cmath
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -116,3 +118,25 @@ ott.assert_almost_equal(
 # hence its square is not integrable and the roughness is infinite
 with ott.assert_raises(Exception):
     ot.SquaredNormal(5.2, 11.6).getRoughness()
+
+# --- SquaredNormal: direct logarithmic characteristic function ---
+squaredNormal = ot.SquaredNormal(0.7, 1.3)
+for x, reference in [
+    (1e-8, complex(-4.5122999999999967e-16, 2.1799999999999988e-08)),
+    (0.5, complex(-0.44478940490883184, 0.58178084042774199)),
+    (5.0, complex(-1.5589952051232964, 0.76439502298080105)),
+    (100.0, complex(-3.0564942812886593, 0.7843477805693896)),
+    (1e6, complex(-7.6616635479307934, 0.78539805835910932)),
+    (-100.0, complex(-3.0564942812886593, -0.7843477805693896)),
+]:
+    log_cf = squaredNormal.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    cf = squaredNormal.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        squaredNormal.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-12,
+        1e-12,
+    )
+assert squaredNormal.computeLogCharacteristicFunction(0.0) == 0.0

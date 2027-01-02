@@ -18,6 +18,7 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
 #include "openturns/Triangular.hxx"
 #include "openturns/RandomGenerator.hxx"
@@ -161,46 +162,108 @@ Scalar Triangular::computeCDF(const Point & point) const
   return computeCDF(point[0]);
 }
 
+namespace
+{
+struct TriangularCenteredValue
+{
+  Complex value;
+  Complex logValue;
+};
+
+// Centered characteristic function E(exp(i x Y)) for Y supported on [-u, v],
+// together with its logarithm; both avoid mixing the mode phase into the
+// local expansion.
+TriangularCenteredValue computeTriangularCenteredValue(const Scalar u,
+                                                       const Scalar v,
+                                                       const Scalar x)
+{
+  const Scalar w = u + v;
+  const Scalar maxReducedArgument = std::max(u, v) * std::abs(x);
+  if (maxReducedArgument <= 0.1)
+  {
+    // Taylor expansion of E(exp(i x Y)) using the centered moments
+    // E(Y^n) = 2 (v^{n+1} + (-1)^n u^{n+1}) / (w (n+1)(n+2)).
+    // The factors (v x)^n and (u x)^n remain bounded by 0.1^n.
+    const Scalar uOverW = u / w;
+    const Scalar vOverW = v / w;
+    const Scalar ux = u * x;
+    const Scalar vx = v * x;
+    Scalar uPower = ux;
+    Scalar vPower = vx;
+    Scalar factorial = 1.0;
+    Scalar deltaReal = 0.0;
+    Scalar deltaImag = 0.0;
+    for (UnsignedInteger n = 1; n <= 12; ++n)
+    {
+      factorial *= n;
+      const Scalar signedTerm = (n % 2 == 0) ? 1.0 : -1.0;
+      const Scalar scaledMoment = 2.0 / ((n + 1.0) * (n + 2.0)) * (vOverW * vPower + signedTerm * uOverW * uPower);
+      const Scalar term = scaledMoment / factorial;
+      if (n % 4 == 1) deltaImag += term;
+      else if (n % 4 == 2) deltaReal -= term;
+      else if (n % 4 == 3) deltaImag -= term;
+      else deltaReal += term;
+      uPower *= ux;
+      vPower *= vx;
+    }
+    const Complex delta(deltaReal, deltaImag);
+    return {Complex(1.0) + delta, SpecFunc::Log1p(delta)};
+  }
+  // Exact centered form using sinc to avoid cancellation of the endpoint phases
+  const Scalar alpha = 0.5 * u * x;
+  const Scalar beta = 0.5 * v * x;
+  const Scalar sincAlpha = alpha == 0.0 ? 1.0 : std::sin(alpha) / alpha;
+  const Scalar sincBeta = beta == 0.0 ? 1.0 : std::sin(beta) / beta;
+  const Complex bracket = std::exp(Complex(0.0, -alpha)) * sincAlpha - std::exp(Complex(0.0, beta)) * sincBeta;
+  // Scale the prefactor 2/(w*x) through its binary exponent instead of
+  // evaluating the overflowing product w*x.
+  int widthExponent = 0;
+  int frequencyExponent = 0;
+  // The int exponent is required by std::frexp and std::ldexp
+  const Scalar widthMantissa = std::frexp(w, &widthExponent);
+  const Scalar frequencyMantissa = std::frexp(x, &frequencyExponent);
+  const Scalar prefactorMantissa = 2.0 / (widthMantissa * frequencyMantissa);
+  const int prefactorExponent = -(widthExponent + frequencyExponent);
+  const Complex rotated(-prefactorMantissa * bracket.imag(), prefactorMantissa * bracket.real());
+  const Complex centeredValue(std::ldexp(rotated.real(), prefactorExponent),
+                              std::ldexp(rotated.imag(), prefactorExponent));
+  // Compute the logarithmic magnitude from the scaled factors so that it
+  // remains finite even if the centered value underflows to zero.
+  const Complex signedBracket = Complex(0.0, (x < 0.0) ? -1.0 : 1.0) * bracket;
+  const Complex bracketLog = std::log(signedBracket);
+  const Scalar logPrefactorMagnitude = std::log(2.0) - std::log(w) - std::log(std::abs(x));
+  const Complex logValue(logPrefactorMagnitude + bracketLog.real(), bracketLog.imag());
+  return {centeredValue, logValue};
+}
+} // anonymous namespace
+
 /* Get the characteristic function of the distribution, i.e. phi(u) = E(exp(I*u*X)) */
 Complex Triangular::computeCharacteristicFunction(const Scalar x) const
 {
-  // Here we need a high order approximation as the exact formula is ill conditioned for small values of x
-  const Scalar x2 = x * x;
-  const Scalar x3 = x2 * x;
-  const Scalar x4 = x2 * x2;
-  const Scalar a2 = a_ * a_;
-  const Scalar a3 = a2 * a_;
-  const Scalar a4 = a2 * a2;
-  const Scalar b2 = b_ * b_;
-  const Scalar b3 = b2 * b_;
-  const Scalar b4 = b2 * b2;
-  const Scalar m2 = m_ * m_;
-  const Scalar m3 = m2 * m_;
-  const Scalar m4 = m2 * m2;
-  // Here we have to take an even power for the test, as the odd powers
-  // can cancel out due to symmetry
-  const Scalar factor = (a4 + a3 * b_ + a3 * m_ + a2 * b2 + a2 * b_ * m_ + a2 * m2 + a_ * b3 + a_ * b2 * m_ + a_ * b_ * m2 + a_ * m3 + b4 + b3 * m_ + b2 * m2 + b_ * m3 + m4) * x4 / 360.0;
-  Complex value;
-  if (std::abs(factor) < SpecFunc::ScalarEpsilon)
-  {
-    value = Complex(1.0 - x2 * (a2 + a_ * m_ + m2 + b_ * m_ + b2 + a_ * b_) / 12.0 + factor, (a_ + b_ + m_) * x / 3.0 + ((a_ + m_ + b_) * (a2 + m2 + b2) + a_ * m_ * b_) * x3 / 60.0);
-  }
-  else
-  {
-    const Scalar ba = b_ - a_;
-    const Scalar bm = b_ - m_;
-    const Scalar ma = m_ - a_;
-    const Scalar epsilon = SpecFunc::Precision * ba;
-    const Scalar twoOverX2 = 2.0 / x2;
-    const Complex expIAX = std::exp(Complex(0.0, a_ * x));
-    const Complex expIBX = std::exp(Complex(0.0, b_ * x));
-    if (ma < epsilon) value = twoOverX2 * (expIAX * Complex(1.0 / ba,  x) - expIBX / ba) / ba;
-    else if (bm < epsilon) value = twoOverX2 * (expIBX * Complex(1.0 / ba, -x) - expIAX / ba) / ba;
-    else value = twoOverX2 * (-expIAX / (ba * ma) + std::exp(Complex(0.0, m_ * x)) / (bm * ma) - expIBX / (ba * bm));
-  }
-  return value;
+  if (x == 0.0) return Complex(1.0);
+  const TriangularCenteredValue centered = computeTriangularCenteredValue(m_ - a_, b_ - m_, x);
+  // Multiply the centered value by the mode exponential instead of adding
+  // the mode phase to an unwrapped logarithm.
+  return centered.value * std::exp(Complex(0.0, m_ * x));
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Triangular::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  // Center the variable at the mode m: X = m + Y with Y supported on [-u, v]
+  const TriangularCenteredValue centered = computeTriangularCenteredValue(m_ - a_, b_ - m_, x);
+  const Scalar phase = centered.logValue.imag() + m_ * x;
+  // Keep the centered phase and mode phase separate, and fall back to the
+  // principal representative when their unwrapped sum cannot retain the
+  // centered correction.
+  const Complex direction = std::exp(Complex(0.0, centered.logValue.imag()))
+                            * std::exp(Complex(0.0, m_ * x));
+  Scalar resultPhase = phase;
+  if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1.0e-8)
+    resultPhase = std::atan2(direction.imag(), direction.real());
+  return Complex(centered.logValue.real(), resultPhase);
+}
 /* Get the PDFGradient of the distribution */
 Point Triangular::computePDFGradient(const Point & point) const
 {

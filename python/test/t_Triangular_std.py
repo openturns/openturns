@@ -1,5 +1,8 @@
 #! /usr/bin/env python
 
+import cmath
+import math
+
 import openturns as ot
 import openturns.testing as ott
 
@@ -227,3 +230,75 @@ for a, m, b in [(-0.5, 1.5, 2.5), (-0.5, -0.5, 2.5), (-0.5, 2.5, 2.5)]:
         ott.assert_almost_equal(dist.computeDDF(b), 2.0 / (b - a) / (b - a), 1e-12, 0.0)
     else:
         ott.assert_almost_equal(dist.computePDF(b), 0.0)
+
+# --- Triangular: centered formula, including zero-length ramps ---
+for a, mode, b, x, reference in [
+    (1e6 - 0.5, 1e6, 1e6 + 0.5, 1e-9, complex(0.999999500000041667, 0.000999999833333342)),
+    (1e6 - 0.5, 1e6, 1e6 + 0.5, 1e-7, complex(0.995004165278025559, 0.099833416646828127)),
+    (1e6 - 0.5, 1e6 - 0.5, 1e6 + 0.5, 1e-9, complex(0.999999500000208333, 0.000999999666666758)),
+    (1e6 - 0.5, 1e6 + 0.5, 1e6 + 0.5, 1e-9, complex(0.999999499999875000, 0.000999999999999925)),
+    (-0.5, -0.5, 0.5, 1.0, complex(0.958851077208406001, -0.162537030636066569)),
+    (-0.5, 0.5, 0.5, 1.0, complex(0.958851077208406001, 0.162537030636066569)),
+]:
+    triangular = ot.Triangular(a, mode, b)
+    cf = triangular.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cf, reference, 1e-12, 0.0)
+    ott.assert_almost_equal(
+        cf, triangular.computeCharacteristicFunction(-x).conjugate(), 1e-12, 0.0
+    )
+
+# --- Triangular: direct logarithmic characteristic function ---
+triangular = ot.Triangular(1.0, 3.0, 7.0)
+for x, reference in [
+    (1e-6, complex(-7.77777777777838201e-13, 3.66666666666656774e-06)),
+    (0.27, complex(-0.0570237197075751063, 0.988007667246595966)),
+]:
+    log_cf = triangular.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(log_cf, reference, 1e-12, 1e-12)
+    cf = triangular.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+for x in [1.0, 5.0, -2.0]:
+    log_cf = triangular.computeLogCharacteristicFunction(x)
+    cf = triangular.computeCharacteristicFunction(x)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    phase_diff = (
+        log_cf.imag - cmath.phase(cf) + math.pi
+    ) % (2.0 * math.pi) - math.pi
+    ott.assert_almost_equal(phase_diff, 0.0, 0.0, 1e-12)
+    neg_log_cf = triangular.computeLogCharacteristicFunction(-x)
+    ott.assert_almost_equal(
+        cmath.exp(neg_log_cf), cf.conjugate(), 1e-12, 1e-12
+    )
+shiftedTriangular = ot.Triangular(1e6 - 0.5, 1e6, 1e6 + 0.5)
+for x in [1e-9, 1e-7, 1.0, -1.0]:
+    log_cf = shiftedTriangular.computeLogCharacteristicFunction(x)
+    ott.assert_almost_equal(
+        cmath.exp(log_cf),
+        shiftedTriangular.computeCharacteristicFunction(x),
+        1e-12,
+        1e-12,
+    )
+assert triangular.computeLogCharacteristicFunction(0.0) == 0.0
+
+# Large location: the centered value is multiplied by the mode exponential.
+largePhaseTriangular = ot.Triangular(1e16, 1e16, 1e16 + 4.0).computeCharacteristicFunction(1.0)
+ott.assert_almost_equal(largePhaseTriangular.real, -0.5930351127275226, 1e-12, 0.0)
+ott.assert_almost_equal(largePhaseTriangular.imag, -0.21115404362155468, 1e-12, 0.0)
+
+# Extreme width times frequency scales the prefactor before multiplication.
+extremeTriangular = ot.Triangular(-5e307, -5e307, 5e307)
+extremeCF = extremeTriangular.computeCharacteristicFunction(2.0)
+ott.assert_almost_equal(
+    extremeCF,
+    complex(4.53396490501649e-309, -8.913089376870335e-309),
+    1e-12,
+    0.0,
+)
+extremeLogCF = extremeTriangular.computeLogCharacteristicFunction(2.0)
+ott.assert_almost_equal(
+    extremeLogCF,
+    complex(-709.1962086421661, -1.1002239877675686),
+    1e-12,
+    1e-12,
+)
+ott.assert_almost_equal(cmath.exp(extremeLogCF), extremeCF, 1e-12, 0.0)
