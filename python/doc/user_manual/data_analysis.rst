@@ -203,10 +203,12 @@ Building copulas from samples
     experimental.Nelsen7CopulaFactory
     experimental.Nelsen8CopulaFactory
     experimental.Nelsen9CopulaFactory
+    experimental.Nelsen10CopulaFactory
     experimental.Nelsen11CopulaFactory
     experimental.Nelsen12CopulaFactory
     experimental.Nelsen13CopulaFactory
     experimental.Nelsen14CopulaFactory
+    experimental.Nelsen15CopulaFactory
 
 Statistical tests
 =================

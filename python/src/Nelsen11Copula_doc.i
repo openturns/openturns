@@ -56,7 +56,8 @@ R"RAW(Get the parameter :math:`\theta`.
 Returns
 -------
 theta : float
-    Parameter :math:`\theta` of the copula.)RAW"
+    Parameter :math:`\theta` of the copula.
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -66,4 +67,5 @@ R"RAW(Set the parameter :math:`\theta`.
 Parameters
 ----------
 theta : float
-    Parameter :math:`2 \leq \theta < +\infty` of the copula.)RAW"
+    Parameter :math:`2 \leq \theta < +\infty` of the copula.
+)RAW"

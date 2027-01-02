@@ -296,10 +296,6 @@ Refer to :ref:`copula`.
     experimental.Nelsen13Copula
     experimental.Nelsen14Copula
     experimental.Nelsen15Copula
-    experimental.Nelsen11Copula
-    experimental.Nelsen12Copula
-    experimental.Nelsen13Copula
-    experimental.Nelsen14Copula
 
     :template: classWithPlot.rst_t
 

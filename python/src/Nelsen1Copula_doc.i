@@ -38,7 +38,8 @@ Examples
 Create a distribution:
 
 >>> import openturns as ot
->>> copula = ot.experimental.Nelsen1Copula(2.0)
+>>> import openturns.experimental as otexp
+>>> copula = otexp.Nelsen1Copula(2.0)
 
 Draw a sample:
 

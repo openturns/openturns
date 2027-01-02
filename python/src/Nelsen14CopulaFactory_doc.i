@@ -2,8 +2,10 @@
 R"RAW(Nelsen14 Copula factory, family (4.2.21) of Table 4.1 in Nelsen,
 "An Introduction to Copulas", 2nd ed., Springer, 2006.
 
-Notes
------
+.. warning::
+    This class is experimental and likely to be modified in future releases.
+    To use it, import the ``openturns.experimental`` submodule.
+
 The parameter is estimated by the three-stage cascade implemented by the
 :class:`~openturns.experimental.ArchimedeanCopulaFactory` base class:
 
@@ -13,18 +15,22 @@ The parameter is estimated by the three-stage cascade implemented by the
    :math:`\theta\mapsto\rho_S(\theta)`;
 3. the maximum log-likelihood, evaluated in log space.
 
-The following :class:`~openturns.ResourceMap` keys drive the precision of
-the solvers involved in the estimation. All the keys drive the precision
-of the optimization solver involved in the estimation:
-
-- ``ArchimedeanCopulaFactory-AbsolutePrecision`` (``Scalar``, default: ``1e-14``): absolute precision of the solver.
-- ``ArchimedeanCopulaFactory-MaximumIteration`` (``UnsignedInteger``, default: ``100``): maximum number of iterations of the solver.
-- ``ArchimedeanCopulaFactory-RelativePrecision`` (``Scalar``, default: ``1e-14``): relative precision of the solver.
-- ``ArchimedeanCopulaFactory-ResidualPrecision`` (``Scalar``, default: ``1e-14``): residual precision of the solver.
-
-See also
+See Also
 --------
-DistributionFactory, Nelsen14Copula
+:class:`~openturns.DistributionFactory`, :class:`~openturns.experimental.Nelsen14`
+
+Notes
+-----
+The following :class:`~openturns.ResourceMap` keys are used:
+
+- ``ArchimedeanCopulaFactory-AbsolutePrecision`` (``Scalar``, default: ``1e-14``): absolute precision of the Brent solver used to invert Kendall's tau and Spearman's rho.
+- ``ArchimedeanCopulaFactory-MaximumIteration`` (``UnsignedInteger``, default: ``100``): maximum number of iterations of the Brent solver used to invert Kendall's tau and Spearman's rho.
+- ``ArchimedeanCopulaFactory-RelativePrecision`` (``Scalar``, default: ``1e-14``): relative precision of the Brent solver used to invert Kendall's tau and Spearman's rho.
+- ``ArchimedeanCopulaFactory-ResidualPrecision`` (``Scalar``, default: ``1e-14``): residual precision of the Brent solver used to invert Kendall's tau and Spearman's rho.
+
+These keys control only the Brent solver used for the Kendall and Spearman
+rank-correlation inversions; the maximum log-likelihood stage, solved by TNC
+or Cobyla, does not use them.
 )RAW"
 
 // ---------------------------------------------------------------------

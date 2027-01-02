@@ -21,7 +21,7 @@ Since :math:`\varphi(0) = +\infty` for :math:`\theta>0`, the generator is
 strict and the copula is absolutely continuous.  Limiting cases:
 :math:`\theta\to 0^+` gives :math:`\Pi/(\Sigma-\Pi)` and
 :math:`\theta\to +\infty` gives :math:`M`.  Both tail dependence indices are
-:math:`\lambda_U=0` and :math:`\lambda_L=0`.  No admissible theta gives the
+:math:`\lambda_U=0` and :math:`\lambda_L=1`.  No admissible theta gives the
 product copula :math:`\Pi`.
 
 Parameters
@@ -55,7 +55,8 @@ R"RAW(Get the parameter :math:`\theta`.
 Returns
 -------
 theta : float
-    Parameter :math:`\theta` of the copula.)RAW"
+    Parameter :math:`\theta` of the copula.
+)RAW"
 
 // ---------------------------------------------------------------------
 
@@ -65,4 +66,5 @@ R"RAW(Set the parameter :math:`\theta`.
 Parameters
 ----------
 theta : float
-    Parameter :math:`0 < \theta < +\infty` of the copula.)RAW"
+    Parameter :math:`0 < \theta < +\infty` of the copula.
+)RAW"
