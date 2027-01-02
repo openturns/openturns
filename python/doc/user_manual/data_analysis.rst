@@ -185,6 +185,29 @@ Building copulas from samples
     PlackettCopulaFactory
     StudentCopulaFactory
 
+    :template: class.rst_t
+
+    experimental.ArchimedeanCopulaFactory
+
+    :template: DistributionFactory.rst_t
+
+    experimental.GenestGhoudiCopulaFactory
+    experimental.GumbelBarnettCopulaFactory
+    experimental.Joe93CopulaFactory
+    experimental.Nelsen1CopulaFactory
+    experimental.Nelsen2CopulaFactory
+    experimental.Nelsen3CopulaFactory
+    experimental.Nelsen4CopulaFactory
+    experimental.Nelsen5CopulaFactory
+    experimental.Nelsen6CopulaFactory
+    experimental.Nelsen7CopulaFactory
+    experimental.Nelsen8CopulaFactory
+    experimental.Nelsen9CopulaFactory
+    experimental.Nelsen11CopulaFactory
+    experimental.Nelsen12CopulaFactory
+    experimental.Nelsen13CopulaFactory
+    experimental.Nelsen14CopulaFactory
+
 Statistical tests
 =================
 

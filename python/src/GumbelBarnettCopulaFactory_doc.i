@@ -26,3 +26,31 @@ See also
 --------
 DistributionFactory, GumbelBarnettCopula
 )RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::GumbelBarnettCopulaFactory::buildAsGumbelBarnettCopula
+R"RAW(Estimate the copula as native copula.
+
+**Available usages**:
+
+    buildAsGumbelBarnettCopula()
+
+    buildAsGumbelBarnettCopula(*sample*)
+
+    buildAsGumbelBarnettCopula(*param*)
+
+Parameters
+----------
+sample : 2-d sequence of float
+    Data of dimension 2.
+param : sequence of float of size 1
+    The parameter :math:`\theta`.
+
+Returns
+-------
+copula : :class:`~openturns.experimental.GumbelBarnettCopula`
+    The estimated copula as a Gumbel-Barnett copula.
+
+    In the first usage, the default Gumbel-Barnett copula is built.
+)RAW"

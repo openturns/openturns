@@ -26,3 +26,31 @@ See also
 --------
 DistributionFactory, Nelsen2Copula
 )RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Nelsen2CopulaFactory::buildAsNelsen2Copula
+R"RAW(Estimate the copula as native copula.
+
+**Available usages**:
+
+    buildAsNelsen2Copula()
+
+    buildAsNelsen2Copula(*sample*)
+
+    buildAsNelsen2Copula(*param*)
+
+Parameters
+----------
+sample : 2-d sequence of float
+    Data of dimension 2.
+param : sequence of float of size 1
+    The parameter :math:`\theta`.
+
+Returns
+-------
+copula : :class:`~openturns.experimental.Nelsen2Copula`
+    The estimated copula as a Nelsen2 copula.
+
+    In the first usage, the default Nelsen2 copula is built.
+)RAW"

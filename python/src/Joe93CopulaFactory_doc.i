@@ -26,3 +26,31 @@ See also
 --------
 DistributionFactory, Joe93Copula
 )RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::Joe93CopulaFactory::buildAsJoe93Copula
+R"RAW(Estimate the copula as native copula.
+
+**Available usages**:
+
+    buildAsJoe93Copula()
+
+    buildAsJoe93Copula(*sample*)
+
+    buildAsJoe93Copula(*param*)
+
+Parameters
+----------
+sample : 2-d sequence of float
+    Data of dimension 2.
+param : sequence of float of size 1
+    The parameter :math:`\theta`.
+
+Returns
+-------
+copula : :class:`~openturns.experimental.Joe93Copula`
+    The estimated copula as a Joe93 copula.
+
+    In the first usage, the default Joe93 copula is built.
+)RAW"
