@@ -7,6 +7,9 @@
 ==== New classes ====
  * CuhreIntegration (openturns.experimental): native Cuhre adaptive cubature rule for multidimensional integration
 
+ * BatchQuantileSimulation (openturns.experimental)
+ * ExactCoverageQuantileSimulation (openturns.experimental)
+ * QuantileSimulation, MonteCarloQuantileSimulation, QuantileSimulationImplementation, QuantileSimulationResult, QuantileSimulationResultImplementation (openturns.experimental)
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
@@ -21,6 +24,11 @@
  * Added pointwise first/total Sobol indices for scalar vector-to-field chaos surrogates
  * Deprecated IteratedQuadrature for NestedQuadrature
  * Added SpecFunc.HasNaN(Point/Sample)
+ * Added WeightedExperiment.isIID to identify an independent identically distributed design with uniform weights: MonteCarloExperiment returns True and the default implementation returns False
+ * WeightedExperiment.isRandom now reflects the design randomness: False for FixedExperiment, LowDiscrepancyExperiment when its randomization is disabled, and SmolyakExperiment; TensorProductExperiment is random when any of its component experiments is random; SobolIndicesExperiment delegates to the wrapped experiment
+
+==== New features ====
+ * QuantileSimulation, MonteCarloQuantileSimulation, BatchQuantileSimulation and ExactCoverageQuantileSimulation ResourceMap keys for the default quantile level, confidence level, sample size, trimming fraction, minimum block count, replicate count, block-length policy and tolerances, bootstrap size, pilot sizes and fraction, and minimum chunk size
 
 === Documentation ===
 
