@@ -15,7 +15,7 @@ for theta in [0.2, 0.5, 1.0]:
     estimated = factory.buildAsNelsen15Copula(sample)
     print("Nelsen15Copula        =", distribution)
     print("Estimated Nelsen15Copula=", estimated)
-    ott.assert_almost_equal(estimated.getTheta(), theta, 0.5, 0.5)
+    ott.assert_almost_equal(estimated.getTheta(), theta, 0.1, 0.1)
 
 # The factory also builds from parameters and from the default parameter
 factory = otexp.Nelsen15CopulaFactory()

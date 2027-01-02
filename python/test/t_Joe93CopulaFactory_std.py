@@ -15,7 +15,7 @@ for theta in [1.0, 2.0, 5.0]:
     estimated = factory.buildAsJoe93Copula(sample)
     print("Joe93Copula        =", distribution)
     print("Estimated Joe93Copula=", estimated)
-    ott.assert_almost_equal(estimated.getTheta(), theta, 0.5, 0.5)
+    ott.assert_almost_equal(estimated.getTheta(), theta, 0.1, 0.1)
 
 # The factory also builds from parameters and from the default parameter
 factory = otexp.Joe93CopulaFactory()

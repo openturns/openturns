@@ -164,6 +164,31 @@ Scalar GumbelBarnettCopula::computePDF(const Point &point) const
   return E * (theta_ * theta_ * logU * logV - theta_ * logU - theta_ * logV - theta_ + 1.0);
 }
 
+/* Get the log-PDF of the distribution
+ *
+ * The density is c=exp(-theta*log(u)*log(v))*((1-theta*log(u))*(1-theta*
+ * log(v))-theta); the logarithm is returned directly so that extreme theta
+ * values do not underflow the density before it is logged.
+ */
+Scalar GumbelBarnettCopula::computeLogPDF(const Point &point) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (point.getDimension() != dimension)
+    throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension
+                                         << ", here dimension=" << point.getDimension();
+  const Scalar u = point[0];
+  const Scalar v = point[1];
+  if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
+    return -SpecFunc::Infinity;
+  const Scalar theta = theta_;
+  const Scalar logU = std::log(u);
+  const Scalar logV = std::log(v);
+  const Scalar poly = (1.0 - theta * logU) * (1.0 - theta * logV) - theta;
+  if (poly <= 0.0)
+    return -SpecFunc::Infinity;
+  return -theta * logU * logV + std::log(poly);
+}
+
 /* Get the CDF of the distribution */
 Scalar GumbelBarnettCopula::computeCDF(const Point &point) const
 {

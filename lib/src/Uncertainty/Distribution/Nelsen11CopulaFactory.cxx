@@ -40,15 +40,9 @@ Nelsen11CopulaFactory *Nelsen11CopulaFactory::clone() const { return new Nelsen1
 
 /* Here is the interface that all derived class must implement */
 
-Distribution Nelsen11CopulaFactory::build(const Sample &sample) const
-{
-  return buildAsNelsen11Copula(sample).clone();
-}
+Distribution Nelsen11CopulaFactory::build(const Sample &sample) const { return buildAsNelsen11Copula(sample).clone(); }
 
-Distribution Nelsen11CopulaFactory::build(const Point &parameters) const
-{
-  return buildAsNelsen11Copula(parameters);
-}
+Distribution Nelsen11CopulaFactory::build(const Point &parameters) const { return buildAsNelsen11Copula(parameters); }
 
 Distribution Nelsen11CopulaFactory::build() const { return buildAsNelsen11Copula(); }
 
@@ -92,14 +86,15 @@ Point Nelsen11CopulaFactory::getThetaBounds() const
 /* Kendall's tau of the Nelsen11Copula whose parameter is theta */
 Point Nelsen11CopulaFactory::KendallTauFromParameter(const Point &theta) const
 {
-  return Point(1, (1.0 - 4.0 / theta[0]));
+  return Point(1, (1.0 - 4.0 / (3.0 * theta[0])));
 }
 
 /* Invert Kendall's tau in closed form */
 Scalar Nelsen11CopulaFactory::thetaFromKendallTau(const Scalar tau) const
 {
   if ((tau < 1.0 / 3.0 || tau >= 1.0))
-    throw InvalidArgumentException(HERE) << "Error: Kendall's tau must be in the range of the Nelsen11 Copula, here tau=" << tau;
+    throw InvalidArgumentException(HERE)
+        << "Error: Kendall's tau must be in the range of the Nelsen11 Copula, here tau=" << tau;
   const Scalar theta = (4.0 / (3.0 * (1.0 - tau)));
   return theta;
 }

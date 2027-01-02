@@ -15,7 +15,7 @@ for theta in [0.2, 0.5, 1.0]:
     estimated = factory.buildAsGumbelBarnettCopula(sample)
     print("GumbelBarnettCopula        =", distribution)
     print("Estimated GumbelBarnettCopula=", estimated)
-    ott.assert_almost_equal(estimated.getTheta(), theta, 0.5, 0.5)
+    ott.assert_almost_equal(estimated.getTheta(), theta, 0.1, 0.1)
 
 # The factory also builds from parameters and from the default parameter
 factory = otexp.GumbelBarnettCopulaFactory()
