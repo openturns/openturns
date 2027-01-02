@@ -31,7 +31,7 @@ static const Factory<GumbelCopulaFactory> Factory_GumbelCopulaFactory;
 
 /* Default constructor */
 GumbelCopulaFactory::GumbelCopulaFactory()
-  : DistributionFactoryImplementation()
+  : ArchimedeanCopulaFactory()
 {
   // Nothing to do
 }
@@ -44,10 +44,6 @@ GumbelCopulaFactory * GumbelCopulaFactory::clone() const
 
 /* Here is the interface that all derived class must implement */
 
-Distribution GumbelCopulaFactory::build(const Sample & sample) const
-{
-  return buildAsGumbelCopula(sample).clone();
-}
 
 Distribution GumbelCopulaFactory::build(const Point & parameters) const
 {
@@ -92,5 +88,28 @@ GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula() const
   return GumbelCopula();
 }
 
+
+Point GumbelCopulaFactory::getThetaBounds() const
+{
+  Point bounds(2);
+  bounds[0] = 1.0;
+  bounds[1] = 100.0;
+  return bounds;
+}
+
+Point GumbelCopulaFactory::KendallTauFromParameter(const Point &theta) const
+{
+  return Point(1, (theta[0] - 1.0) / theta[0]);
+}
+
+Point GumbelCopulaFactory::SpearmanCorrelationFromParameter(const Point &theta) const
+{
+  return Point(1, buildAsGumbelCopula(theta).getSpearmanCorrelation().operator()(0, 1));
+}
+
+Point GumbelCopulaFactory::MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const
+{
+  return Point(1, buildAsGumbelCopula(theta).computeLogPDF(sample).computeMean()[0]);
+}
 
 END_NAMESPACE_OPENTURNS
