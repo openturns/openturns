@@ -17,7 +17,7 @@ The parameter is estimated by the three-stage cascade implemented by the
 
 See Also
 --------
-:class:`~openturns.DistributionFactory`, :class:`~openturns.experimental.Nelsen14`
+:class:`~openturns.DistributionFactory`, :class:`~openturns.experimental.Nelsen14Copula`
 
 Notes
 -----
