@@ -102,7 +102,7 @@ FiniteDifferenceGradient * FiniteDifferenceGradient::clone() const
 Bool FiniteDifferenceGradient::operator ==(const FiniteDifferenceGradient & other) const
 {
   if (this == &other) return true;
-  return (getEpsilon() == other.getEpsilon());
+  return hasEqualBase(other) && (evaluation_ == other.evaluation_) && (finiteDifferenceStep_ == other.finiteDifferenceStep_);
 }
 
 Bool FiniteDifferenceGradient::equals(const GradientImplementation & other) const

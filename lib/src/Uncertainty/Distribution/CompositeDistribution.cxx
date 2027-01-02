@@ -226,7 +226,16 @@ void CompositeDistribution::update()
   {
     a = b;
     fpA = fpB;
-    b = ((i + 1) * xMax + (n - i) * xMin) / (n + 1);
+    const Scalar fraction = (1.0 * (i + 1)) / (1.0 * (n + 1));
+    // Interpolate without forming xMax - xMin when it overflows, then clamp to
+    // the support and keep the grid points nondecreasing: rounding near an
+    // upper endpoint as close as nextafter(xMin, +inf) can place a convex
+    // combination outside [xMin, xMax]
+    const Scalar span = xMax - xMin;
+    const Scalar interpolated = std::isfinite(span)
+                                 ? xMin + span * fraction
+                                 : xMin * (1.0 - fraction) + xMax * fraction;
+    b = std::min(xMax, std::max(a, interpolated));
     try
     {
       fpB = derivative(Point(1, b))[0];

@@ -59,9 +59,10 @@ ConstantStep * ConstantStep::clone() const
 
 
 /* Comparison operator */
-Bool ConstantStep::operator ==(const ConstantStep & ) const
+Bool ConstantStep::operator ==(const ConstantStep & other) const
 {
-  return true;
+  if (this == &other) return true;
+  return epsilon_ == other.epsilon_;
 }
 
 Bool ConstantStep::equals(const FiniteDifferenceStepImplementation & other) const

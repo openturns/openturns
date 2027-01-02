@@ -66,7 +66,8 @@ MarginalGradient * MarginalGradient::clone() const
 /* Comparison operator */
 Bool MarginalGradient::operator ==(const MarginalGradient & other) const
 {
-  return hasEqualBase(other) && (this == &other);
+  if (this == &other) return true;
+  return hasEqualBase(other) && (indices_ == other.indices_) && (*p_gradient_ == *other.p_gradient_);
 }
 
 /* String converter */
@@ -127,6 +128,7 @@ void MarginalGradient::save(Advocate & adv) const
 {
   GradientImplementation::save( adv );
   adv.saveAttribute( "gradient_", *p_gradient_ );
+  adv.saveAttribute( "indices_", indices_ );
 }
 
 /* Method load() reloads the object from the StorageManager */
@@ -136,6 +138,7 @@ void MarginalGradient::load(Advocate & adv)
   TypedInterfaceObject<GradientImplementation> gradient;
   adv.loadAttribute( "gradient_", gradient );
   p_gradient_ = gradient.getImplementation();
+  adv.loadAttribute( "indices_", indices_ );
 }
 
 Bool MarginalGradient::equals(const GradientImplementation & other) const
