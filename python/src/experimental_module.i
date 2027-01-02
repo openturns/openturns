@@ -88,7 +88,12 @@
 %include DivFreeModel.i
 
 /* Uncertainty/Distribution */
-%include ArchimedeanCopulaFactory.i
+// ArchimedeanCopulaFactory is wrapped in the model_copula module so that the
+// historical copula factories deriving from it keep their base class; re-export
+// it here to keep the openturns.experimental API.
+%pythoncode %{
+from openturns.model_copula import ArchimedeanCopulaFactory
+%}
 %include ChristoffelDistribution.i
 %include CumulativeDistributionNetworkFactory.i
 %include Kent.i

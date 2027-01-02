@@ -220,7 +220,6 @@ ot_add_python_module(dist_bundle2 dist_bundle2_module.i
                    )
 
 ot_add_python_module(experimental experimental_module.i
-                     ArchimedeanCopulaFactory.i ArchimedeanCopulaFactory_doc.i
                      ChristoffelDistribution.i ChristoffelDistribution_doc.i
                      CumulativeDistributionNetworkFactory.i CumulativeDistributionNetworkFactory_doc.i
                      GumbelBarnettCopula.i GumbelBarnettCopula_doc.i
@@ -451,6 +450,7 @@ ot_add_python_module(model_copula model_copula_module.i
                       Distribution.i Distribution_doc.i
                       DistributionFactoryResult.i DistributionFactoryResult_doc.i
                       DistributionFactory.i DistributionFactory_doc.i
+                      ArchimedeanCopulaFactory.i ArchimedeanCopulaFactory_doc.i
                       DistributionParametersImplementation.i DistributionParametersImplementation_doc.i
                       DistributionParameters.i DistributionParameters_doc.i
                       EllipticalDistribution.i EllipticalDistribution_doc.i

@@ -42,6 +42,7 @@ public:
 
   /* Hooks of the ArchimedeanCopulaFactory base */
   Point getThetaBounds() const override;
+  Point KendallTauFromParameter(const Point &theta) const override;
   Point SpearmanCorrelationFromParameter(const Point &theta) const override;
   Point MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const override;
 
@@ -53,10 +54,6 @@ public:
   FrankCopula buildAsFrankCopula(const Sample &sample) const;
   FrankCopula buildAsFrankCopula(const Point &parameters) const;
   FrankCopula buildAsFrankCopula() const;
-
-private:
-  // Compute Kendall's tau from Frank copula's parameter
-  Point KendallTauFromParameter(const Point &theta) const;
 
 }; /* class FrankCopulaFactory */
 
