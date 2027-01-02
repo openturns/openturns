@@ -3,10 +3,13 @@
 === Library ===
 
 ==== Major changes ====
+ * CompositeDistribution checks the monotonicity of the automatic partition, locates the extrema missed by the grid of zeros of the derivative, and rejects the functions whose image distribution is not continuous, i.e. which are flat on a set of positive probability or discontinuous (CompositeDistribution-Paranoid/ParanoidDelta ResourceMap keys)
+ * Distribution.sqr() builds the result from its analytic partition instead of searching it
 
 ==== New classes ====
  * CuhreIntegration (openturns.experimental): native Cuhre adaptive cubature rule for multidimensional integration
 
+ * GoldenSectionSearch (openturns.experimental)
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====

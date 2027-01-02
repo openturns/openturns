@@ -154,3 +154,4 @@ from openturns.statistics import HODLRMatrix, HODLRMatrixFactory, HODLRMatrixImp
 
 /* Base/Optim */
 %include ExceptionPenalizedProblem.i
+%include GoldenSectionSearch.i

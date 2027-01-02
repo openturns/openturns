@@ -46,6 +46,7 @@ int main(int, char *[])
     Collection<InverseChiSquare> allDistributions(0);
     allDistributions.add(InverseChiSquare(10.5));
     allDistributions.add(InverseChiSquare(15.0));
+    const Scalar expectedLevels[] = {0.337633, -0.39369};
     for (UnsignedInteger n = 0; n < allDistributions.getSize(); ++n)
     {
       InverseChiSquare distribution(allDistributions[n]);
@@ -122,8 +123,15 @@ int main(int, char *[])
       fullprint << "threshold=" << threshold << std::endl;
       Scalar beta;
       LevelSet levelSet(distribution.computeMinimumVolumeLevelSetWithThreshold(0.95, beta));
-      fullprint << "Minimum volume level set=" << levelSet << std::endl;
-      fullprint << "beta=" << beta << std::endl;
+      // The level is the quantile at 0.95 of -logPDF(X) and beta is the
+      // corresponding PDF level, so that the level set contains exactly 95% of
+      // the probability mass. Both values are checked independently, by the
+      // quantile of a Monte Carlo sample of -logPDF(X) and by the CDF of the
+      // distribution on the two crossings of the PDF level. They are pinned
+      // here as before, but through assertions rather than through a printed
+      // representation of the whole level set.
+      assert_almost_equal(levelSet.getLevel(), expectedLevels[n], 1.0e-5);
+      assert_almost_equal(beta, std::exp(-levelSet.getLevel()), 1.0e-5);
       fullprint << "Bilateral confidence interval=" << distribution.computeBilateralConfidenceIntervalWithMarginalProbability(0.95, beta) << std::endl;
       fullprint << "beta=" << beta << std::endl;
       fullprint << "Unilateral confidence interval (lower tail)=" << distribution.computeUnilateralConfidenceIntervalWithMarginalProbability(0.95, false, beta) << std::endl;

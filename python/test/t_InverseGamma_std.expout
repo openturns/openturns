@@ -20,9 +20,6 @@ Survival(inverseSurvival)=0.950000
 entropy=-1.930582
 Minimum volume interval= [0.0280966, 0.177562]
 threshold= [0.95]
-Minimum volume level set= {x | f(x) <= 34.4467} with f=
-MinimumVolumeLevelSetEvaluation(InverseGamma(k = 5.5, lambda = 2.5))
-beta= [1.09642e-15]
 Bilateral confidence interval= [0.0364963, 0.209657]
 beta= [0.95]
 Unilateral confidence interval (lower tail)= [0, 0.174871]
@@ -61,9 +58,6 @@ Survival(inverseSurvival)=0.950000
 entropy=-3.514616
 Minimum volume interval= [0.0154445, 0.0443646]
 threshold= [0.95]
-Minimum volume level set= {x | f(x) <= -1.89324} with f=
-MinimumVolumeLevelSetEvaluation(InverseGamma(k = 15, lambda = 2.5))
-beta= [6.64087]
 Bilateral confidence interval= [0.0170288, 0.0476452]
 beta= [0.95]
 Unilateral confidence interval (lower tail)= [0, 0.0432604]

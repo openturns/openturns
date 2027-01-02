@@ -42,36 +42,84 @@ distY : :class:`~openturns.Distribution`, univariate
 Notes
 -----
 Its first moments are obtained by numerical integration.
-The mathematical support of a CompositeDistribution is defined as the image of the numerical support of the antecedent.
+The range of :math:`distY` is the interval between the minimum and the maximum
+of the values :math:`\model(a_k)` taken at the bounds of the partition. It is
+contained in the image of the numerical support of the antecedent: for
+:math:`\model(x)=x^2` and a normal antecedent, the range is
+:math:`[0, \model(x_{max})]`, not :math:`[0, +\infty)`.
 Consequently, its bounds are finite.
 
 The two-argument constructor determines the monotonicity partition
-:math:`(a_0,\ldots,a_N)` automatically, by solving
-:math:`\model'(x)=0` on the support of :math:`distX`. The four-argument
-constructor lets the user specify this partition, when the user knows a priori
-the monotonicity intervals of :math:`\model`, or when :math:`\model` is not
-smooth enough for its derivatives to be computed numerically by the automatic
-procedure.
+:math:`(a_0,\ldots,a_N)` automatically. The roots of :math:`\model'` are
+located by the solver on a regular grid of
+``CompositeDistribution-StepNumber`` subintervals of the range of
+:math:`distX`, which assumes that :math:`\model` is monotone between two
+consecutive zeros of :math:`\model'`. The resulting partition is then checked:
+each interval is sampled at four interior abscissas of equal probability of the
+antecedent, the last sample being compared with the value at the upper bound of
+the interval, at which a change of direction reveals an extremum missed by the
+grid and a constant value reveals a flat part; a non-differentiable extremum
+such as the one of :math:`\model(x)=|x|` is detected as well. On a violation,
+the extremum is located from the values of :math:`\model` by a
+:class:`~openturns.experimental.GoldenSectionSearch`, the interval is refined around it and
+the check is repeated. A jump is told apart from an extremum by the fact that
+its values do not merge when the abscissa spread shrinks.
 
-The roots of :math:`\model'` are located by the solver on a regular grid of
-``CompositeDistribution-StepNumber`` subintervals of the support of
-:math:`distX`. The solver and its tolerances can be changed
-with :meth:`setSolver`, using as default absolute tolerance
-``CompositeDistribution-SolverEpsilon`` rescaled by the antecedent range
-width, capped at ``CompositeDistribution-SolverEpsilon``.
+The two-argument constructor requires the image distribution to be continuous.
+It raises an ``InvalidArgumentException`` naming the interval
+when :math:`\model` is constant on an antecedent set of positive probability,
+which would give an atom to the image distribution, when :math:`\model` has more
+variations than the check can resolve at its resolution, and when a
+discontinuity of :math:`\model` contradicts the monotonicity assumed on its
+interval, as a downward jump does in an increasing function. An upward jump does
+not contradict it: the CDF is then the exact one, with its plateau across the
+gap of the support, but the density inside the gap is spurious, and a
+discontinuous function is outside the scope of the class.
+
+The two-argument constructor works in one of two modes, selected by the
+``CompositeDistribution-Paranoid`` :class:`~openturns.ResourceMap` key. In the
+default paranoid mode (``true``), the partition is checked as described above,
+at the resolution ``CompositeDistribution-ParanoidDelta``, which is a
+probability of the antecedent: it sets which intervals and sampled violations
+the check investigates. This threshold is not a global error bound on the
+resulting distribution, as a violation confined between sampled abscissas can
+go undetected. The non-paranoid mode (``false``) builds the partition from the
+zeros of :math:`\model'` only, without any check and at the cost of the previous
+versions: it is meant for a user who knows that :math:`\model` is nice. In
+paranoid mode, a function with more extrema than the partition can resolve at
+the resolution of the check is rejected.
+
+The four-argument constructor lets the user specify the partition, when the user
+knows a priori the monotonicity intervals of :math:`\model`, or when
+:math:`\model` is not smooth enough for its derivatives to be computed
+numerically by the automatic procedure. It neither checks the monotonicity of the
+intervals it is given nor the continuity of :math:`\model`. The partition is
+part of the saved state of the distribution: a save and load round trip keeps
+it as it was, and so does a change of solver, which is used to invert
+:math:`\model` and not to locate the bounds of the partition.
+
+The function and antecedent setters build the partition of their candidate
+before committing it: a function or an antecedent which the check rejects leaves
+the distribution as it was, so that the exception can be caught and the previous
+distribution used further.
+
+A protected constructor, which stores the whole partition as it is without
+computing nor checking anything, is reserved for the distribution arithmetic
+methods when they know the partition analytically, as
+:meth:`~openturns.Distribution.sqr` does: it is the fastest way to create a
+composite distribution, and it is not part of the public API.
+
+The solver and its tolerances can be changed with :meth:`setSolver`, using as
+default absolute tolerance ``CompositeDistribution-SolverEpsilon`` rescaled by
+the antecedent range width, capped at ``CompositeDistribution-SolverEpsilon``.
 
 The following :class:`~openturns.ResourceMap` keys are used:
 
+- ``CompositeDistribution-MonotonicityEpsilon`` (``Scalar``, default: ``1.0e-12``): relative tolerance of the monotonicity check performed by the two-argument constructor on the automatic partition.
+- ``CompositeDistribution-Paranoid`` (``Bool``, default: ``true``): whether the two-argument constructor checks the monotonicity of the automatic partition and rejects a function whose image distribution would not be continuous.
+- ``CompositeDistribution-ParanoidDelta`` (``Scalar``, default: ``1.0e-14``): resolution of the paranoid check, as a probability of the antecedent. It sets which intervals and sampled violations the check investigates; it is not a global error bound on the resulting distribution. Two abscissas whose probabilities differ by less than this value are considered as coincident, and a region of smaller probability is not checked.
 - ``CompositeDistribution-SolverEpsilon`` (``Scalar``, default: ``1.0e-14``): tolerance of the non linear solver used to compute the values of the distribution, rescaled by the antecedent range width, capped at its value.
-- ``CompositeDistribution-StepNumber`` (``UnsignedInteger``, default: ``256``): number of subintervals of the support of :math:`distX` in the regular grid on which the roots of :math:`\model'` are located.
-
-The range of :math:`distY` is the interval between the minimum and the maximum
-of the values :math:`v[k]`.
-
-The following :class:`~openturns.ResourceMap` keys are used:
-
-- ``CompositeDistribution-SolverEpsilon`` (``Scalar``, default: ``1.0e-14``): tolerance of the non linear solver used to compute the values of the distribution, rescaled by the antecedent range width, capped at its value.
-- ``CompositeDistribution-StepNumber`` (``UnsignedInteger``, default: ``256``): number of steps of the numerical integration.
+- ``CompositeDistribution-StepNumber`` (``UnsignedInteger``, default: ``256``): number of subintervals of the range of :math:`distX` in the regular grid on which the roots of :math:`\model'` are located.
 
 Examples
 --------
