@@ -236,6 +236,7 @@ ot_add_python_module(experimental experimental_module.i
                      Nelsen1CopulaFactory.i Nelsen1CopulaFactory_doc.i
                      Joe93CopulaFactory.i Joe93CopulaFactory_doc.i
                      GumbelBarnettCopulaFactory.i GumbelBarnettCopulaFactory_doc.i
+                     Nelsen13CopulaFactory.i Nelsen13CopulaFactory_doc.i
                      Nelsen12CopulaFactory.i Nelsen12CopulaFactory_doc.i
                      Nelsen11CopulaFactory.i Nelsen11CopulaFactory_doc.i
                      Nelsen9CopulaFactory.i Nelsen9CopulaFactory_doc.i
