@@ -21,26 +21,24 @@
 #ifndef OPENTURNS_FRANKCOPULAFACTORY_HXX
 #define OPENTURNS_FRANKCOPULAFACTORY_HXX
 
-#include "openturns/OTprivate.hxx"
 #include "openturns/ArchimedeanCopulaFactory.hxx"
 #include "openturns/FrankCopula.hxx"
+#include "openturns/OTprivate.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
 /**
  * @class FrankCopulaFactory
  */
-class OT_API FrankCopulaFactory
-  : public ArchimedeanCopulaFactory
+class OT_API FrankCopulaFactory : public ArchimedeanCopulaFactory
 {
   CLASSNAME
 public:
-
   /** Default constructor */
   FrankCopulaFactory();
 
   /** Virtual constructor */
-  FrankCopulaFactory * clone() const override;
+  FrankCopulaFactory *clone() const override;
 
   /* Hooks of the ArchimedeanCopulaFactory base */
   Point getThetaBounds() const override;
@@ -50,15 +48,15 @@ public:
   /* Here is the interface that all derived class must implement */
   using DistributionFactoryImplementation::build;
 
-  Distribution build(const Point & parameters) const override;
+  Distribution build(const Point &parameters) const override;
   Distribution build() const override;
-  FrankCopula buildAsFrankCopula(const Sample & sample) const;
-  FrankCopula buildAsFrankCopula(const Point & parameters) const;
+  FrankCopula buildAsFrankCopula(const Sample &sample) const;
+  FrankCopula buildAsFrankCopula(const Point &parameters) const;
   FrankCopula buildAsFrankCopula() const;
 
 private:
   // Compute Kendall's tau from Frank copula's parameter
-  Point KendallTauFromParameter(const Point & theta) const;
+  Point KendallTauFromParameter(const Point &theta) const;
 
 }; /* class FrankCopulaFactory */
 

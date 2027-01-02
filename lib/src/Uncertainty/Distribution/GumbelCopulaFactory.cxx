@@ -18,10 +18,10 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#include <cmath>
 #include "openturns/GumbelCopulaFactory.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/SpecFunc.hxx"
+#include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -30,46 +30,48 @@ CLASSNAMEINIT(GumbelCopulaFactory)
 static const Factory<GumbelCopulaFactory> Factory_GumbelCopulaFactory;
 
 /* Default constructor */
-GumbelCopulaFactory::GumbelCopulaFactory()
-  : ArchimedeanCopulaFactory()
+GumbelCopulaFactory::GumbelCopulaFactory() : ArchimedeanCopulaFactory()
 {
   // Nothing to do
 }
 
 /* Virtual constructor */
-GumbelCopulaFactory * GumbelCopulaFactory::clone() const
-{
-  return new GumbelCopulaFactory(*this);
-}
+GumbelCopulaFactory *GumbelCopulaFactory::clone() const { return new GumbelCopulaFactory(*this); }
 
 /* Here is the interface that all derived class must implement */
 
-
-Distribution GumbelCopulaFactory::build(const Point & parameters) const
+Distribution GumbelCopulaFactory::build(const Point &parameters) const
 {
   return buildAsGumbelCopula(parameters).clone();
 }
 
-Distribution GumbelCopulaFactory::build() const
-{
-  return buildAsGumbelCopula().clone();
-}
+Distribution GumbelCopulaFactory::build() const { return buildAsGumbelCopula().clone(); }
 
-GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula(const Sample & sample) const
+GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula(const Sample &sample) const
 {
-  if (sample.getSize() == 0) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from an empty sample";
-  if (sample.getDimension() != 2) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from a sample of dimension not equal to 2";
-  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from a sample containing NaN";
+  if (sample.getSize() == 0)
+    throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from an empty sample";
+  if (sample.getDimension() != 2)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a GumbelCopula distribution from a sample of dimension not equal to 2";
+  if (SpecFunc::HasNaN(sample))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a GumbelCopula distribution from a sample containing NaN";
   const Scalar tau = sample.computeKendallTau().operator()(0, 1);
-  if (!(tau >= 0.0)) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from a sample with negative Kendall tau (tau=" << tau << ")";
-  if (!(tau <= 1.0 - SpecFunc::ScalarEpsilon)) throw InvalidArgumentException(HERE) << "Error: cannot build a GumbelCopula distribution from a sample with Kendall tau equal to 1";
+  if (!(tau >= 0.0))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a GumbelCopula distribution from a sample with negative Kendall tau (tau=" << tau
+        << ")";
+  if (!(tau <= 1.0 - SpecFunc::ScalarEpsilon))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a GumbelCopula distribution from a sample with Kendall tau equal to 1";
   GumbelCopula result(1.0 / (1.0 - tau));
   result.setDescription(sample.getDescription());
   adaptToKnownParameter(sample, &result);
   return result;
 }
 
-GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula(const Point & parameters) const
+GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula(const Point &parameters) const
 {
   try
   {
@@ -83,11 +85,7 @@ GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula(const Point & parameters) 
   }
 }
 
-GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula() const
-{
-  return GumbelCopula();
-}
-
+GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula() const { return GumbelCopula(); }
 
 Point GumbelCopulaFactory::getThetaBounds() const
 {

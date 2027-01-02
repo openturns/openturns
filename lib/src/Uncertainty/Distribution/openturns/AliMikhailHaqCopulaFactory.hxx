@@ -21,28 +21,24 @@
 #ifndef OPENTURNS_ALIMIKHAILHAQCOPULAFACTORY_HXX
 #define OPENTURNS_ALIMIKHAILHAQCOPULAFACTORY_HXX
 
-#include "openturns/OTprivate.hxx"
-#include "openturns/ArchimedeanCopulaFactory.hxx"
 #include "openturns/AliMikhailHaqCopula.hxx"
+#include "openturns/ArchimedeanCopulaFactory.hxx"
+#include "openturns/OTprivate.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
-
-
 
 /**
  * @class AliMikhailHaqCopulaFactory
  */
-class OT_API AliMikhailHaqCopulaFactory
-  : public ArchimedeanCopulaFactory
+class OT_API AliMikhailHaqCopulaFactory : public ArchimedeanCopulaFactory
 {
   CLASSNAME
 public:
-
   /** Default constructor */
   AliMikhailHaqCopulaFactory();
 
   /** Virtual constructor */
-  AliMikhailHaqCopulaFactory * clone() const override;
+  AliMikhailHaqCopulaFactory *clone() const override;
 
   /* Hooks of the ArchimedeanCopulaFactory base */
   Point getThetaBounds() const override;
@@ -53,10 +49,10 @@ public:
   /* Here is the interface that all derived class must implement */
   using DistributionFactoryImplementation::build;
 
-  Distribution build(const Point & parameters) const override;
+  Distribution build(const Point &parameters) const override;
   Distribution build() const override;
-  AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Sample & sample) const;
-  AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Point & parameters) const;
+  AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Sample &sample) const;
+  AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Point &parameters) const;
   AliMikhailHaqCopula buildAsAliMikhailHaqCopula() const;
 
 private:
@@ -64,7 +60,6 @@ private:
   Scalar KendallTauFromParameter(const Scalar theta) const;
 
 }; /* class AliMikhailHaqCopulaFactory */
-
 
 END_NAMESPACE_OPENTURNS
 

@@ -21,26 +21,24 @@
 #ifndef OPENTURNS_CLAYTONCOPULAFACTORY_HXX
 #define OPENTURNS_CLAYTONCOPULAFACTORY_HXX
 
-#include "openturns/OTprivate.hxx"
 #include "openturns/ArchimedeanCopulaFactory.hxx"
 #include "openturns/ClaytonCopula.hxx"
+#include "openturns/OTprivate.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
 /**
  * @class ClaytonCopulaFactory
  */
-class OT_API ClaytonCopulaFactory
-  : public ArchimedeanCopulaFactory
+class OT_API ClaytonCopulaFactory : public ArchimedeanCopulaFactory
 {
   CLASSNAME
 public:
-
   /** Default constructor */
   ClaytonCopulaFactory();
 
   /** Virtual constructor */
-  ClaytonCopulaFactory * clone() const override;
+  ClaytonCopulaFactory *clone() const override;
 
   /* Hooks of the ArchimedeanCopulaFactory base */
   Point getThetaBounds() const override;
@@ -51,14 +49,13 @@ public:
   /* Here is the interface that all derived class must implement */
   using DistributionFactoryImplementation::build;
 
-  Distribution build(const Point & parameters) const override;
+  Distribution build(const Point &parameters) const override;
   Distribution build() const override;
-  ClaytonCopula buildAsClaytonCopula(const Sample & sample) const;
-  ClaytonCopula buildAsClaytonCopula(const Point & parameters) const;
+  ClaytonCopula buildAsClaytonCopula(const Sample &sample) const;
+  ClaytonCopula buildAsClaytonCopula(const Point &parameters) const;
   ClaytonCopula buildAsClaytonCopula() const;
 
 }; /* class ClaytonCopulaFactory */
-
 
 END_NAMESPACE_OPENTURNS
 

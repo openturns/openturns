@@ -18,10 +18,10 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#include <cmath>
 #include "openturns/ClaytonCopulaFactory.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/SpecFunc.hxx"
+#include <cmath>
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -30,47 +30,49 @@ CLASSNAMEINIT(ClaytonCopulaFactory)
 static const Factory<ClaytonCopulaFactory> Factory_ClaytonCopulaFactory;
 
 /* Default constructor */
-ClaytonCopulaFactory::ClaytonCopulaFactory()
-  : ArchimedeanCopulaFactory()
+ClaytonCopulaFactory::ClaytonCopulaFactory() : ArchimedeanCopulaFactory()
 {
   // Nothing to do
 }
 
 /* Virtual constructor */
-ClaytonCopulaFactory * ClaytonCopulaFactory::clone() const
-{
-  return new ClaytonCopulaFactory(*this);
-}
+ClaytonCopulaFactory *ClaytonCopulaFactory::clone() const { return new ClaytonCopulaFactory(*this); }
 
 /* Here is the interface that all derived class must implement */
 
-
-Distribution ClaytonCopulaFactory::build(const Point & parameters) const
+Distribution ClaytonCopulaFactory::build(const Point &parameters) const
 {
   return buildAsClaytonCopula(parameters).clone();
 }
 
-Distribution ClaytonCopulaFactory::build() const
-{
-  return buildAsClaytonCopula().clone();
-}
+Distribution ClaytonCopulaFactory::build() const { return buildAsClaytonCopula().clone(); }
 
-ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Sample & sample) const
+ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Sample &sample) const
 {
-  if (sample.getSize() == 0) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from an empty sample";
-  if (sample.getDimension() != 2) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample of dimension not equal to 2";
-  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample containing NaN";
+  if (sample.getSize() == 0)
+    throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from an empty sample";
+  if (sample.getDimension() != 2)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a ClaytonCopula distribution from a sample of dimension not equal to 2";
+  if (SpecFunc::HasNaN(sample))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a ClaytonCopula distribution from a sample containing NaN";
   Scalar tau = sample.computeKendallTau().operator()(0, 1);
-  if (tau == 1) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample with Kendall tau equal to 1";
+  if (tau == 1)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a ClaytonCopula distribution from a sample with Kendall tau equal to 1";
   const Scalar theta = 2.0 * tau / (1.0 - tau);
-  if (!std::isfinite(theta)) throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample with non-finite or too large Kendall tau, here tau=" << tau;
+  if (!std::isfinite(theta))
+    throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample with "
+                                            "non-finite or too large Kendall tau, here tau="
+                                         << tau;
   ClaytonCopula result(theta);
   result.setDescription(sample.getDescription());
   adaptToKnownParameter(sample, &result);
   return result;
 }
 
-ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Point & parameters) const
+ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Point &parameters) const
 {
   try
   {
@@ -84,10 +86,7 @@ ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Point & parameter
   }
 }
 
-ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula() const
-{
-  return ClaytonCopula();
-}
+ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula() const { return ClaytonCopula(); }
 
 Point ClaytonCopulaFactory::getThetaBounds() const
 {
