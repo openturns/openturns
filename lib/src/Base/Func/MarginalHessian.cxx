@@ -67,7 +67,8 @@ MarginalHessian * MarginalHessian::clone() const
 /* Comparison operator */
 Bool MarginalHessian::operator ==(const MarginalHessian & other) const
 {
-  return hasEqualBase(other) && (this == &other);
+  if (this == &other) return true;
+  return hasEqualBase(other) && (indices_ == other.indices_) && (*p_hessian_ == *other.p_hessian_);
 }
 
 /* String converter */
@@ -114,6 +115,7 @@ void MarginalHessian::save(Advocate & adv) const
 {
   HessianImplementation::save( adv );
   adv.saveAttribute( "hessian_", *p_hessian_ );
+  adv.saveAttribute( "indices_", indices_ );
 }
 
 /* Method load() reloads the object from the StorageManager */
@@ -123,6 +125,7 @@ void MarginalHessian::load(Advocate & adv)
   TypedInterfaceObject<HessianImplementation> hessian;
   adv.loadAttribute( "hessian_", hessian );
   p_hessian_ = hessian.getImplementation();
+  adv.loadAttribute( "indices_", indices_ );
 }
 
 Bool MarginalHessian::equals(const HessianImplementation & other) const

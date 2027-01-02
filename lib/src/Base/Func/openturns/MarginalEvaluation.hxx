@@ -89,6 +89,10 @@ public:
   /** Is it safe to call in parallel? */
   Bool isParallel() const override;
 
+  /** Linearity accessors */
+  Bool isLinear() const override;
+  Bool isLinearlyDependent(const UnsignedInteger index) const override;
+
   /** Gradient according to the marginal parameters */
   Matrix parameterGradient(const Point & inP) const override;
 
