@@ -176,10 +176,10 @@ Scalar Nelsen5Copula::computePDF(const Point &point) const
   const Scalar x = std::exp(theta_ * logU);
   const Scalar y = std::exp(theta_ * logV);
   const Scalar b = 2.0 - (2.0 - x) * (2.0 - y);
-  if (std::fabs(b) <= 1e-12)
-    return SpecFunc::Infinity;
   if (b < 0.0)
     return 0.0;
+  if (std::fabs(b) <= 1e-12)
+    return SpecFunc::Infinity;
   const Scalar xu = theta_ * std::exp((theta_ - 1.0) * logU);
   const Scalar yv = theta_ * std::exp((theta_ - 1.0) * logV);
   const Scalar p = (1.0 / theta_ - 1.0) * xu * (2.0 - y) * yv * (2.0 - x) - xu * yv * b;
