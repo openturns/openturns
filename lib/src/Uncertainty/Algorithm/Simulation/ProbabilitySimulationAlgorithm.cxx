@@ -24,7 +24,6 @@
 #include "openturns/Log.hxx"
 #include "openturns/Curve.hxx"
 #include "openturns/Point.hxx"
-#include "openturns/MonteCarloExperiment.hxx"
 BEGIN_NAMESPACE_OPENTURNS
 
 /*
@@ -34,6 +33,24 @@ BEGIN_NAMESPACE_OPENTURNS
 CLASSNAMEINIT(ProbabilitySimulationAlgorithm)
 
 static const Factory<ProbabilitySimulationAlgorithm> Factory_ProbabilitySimulationAlgorithm;
+
+// Composite events may be rooted in a random vector that provides samples
+// but no explicit distribution (e.g. a PythonRandomVector).
+static Bool TryGetAntecedentDistribution(const RandomVector & event,
+    Distribution & distribution)
+{
+  if (!event.isComposite()) return false;
+  const RandomVector antecedent(event.getAntecedent());
+  try
+  {
+    distribution = antecedent.getDistribution();
+    return true;
+  }
+  catch (const NotYetImplementedException &)
+  {
+    return false;
+  }
+}
 
 ProbabilitySimulationAlgorithm::ProbabilitySimulationAlgorithm(const HistoryStrategy & convergenceStrategy)
   : EventSimulationImplementation(convergenceStrategy)
@@ -54,9 +71,7 @@ ProbabilitySimulationAlgorithm::ProbabilitySimulationAlgorithm(const RandomVecto
     const WeightedExperiment & experiment,
     const HistoryStrategy & convergenceStrategy)
   : EventSimulationImplementation(event, convergenceStrategy)
-  , isExperimentProvided_(true)
 {
-  if (!event.isComposite()) throw InvalidArgumentException(HERE) << "ProbabilitySimulationAlgorithm requires a composite event";
   setExperiment(experiment);
 }
 
@@ -69,28 +84,32 @@ ProbabilitySimulationAlgorithm * ProbabilitySimulationAlgorithm::clone() const
 /*  Event accessor */
 void ProbabilitySimulationAlgorithm::setEvent(const RandomVector & event)
 {
+  Distribution distribution;
+  const Bool canUseExperiment = event.isEvent() && TryGetAntecedentDistribution(event, distribution);
+  WeightedExperiment experiment;
+  if (canUseExperiment)
+  {
+    if (isExperimentProvided_) experiment = experiment_;
+    experiment.setSize(blockSize_);
+    experiment.setDistribution(distribution);
+  }
   EventSimulationImplementation::setEvent(event);
-  if (getEvent().isComposite())
-  {
-    if (!isExperimentProvided_)
-      setExperiment(MonteCarloExperiment());
-    else
-      setExperiment(experiment_);
-    isExperimentProvided_ = true;
-  }
-  else
-  {
-    isExperimentProvided_ = false;
-  }
+  experiment_ = experiment;
+  isExperimentProvided_ = canUseExperiment;
+  if (keepSample_) setKeepSample(event.isComposite());
 }
 
 void ProbabilitySimulationAlgorithm::setExperiment(const WeightedExperiment & experiment)
 {
-  experiment_ = experiment;
-  experiment_.setSize(blockSize_);
-  experiment_.setDistribution(getEvent().getAntecedent().getDistribution());
+  Distribution distribution;
+  if (!TryGetAntecedentDistribution(getEvent(), distribution))
+    throw InvalidArgumentException(HERE) << "ProbabilitySimulationAlgorithm requires a composite event with an antecedent distribution to use an experiment";
+  WeightedExperiment configuredExperiment(experiment);
+  configuredExperiment.setSize(blockSize_);
+  configuredExperiment.setDistribution(distribution);
+  experiment_ = configuredExperiment;
+  isExperimentProvided_ = true;
 }
-
 
 WeightedExperiment ProbabilitySimulationAlgorithm::getExperiment() const
 {
@@ -120,7 +139,7 @@ String ProbabilitySimulationAlgorithm::__repr__() const
 /* Compute the block sample and the points that realized the event */
 Sample ProbabilitySimulationAlgorithm::computeBlockSample()
 {
-  if (isExperimentProvided_)
+  if (isExperimentProvided_ || (keepSample_ && event_.isComposite()))
     return computeBlockSampleComposite();
   return event_.getSample(blockSize_);
 }
@@ -132,16 +151,26 @@ void ProbabilitySimulationAlgorithm::setKeepSample(const Bool keepSample)
     throw InvalidArgumentException(HERE) << "ProbabilitySimulationAlgorithm::setKeepSample is only available for composite events";
   keepSample_ = keepSample;
   // Clear previous samples
-  inputSample_ = Sample(0, getEvent().getFunction().getInputDimension());
-  outputSample_ = Sample(0, getEvent().getFunction().getOutputDimension());
+  if (getEvent().isComposite())
+  {
+    inputSample_ = Sample(0, getEvent().getFunction().getInputDimension());
+    outputSample_ = Sample(0, getEvent().getFunction().getOutputDimension());
+  }
+  else
+  {
+    inputSample_ = Sample();
+    outputSample_ = Sample();
+  }
 }
 
 Sample ProbabilitySimulationAlgorithm::computeBlockSampleComposite()
 {
   Point weights;
-  const Sample inputSample(experiment_.generateWithWeights(weights));
+  const Sample inputSample(isExperimentProvided_
+                           ? experiment_.generateWithWeights(weights)
+                           : getEvent().getAntecedent().getSample(blockSize_));
   Sample blockSample(getEvent().getFrozenSample(inputSample));
-  if (!experiment_.hasUniformWeights())
+  if (isExperimentProvided_ && !experiment_.hasUniformWeights())
     for (UnsignedInteger i = 0; i < blockSize_; ++ i)
       blockSample(i, 0) *= weights[i];
   // Store output sample
