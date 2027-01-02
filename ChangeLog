@@ -6,11 +6,13 @@
 
 ==== New classes ====
  * CuhreIntegration (openturns.experimental): native Cuhre adaptive cubature rule for multidimensional integration
-
+ * EfficientGlobalOptimizationCriterion, EfficientGlobalOptimizationCriterionImplementation, ExpectedImprovement, LowerConfidenceBound, ProbabilityImprovement, PythonEfficientGlobalOptimizationCriterion, WatsonBarnesCriterion (openturns.experimental)
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
  * CubaIntegration is deprecated, use CuhreIntegration instead
+ * EfficientGlobalOptimization: the enrichment criterion is now a parameter (setCriterion/getCriterion), the expected improvement by default; added getCriterionValues and getHasConverged, kept getExpectedImprovement and the AEI tradeoff accessors as forwarders
+ * Deprecated EfficientGlobalOptimization.getExpectedImprovement in favor of getCriterionValues: with a pluggable criterion the values are no longer necessarily an expected improvement
  * HiGHS moved out of experimental
  * FiniteOrthogonalFunctionFactory moved out of experimental
  * Removed deprecated SoizeGhanemFactory class
