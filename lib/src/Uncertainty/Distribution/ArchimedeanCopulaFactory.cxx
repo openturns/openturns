@@ -53,6 +53,21 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
   if (SpecFunc::HasNaN(sample))
     throw InvalidArgumentException(HERE)
         << "Error: cannot build an Archimedean copula distribution from a sample containing NaN";
+  // A fixed theta supplied through setKnownParameter overrides the fitting
+  const Indices known = getKnownParameterIndices();
+  const Point knownValues = getKnownParameterValues();
+  for (UnsignedInteger i = 0; i < known.getSize(); ++i)
+  {
+    if (known[i] == 0)
+    {
+      const Scalar theta = knownValues[i];
+      if (!std::isfinite(theta))
+        throw InvalidArgumentException(HERE) << "Error: the known theta must be finite, here theta=" << theta;
+      Distribution result(build(Point(1, theta)));
+      result.setDescription(sample.getDescription());
+      return result;
+    }
+  }
   const Scalar tau = sample.computeKendallTau().operator()(0, 1);
   const Scalar rhoS = sample.computeSpearmanCorrelation().operator()(0, 1);
   // First stage: invert the relation between Kendall's tau and the parameter.
@@ -97,11 +112,12 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
       return result;
     }
   }
-  catch (const Exception & exc)
+  catch (const Exception &exc)
   {
     throw InvalidArgumentException(HERE)
         << "Error: cannot build an Archimedean copula distribution from this sample: the three fitting stages "
-           "(Kendall's tau, Spearman's rho, maximum log-likelihood) all failed; last stage: " << exc.what();
+           "(Kendall's tau, Spearman's rho, maximum log-likelihood) all failed; last stage: "
+        << exc.what();
   }
   throw InvalidArgumentException(HERE) << "Error: the fitting stages returned a non-finite parameter";
 }
@@ -157,7 +173,7 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   Scalar gridArgMax = lower;
   for (UnsignedInteger i = 0; i < grid; ++i)
   {
-    const Scalar theta = lower + (upper - lower) * 1.0 * i / 1.0 * (grid - 1);
+    const Scalar theta = lower + (upper - lower) * 1.0 * i / (grid - 1);
     if (theta == 0.0)
       continue; // the parameter space may exclude 0
     const Scalar value = evaluation(Point(1, theta))[0];
@@ -212,7 +228,14 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   if (!std::isfinite(theta[0]))
     throw InvalidArgumentException(HERE) << "Error: the maximum log-likelihood stage returned a non-finite parameter";
   // the solver may return a boundary value one ulp outside of the box
-  return std::min(std::max(theta[0], lower), upper);
+  const Scalar fitted = std::min(std::max(theta[0], lower), upper);
+  // a penalty-only optimum (the true mean log-likelihood is -inf at the fitted
+  // parameter) is not a successful fit
+  const Point value(MeanLogLikelihoodFromParameter(Point(1, fitted), sample));
+  if (!std::isfinite(value[0]) || value[0] <= -1.0e299)
+    throw InvalidArgumentException(HERE)
+        << "Error: the maximum log-likelihood stage found no parameter with a finite mean log-likelihood";
+  return fitted;
 }
 
 /* Default mean log-likelihood gradient: not provided, so the derived factory
@@ -280,7 +303,10 @@ Point ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::operator()(const Po
   return value;
 }
 
-EvaluationImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::clone() const { return new MeanLogLikelihoodEvaluation(*this); }
+EvaluationImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::clone() const
+{
+  return new MeanLogLikelihoodEvaluation(*this);
+}
 
 UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodEvaluation::getInputDimension() const { return 1; }
 
@@ -306,7 +332,10 @@ Matrix ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::gradient(const Point
   return Matrix(1, 1, factory_.MeanLogLikelihoodGradientFromParameter(clamped, sample_)[0]);
 }
 
-GradientImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::clone() const { return new MeanLogLikelihoodGradient(*this); }
+GradientImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::clone() const
+{
+  return new MeanLogLikelihoodGradient(*this);
+}
 
 UnsignedInteger ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::getInputDimension() const { return 1; }
 

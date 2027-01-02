@@ -31,3 +31,13 @@ with ott.assert_raises(TypeError):
 # A sample of the wrong dimension is rejected
 with ott.assert_raises(TypeError):
     factory.buildAsNelsen2Copula(ot.Normal().getSample(100))
+
+# a known parameter overrides the fitting cascade
+factory = otexp.Nelsen2CopulaFactory()
+factory.setKnownParameter([0], [0.5])
+assert factory.build(sample).getParameter()[0] == 0.5
+
+# a sample whose rank correlations lie outside the tau and rho relations is
+# fitted by the likelihood stage alone, at the boundary theta=1
+bad = ot.Sample([[0.1, 0.1], [0.2, 0.2]])
+assert otexp.Nelsen2CopulaFactory().build(bad).getParameter()[0] == 1.0
