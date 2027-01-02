@@ -49,4 +49,5 @@ Notes
 -----
 When called with a sample, this method estimates the parameter by inverting
 Kendall's tau only. Use ``build(sample)`` for the full fitting cascade
-(Spearman's rho and maximum likelihood fallbacks).)RAW"
+(Spearman's rho and maximum likelihood fallbacks).
+)RAW"
