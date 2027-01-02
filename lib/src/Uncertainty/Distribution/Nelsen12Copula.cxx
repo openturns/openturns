@@ -90,7 +90,7 @@ struct Nelsen12CopulaCoordinateWeight
 };
 
 Nelsen12CopulaCoordinateWeight Nelsen12CopulaComputeWeight(const Nelsen12CopulaNormalized &normalized,
-                                                            const Bool isMinimum)
+                                                           const Bool isMinimum)
 {
   const Scalar inverseX = std::exp(-normalized.logX);
   Nelsen12CopulaCoordinateWeight weight;
@@ -199,7 +199,7 @@ Point Nelsen12Copula::computeQuantile(const Scalar prob, const Bool tail) const
   // u=theta/log((exp(theta)+exp(theta/q))/2). With y=theta*(1-q)/q and
   // theta/q omitted, this is u=q/(1+q*log((1+exp(-y))/2)/theta), so the ratio
   // stays finite even when theta/q overflows
-  const Scalar exponent = theta_ * ((1.0 - q) / q);
+  const Scalar exponent = theta_ / q - theta_;
   const Scalar logAverage = std::log1p(0.5 * std::expm1(-exponent));
   const Scalar coordinate = q / (1.0 + q * logAverage / theta_);
   return Point(2, coordinate);
@@ -261,10 +261,10 @@ Point Nelsen12Copula::computeDDF(const Point &point) const
   const Nelsen12CopulaCoordinateWeight weightV = Nelsen12CopulaComputeWeight(normalized, v <= u);
   const Scalar leadingTerm = 2.0 * psi * psi / (2.0 * psi + theta_);
   Point ddf(2);
-  ddf[0] = density * (leadingTerm * weightU.e + 2.0 * psi * weightU.e + theta_ * weightU.twoEMinusOne - 2.0 * u) /
-           (u * u);
-  ddf[1] = density * (leadingTerm * weightV.e + 2.0 * psi * weightV.e + theta_ * weightV.twoEMinusOne - 2.0 * v) /
-           (v * v);
+  ddf[0] =
+      density * (leadingTerm * weightU.e + 2.0 * psi * weightU.e + theta_ * weightU.twoEMinusOne - 2.0 * u) / (u * u);
+  ddf[1] =
+      density * (leadingTerm * weightV.e + 2.0 * psi * weightV.e + theta_ * weightV.twoEMinusOne - 2.0 * v) / (v * v);
   return ddf;
 }
 

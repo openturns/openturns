@@ -94,7 +94,7 @@ Point GenestGhoudiCopulaFactory::getThetaBounds() const
  */
 Point GenestGhoudiCopulaFactory::KendallTauFromParameter(const Point &theta) const
 {
-  return Point(1, (2.0 * theta[0] - 3.0) / (2.0 * theta[0] - 1.0));
+  return Point(1, 1.0 - 1.0 / (theta[0] - 0.5));
 }
 
 /* Invert Kendall's tau in closed form: tau=(2theta-3)/(2theta-1) gives
