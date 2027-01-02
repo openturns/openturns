@@ -33,7 +33,7 @@ static const Factory<AliMikhailHaqCopulaFactory> Factory_AliMikhailHaqCopulaFact
 
 /* Default constructor */
 AliMikhailHaqCopulaFactory::AliMikhailHaqCopulaFactory():
-  DistributionFactoryImplementation()
+  ArchimedeanCopulaFactory()
 {
   // Nothing to do
 }
@@ -46,10 +46,6 @@ AliMikhailHaqCopulaFactory * AliMikhailHaqCopulaFactory::clone() const
 
 /* Here is the interface that all derived class must implement */
 
-Distribution AliMikhailHaqCopulaFactory::build(const Sample & sample) const
-{
-  return buildAsAliMikhailHaqCopula(sample).clone();
-}
 
 Distribution AliMikhailHaqCopulaFactory::build(const Point & parameters) const
 {
@@ -138,6 +134,29 @@ AliMikhailHaqCopula AliMikhailHaqCopulaFactory::buildAsAliMikhailHaqCopula() con
 Scalar AliMikhailHaqCopulaFactory::KendallTauFromParameter(const Scalar theta) const
 {
   return AliMikhailHaqCopula(theta).getKendallTau()(0, 1);
+}
+
+Point AliMikhailHaqCopulaFactory::getThetaBounds() const
+{
+  Point bounds(2);
+  bounds[0] = -1.0;
+  bounds[1] = 1.0;
+  return bounds;
+}
+
+Point AliMikhailHaqCopulaFactory::KendallTauFromParameter(const Point &theta) const
+{
+  return Point(1, buildAsAliMikhailHaqCopula(theta).getKendallTau().operator()(0, 1));
+}
+
+Point AliMikhailHaqCopulaFactory::SpearmanCorrelationFromParameter(const Point &theta) const
+{
+  return Point(1, buildAsAliMikhailHaqCopula(theta).getSpearmanCorrelation().operator()(0, 1));
+}
+
+Point AliMikhailHaqCopulaFactory::MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const
+{
+  return Point(1, buildAsAliMikhailHaqCopula(theta).computeLogPDF(sample).computeMean()[0]);
 }
 
 END_NAMESPACE_OPENTURNS
