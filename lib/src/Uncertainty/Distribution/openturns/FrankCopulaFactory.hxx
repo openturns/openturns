@@ -22,7 +22,7 @@
 #define OPENTURNS_FRANKCOPULAFACTORY_HXX
 
 #include "openturns/OTprivate.hxx"
-#include "openturns/DistributionFactoryImplementation.hxx"
+#include "openturns/ArchimedeanCopulaFactory.hxx"
 #include "openturns/FrankCopula.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -31,7 +31,7 @@ BEGIN_NAMESPACE_OPENTURNS
  * @class FrankCopulaFactory
  */
 class OT_API FrankCopulaFactory
-  : public DistributionFactoryImplementation
+  : public ArchimedeanCopulaFactory
 {
   CLASSNAME
 public:
@@ -42,10 +42,14 @@ public:
   /** Virtual constructor */
   FrankCopulaFactory * clone() const override;
 
+  /* Hooks of the ArchimedeanCopulaFactory base */
+  Point getThetaBounds() const override;
+  Point SpearmanCorrelationFromParameter(const Point &theta) const override;
+  Point MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const override;
+
   /* Here is the interface that all derived class must implement */
   using DistributionFactoryImplementation::build;
 
-  Distribution build(const Sample & sample) const override;
   Distribution build(const Point & parameters) const override;
   Distribution build() const override;
   FrankCopula buildAsFrankCopula(const Sample & sample) const;

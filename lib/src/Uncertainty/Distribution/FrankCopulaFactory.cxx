@@ -35,7 +35,7 @@ static const Factory<FrankCopulaFactory> Factory_FrankCopulaFactory;
 
 /* Default constructor */
 FrankCopulaFactory::FrankCopulaFactory():
-  DistributionFactoryImplementation()
+  ArchimedeanCopulaFactory()
 {
   // Nothing to do
 }
@@ -48,10 +48,6 @@ FrankCopulaFactory * FrankCopulaFactory::clone() const
 
 /* Here is the interface that all derived class must implement */
 
-Distribution FrankCopulaFactory::build(const Sample & sample) const
-{
-  return buildAsFrankCopula(sample).clone();
-}
 
 Distribution FrankCopulaFactory::build(const Point & parameters) const
 {
@@ -137,6 +133,25 @@ FrankCopula FrankCopulaFactory::buildAsFrankCopula() const
 Point FrankCopulaFactory::KendallTauFromParameter(const Point & theta) const
 {
   return Point(1, FrankCopula(theta[0]).getKendallTau()(0, 1));
+}
+
+Point FrankCopulaFactory::getThetaBounds() const
+{
+  Point bounds(2);
+  bounds[0] = -100.0;
+  bounds[1] = 100.0;
+  return bounds;
+}
+
+
+Point FrankCopulaFactory::SpearmanCorrelationFromParameter(const Point &theta) const
+{
+  return Point(1, buildAsFrankCopula(theta).getSpearmanCorrelation().operator()(0, 1));
+}
+
+Point FrankCopulaFactory::MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const
+{
+  return Point(1, buildAsFrankCopula(theta).computeLogPDF(sample).computeMean()[0]);
 }
 
 END_NAMESPACE_OPENTURNS
