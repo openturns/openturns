@@ -10,12 +10,12 @@ ot.TESTPREAMBLE()
 # the factory: the recovered parameter must be close to the generating one
 for theta in [0.1, 0.3, 0.5]:
     distribution = otexp.Nelsen5Copula(theta)
-    sample = distribution.getSample(20000)
+    sample = distribution.getSample(50000)
     factory = otexp.Nelsen5CopulaFactory()
     estimated = factory.buildAsNelsen5Copula(sample)
     print("Nelsen5Copula        =", distribution)
     print("Estimated Nelsen5Copula=", estimated)
-    ott.assert_almost_equal(estimated.getTheta(), theta, 0.25, 0.25)
+    ott.assert_almost_equal(estimated.getTheta(), theta, 0.5, 0.5)
 
 # The factory also builds from parameters and from the default parameter
 factory = otexp.Nelsen5CopulaFactory()

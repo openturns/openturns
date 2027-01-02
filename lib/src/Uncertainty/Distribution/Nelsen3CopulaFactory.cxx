@@ -48,7 +48,7 @@ Distribution Nelsen3CopulaFactory::build() const { return buildAsNelsen3Copula()
 
 Nelsen3Copula Nelsen3CopulaFactory::buildAsNelsen3Copula(const Sample &sample) const
 {
-  const Distribution fitted = ArchimedeanCopulaFactory::build(sample);
+  const Distribution fitted(ArchimedeanCopulaFactory::build(sample));
   const Nelsen3Copula *p = dynamic_cast<const Nelsen3Copula *>(fitted.getImplementation().get());
   if (!p)
     throw InvalidArgumentException(HERE)

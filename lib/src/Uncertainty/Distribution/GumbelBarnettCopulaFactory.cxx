@@ -54,7 +54,7 @@ Distribution GumbelBarnettCopulaFactory::build() const { return buildAsGumbelBar
 
 GumbelBarnettCopula GumbelBarnettCopulaFactory::buildAsGumbelBarnettCopula(const Sample &sample) const
 {
-  const Distribution fitted = ArchimedeanCopulaFactory::build(sample);
+  const Distribution fitted(ArchimedeanCopulaFactory::build(sample));
   const GumbelBarnettCopula *p = dynamic_cast<const GumbelBarnettCopula *>(fitted.getImplementation().get());
   if (!p)
     throw InvalidArgumentException(HERE)

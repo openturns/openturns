@@ -10,7 +10,7 @@ ot.TESTPREAMBLE()
 # the factory: the recovered parameter must be close to the generating one
 for theta in [1.0, 2.0, 5.0]:
     distribution = otexp.Nelsen3Copula(theta)
-    sample = distribution.getSample(20000)
+    sample = distribution.getSample(50000)
     factory = otexp.Nelsen3CopulaFactory()
     estimated = factory.buildAsNelsen3Copula(sample)
     print("Nelsen3Copula        =", distribution)

@@ -48,7 +48,7 @@ Distribution Joe93CopulaFactory::build() const { return buildAsJoe93Copula(); }
 
 Joe93Copula Joe93CopulaFactory::buildAsJoe93Copula(const Sample &sample) const
 {
-  const Distribution fitted = ArchimedeanCopulaFactory::build(sample);
+  const Distribution fitted(ArchimedeanCopulaFactory::build(sample));
   const Joe93Copula *p = dynamic_cast<const Joe93Copula *>(fitted.getImplementation().get());
   if (!p)
     throw InvalidArgumentException(HERE)

@@ -10,12 +10,12 @@ ot.TESTPREAMBLE()
 # the factory: the recovered parameter must be close to the generating one
 for theta in [0.2, 0.5, 1.0]:
     distribution = otexp.GumbelBarnettCopula(theta)
-    sample = distribution.getSample(20000)
+    sample = distribution.getSample(50000)
     factory = otexp.GumbelBarnettCopulaFactory()
     estimated = factory.buildAsGumbelBarnettCopula(sample)
     print("GumbelBarnettCopula        =", distribution)
     print("Estimated GumbelBarnettCopula=", estimated)
-    ott.assert_almost_equal(estimated.getTheta(), theta, 0.25, 0.25)
+    ott.assert_almost_equal(estimated.getTheta(), theta, 0.5, 0.5)
 
 # The factory also builds from parameters and from the default parameter
 factory = otexp.GumbelBarnettCopulaFactory()

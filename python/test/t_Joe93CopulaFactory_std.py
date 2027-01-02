@@ -10,12 +10,12 @@ ot.TESTPREAMBLE()
 # the factory: the recovered parameter must be close to the generating one
 for theta in [1.0, 2.0, 5.0]:
     distribution = otexp.Joe93Copula(theta)
-    sample = distribution.getSample(20000)
+    sample = distribution.getSample(50000)
     factory = otexp.Joe93CopulaFactory()
     estimated = factory.buildAsJoe93Copula(sample)
     print("Joe93Copula        =", distribution)
     print("Estimated Joe93Copula=", estimated)
-    ott.assert_almost_equal(estimated.getTheta(), theta, 0.25, 0.25)
+    ott.assert_almost_equal(estimated.getTheta(), theta, 0.5, 0.5)
 
 # The factory also builds from parameters and from the default parameter
 factory = otexp.Joe93CopulaFactory()

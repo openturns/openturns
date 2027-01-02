@@ -54,7 +54,7 @@ Distribution GenestGhoudiCopulaFactory::build() const { return buildAsGenestGhou
 
 GenestGhoudiCopula GenestGhoudiCopulaFactory::buildAsGenestGhoudiCopula(const Sample &sample) const
 {
-  const Distribution fitted = ArchimedeanCopulaFactory::build(sample);
+  const Distribution fitted(ArchimedeanCopulaFactory::build(sample));
   const GenestGhoudiCopula *p = dynamic_cast<const GenestGhoudiCopula *>(fitted.getImplementation().get());
   if (!p)
     throw InvalidArgumentException(HERE)
