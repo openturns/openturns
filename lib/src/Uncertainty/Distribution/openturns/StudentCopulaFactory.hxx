@@ -50,6 +50,7 @@ public:
   Distribution build(const Sample & sample) const override;
   Distribution build(const Point & parameters) const override;
   Distribution build() const override;
+  Bool isDimensionSupported(const UnsignedInteger dimension) const override;
   StudentCopula buildAsStudentCopula(const Sample & sample) const;
   StudentCopula buildAsStudentCopula(const Point & parameters) const;
   StudentCopula buildAsStudentCopula() const;

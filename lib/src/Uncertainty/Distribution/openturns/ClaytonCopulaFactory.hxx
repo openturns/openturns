@@ -48,6 +48,7 @@ public:
   Distribution build(const Sample & sample) const override;
   Distribution build(const Point & parameters) const override;
   Distribution build() const override;
+  Bool isDimensionSupported(const UnsignedInteger dimension) const override;
   ClaytonCopula buildAsClaytonCopula(const Sample & sample) const;
   ClaytonCopula buildAsClaytonCopula(const Point & parameters) const;
   ClaytonCopula buildAsClaytonCopula() const;

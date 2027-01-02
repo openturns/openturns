@@ -239,7 +239,11 @@ void Cobyla::run()
   std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
   const Scalar timeDuration = std::chrono::duration<Scalar>(t1 - t0_).count();
   result_.setTimeDuration(timeDuration);
-  if ((getMaximumTimeDuration() > 0.0) && (timeDuration > getMaximumTimeDuration()))
+  // A stop request which happened to cross the time limit is still a stop
+  // request: the interruption is kept, so that a caller which distinguishes
+  // the two never mistakes the answer to its own stop callback for a timeout.
+  if ((getMaximumTimeDuration() > 0.0) && (timeDuration > getMaximumTimeDuration())
+      && (result_.getStatus() != OptimizationResult::INTERRUPTION))
   {
     result_.setStatus(OptimizationResult::TIMEOUT);
     result_.setStatusMessage(OSS() << "Cobyla optimization timeout after " << timeDuration << "s");

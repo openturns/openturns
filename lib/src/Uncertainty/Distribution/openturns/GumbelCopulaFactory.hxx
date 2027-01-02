@@ -48,6 +48,7 @@ public:
   Distribution build(const Sample & sample) const override;
   Distribution build(const Point & parameters) const override;
   Distribution build() const override;
+  Bool isDimensionSupported(const UnsignedInteger dimension) const override;
   GumbelCopula buildAsGumbelCopula(const Sample & sample) const;
   GumbelCopula buildAsGumbelCopula(const Point & parameters) const;
   GumbelCopula buildAsGumbelCopula() const;

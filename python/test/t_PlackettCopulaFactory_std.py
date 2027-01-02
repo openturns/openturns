@@ -8,6 +8,8 @@ distribution = ot.PlackettCopula(1.5)
 size = 1000
 sample = distribution.getSample(size)
 factory = ot.PlackettCopulaFactory()
+assert factory.isDimensionSupported(2)
+assert not factory.isDimensionSupported(3)
 estimatedDistribution = factory.build(sample)
 print("distribution=", repr(distribution))
 print("Estimated distribution=", repr(estimatedDistribution))

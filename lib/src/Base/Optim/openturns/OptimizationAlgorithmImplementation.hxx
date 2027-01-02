@@ -114,6 +114,7 @@ public:
   /** Stop callback */
   typedef Bool (*StopCallback)(void * state);
   virtual void setStopCallback(StopCallback callBack, void * state = nullptr);
+  std::pair< StopCallback, void *> getStopCallback() const;
 
   /** Check status accessor */
   void setCheckStatus(const Bool checkStatus);

@@ -84,6 +84,12 @@ Distribution DistributionFactoryImplementation::build() const
   throw NotYetImplementedException(HERE) << "In DistributionFactoryImplementation::build() const";
 }
 
+/* Whether the factory can build a distribution of the given dimension */
+Bool DistributionFactoryImplementation::isDimensionSupported(const UnsignedInteger ) const
+{
+  return true;
+}
+
 DistributionFactoryResult DistributionFactoryImplementation::buildEstimator(const Sample & sample) const
 {
   return buildBootStrapEstimator(sample);

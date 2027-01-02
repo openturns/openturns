@@ -148,3 +148,30 @@ empty_algo.setStopCallback(stop_once_empty)
 empty_algo.run()
 assert empty_algo.getResult().getStatus() == ot.OptimizationResult.INTERRUPTION
 assert empty_algo.getResultCollection().getSize() == 1, "stop request was lost"
+
+# The local solver can carry the stop callback itself, with no outer callback on
+# the MultiStart: the latched local interruption still ends the run, so no
+# further local search starts after the caller asked to stop
+inner_calls = []
+
+
+def stop_inner_after_first():
+    inner_calls.append(1)
+    return len(inner_calls) >= 2
+
+
+local_stop_inner = ot.TNC(problem)
+local_stop_inner.setCheckStatus(False)
+local_stop_inner.setStopCallback(stop_inner_after_first)
+local_stop_algo = ot.MultiStart(local_stop_inner, small_sample)
+local_stop_algo.setMaximumCallsNumber(2000)
+local_stop_algo.setCheckStatus(False)
+local_stop_algo.setKeepResults(True)
+local_stop_algo.run()
+assert (
+    local_stop_algo.getResult().getStatus() == ot.OptimizationResult.INTERRUPTION
+), local_stop_algo.getResult().getStatus()
+assert len(inner_calls) >= 2, inner_calls
+assert (
+    local_stop_algo.getResultCollection().getSize() == 1
+), "the local interruption did not stop the restarts"

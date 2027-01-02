@@ -285,6 +285,12 @@ void OptimizationAlgorithmImplementation::setStopCallback(StopCallback callBack,
 }
 
 
+std::pair< OptimizationAlgorithmImplementation::StopCallback, void *> OptimizationAlgorithmImplementation::getStopCallback() const
+{
+  return stopCallback_;
+}
+
+
 void OptimizationAlgorithmImplementation::setResultFromEvaluationHistory(
   const Sample & inputHistory, const Sample & outputHistory,
   const Sample & inequalityHistory, const Sample & equalityHistory)

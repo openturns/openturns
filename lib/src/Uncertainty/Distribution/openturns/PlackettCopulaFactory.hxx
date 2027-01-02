@@ -48,6 +48,7 @@ public:
   Distribution build(const Sample & sample) const override;
   Distribution build(const Point & parameters) const override;
   Distribution build() const override;
+  Bool isDimensionSupported(const UnsignedInteger dimension) const override;
   PlackettCopula buildAsPlackettCopula(const Sample & sample) const;
   PlackettCopula buildAsPlackettCopula(const Point & parameters) const;
   PlackettCopula buildAsPlackettCopula() const;
