@@ -78,6 +78,7 @@
 #include "openturns/FrankCopulaFactory.hxx"
 #include "openturns/FisherSnedecor.hxx"
 #include "openturns/FisherSnedecorFactory.hxx"
+#include "openturns/FlippedCopula.hxx"
 #include "openturns/Frechet.hxx"
 #include "openturns/FrechetFactory.hxx"
 #include "openturns/GalambosCopula.hxx"

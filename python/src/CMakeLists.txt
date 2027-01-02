@@ -222,6 +222,7 @@ ot_add_python_module(dist_bundle2 dist_bundle2_module.i
 ot_add_python_module(experimental experimental_module.i
                      ChristoffelDistribution.i ChristoffelDistribution_doc.i
                      CumulativeDistributionNetworkFactory.i CumulativeDistributionNetworkFactory_doc.i
+                     FlippedCopula.i FlippedCopula_doc.i
                      Kent.i Kent_doc.i
                      KentFactory.i KentFactory_doc.i
                      MarginalUniformOrderStatistics.i MarginalUniformOrderStatistics_doc.i

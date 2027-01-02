@@ -7,6 +7,8 @@
 ==== New classes ====
  * CuhreIntegration (openturns.experimental): native Cuhre adaptive cubature rule for multidimensional integration
 
+ * FlippedCopula (openturns.experimental)
+
  * SCIP mixed-integer nonlinear solver (openturns.experimental)
 
 ==== API changes ====
