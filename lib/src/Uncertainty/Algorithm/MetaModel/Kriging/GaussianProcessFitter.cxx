@@ -79,6 +79,7 @@ void GaussianProcessFitter::setCovarianceModel(const CovarianceModel & covarianc
   covarianceModel_ = covarianceModel;
   // All the computation will be done on the reduced covariance model. We keep the initial covariance model (ie the one we just built) in order to reinitialize the reduced covariance model if some flags are changed after the creation of the algorithm.
   reducedCovarianceModel_ = covarianceModel_;
+  isUserStartingPoint_ = true;
   // Now, adapt the model parameters.
   // First, check if the parameters have to be optimized. If not, remove all the active parameters.
   analyticalAmplitude_ = false;
@@ -340,6 +341,48 @@ void GaussianProcessFitter::run()
   hasRun_ = true;
 }
 
+/* Let run() use the center of the bounds as starting point if the covariance model parameters are outside */
+void GaussianProcessFitter::moveStartingPointInsideBounds()
+{
+  isUserStartingPoint_ = false;
+}
+
+/* Tell if a covariance model parameter has its default value wrt its description */
+static Bool IsDefaultParameterValue(const String & description, const Scalar value)
+{
+  const String name(description.substr(0, description.find("_")));
+  if (name == "nuggetFactor") return value == ResourceMap::GetAsScalar("CovarianceModel-DefaultNuggetFactor");
+  if (name == "nu") return value == ResourceMap::GetAsScalar("MaternModel-DefaultNu");
+  if (name == "H") return value == 0.25;
+  // correlations and latent variables
+  if ((name == "R") || (name == "eta") || (name == "activeLatentVariable")) return value == 0.0;
+  // some models have their own default scale, also when they are part of another model
+  if (name == "scale")
+    return (value == 1.0)
+           || (value == ResourceMap::GetAsScalar("AbsoluteExponential-DefaultTheta"))
+           || (value == ResourceMap::GetAsScalar("GeneralizedExponential-DefaultTheta"))
+           || (value == ResourceMap::GetAsScalar("MaternModel-DefaultTheta"))
+           || (value == ResourceMap::GetAsScalar("SquaredExponential-DefaultTheta"));
+  return value == 1.0;
+}
+
+/* Check that the starting point set by the user through the covariance model is inside the bounds */
+void GaussianProcessFitter::checkStartingPoint() const
+{
+  // The next runs start from the previous estimate instead of the parameters set by the user
+  if (!isUserStartingPoint_) return;
+  CovarianceModel initialCovarianceModel(covarianceModel_);
+  initialCovarianceModel.setActiveParameter(reducedCovarianceModel_.getActiveParameter());
+  const Point startingPoint(initialCovarianceModel.getParameter());
+  // The covariance model does not know which parameters were set by the user,
+  // so the ones which have their default value are considered as not set
+  const Description description(initialCovarianceModel.getParameterDescription());
+  for (UnsignedInteger i = 0; i < startingPoint.getSize(); ++ i)
+    if (!optimizationBounds_.getMarginal(i).contains(Point(1, startingPoint[i])) && !IsDefaultParameterValue(description[i], startingPoint[i]))
+      throw InvalidArgumentException(HERE) << "The starting point " << startingPoint.__str__() << " given by the covariance model parameters " << description.__str__()
+                                           << " is outside the optimization bounds " << optimizationBounds_.__str__();
+}
+
 // Maximize the log-likelihood of the Gaussian process model wrt the observations
 // If the covariance model has no active parameter, no numerical optimization
 // is done. There are two cases:
@@ -369,6 +412,7 @@ Scalar GaussianProcessFitter::maximizeReducedLogLikelihood()
   }
   // Thus here we perform an optimization. First let us check the initial point is inside the
   // optimization bounds search, otherwise define one arbitrary inside these bounds
+  // (see checkStartingPoint() for the initial points set by the user)
   if (!optimizationBounds_.contains(initialParameters))
   {
     // Define starting point for the optimization as the center of the bounds
@@ -399,23 +443,30 @@ Scalar GaussianProcessFitter::maximizeReducedLogLikelihood()
   OptimizationProblem problem(reducedLogLikelihoodFunction);
   problem.setMinimization(false);
   problem.setBounds(bounds);
-  solver_.setProblem(problem);
+  // Work on a copy in order to leave the solver unchanged if the starting points are rejected
+  OptimizationAlgorithm solver(solver_);
+  solver.setProblem(problem);
   try
   {
     // If the solver is single start, we can use its setStartingPoint method
-    solver_.setStartingPoint(initialParameters);
+    solver.setStartingPoint(initialParameters);
+    checkStartingPoint();
   }
   catch (const NotDefinedException &) // setStartingPoint is not defined for the solver
   {
-    // Define starting point for the optimization as the center of the bounds if necessary
-    Sample initialPoints(solver_.getStartingSample());
-    const Point center(0.5 * (optimizationBounds_.getUpperBound() + optimizationBounds_.getLowerBound()));
+    // Keep user-provided points in their original units for subsequent runs.
+    // Older studies only stored the solver's sample, which may already be normalized.
+    if (!useLegacyStartingSample_ && !startingSample_.getSize())
+      startingSample_ = solver.getStartingSample();
+    Sample initialPoints(useLegacyStartingSample_ ? solver.getStartingSample() : startingSample_);
     for (UnsignedInteger i = 0; i < initialPoints.getSize(); ++ i)
     {
-      if (!optimizationBounds_.contains(initialPoints[i]))
-        initialPoints[i] = center;
+      if (optimizationBounds_.contains(initialPoints[i])) continue;
+      if (!useLegacyStartingSample_)
+        throw InvalidArgumentException(HERE) << "The starting point " << Point(initialPoints[i]).__str__() << " of index " << i
+                                             << " is outside the optimization bounds " << optimizationBounds_.__str__();
+      initialPoints[i] = 0.5 * (optimizationBounds_.getUpperBound() + optimizationBounds_.getLowerBound());
     }
-    solver_.setStartingSample(initialPoints);
 
     if (normalization)
     {
@@ -425,12 +476,13 @@ Scalar GaussianProcessFitter::maximizeReducedLogLikelihood()
       for (UnsignedInteger i = 0; i < initialPoints.getSize(); ++ i)
         for (UnsignedInteger j = 0; j < parameterDimension; ++ j)
           initialPoints(i, j) = (initialPoints(i, j) - optimizationBounds_.getLowerBound()[j]) / linear[j];
-      solver_.setStartingSample(initialPoints);
     }
+    solver.setStartingSample(initialPoints);
   }
-  LOGDEBUG(OSS(false) << "Solve problem=" << problem << " using solver=" << solver_);
-  solver_.run();
-  const OptimizationAlgorithm::Result result(solver_.getResult());
+  LOGDEBUG(OSS(false) << "Solve problem=" << problem << " using solver=" << solver);
+  solver.run();
+  const OptimizationAlgorithm::Result result(solver.getResult());
+  solver_ = solver;
   const Point optimalLogLikelihoodPoint = result.getOptimalValue();
   if (!optimalLogLikelihoodPoint.getSize())
     throw InvalidArgumentException(HERE) << "optimization in GaussianProcessFitter did not yield feasible points";
@@ -453,6 +505,8 @@ Scalar GaussianProcessFitter::maximizeReducedLogLikelihood()
   // Final call to reducedLogLikelihoodFunction() in order to update the amplitude
   // No additional cost since the cache mechanism is activated
   LOGDEBUG(OSS() << evaluationNumber << " evaluations, optimized parameters=" << optimalParameters << ", log-likelihood=" << optimalLogLikelihood);
+  // The next run will start from this estimate
+  isUserStartingPoint_ = false;
 
   return optimalLogLikelihood;
 }
@@ -743,6 +797,8 @@ OptimizationAlgorithm GaussianProcessFitter::getOptimizationAlgorithm() const
 void GaussianProcessFitter::setOptimizationAlgorithm(const OptimizationAlgorithm & solver)
 {
   solver_ = solver;
+  startingSample_ = Sample();
+  useLegacyStartingSample_ = false;
   reset();
 }
 
@@ -923,6 +979,10 @@ void GaussianProcessFitter::save(Advocate & adv) const
   adv.saveAttribute( "analyticalAmplitude_", analyticalAmplitude_ );
   adv.saveAttribute( "lastReducedLogLikelihood_", lastReducedLogLikelihood_ );
   adv.saveAttribute( "noise_", noise_ );
+  adv.saveAttribute( "isUserStartingPoint_", isUserStartingPoint_ );
+  // Keep the legacy fallback across save and load until a new solver is set.
+  if (!useLegacyStartingSample_)
+    adv.saveAttribute( "startingSample_", startingSample_ );
 }
 
 
@@ -950,6 +1010,11 @@ void GaussianProcessFitter::load(Advocate & adv)
   adv.loadAttribute( "lastReducedLogLikelihood_", lastReducedLogLikelihood_ );
   if (adv.hasAttribute("noise_"))
     adv.loadAttribute( "noise_", noise_ );
+  if (adv.hasAttribute("isUserStartingPoint_"))
+    adv.loadAttribute( "isUserStartingPoint_", isUserStartingPoint_ );
+  useLegacyStartingSample_ = !adv.hasAttribute("startingSample_");
+  if (!useLegacyStartingSample_)
+    adv.loadAttribute( "startingSample_", startingSample_ );
 }
 
 END_NAMESPACE_OPENTURNS

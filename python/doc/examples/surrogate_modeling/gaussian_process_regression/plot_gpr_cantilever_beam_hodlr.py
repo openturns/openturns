@@ -83,9 +83,9 @@ print(X_train.getMin(), X_train.getMax())
 # %%
 # Finally, we use the :class:`~openturns.GaussianProcessRegression` class to create the GP metamodel.
 # It requires a training sample, a covariance kernel and a trend basis as input arguments.
-# We need to set the initial scale parameter for the optimization. The upper bound of the input domain is a sensitive choice here.
-# We must not forget to actually set the optimization bounds defined above.
-covarianceModel.setScale(X_train.getMax())
+# We need to set the initial scale parameter for the optimization, which must lie within the optimization bounds.
+# The range of the input sample is a sensible choice here, because the default bounds are proportional to it.
+covarianceModel.setScale(X_train.computeRange())
 fitter = ot.GaussianProcessFitter(X_train, Y_train, covarianceModel, basis)
 fitter.run()
 fitter_result = fitter.getResult()

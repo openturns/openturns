@@ -352,3 +352,16 @@ ott.assert_almost_equal(
     subsetImpl.getProbabilityEstimate(), histSubset[0].getProbabilityEstimate()
 )
 assert subsetImpl.getCoefficientOfVariation() >= 0.0
+
+# The surrogate is fitted again with the default bounds, which may exclude
+# the scale estimated with the bounds of the initial fitter
+fitterBounds = ot.GaussianProcessFitter(
+    inputSample, outputSample, covarianceModel, basis
+)
+fitterBounds.setOptimizationBounds(ot.Interval([50.0] * 2, [100.0] * 2))
+algoBounds = otexp.ActiveLearningReliabilityAlgorithm(
+    fitterBounds, simulation, criterion
+)
+algoBounds.setMaximumIterations(1)
+algoBounds.setSimulationAlgorithmSeed(0)
+algoBounds.run()

@@ -63,7 +63,7 @@ openturns.testing.assert_almost_equal(result.getOptimalValue(), [-0.979476], 1e-
 
 
 # with GPR
-covarianceModel = ot.SquaredExponential([2.50057] * dim, [0.1])
+covarianceModel = ot.SquaredExponential([1.0] * dim, [0.1])
 basis = ot.ConstantBasisFactory(dim).build()
 fitter = ot.GaussianProcessFitter(inputSample, outputSample, covarianceModel, basis)
 fitter.run()
@@ -100,6 +100,18 @@ print("x*=", result.getOptimalPoint(), "y*=", result.getOptimalValue())
 openturns.testing.assert_almost_equal(result.getOptimalValue(), [-0.979476], 1e-4, 1e-4)
 ei = algo.getExpectedImprovement()
 print("ei=", ei)
+
+# the parameters of the previous model may be outside the bounds when they are estimated again
+covarianceModel = ot.SquaredExponential([2.50057] * dim, [0.1])
+trendFunction = ot.ConstantBasisFactory(dim).build().build(0)
+gpr = ot.GaussianProcessRegression(
+    inputSample, outputSample, covarianceModel, trendFunction
+)
+gpr.run()
+algo = otexp.EfficientGlobalOptimization(problem, gpr.getResult())
+algo.setMaximumCallsNumber(3)
+algo.setParameterEstimationPeriod(1)
+algo.run()
 
 
 # Cobyla out of bound test

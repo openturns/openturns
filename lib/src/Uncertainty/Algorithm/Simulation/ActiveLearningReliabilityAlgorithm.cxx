@@ -169,6 +169,8 @@ void ActiveLearningReliabilityAlgorithm::setEvent(const RandomVector & event)
 GaussianProcessRegressionResult ActiveLearningReliabilityAlgorithm::fitGaussianProcess() const
 {
   GaussianProcessFitter fitter(inputDoE_, outputDoE_, covarianceModel_, basis_);
+  // The starting point is the estimate of the initial fitter, not a choice of the user
+  fitter.moveStartingPointInsideBounds();
   fitter.run();
   GaussianProcessRegression algo(fitter.getResult());
   algo.run();

@@ -103,6 +103,7 @@ optAlgLV = ot.MultiStart(ot.Cobyla(), initSampleLV)
 # Create and train the Gaussian process models
 basis = ot.ConstantBasisFactory(2).build()
 fitterLV = ot.GaussianProcessFitter(x, y, kLV, basis)
+fitterLV.setOptimizationBounds(ot.Interval(lowerBoundLV, upperBoundLV))
 fitterLV.setOptimizationAlgorithm(optAlgLV)
 fitterLV.run()
 regressionLV = ot.GaussianProcessRegression(fitterLV.getResult())
@@ -120,6 +121,9 @@ for z in range(2):
     # Create and train the Gaussian process models
     basis = ot.ConstantBasisFactory(1).build()
     fitter_independent = ot.GaussianProcessFitter(xLoc, yLoc, kIndependent, basis)
+    fitter_independent.setOptimizationBounds(
+        ot.Interval(lowerBoundInd, upperBoundInd)
+    )
     fitter_independent.setOptimizationAlgorithm(optAlgInd)
     fitter_independent.run()
     regression_independent = ot.GaussianProcessRegression(
@@ -326,6 +330,7 @@ for rep in range(3):
     # Create and train the Gaussian process models
     basis = ot.ConstantBasisFactory(dim).build()
     fitterLV = ot.GaussianProcessFitter(x, y, kLV, basis)
+    fitterLV.setOptimizationBounds(ot.Interval(lowerBoundLV, upperBoundLV))
     fitterLV.setOptimizationAlgorithm(optAlgLV)
     fitterLV.run()
     regressionLV = ot.GaussianProcessRegression(fitterLV.getResult())
@@ -354,6 +359,9 @@ for rep in range(3):
             basis = ot.ConstantBasisFactory(2).build()
             fitter_independent = ot.GaussianProcessFitter(
                 xLoc, yLoc, kIndependent, basis
+            )
+            fitter_independent.setOptimizationBounds(
+                ot.Interval(lowerBoundInd, upperBoundInd)
             )
             fitter_independent.setOptimizationAlgorithm(optAlgInd)
             fitter_independent.run()

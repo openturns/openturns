@@ -59,6 +59,12 @@ User could also change the default optimization solver by setting the entry
 :class:`~openturns.NLopt`
 solver names.
 
+The starting point of the optimization is defined by the active parameters of the covariance model, or by the
+starting sample of the solver if it uses several starting points, as :class:`~openturns.MultiStart` does.
+An exception is raised if a starting point is outside the optimization bounds (see :meth:`setOptimizationBounds`),
+except when the covariance model parameters outside the bounds have their default value: in this case the optimization
+starts from the center of the bounds.
+
 It is also possible to proceed as follows:
 
 * ask for the reduced log-likelihood function thanks to the :meth:`getReducedLogLikelihoodFunction` method,

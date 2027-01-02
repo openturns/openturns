@@ -266,6 +266,8 @@ public:
     BoxCoxEvaluation myBoxFunction(lambda);
     const Sample transformedOutputSample(myBoxFunction(shiftedOutputSample_));
     GaussianProcessFitter algo(inputSample_, transformedOutputSample, covarianceModel_, basis_);
+    // The user has no access to the optimization bounds here
+    algo.moveStartingPointInsideBounds();
     algo.run();
     const Scalar result = algo.getResult().getOptimalLogLikelihood() + (lambda[0] - 1) * getSumLog();
     return Point(1, result);
@@ -784,6 +786,7 @@ BoxCoxTransform BoxCoxFactory::buildWithGPF(const Sample & inputSample,
   // Build the GaussianProcessFitterResult
   // Use of GPF to estimate the best gaussian process fitter
   GaussianProcessFitter algo(inputSample, transformedOutputSample, covarianceModel, basis);
+  algo.moveStartingPointInsideBounds();
   algo.run();
   // Get result
   gaussianProcessFitterResult = algo.getResult();
