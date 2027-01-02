@@ -94,6 +94,9 @@ public:
   using DistributionImplementation::computeCDF;
   Scalar computeCDF(const Point & point) const override;
 
+  /** Get the probability content of an interval */
+  Scalar computeProbability(const Interval & interval) const override;
+
   /** Compute the PDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
   using DistributionImplementation::computeConditionalPDF;
   Scalar computeConditionalPDF(const Scalar xj, const Point & xcond) const override;

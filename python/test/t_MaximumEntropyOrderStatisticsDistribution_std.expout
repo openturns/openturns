@@ -19,9 +19,6 @@ mean= class=Point name=Unnamed dimension=4 values=[-0.689247,3.00918,4.16667,4.9
 standard deviation= class=Point name=Unnamed dimension=4 values=[0.627114,0.173677,0.424918,0.0931695]
 skewness= class=Point name=Unnamed dimension=4 values=[0.33917,0.0692634,-0.422404,0.223607]
 kurtosis= class=Point name=Unnamed dimension=4 values=[2.39815,1.80525,2.4,2.4]
-covariance= class=CovarianceMatrix dimension=4 implementation=class=MatrixImplementation name=Unnamed rows=4 columns=4 values=[0.393268,0,0,0,0,0.0301637,0.00176556,0,0,0.00176556,0.180556,0.00188803,0,0,0.00188803,0.00868056]
-correlation= class=CorrelationMatrix dimension=4 implementation=class=MatrixImplementation name=Unnamed rows=4 columns=4 values=[1,0,0,0,0,1,0.023924,0,0,0.023924,1,0.0476904,0,0,0.0476904,1]
-spearman= class=CorrelationMatrix dimension=4 implementation=class=MatrixImplementation name=Unnamed rows=4 columns=4 values=[1,0,0,0,0,1,0.0168547,0,0,0.0168547,1,0.0488836,0,0,0.0488836,1]
 parameters= [class=PointWithDescription name=X0 dimension=4 description=[a_marginal_0,b_marginal_0,c_marginal_0,d_marginal_0] values=[-2,-1.1,-1,1],class=PointWithDescription name=X1 dimension=2 description=[aLog_marginal_1,bLog_marginal_1] values=[1,1.2],class=PointWithDescription name=X2 dimension=3 description=[a_marginal_2,m_marginal_2,b_marginal_2] values=[3,4.5,5],class=PointWithDescription name=X3 dimension=4 description=[alpha_marginal_3,beta_marginal_3,a_marginal_3,b_marginal_3] values=[2.5,3.5,4.7,5.2]]
 margin= class=Trapezoidal name=Trapezoidal dimension=1 a=-2 b=-1.1 c=-1 d=1 h=0.645161
 margin PDF=0.322581

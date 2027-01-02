@@ -26,6 +26,7 @@
 #include "openturns/SpecFunc.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
 #include "openturns/OrderStatisticsMarginalChecker.hxx"
+#include "openturns/OrderStatisticsMarginalDistribution.hxx"
 #include "openturns/Uniform.hxx"
 #include "openturns/GaussKronrod.hxx"
 #include "openturns/Brent.hxx"
@@ -618,6 +619,19 @@ Scalar MaximumEntropyOrderStatisticsDistribution::computeCDF(const Point & point
 }
 
 
+/* Get the probability content of an interval.
+   The distribution and its CDF are defined in:
+     C. Butucea, J.-F. Delmas, A. Dutfoy and R. Fischer, "Maximum entropy
+     distribution of order statistics with given marginals", Bernoulli,
+     24(1), 115-155, 2018, DOI: 10.3150/16-BEJ868. */
+Scalar MaximumEntropyOrderStatisticsDistribution::computeProbability(const Interval & interval) const
+{
+  // The density is discontinuous on the boundary of the ordered support, where
+  // generic density integration does not resolve the kink. The inclusion-exclusion
+  // formula on the CDF only evaluates the CDF, which handles the support exactly.
+  return DistributionImplementation::computeProbabilityGeneral(interval);
+}
+
 /* Compute the PDF of Xi | X1, ..., Xi-1. x = Xi, y = (X1,...,Xi-1) */
 Scalar MaximumEntropyOrderStatisticsDistribution::computeConditionalPDF (const Scalar x,
     const Point & y) const
@@ -805,6 +819,40 @@ Distribution MaximumEntropyOrderStatisticsDistribution::getMarginal(const Indice
     MarginalUniformOrderStatistics exactMarginal(dimension, indices);
     exactMarginal.setDescription(getDescription().select(indices));
     return exactMarginal.clone();
+  }
+  // A maximum entropy order statistics distribution factorises into adjacent
+  // conditional terms, so integrating out coordinates outside a consecutive
+  // block leaves the same class, and so does a selection that only takes whole
+  // independent blocks: the marginal is the maximum entropy distribution of the
+  // selected marginals. A gap inside a dependent block breaks the chain, and
+  // the marginal is then a generic marginal of this distribution, obtained by
+  // integrating out the missing coordinates.
+  Bool isExact = true;
+  for (UnsignedInteger i = 1; i < size; ++i)
+  {
+    const UnsignedInteger previousIndex = indices[i - 1];
+    const UnsignedInteger currentIndex = indices[i];
+    if (currentIndex == previousIndex + 1) continue;
+    Bool isSeparated = false;
+    for (UnsignedInteger k = 0; k < partition_.getSize(); ++k)
+      if ((partition_[k] >= previousIndex) && (partition_[k] < currentIndex))
+      {
+        isSeparated = true;
+        break;
+      }
+    if (!isSeparated)
+    {
+      isExact = false;
+      break;
+    }
+  }
+  if (!isExact)
+  {
+    // The removed coordinates are integrated out over the interval allowed by
+    // the ordering rather than over their whole range: see
+    // OrderStatisticsMarginalDistribution
+    OrderStatisticsMarginalDistribution marginal(*this, indices);
+    return marginal.clone();
   }
   return getMarginalAsMaximumEntropyOrderStatisticsDistribution(indices).clone();
 }

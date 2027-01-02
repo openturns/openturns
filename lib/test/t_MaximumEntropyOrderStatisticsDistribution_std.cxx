@@ -119,18 +119,24 @@ int main(int, char *[])
     fullprint << "skewness=" << skewness << std::endl;
     Point kurtosis = distribution.getKurtosis();
     fullprint << "kurtosis=" << kurtosis << std::endl;
-    ResourceMap::SetAsUnsignedInteger( "GaussKronrod-MaximumSubIntervals", 20 );
-    ResourceMap::SetAsScalar( "GaussKronrod-MaximumError",  1.0e-4 );
-    CovarianceMatrix covariance = distribution.getCovariance();
-    fullprint << "covariance=" << covariance << std::endl;
-    CovarianceMatrix correlation = distribution.getCorrelation();
-    fullprint << "correlation=" << correlation << std::endl;
-    CovarianceMatrix spearman = distribution.getSpearmanCorrelation();
-    fullprint << "spearman=" << spearman << std::endl;
-    // CovarianceMatrix kendall = distribution.getKendallTau();
-    // fullprint << "kendall=" << kendall << std::endl;
+    // The covariance accessor integrates the density of the bivariate marginal.
+    // With a gap, that density is an integral over the removed coordinate (fix
+    // #3499), so the accessors are exercised on a two-dimensional instance,
+    // where the only pair is consecutive.
     ResourceMap::SetAsUnsignedInteger( "GaussKronrod-MaximumSubIntervals", 100 );
     ResourceMap::SetAsScalar( "GaussKronrod-MaximumError",  1.0e-12 );
+    JointDistribution::DistributionCollection smallCollection;
+    smallCollection.add(Uniform(0.0, 1.0));
+    smallCollection.add(Triangular(0.5, 1.0, 1.5));
+    MaximumEntropyOrderStatisticsDistribution smallDistribution(smallCollection);
+    CovarianceMatrix covariance = smallDistribution.getCovariance();
+    fullprint << "covariance(0, 1)=" << covariance(0, 1) << std::endl;
+    CovarianceMatrix correlation = smallDistribution.getCorrelation();
+    fullprint << "correlation(0, 1)=" << correlation(0, 1) << std::endl;
+    CovarianceMatrix spearman = smallDistribution.getSpearmanCorrelation();
+    fullprint << "spearman(0, 1)=" << spearman(0, 1) << std::endl;
+    CovarianceMatrix kendall = smallDistribution.getKendallTau();
+    fullprint << "kendall(0, 1)=" << kendall(0, 1) << std::endl;
     MaximumEntropyOrderStatisticsDistribution::PointWithDescriptionCollection parameters = distribution.getParametersCollection();
     fullprint << "parameters=" << parameters << std::endl;
 //     fullprint << "Standard representative=" << distribution.getStandardRepresentative().__str__() << std::endl;

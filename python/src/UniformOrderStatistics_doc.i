@@ -60,6 +60,12 @@ and its PDF (if defined) by:
 
     f_{\vect{X}_{(1:n)}}(\vect{x}) = n!\prod_{i=1}^n f(x_i) \,\mathbf{1}_{\cS}(\vect{x})
 
+The joint CDF is evaluated with Noé's non-negative recursion in double precision
+(Noé, 1972; von Schroeder and Dickhaus, 2020). Bolshev's and Steck's recursions,
+including their double-double and exact-rational variants, were benchmarked and
+rejected for this evaluation: they either lose all accuracy through cancellation
+or are markedly slower.
+
 Thus, to get the joint distribution of :math:`\vect{X}_{(1:n)}`, we use the
 :class:`~openturns.JointDistribution` whose all marginals are  :math:`\cL`
 and whose core is a :class:`~openturns.UniformOrderStatistics`.
