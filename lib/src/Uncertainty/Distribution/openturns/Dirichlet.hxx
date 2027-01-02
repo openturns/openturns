@@ -73,6 +73,9 @@ public:
   using DistributionImplementation::computeCDF;
   Scalar computeCDF(const Point & point) const override;
 
+  /** Get the probability content of an interval */
+  Scalar computeProbability(const Interval & interval) const override;
+
   /** Compute the entropy of the distribution */
   Scalar computeEntropy() const override;
 

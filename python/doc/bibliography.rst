@@ -182,6 +182,8 @@ Bibliography
 .. [doornik2005] Doornik, J.A. *An Improved Ziggurat Method to Generate Normal Random Samples*,
     mimeo, Nuffield College, University of Oxford, 2005.
     `pdf <https://www.doornik.com/research/ziggurat.pdf>`__
+.. [drezner1994] Drezner, Z. (1994). *Computation of the trivariate normal integral.*
+    Mathematics of Computation, 62(205), 289-294.
 .. [dubourg2011] Dubourg, V. *Adaptative surrogate models for reliability and reliability-based design optimization*,
     University Blaise Pascal - Clermont II, 2011.
     `pdf <https://tel.archives-ouvertes.fr/tel-00697026v2/document>`__
@@ -390,6 +392,8 @@ Bibliography
 .. [koutsourelakis2004] Koutsourelakis, H. Pradlwarter, G. Schueller,
     *Reliability of structures in high dimensions, part i: algorithms and applications*,
     Probabilistic Engineering Mechanics 19 (4) (2004) 409–417
+.. [kronrod1965] Kronrod, A. S. (1965). *Nodes and weights of quadrature formulas.
+    Sixteen-place tables.* Consultants Bureau, New York.
 .. [lacaze2014] Lacaze S., Missoum S.,
     *A generalized "max-min" sample for surrogate update*,
     Structural and Multidisciplinary Optimization, 49(4), 683-687, 2014.
@@ -564,6 +568,8 @@ Bibliography
 .. [petras2003] Petras, K. (2003). *Smolyak cubature of given polynomial
     degree with few nodes for increasing dimension.* Numerische Mathematik,
     93 (4), 729-753.
+.. [plackett1954] Plackett, R. L. (1954). *A reduction formula for normal multivariate integrals.*
+    Biometrika, 41(3-4), 351-360.
 .. [pmfre01116] Dumas A., *Lois asymptotiques des estimateurs des indices de Sobol'*,
     Technical report, Phimeca, 2018.
     `pdf <https://openturns.github.io/openturns/papers/RT-PMFRE-01116-001C_-_Rapport_loi_estimateur_sobol.pdf>`__

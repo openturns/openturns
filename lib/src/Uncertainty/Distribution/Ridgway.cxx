@@ -4,9 +4,9 @@
  *         multivariate Normal distributions.
  *
  *  Implements Algorithm 3 from:
- *    Ridgway, J. (2016). Computation of Gaussian orthant probabilities in
- *    high dimension. Statistics and Computing, 26(4), 899-916.
- *    https://arxiv.org/abs/1411.1314
+ *    J. Ridgway, "Computation of Gaussian orthant probabilities in high
+ *    dimension", Statistics and Computing, 26(4), 899-916, 2016,
+ *    DOI: 10.1007/s11222-015-9578-1.
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -203,6 +203,10 @@ Scalar mvnOrthantProbabilityCore(
   const Scalar alpha,
   UniformSource& source);
 
+/* Gaussian orthant probability by the sequential Monte Carlo algorithm of:
+     J. Ridgway, "Computation of Gaussian orthant probabilities in high
+     dimension", Statistics and Computing, 26(4), 899-916, 2016,
+     DOI: 10.1007/s11222-015-9578-1. */
 Scalar mvn_orthant_probability(
   const Point& a, const Point& b,
   const Point& mu, const TriangularMatrix& L,
@@ -438,6 +442,11 @@ Scalar mvnOrthantProbabilityCore(
   return SpecFunc::Clip01(std::exp(logResult));
 }
 
+/* Student orthant probability by integration of the chi-square mixture with
+   the sequential Monte Carlo algorithm of:
+     J. Ridgway, "Computation of Gaussian orthant probabilities in high
+     dimension", Statistics and Computing, 26(4), 899-916, 2016,
+     DOI: 10.1007/s11222-015-9578-1. */
 Scalar mvt_orthant_probability(
   const Point& a, const Point& b,
   const Point& mu, const TriangularMatrix& L,

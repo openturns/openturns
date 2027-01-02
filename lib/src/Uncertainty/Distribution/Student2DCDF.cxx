@@ -3,10 +3,13 @@
  *  @brief Bivariate Student CDF and rectangular probability
  *
  *  Implementation of BVTL from tvpack.f by Alan Genz.
- *  Based on Dunnett, C.W. and M. Sobel, (1954),
- *  "A bivariate generalization of Student's t-distribution
- *  with tables for certain special cases",
- *  Biometrika 41, pp. 153-169.
+ *  Based on:
+ *    C. W. Dunnett and M. Sobel, "A bivariate generalization of Student's
+ *    t-distribution, with tables for certain special cases", Biometrika,
+ *    41(1-2), 153-169, 1954, DOI: 10.1093/biomet/41.1-2.153;
+ *    A. Genz, "Numerical computation of rectangular bivariate and trivariate
+ *    normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+ *    2004, DOI: 10.1023/b:stco.0000035304.20635.31.
  *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
@@ -181,6 +184,27 @@ Scalar Student2DCDF(const Scalar nu,
   if (!(nu > 0.0)) throw InvalidArgumentException(HERE) << "Error: nu must be positive, here nu=" << nu;
   if (tail)
     return Student2DCDF(nu, -x1, -x2, rho, false);
+  // Infinite arguments are the limits of the CDF: it vanishes at a negative
+  // infinite argument, whatever the other one, and at a positive infinite one it
+  // is the marginal CDF of the other coordinate. The closed forms below are
+  // written for finite arguments and do not carry these limits: measured with
+  // one degree of freedom and an independent pair, the corner (-inf, 0) returns
+  // 1.5e-12 instead of zero and the corner (+inf, 0) returns the same 1.5e-12
+  // instead of the marginal 0.5, and both errors propagate to the
+  // inclusion-exclusion of the rectangular probability, which then loses the
+  // mass of the corners (0.25 returned as 1.5e-12 for the CDF at the origin).
+  // The limits are taken here, once, for both branches
+  if (std::isinf(x1) || std::isinf(x2))
+  {
+    // The sign test applies to the infinite coordinate only: a negative
+    // infinite coordinate makes the event empty whatever the finite one,
+    // whereas a positive infinite coordinate leaves the marginal CDF of the
+    // finite one, which may be negative
+    if (std::isinf(x1) && (x1 < 0.0)) return 0.0;
+    if (std::isinf(x2) && (x2 < 0.0)) return 0.0;
+    if (std::isinf(x1) && std::isinf(x2)) return 1.0;
+    return std::isinf(x1) ? DistFunc::pStudent(nu, x2) : DistFunc::pStudent(nu, x1);
+  }
   // Use BVTL only for integral nu
   const UnsignedInteger nuInt = static_cast<UnsignedInteger>(nu);
   if (nu == nuInt)
@@ -235,7 +259,11 @@ Scalar Student2DRectangularProbability(const Scalar nu,
   const Point upper({b1, b2});
   const Interval interval(Interval(lower, upper).intersect(distribution.getRange()));
   if (interval.isEmpty()) return 0.0;
-  return NestedQuadrature().integrate(distribution.getPDF(), interval)[0];
+  // The quadrature is a numerical evaluation of a probability, so its result is
+  // bounded to [0, 1]: on the box [-1e300, 1e300]^2 of an independent pair with
+  // five degrees of freedom, where the closed form above answers zero, the
+  // integration of the density returns 1.000000033
+  return SpecFunc::Clip01(NestedQuadrature().integrate(distribution.getPDF(), interval)[0]);
 }
 
 END_NAMESPACE_OPENTURNS

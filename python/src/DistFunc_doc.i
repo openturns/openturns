@@ -2496,6 +2496,128 @@ Examples
 
 // ---------------------------------------------------------------------
 
+%feature("docstring") OT::DistFunc::pNormalNDQuadrature
+R"RAW(Rectangular probability of a N-dimensional Normal distribution by tensor quadrature.
+
+Parameters
+----------
+a : sequence of float
+    Lower bound, in the standardized coordinates of the standard
+    representative :math:`\mathcal{N}(0, R)`.
+b : sequence of float
+    Upper bound, in the same coordinates.
+correlation : :class:`~openturns.CorrelationMatrix`
+    Correlation matrix :math:`R` of the standard representative.
+
+Returns
+-------
+p : float
+    The probability :math:`P(a_1 \leq X_1 \leq b_1, \dots, a_d \leq X_d \leq b_d)`
+    for :math:`X \sim \mathcal{N}(0, R)`.
+
+Notes
+-----
+This method integrates the density of :math:`\mathcal{N}(0, R)` with a
+tensor-product Gauss-Kronrod rule whose accuracy is measured, not bounded. It is
+exact to rounding when the coordinates are independent, and is restricted to the
+six marginal standard deviations where the density is not negligible; the
+restriction is accepted when the mass it discards is at most ``1e-5`` of the
+computed probability. The function throws when the correlation matrix is singular
+or too ill-conditioned for the rule, when the box is wider than
+``Normal-QuadratureMaximumWidth``, or when the restriction or the acceptance
+checks invalidate the answer: :class:`~openturns.Normal` applies the same checks
+and falls back to the Genz or Ridgway estimator instead of throwing.
+
+Refer to :any:`normal_distribution_function` for the rule, its guards and its
+measured accuracy.
+
+Examples
+--------
+>>> import openturns as ot
+>>> R = ot.CorrelationMatrix(4)
+>>> R[1, 0] = 0.5
+>>> p = ot.DistFunc.pNormalNDQuadrature([-1.0] * 4, [1.0] * 4, R)
+>>> 0.0 < p < 1.0
+True
+)RAW"
+
+// ---------------------------------------------------------------------
+
+%feature("docstring") OT::DistFunc::pNormalNDConditioned
+R"RAW(Rectangular probability of a N-dimensional Normal distribution by conditioned quadrature.
+
+Parameters
+----------
+a : sequence of float
+    Lower bound, in the standardized coordinates of the standard
+    representative :math:`\mathcal{N}(0, R)`.
+b : sequence of float
+    Upper bound, in the same coordinates.
+correlation : :class:`~openturns.CorrelationMatrix`
+    Correlation matrix :math:`R` of the standard representative.
+
+Returns
+-------
+p : float
+    The probability :math:`P(a_1 \leq X_1 \leq b_1, \dots, a_d \leq X_d \leq b_d)`
+    for :math:`X \sim \mathcal{N}(0, R)`.
+
+Notes
+-----
+This method computes the rectangular probability of a multivariate Normal
+distribution in the near-singular regime, where the smallest eigenvalue of
+:math:`R` is too small for the tensor quadrature of
+:meth:`~openturns.DistFunc.pNormalNDQuadrature`. It peels the coordinate
+:math:`k` which carries the largest component of the eigenvector of the smallest
+eigenvalue of :math:`R`, and uses the identity
+
+.. math::
+
+    P(\vect{a} \leq \vect{X} \leq \vect{b})
+    = \int_{a_k}^{b_k} \varphi(t)
+      P(\vect{a}' \leq \vect{X}' \leq \vect{b}' \mid X_k = t)\mathrm{d}t,
+
+where :math:`\varphi` is the probability density function of the standard normal
+distribution and :math:`\vect{X}' \mid X_k = t` is Normal with mean
+:math:`\vect{c} t` and covariance :math:`\Sigma = R' - \vect{c}\vect{c}^\top`,
+:math:`\vect{c}` being the column :math:`k` of :math:`R` without its
+:math:`k`-th entry and :math:`R'` the matrix :math:`R` without its
+:math:`k`-th row and column. The conditional problem is standardized again at
+each level and peeled in turn, down to dimension three, where the deterministic
+trivariate rule answers.
+
+The integration is split at the abscissae where a conditional coordinate reaches
+a bound, and at the width of the correlation layer around them, and each panel is
+integrated by an adaptive Gauss-Kronrod rule. The outer integral is truncated at
+:math:`\pm 8` standard deviations of the peeled coordinate, which discards at
+most :math:`2\Phi(-8) = 1.24 \times 10^{-15}` of probability: an event which
+lies entirely beyond eight standard deviations in that coordinate returns zero.
+
+The method is defined from dimension 4 to dimension 6. It throws when the
+dimension is outside that range, when a bound is not finite, when a lower bound
+exceeds an upper bound, when the correlation matrix is not positive definite, or
+when the returned value is outside :math:`[0, 1]`. It also throws when the
+recursion degenerates on a matrix which is positive definite but numerically
+singular, i.e. when a conditional correlation matrix leaves the feasible set. A
+coordinate with equal bounds makes the event empty and returns zero.
+
+Refer to :any:`normal_distribution_function` for the layer splitting, the
+measured accuracy and the gates on the correlation matrix.
+
+Examples
+--------
+>>> import openturns as ot
+>>> R = ot.CorrelationMatrix(4)
+>>> for i in range(4):
+...     for j in range(i):
+...         R[i, j] = 0.999
+>>> p = ot.DistFunc.pNormalNDConditioned([-1.0] * 4, [1.0] * 4, R)
+>>> 0.0 < p < 1.0
+True
+)RAW"
+
+// ---------------------------------------------------------------------
+
 %feature("docstring") OT::DistFunc::pStudentND
 R"RAW(Rectangular probability of a N-dimensional Student distribution.
 

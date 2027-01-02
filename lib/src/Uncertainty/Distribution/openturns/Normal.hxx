@@ -195,6 +195,22 @@ private:
   /** Check if the distribution has independent copula */
   void checkIndependentCopula();
 
+  /** Whether the tensor quadrature can be trusted for this correlation matrix
+      and this integration domain. The thresholds are ResourceMap values which
+      may be NaN, so that the comparisons are written in their affirmative
+      form. The quadrature itself is in NormalNDQuadrature.hxx. */
+  Bool useQuadrature(const Point & lowerBound,
+                     const Point & upperBound) const;
+
+  /** Whether the conditioned quadrature replaces the estimator on this
+      correlation matrix and this integration domain. The kernel peels the
+      weakest direction of the correlation matrix, so it needs a direction to
+      peel and the same domain restrictions as the tensor quadrature; its
+      dimension limit is a ResourceMap value because the cost of the recursion
+      grows with it. The kernel itself is in NormalNDQuadrature.hxx. */
+  Bool useConditionedQuadrature(const Point & lowerBound,
+                                const Point & upperBound) const;
+
   /** The log normalization factor of the Normal distribution */
   Scalar logNormalizationFactor_ = 0.0;
 

@@ -306,6 +306,30 @@ int main(int, char *[])
         fullprint << "Comparison with another member " << equal << std::endl;
       }
     } // dim
+    {
+      // The sequential sample CDF worker never inspects the rows of an empty
+      // sample, so its dimension must be checked before the dispatch: the
+      // Ridgway estimator forces that worker. An empty sample of the matching
+      // dimension is an empty answer.
+      const String previousAlgorithm = ResourceMap::GetAsString("Normal-RectangularProbabilityAlgorithm");
+      ResourceMap::SetAsString("Normal-RectangularProbabilityAlgorithm", "Ridgway");
+      const Normal emptySampleNormal(4);
+      const Sample matchingCDF(emptySampleNormal.computeCDF(Sample(0, 4)));
+      assert_equal(matchingCDF.getSize(), UnsignedInteger(0));
+      assert_equal(matchingCDF.getDimension(), UnsignedInteger(1));
+      Bool invalidDimensionThrown = false;
+      try
+      {
+        const Sample wrongCDF(emptySampleNormal.computeCDF(Sample(0, 3)));
+        (void) wrongCDF;
+      }
+      catch (const InvalidArgumentException &)
+      {
+        invalidDimensionThrown = true;
+      }
+      assert_equal(invalidDimensionThrown, true);
+      ResourceMap::SetAsString("Normal-RectangularProbabilityAlgorithm", previousAlgorithm);
+    }
   }
   catch (TestFailed & ex)
   {

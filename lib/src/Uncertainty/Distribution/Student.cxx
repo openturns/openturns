@@ -238,22 +238,108 @@ Sample Student::getSample(const UnsignedInteger size) const
 }
 
 
-/* Get the CDF of the distribution */
+/* Probability content of a one-dimensional interval of the standardized
+   Student distribution. This exact reduction is implementation-specific and
+   composes the Student CDF, whose real-line tail-safe evaluation is the
+   regularized incomplete beta formula; it has no separate published
+   algorithmic source. The generic one-dimensional routine clips the interval
+   at the numerical range of the distribution, which is about 31.82 for one
+   degree of freedom at a CDF epsilon of 0.01: a tail interval such as [40, 50],
+   which still carries a mass of 1.6e-3, would answer zero. The CDF or
+   the survival function is evaluated directly instead, the survival one for an
+   upper-tail interval so that two values close to one are not subtracted. The
+   two bounds of a tail interval are evaluated by the same closed form, so their
+   difference is a probability up to rounding only: on the interval
+   [16401, 16402] of the four-degree-of-freedom marginal, where both survival
+   functions are zero, their difference is -1.1e-16. The result is therefore
+   bounded to [0, 1], which keeps it a probability without discarding mass: the
+   mass lost to the rounding of the two tails is many orders of magnitude below
+   the smallest representable probability of the interval */
+Scalar Student::computeStandardizedIntervalProbability(const Interval & interval) const
+{
+  const Bool finiteLower = interval.getFiniteLowerBound()[0];
+  const Bool finiteUpper = interval.getFiniteUpperBound()[0];
+  const Scalar lower = interval.getLowerBound()[0];
+  const Scalar upper = interval.getUpperBound()[0];
+  if (!(upper > lower)) return 0.0;
+  if (finiteLower && (lower > 0.0))
+  {
+    const Scalar lowerSurvival = DistFunc::pStudent(nu_, lower, true);
+    const Scalar upperSurvival = finiteUpper ? DistFunc::pStudent(nu_, upper, true) : 0.0;
+    return SpecFunc::Clip01(lowerSurvival - upperSurvival);
+  }
+  const Scalar lowerCDF = finiteLower ? DistFunc::pStudent(nu_, lower) : 0.0;
+  const Scalar upperCDF = finiteUpper ? DistFunc::pStudent(nu_, upper) : 1.0;
+  return SpecFunc::Clip01(upperCDF - lowerCDF);
+}
+
+/* Get the CDF of the distribution.  The multivariate routes are:
+     - deterministic bivariate and trivariate routines, translated from
+       Genz's BVTL and TVTL routines and based on:
+       C. W. Dunnett and M. Sobel, "A bivariate generalization of Student's
+       t-distribution, with tables for certain special cases", Biometrika,
+       41(1-2), 153-169, 1954, DOI: 10.1093/biomet/41.1-2.153;
+       R. L. Plackett, "A reduction formula for normal multivariate
+       integrals", Biometrika, 41(3-4), 351-360, 1954,
+       DOI: 10.1093/biomet/41.3-4.351;
+       Z. Drezner, "Computation of the trivariate normal integral",
+       Mathematics of Computation, 62(205), 289-294, 1994,
+       DOI: 10.1090/s0025-5718-1994-1185242-8;
+       A. Genz, "Numerical computation of rectangular bivariate and trivariate
+       normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+       2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+     - quasi-Monte Carlo estimator:
+       A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+       Journal of Computational and Graphical Statistics, 1(2), 141-149,
+       1992, DOI: 10.1080/10618600.1992.10477010;
+     - sequential Monte Carlo orthant estimator:
+       J. Ridgway, "Computation of Gaussian orthant probabilities in high
+       dimension", Statistics and Computing, 26(4), 899-916, 2016,
+       DOI: 10.1007/s11222-015-9578-1. */
 Scalar Student::computeCDF(const Point & point) const
 {
   const UnsignedInteger dimension = getDimension();
   if (point.getDimension() != dimension) throw InvalidArgumentException(HERE) << "Error: the given point has a dimension incompatible with the distribution.";
-  // Check support for degenerate dimensions
-  Bool allDegenerate = true;
+  // A coordinate at negative infinity gives an empty event
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+    if (std::isinf(point[i]) && point[i] < 0.0) return 0.0;
+  // A zero-scale coordinate is a Dirac factor at its location: the event
+  // contains it as soon as the point is at or above the location and is empty
+  // otherwise. The satisfied ones are marginalized out before the reduction,
+  // which needs a scale for every coordinate, and before the estimators, whose
+  // Cholesky factor has a zero entry for such a coordinate
+  Indices nonDegenerate(0);
   for (UnsignedInteger i = 0; i < dimension; ++i)
   {
     if (sigma_[i] == 0.0)
     {
       if (point[i] < mean_[i]) return 0.0;
     }
-    else allDegenerate = false;
+    else nonDegenerate.add(i);
   }
-  if (allDegenerate) return 1.0;
+  if (nonDegenerate.getSize() == 0) return 1.0;
+  if (nonDegenerate.getSize() < dimension)
+  {
+    Point marginalPoint(nonDegenerate.getSize());
+    for (UnsignedInteger j = 0; j < nonDegenerate.getSize(); ++j)
+      marginalPoint[j] = point[nonDegenerate[j]];
+    return getMarginal(nonDegenerate).computeCDF(marginalPoint);
+  }
+
+  // Merge the coordinates that are perfectly correlated: this is an identity
+  // which reduces the dimension of an exactly singular correlation matrix, on
+  // which the estimators are not reliable. The reduced interval is evaluated on
+  // the standardized marginal: the map back to the raw scale would round its
+  // bound away when the mean is large
+  Interval reducedInterval;
+  Indices keptIndices;
+  if (reducePerfectlyCorrelatedCoordinates(Interval(Point(dimension, SpecFunc::LowestScalar), point, Interval::BoolCollection(dimension, false), Interval::BoolCollection(dimension, true)), keptIndices, reducedInterval))
+  {
+    const UnsignedInteger reducedDimension = keptIndices.getSize();
+    if (reducedDimension == 1) return computeStandardizedIntervalProbability(reducedInterval);
+    const Student standardizedMarginal(nu_, Point(reducedDimension, 0.0), Point(reducedDimension, 1.0), getMarginalCorrelation(keptIndices));
+    return standardizedMarginal.computeProbability(reducedInterval);
+  }
 
   // Special case for dimension 1
   if (dimension == 1) return DistFunc::pStudent(nu_, (point[0] - mean_[0]) / sigma_[0]);
@@ -291,12 +377,43 @@ Scalar Student::computeCDF(const Point & point) const
 
 Sample Student::computeCDF(const Sample & sample) const
 {
-  if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Student-SmallDimension"))
+  // The sequential routine leaves the dimension of the sample unchecked, while
+  // the parallel one validates it: without this test an empty sample of the
+  // wrong dimension is accepted as an empty answer whenever the sequential
+  // routine is selected, i.e. on a large dimension or with the Ridgway
+  // estimator, whereas the Genz route and the other distributions reject it
+  if (sample.getDimension() != dimension_)
+    throw InvalidArgumentException(HERE) << "Error: the given sample has an invalid dimension. Expect a dimension " << dimension_ << ", got " << sample.getDimension();
+  // The Ridgway estimator draws from the global random generator, which is not
+  // thread-safe: keep the evaluation sequential when it may be reached
+  if (dimension_ <= ResourceMap::GetAsUnsignedInteger("Student-SmallDimension")
+      && ResourceMap::GetAsString("Student-RectangularProbabilityAlgorithm") != "Ridgway")
     return DistributionImplementation::computeCDFParallel(sample);
   return DistributionImplementation::computeCDFSequential(sample);
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval.  The multivariate routes
+   use the deterministic bivariate and trivariate routines translated from
+   Genz's BVTL and TVTL routines:
+     C. W. Dunnett and M. Sobel, "A bivariate generalization of Student's
+     t-distribution, with tables for certain special cases", Biometrika,
+     41(1-2), 153-169, 1954, DOI: 10.1093/biomet/41.1-2.153;
+     R. L. Plackett, "A reduction formula for normal multivariate integrals",
+     Biometrika, 41(3-4), 351-360, 1954, DOI: 10.1093/biomet/41.3-4.351;
+     Z. Drezner, "Computation of the trivariate normal integral", Mathematics
+     of Computation, 62(205), 289-294, 1994,
+     DOI: 10.1090/s0025-5718-1994-1185242-8;
+     A. Genz, "Numerical computation of rectangular bivariate and trivariate
+     normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+     2004, DOI: 10.1023/b:stco.0000035304.20635.31;
+   the quasi-Monte Carlo estimator:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010;
+   and the sequential Monte Carlo orthant estimator:
+     J. Ridgway, "Computation of Gaussian orthant probabilities in high
+     dimension", Statistics and Computing, 26(4), 899-916, 2016,
+     DOI: 10.1007/s11222-015-9578-1. */
 Scalar Student::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -305,6 +422,66 @@ Scalar Student::computeProbability(const Interval & interval) const
   if (interval.isEmpty()) return 0.0;
   // The generic implementation provided by the DistributionImplementation upper class is more accurate than the generic implementation provided by the DistributionImplementation upper class for dimension = 1
   if (dimension == 1) return DistributionImplementation::computeProbability(interval);
+  // A zero-scale coordinate is a Dirac factor at its location: the event
+  // contains it as soon as the interval contains the location and is empty
+  // otherwise. The satisfied ones are marginalized out before the reduction,
+  // which needs a scale for every coordinate, and before the estimators, whose
+  // Cholesky factor has a zero entry for such a coordinate
+  const Interval::BoolCollection finiteEventLower(interval.getFiniteLowerBound());
+  const Interval::BoolCollection finiteEventUpper(interval.getFiniteUpperBound());
+  const Point eventLower(interval.getLowerBound());
+  const Point eventUpper(interval.getUpperBound());
+  Indices nonDegenerate(0);
+  for (UnsignedInteger i = 0; i < dimension; ++i)
+  {
+    if (sigma_[i] == 0.0)
+    {
+      if ((finiteEventLower[i] && eventLower[i] > mean_[i])
+          || (finiteEventUpper[i] && eventUpper[i] < mean_[i])) return 0.0;
+    }
+    else nonDegenerate.add(i);
+  }
+  if (nonDegenerate.getSize() == 0) return 1.0;
+  if (nonDegenerate.getSize() < dimension)
+  {
+    // One continuous coordinate left: the probability routine of its marginal
+    // clips the interval at the numerical range of the distribution, about 31.82
+    // for one degree of freedom at a CDF epsilon of 0.01, and would answer zero
+    // for a tail interval entirely beyond it. Standardize the bounds and use the
+    // direct CDF or survival function difference instead. Two or more
+    // coordinates left: the marginal of the distribution carries them and has
+    // the algorithms of its own dimension
+    if (nonDegenerate.getSize() == 1)
+    {
+      const UnsignedInteger index = nonDegenerate[0];
+      const Bool hasFiniteLower = finiteEventLower[index];
+      const Bool hasFiniteUpper = finiteEventUpper[index];
+      const Scalar lower = hasFiniteLower ? (eventLower[index] - mean_[index]) / sigma_[index] : -SpecFunc::MaxScalar;
+      const Scalar upper = hasFiniteUpper ? (eventUpper[index] - mean_[index]) / sigma_[index] : SpecFunc::MaxScalar;
+      // A finite bound which overflowed to the wrong infinity while being
+      // standardized empties the event
+      if ((hasFiniteLower && std::isinf(lower) && (lower > 0.0))
+          || (hasFiniteUpper && std::isinf(upper) && (upper < 0.0))) return 0.0;
+      return computeStandardizedIntervalProbability(Interval(Point(1, lower),
+                                                              Point(1, upper),
+                                                              Interval::BoolCollection(1, hasFiniteLower),
+                                                              Interval::BoolCollection(1, hasFiniteUpper)));
+    }
+    return getMarginal(nonDegenerate).computeProbability(interval.getMarginal(nonDegenerate));
+  }
+  // Merge the coordinates that are perfectly correlated: this is an identity
+  // which reduces the dimension of an exactly singular correlation matrix, on
+  // which the estimators are not reliable. The reduced interval is evaluated on
+  // the standardized marginal, see computeCDF
+  Interval reducedInterval;
+  Indices keptIndices;
+  if (reducePerfectlyCorrelatedCoordinates(interval, keptIndices, reducedInterval))
+  {
+    const UnsignedInteger reducedDimension = keptIndices.getSize();
+    if (reducedDimension == 1) return computeStandardizedIntervalProbability(reducedInterval);
+    const Student standardizedMarginal(nu_, Point(reducedDimension, 0.0), Point(reducedDimension, 1.0), getMarginalCorrelation(keptIndices));
+    return standardizedMarginal.computeProbability(reducedInterval);
+  }
   // Special case for dimension 2
   if (dimension == 2)
   {
@@ -312,10 +489,17 @@ Scalar Student::computeProbability(const Interval & interval) const
     const Interval::BoolCollection finiteUpper(interval.getFiniteUpperBound());
     const Point lower(interval.getLowerBound());
     const Point upper(interval.getUpperBound());
-    Scalar lower0 = finiteLower[0] ? (lower[0] - mean_[0]) / sigma_[0] : SpecFunc::LowestScalar;
-    Scalar lower1 = finiteLower[1] ? (lower[1] - mean_[1]) / sigma_[1] : SpecFunc::LowestScalar;
-    Scalar upper0 = finiteUpper[0] ? (upper[0] - mean_[0]) / sigma_[0] : SpecFunc::MaxScalar;
-    Scalar upper1 = finiteUpper[1] ? (upper[1] - mean_[1]) / sigma_[1] : SpecFunc::MaxScalar;
+    // An unbounded upper side enters the kernel as an infinity, not as the
+    // largest finite scalar: the closed forms carry the limit exactly, whereas
+    // the finite sentinel overflows the squares of the odd-degree arithmetic
+    // and returned 0.375 instead of 0.5 for the event Z0 <= 0 of an exactly
+    // correlated pair with one degree of freedom. The lower side already read
+    // -Infinity through SpecFunc::LowestScalar, and is written the same way
+    // here so that both sides state their limit outright
+    Scalar lower0 = finiteLower[0] ? (lower[0] - mean_[0]) / sigma_[0] : -SpecFunc::Infinity;
+    Scalar lower1 = finiteLower[1] ? (lower[1] - mean_[1]) / sigma_[1] : -SpecFunc::Infinity;
+    Scalar upper0 = finiteUpper[0] ? (upper[0] - mean_[0]) / sigma_[0] : SpecFunc::Infinity;
+    Scalar upper1 = finiteUpper[1] ? (upper[1] - mean_[1]) / sigma_[1] : SpecFunc::Infinity;
     if (sigma_[0] == 0.0)
     {
       if ((finiteLower[0] && lower[0] > mean_[0]) || (finiteUpper[0] && upper[0] < mean_[0])) return 0.0;
@@ -335,12 +519,12 @@ Scalar Student::computeProbability(const Interval & interval) const
     const Interval::BoolCollection finiteUpper3(interval.getFiniteUpperBound());
     const Point lower(interval.getLowerBound());
     const Point upper(interval.getUpperBound());
-    Scalar lower0 = finiteLower3[0] ? (lower[0] - mean_[0]) / sigma_[0] : SpecFunc::LowestScalar;
-    Scalar lower1 = finiteLower3[1] ? (lower[1] - mean_[1]) / sigma_[1] : SpecFunc::LowestScalar;
-    Scalar lower2 = finiteLower3[2] ? (lower[2] - mean_[2]) / sigma_[2] : SpecFunc::LowestScalar;
-    Scalar upper0 = finiteUpper3[0] ? (upper[0] - mean_[0]) / sigma_[0] : SpecFunc::MaxScalar;
-    Scalar upper1 = finiteUpper3[1] ? (upper[1] - mean_[1]) / sigma_[1] : SpecFunc::MaxScalar;
-    Scalar upper2 = finiteUpper3[2] ? (upper[2] - mean_[2]) / sigma_[2] : SpecFunc::MaxScalar;
+    Scalar lower0 = finiteLower3[0] ? (lower[0] - mean_[0]) / sigma_[0] : -SpecFunc::Infinity;
+    Scalar lower1 = finiteLower3[1] ? (lower[1] - mean_[1]) / sigma_[1] : -SpecFunc::Infinity;
+    Scalar lower2 = finiteLower3[2] ? (lower[2] - mean_[2]) / sigma_[2] : -SpecFunc::Infinity;
+    Scalar upper0 = finiteUpper3[0] ? (upper[0] - mean_[0]) / sigma_[0] : SpecFunc::Infinity;
+    Scalar upper1 = finiteUpper3[1] ? (upper[1] - mean_[1]) / sigma_[1] : SpecFunc::Infinity;
+    Scalar upper2 = finiteUpper3[2] ? (upper[2] - mean_[2]) / sigma_[2] : SpecFunc::Infinity;
     if (sigma_[0] == 0.0)
     {
       if ((finiteLower3[0] && lower[0] > mean_[0]) || (finiteUpper3[0] && upper[0] < mean_[0])) return 0.0;
@@ -391,7 +575,7 @@ Scalar Student::computeEntropy() const
   for (UnsignedInteger i = 0; i < dimension; ++i)
     if (sigma_[i] == 0.0) return SpecFunc::LowestScalar;
   // normalizationFactor_ == 1/\sqrt{|Det(\Sigma)|}
-  // studentNormalizationFactor_ = SpecFunc::LogGamma(0.5 * (nu + dimension)) - SpecFunc::LogGamma(0.5 * nu) - 0.5 * dimension * std::log(nu * M_PI);
+  // studentNormalizationFactor_ = SpecFunc::LogGamma(0.5 * dimension) - SpecFunc::LogBeta(0.5 * nu, 0.5 * dimension) - 0.5 * dimension * std::log(nu * M_PI)
   return 0.5 * (nu_ + dimension) * (SpecFunc::Psi(0.5 * (nu_ + dimension)) - SpecFunc::Psi(0.5 * nu_)) - std::log(normalizationFactor_) - studentNormalizationFactor_;
 }
 
@@ -962,7 +1146,15 @@ void Student::setNu(const Scalar nu)
   nu_ = nu;
   // Only set the covarianceScalingFactor if nu > 0, else its value is -1.0
   if (nu > 2.0) covarianceScalingFactor_ = nu_ / (nu_ - 2.0);
-  studentNormalizationFactor_ = SpecFunc::LogGamma(0.5 * (nu + dimension)) - SpecFunc::LogGamma(0.5 * nu) - 0.5 * dimension * std::log(nu * M_PI);
+  /* The prefactor Gamma((nu + dimension) / 2) / Gamma(nu / 2) is a difference
+     of two log Gammas of magnitude nu log(nu) / 2, so evaluating it as such
+     cancels: the relative error of the factor reaches 7.3e-8 at nu = 1e8 and
+     8.6e-4 at nu = 1e12 in dimension two.  Writing it as Gamma(dimension / 2)
+     / Beta(nu / 2, dimension / 2) removes the cancellation, and LogBeta
+     evaluates that ratio without one.  In an even dimension the ratio is the
+     exact product of the dimension / 2 terms nu / 2, nu / 2 + 1, ...,
+     nu / 2 + dimension / 2 - 1, and the factor then carries no error at all. */
+  studentNormalizationFactor_ = SpecFunc::LogGamma(0.5 * dimension) - SpecFunc::LogBeta(0.5 * nu, 0.5 * dimension) - 0.5 * dimension * std::log(nu * M_PI);
   computeRange();
 }
 

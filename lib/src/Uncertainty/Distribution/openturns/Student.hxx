@@ -192,6 +192,10 @@ private:
   /** Quantile computation for dimension=1 */
   Scalar computeScalarQuantile(const Scalar prob, const Bool tail = false) const override;
 
+  /** Probability content of a one-dimensional interval of the standardized
+      Student distribution, evaluated from the CDF or the survival function */
+  Scalar computeStandardizedIntervalProbability(const Interval & interval) const;
+
   /** The nu of the Student distribution */
   Scalar nu_ = 0.0;
 

@@ -30,6 +30,11 @@
 BEGIN_NAMESPACE_OPENTURNS
 
 /*
+  Reference:
+    A. Genz, "Numerical computation of rectangular bivariate and trivariate
+    normal and t probabilities", Statistics and Computing, 14(3), 251-260,
+    2004, DOI: 10.1023/b:stco.0000035304.20635.31.
+
   Translated in C++ from Alan Genz's matlab routine bvnl.m. This routine has no
   explicit copyright, but is also part of the tvnl.m routine from the same author,
   with the following copyright:

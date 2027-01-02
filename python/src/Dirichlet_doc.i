@@ -63,10 +63,9 @@ otherwise.
 
 The cumulative distribution function
 :math:`F(\inputReal) = \Prob{\inputRV \leq \inputReal}` is evaluated
-deterministically, following the recursive algorithms and bounds described
-in [gouda2005]_. Inside the simplex, the CDF is evaluated from the
-Lauricella hypergeometric function :math:`F_A` [lauricella1893]_, using the
-Exton representation [exton1976]_:
+deterministically. Inside the simplex, the CDF is evaluated from the Lauricella
+hypergeometric function :math:`F_A` [lauricella1893]_, through the Exton
+representation [exton1976]_:
 
 .. math::
 
@@ -80,15 +79,52 @@ Exton representation [exton1976]_:
 
 When :math:`\theta_{\inputDim+1}` is an integer, expanding
 :math:`\left(1-\sum_{i=1}^{\inputDim} x_i\right)^{\theta_{\inputDim+1}-1}`
-gives an exact finite series of incomplete beta functions. Outside the
-simplex, the CDF follows from inclusion-exclusion over the upper corners
-:math:`\{X_i > x_i, i \in S\}`; each term is integrated by Gauss-Jacobi
-quadrature. A normal orthant approximation is used when all the shape
-parameters and their sum are large. The upper-corner quadrature is used up to
-a maximum dimension that depends on the shape parameters; beyond this limit,
-the CDF is bracketed by the Frechet bounds of its beta marginals and their
-midpoint is returned with a warning. The Lauricella series is evaluated with
-the :class:`~openturns.ResourceMap` keys listed in the Notes section.
+gives an exact finite series of incomplete beta functions. Inside the simplex,
+when neither series applies, the CDF is written as an integral on the box
+:math:`\prod_i[0,x_i]` and evaluated by a tensor quadrature; for large shape
+parameters the density concentrates in a layer narrower than the spacing of a
+uniform rule, and a composite Gauss-Legendre rule whose panels bracket that
+layer resolves it at a cost that does not grow with the shape parameters.
+Outside the simplex, the primary route is inclusion-exclusion over the upper
+corners :math:`\{X_i > x_i, i \in S\}`, each term being integrated by
+Gauss-Jacobi quadrature; when that sum is rejected as inaccurate, the CDF falls
+back to the normal orthant approximation or to the recursive conditional
+integration. The dispatcher accepts a candidate only when the corresponding
+convergence or cancellation check passes and the value lies inside the Fréchet
+bracket of the marginals; an estimate outside that bracket is rejected and the
+next route is tried, instead of being clamped to the bracket.
+
+Accuracy is not uniform. The positive integer series and the
+:math:`\theta_{\inputDim+1}=1` closed form are exact up to rounding. The box
+quadrature is the high-accuracy route when it certifies at dimension at most
+seven; in dimensions two and three it is measured to about :math:`10^{-10}`,
+while the dimension four to seven values are regression pins rather than
+independent references. The Exton series is accurate to about
+:math:`10^{-12}` when its cancellation guard accepts it. The upper-corner sum
+is accurate to about :math:`10^{-10}` only while its cancellation ratio is at
+most a few :math:`10^4`; above that it degrades, and the guard still accepts
+values up to :math:`10^{13}`. The normal approximation is only
+:math:`10^{-3}` at the mean and :math:`10^{-1}` in a three-sigma tail at
+:math:`T=10^5`, and the recursion degrades from :math:`10^{-6}` at small shapes
+to nearly :math:`2\times10^{-1}` at larger ones, before it underflows above
+:math:`T\approx10^3`. Above dimension ten, a value comes only from the integer
+series, from the :math:`\beta=1` closed form or from the Exton series when its
+guard accepts; otherwise, and for singular shapes in dimensions eight to ten
+when Exton is rejected, the Fréchet midpoint is returned with a warning. The
+routes, their validity domains and the measured figures are described in
+:any:`dirichlet_distribution_function`.
+
+The probability of a rectangular box is computed by the same rules while the
+box lies inside the simplex, and otherwise by the alternating sum of the CDF at
+the corners of the box, after intersection with :math:`[0,1]^{\inputDim}`. A box
+of zero content returns zero, a box anchored at the origin returns the CDF, and
+a box whose lower corner already lies beyond the simplex returns zero. The
+corner sum amplifies the error of each CDF by the cancellation of its terms, so
+a small probability in a high dimension is the least accurate configuration of
+the class: the measured relative difference against exact references is
+:math:`10^{-15}` for the boxes inside the simplex, and between
+:math:`10^{-13}` and :math:`10^{-12}` for those that cross its boundary in
+dimensions three and four.
 
 The density is evaluated on the closed simplex whenever its limit is finite.
 A zero component :math:`x_i` contributes a zero factor if :math:`\theta_i>1`
@@ -143,7 +179,7 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - Maximum dimension for the upper-corner inclusion-exclusion and the recursive integration.
    * - ``Dirichlet-CDFMaximumTensorNodes``
      - ``UnsignedInteger``
-     - ``20000000``
+     - ``160000000``
      - Maximum number of tensor-product nodes in the box quadrature.
    * - ``Dirichlet-CDFNormalMinimumProbability``
      - ``Scalar``
@@ -161,6 +197,10 @@ The following :class:`~openturns.ResourceMap` keys are used:
      - ``Scalar``
      - ``1.0e13``
      - Maximum cancellation level accepted for the upper-corner inclusion-exclusion.
+   * - ``Dirichlet-CDFUpperQuadratureTolerance``
+     - ``Scalar``
+     - ``1.0e-6``
+     - Relative agreement required between two successive orders of the upper-corner quadrature.
    * - ``Dirichlet-DefaultIntegrationSize``
      - ``UnsignedInteger``
      - ``50``

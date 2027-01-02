@@ -4,6 +4,11 @@
  *         Normal and Student distributions, and moments of truncated
  *         multivariate Normal distributions.
  *
+ *  The quasi-Monte Carlo estimator follows:
+ *    A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+ *    Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+ *    DOI: 10.1080/10618600.1992.10477010.
+ *
  *  Copyright 2005-2027 Airbus-EDF-IMACS-ONERA-Phimeca
  *
  *  This library is free software: you can redistribute it and/or modify
@@ -839,6 +844,11 @@ LowDiscrepancySequence GetGenzSequence(const UnsignedInteger dimension)
 }
 } // anonymous namespace
 
+/* Rectangular probability of a multivariate normal distribution by the
+   quasi-Monte Carlo algorithm of:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010. */
 Scalar mvn_rectangular_probability(
   const Point & a,
   const Point & b,
@@ -1154,6 +1164,12 @@ GenzMoments mvn_rectangular_moments(
   return moments;
 }
 
+/* Rectangular probability of a multivariate Student distribution by the
+   quasi-Monte Carlo algorithm of:
+     A. Genz, "Numerical Computation of Multivariate Normal Probabilities",
+     Journal of Computational and Graphical Statistics, 1(2), 141-149, 1992,
+     DOI: 10.1080/10618600.1992.10477010,
+   applied to each chi-square-scaled normal rectangular probability. */
 Scalar mvt_rectangular_probability(
   const Point & a,
   const Point & b,
