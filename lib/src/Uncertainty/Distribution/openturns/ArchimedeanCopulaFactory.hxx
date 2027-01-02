@@ -85,7 +85,8 @@ public:
   virtual Point MeanLogLikelihoodGradientFromParameter(const Point &theta, const Sample &sample) const;
 
   /** Invert the relation between Kendall's tau and the parameter.
-   * Closed-form where the family provides one, else Brent on the hook above.
+   * Closed-form or family-specific where overridden, else Brent on the hook
+   * above over the box returned by getThetaBounds().
    */
   virtual Scalar thetaFromKendallTau(const Scalar tau) const;
 
@@ -142,7 +143,7 @@ protected:
 
   }; /* class ArchimedeanCopulaFactory::MeanLogLikelihoodGradient */
 
-  /** Solve f(theta)=target for a monotone f, by an expanding bracket then Brent */
+  /** Solve f(theta)=target for a monotone f on the box getThetaBounds(), by Brent */
   Scalar solveMonotone(const Function &f, const Scalar target) const;
 
 }; /* class ArchimedeanCopulaFactory */

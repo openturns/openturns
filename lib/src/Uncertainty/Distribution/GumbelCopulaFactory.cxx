@@ -58,14 +58,8 @@ GumbelCopula GumbelCopulaFactory::buildAsGumbelCopula(const Sample &sample) cons
     throw InvalidArgumentException(HERE)
         << "Error: cannot build a GumbelCopula distribution from a sample containing NaN";
   const Scalar tau = sample.computeKendallTau().operator()(0, 1);
-  if (!(tau >= 0.0))
-    throw InvalidArgumentException(HERE)
-        << "Error: cannot build a GumbelCopula distribution from a sample with negative Kendall tau (tau=" << tau
-        << ")";
-  if (!(tau <= 1.0 - SpecFunc::ScalarEpsilon))
-    throw InvalidArgumentException(HERE)
-        << "Error: cannot build a GumbelCopula distribution from a sample with Kendall tau equal to 1";
-  GumbelCopula result(1.0 / (1.0 - tau));
+  const Scalar theta = thetaFromKendallTau(tau);
+  GumbelCopula result(theta);
   result.setDescription(sample.getDescription());
   adaptToKnownParameter(sample, &result);
   return result;
@@ -93,6 +87,21 @@ Point GumbelCopulaFactory::getThetaBounds() const
   bounds[0] = 1.0;
   bounds[1] = 100.0;
   return bounds;
+}
+
+Scalar GumbelCopulaFactory::thetaFromKendallTau(const Scalar tau) const
+{
+  if (!std::isfinite(tau))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a GumbelCopula distribution from a sample with non-finite Kendall tau";
+  if (!(tau >= 0.0))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a GumbelCopula distribution from a sample with negative Kendall tau (tau=" << tau
+        << ")";
+  if (!(tau <= 1.0 - SpecFunc::ScalarEpsilon))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a GumbelCopula distribution from a sample with Kendall tau equal to 1";
+  return 1.0 / (1.0 - tau);
 }
 
 Point GumbelCopulaFactory::KendallTauFromParameter(const Point &theta) const

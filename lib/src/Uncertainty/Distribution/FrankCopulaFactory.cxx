@@ -58,7 +58,15 @@ FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Sample &sample) const
   if (SpecFunc::HasNaN(sample))
     throw InvalidArgumentException(HERE)
         << "Error: cannot build a FrankCopula distribution from a sample containing NaN";
-  Scalar tau = sample.computeKendallTau().operator()(0, 1);
+  const Scalar tau = sample.computeKendallTau().operator()(0, 1);
+  FrankCopula result(thetaFromKendallTau(tau));
+  result.setDescription(sample.getDescription());
+  adaptToKnownParameter(sample, &result);
+  return result;
+}
+
+Scalar FrankCopulaFactory::thetaFromKendallTau(const Scalar tau) const
+{
   if (tau == 1.0)
     throw InvalidArgumentException(HERE)
         << "Error: cannot build a FrankCopula distribution from a sample with Kendall tau equal to 1";
@@ -69,30 +77,27 @@ FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Sample &sample) const
     throw InvalidArgumentException(HERE)
         << "Error: cannot build a FrankCopula distribution from a sample with non-finite Kendall tau";
   if (tau == 0.0)
-  {
-    FrankCopula result(0.0);
-    result.setDescription(sample.getDescription());
-    adaptToKnownParameter(sample, &result);
-    return result;
-  }
-  // Search the value of the Frank copula parameter by numerically inverting the relation between Kendall's tau and Frank copula's parameter
+    return 0.0;
+  // Search the value of the Frank copula parameter by numerically inverting the
+  // relation between Kendall's tau and Frank copula's parameter; the bracket
+  // expands beyond the finite maximum-likelihood bounds
   const Bool isTauNegative = tau < 0.0;
-  tau = std::abs(tau);
+  const Scalar absTau = std::abs(tau);
   Scalar theta = 1.0;
   Scalar step = 0.5;
   Scalar tauTheta = KendallTauFromParameter(Point(1, theta))[0];
   // Find a lower bound
-  while (tauTheta > tau)
+  while (tauTheta > absTau)
   {
     theta -= step;
     tauTheta = KendallTauFromParameter(Point(1, theta))[0];
     step *= 0.5;
   }
-  // Here, tauTheta <= tau, hence theta is a lower bound of the parameter
+  // Here, tauTheta <= absTau, hence theta is a lower bound of the parameter
   const Scalar minTheta = theta;
   const Scalar minTau = tauTheta;
   // Now, look for an upper bound
-  while (tauTheta <= tau)
+  while (tauTheta <= absTau)
   {
     theta += step;
     tauTheta = KendallTauFromParameter(Point(1, theta))[0];
@@ -107,11 +112,8 @@ FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Sample &sample) const
                ResourceMap::GetAsScalar("FrankCopulaFactory-RelativePrecision"),
                ResourceMap::GetAsScalar("FrankCopulaFactory-ResidualPrecision"),
                ResourceMap::GetAsUnsignedInteger("FrankCopulaFactory-MaximumIteration"));
-  theta = solver.solve(f, tau, minTheta, maxTheta, minTau, maxTau);
-  FrankCopula result(isTauNegative ? -theta : theta);
-  result.setDescription(sample.getDescription());
-  adaptToKnownParameter(sample, &result);
-  return result;
+  const Scalar positiveTheta = solver.solve(f, absTau, minTheta, maxTheta, minTau, maxTau);
+  return isTauNegative ? -positiveTheta : positiveTheta;
 }
 
 FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Point &parameters) const

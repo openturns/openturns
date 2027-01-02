@@ -56,6 +56,11 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
   // A fixed theta supplied through setKnownParameter overrides the fitting
   const Indices known = getKnownParameterIndices();
   const Point knownValues = getKnownParameterValues();
+  if (!known.check(1))
+    throw InvalidArgumentException(HERE)
+        << "Error: the known parameter indices must be in the range [0, 0] and must be different";
+  if (knownValues.getSize() != known.getSize())
+    throw InvalidArgumentException(HERE) << "Error: known parameters values and indices must have the same size";
   for (UnsignedInteger i = 0; i < known.getSize(); ++i)
   {
     if (known[i] == 0)
@@ -125,10 +130,10 @@ Distribution ArchimedeanCopulaFactory::build(const Sample &sample) const
 /* Invert the relation between Kendall's tau and the parameter.
  *
  * The default implementation searches the root of
- * theta -> KendallTauFromParameter(theta) - tau by an expanding bracket and
- * Brent, the bracket being grown in the direction of monotonicity of the
- * relation until the target is enclosed. Families whose tau(theta) is
- * analytically invertible override this method.
+ * theta -> KendallTauFromParameter(theta) - tau by Brent's method on the box
+ * returned by getThetaBounds(); the target must lie in the image of that box.
+ * Families whose tau(theta) is analytically invertible, or whose valid
+ * parameter range exceeds the optimization box, override this method.
  */
 Scalar ArchimedeanCopulaFactory::thetaFromKendallTau(const Scalar tau) const
 {
@@ -165,7 +170,10 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   if (!std::isfinite(lower) || !std::isfinite(upper))
     throw InvalidArgumentException(HERE) << "Error: the parameter bounds must be finite, here [" << lower << ", "
                                          << upper << "]";
-  MeanLogLikelihoodEvaluation evaluation(*this, sample);
+  // The likelihood stage must not depend on the marginal scales: fit on
+  // rank-based pseudo-observations strictly inside (0, 1)
+  const Sample pseudoSample((sample.rank() + 0.5) / (1.0 * sample.getSize()));
+  MeanLogLikelihoodEvaluation evaluation(*this, pseudoSample);
   // The mean log-likelihood can be -inf (clamped to -1e300) on part of the box:
   // scan a grid so that the solver starts from a point with a finite value
   const UnsignedInteger grid = 129;
@@ -195,7 +203,7 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   Bool hasAnalyticalScore = true;
   try
   {
-    MeanLogLikelihoodGradientFromParameter(start, sample);
+    MeanLogLikelihoodGradientFromParameter(start, pseudoSample);
   }
   catch (const Exception &)
   {
@@ -204,7 +212,7 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   Function objective(evaluation);
   if (hasAnalyticalScore)
   {
-    MeanLogLikelihoodGradient gradient(*this, sample);
+    MeanLogLikelihoodGradient gradient(*this, pseudoSample);
     objective.setGradient(Gradient(gradient));
   }
   OptimizationProblem problem(objective);
@@ -231,7 +239,7 @@ Scalar ArchimedeanCopulaFactory::thetaFromMaximumLikelihood(const Sample &sample
   const Scalar fitted = std::min(std::max(theta[0], lower), upper);
   // a penalty-only optimum (the true mean log-likelihood is -inf at the fitted
   // parameter) is not a successful fit
-  const Point value(MeanLogLikelihoodFromParameter(Point(1, fitted), sample));
+  const Point value(MeanLogLikelihoodFromParameter(Point(1, fitted), pseudoSample));
   if (!std::isfinite(value[0]) || value[0] <= -1.0e299)
     throw InvalidArgumentException(HERE)
         << "Error: the maximum log-likelihood stage found no parameter with a finite mean log-likelihood";
@@ -246,7 +254,7 @@ Point ArchimedeanCopulaFactory::MeanLogLikelihoodGradientFromParameter(const Poi
   throw InvalidArgumentException(HERE) << "Error: this factory provides no analytical score";
 }
 
-/* Solve f(theta)=target for a monotone f, by an expanding bracket then Brent */
+/* Solve f(theta)=target for a monotone f on the box getThetaBounds(), by Brent */
 Scalar ArchimedeanCopulaFactory::solveMonotone(const Function &f, const Scalar target) const
 {
   // The relation between the parameter and the fitting criterion is monotone on
@@ -329,7 +337,7 @@ Matrix ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::gradient(const Point
   // the solver may evaluate the gradient outside of the box
   const Point bounds(factory_.getThetaBounds());
   const Point clamped(1, std::min(std::max(input[0], bounds[0]), bounds[1]));
-  return Matrix(1, 1, factory_.MeanLogLikelihoodGradientFromParameter(clamped, sample_)[0]);
+  return Matrix(1, 1, Point(1, factory_.MeanLogLikelihoodGradientFromParameter(clamped, sample_)[0]));
 }
 
 GradientImplementation *ArchimedeanCopulaFactory::MeanLogLikelihoodGradient::clone() const

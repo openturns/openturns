@@ -57,15 +57,8 @@ ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Sample &sample) c
   if (SpecFunc::HasNaN(sample))
     throw InvalidArgumentException(HERE)
         << "Error: cannot build a ClaytonCopula distribution from a sample containing NaN";
-  Scalar tau = sample.computeKendallTau().operator()(0, 1);
-  if (tau == 1)
-    throw InvalidArgumentException(HERE)
-        << "Error: cannot build a ClaytonCopula distribution from a sample with Kendall tau equal to 1";
-  const Scalar theta = 2.0 * tau / (1.0 - tau);
-  if (!std::isfinite(theta))
-    throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample with "
-                                            "non-finite or too large Kendall tau, here tau="
-                                         << tau;
+  const Scalar tau = sample.computeKendallTau().operator()(0, 1);
+  const Scalar theta = thetaFromKendallTau(tau);
   ClaytonCopula result(theta);
   result.setDescription(sample.getDescription());
   adaptToKnownParameter(sample, &result);
@@ -94,6 +87,22 @@ Point ClaytonCopulaFactory::getThetaBounds() const
   bounds[0] = -1.0;
   bounds[1] = 100.0;
   return bounds;
+}
+
+Scalar ClaytonCopulaFactory::thetaFromKendallTau(const Scalar tau) const
+{
+  if (!std::isfinite(tau))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a ClaytonCopula distribution from a sample with non-finite Kendall tau";
+  if (tau == 1)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a ClaytonCopula distribution from a sample with Kendall tau equal to 1";
+  const Scalar theta = 2.0 * tau / (1.0 - tau);
+  if (!std::isfinite(theta))
+    throw InvalidArgumentException(HERE) << "Error: cannot build a ClaytonCopula distribution from a sample with "
+                                            "non-finite or too large Kendall tau, here tau="
+                                         << tau;
+  return theta;
 }
 
 Point ClaytonCopulaFactory::KendallTauFromParameter(const Point &theta) const

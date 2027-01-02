@@ -42,6 +42,7 @@ public:
 
   /* Hooks of the ArchimedeanCopulaFactory base */
   Point getThetaBounds() const override;
+  Scalar thetaFromKendallTau(const Scalar tau) const override;
   Point KendallTauFromParameter(const Point &theta) const override;
   Point SpearmanCorrelationFromParameter(const Point &theta) const override;
   Point MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const override;

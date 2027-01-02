@@ -9,11 +9,13 @@ This class cannot be instantiated directly. It implements the three-stage
 fitting cascade shared by the Archimedean copula families:
 
 1. Kendall's tau: the monotone relation :math:`\theta\mapsto\tau(\theta)` is
-   inverted in closed form when the family provides one, or by Brent when the
-   derived class only supplies :meth:`KendallTauFromParameter`;
+   inverted in closed form when the family provides one, or by Brent over the
+   bounds of :meth:`getThetaBounds` when the derived class only supplies
+   :meth:`KendallTauFromParameter`;
 2. Spearman's rho, by Brent inversion of the monotone relation
-   :math:`\theta\mapsto\rho_S(\theta)`;
-3. the maximum log-likelihood, evaluated in log space.
+   :math:`\theta\mapsto\rho_S(\theta)` over the same bounds;
+3. the maximum log-likelihood, evaluated in log space on rank-based
+   pseudo-observations.
 
 A derived factory supplies the family-specific relations
 :math:`\theta\mapsto\tau(\theta)` and :math:`\theta\mapsto\rho_S(\theta)`,
@@ -23,7 +25,7 @@ hooks below. Its trial copulas are built by its
 
 See Also
 --------
-:class:`~openturns.DistributionFactory`, :class:`~openturns.experimental.Nelsen1CopulaFactory`
+:class:`~openturns.DistributionFactory`, :class:`~openturns.ClaytonCopulaFactory`
 
 Notes
 -----
@@ -164,8 +166,10 @@ theta : float
 
 Notes
 -----
-The default implementation searches the root by an expanding bracket
-followed by Brent's method.
+The default implementation uses Brent's method on the fixed bounds returned
+by :meth:`getThetaBounds` and rejects targets outside the image of these
+bounds. Derived factories override it when a closed form or a wider
+parameter domain is available.
 )RAW"
 
 // ---------------------------------------------------------------------
