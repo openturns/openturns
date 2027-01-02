@@ -278,6 +278,24 @@ Refer to :ref:`copula`.
     ExtremeValueCopula
     JoeCopula
     GalambosCopula
+    experimental.GumbelBarnettCopula
+    experimental.Joe93Copula
+    experimental.Nelsen1Copula
+    experimental.Nelsen2Copula
+    experimental.Nelsen3Copula
+    experimental.Nelsen4Copula
+    experimental.Nelsen5Copula
+    experimental.Nelsen6Copula
+    experimental.Nelsen7Copula
+    experimental.Nelsen8Copula
+    experimental.GenestGhoudiCopula
+    experimental.Nelsen9Copula
+    experimental.Nelsen10Copula
+    experimental.Nelsen11Copula
+    experimental.Nelsen12Copula
+    experimental.Nelsen13Copula
+    experimental.Nelsen14Copula
+    experimental.Nelsen15Copula
 
     :template: classWithPlot.rst_t
 

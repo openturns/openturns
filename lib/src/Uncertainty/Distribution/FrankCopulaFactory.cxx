@@ -20,11 +20,11 @@
  */
 #include <cmath>
 
+#include "openturns/Brent.hxx"
 #include "openturns/FrankCopulaFactory.hxx"
 #include "openturns/MethodBoundEvaluation.hxx"
-#include "openturns/Brent.hxx"
-#include "openturns/ResourceMap.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
+#include "openturns/ResourceMap.hxx"
 #include "openturns/SpecFunc.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -34,44 +34,40 @@ CLASSNAMEINIT(FrankCopulaFactory)
 static const Factory<FrankCopulaFactory> Factory_FrankCopulaFactory;
 
 /* Default constructor */
-FrankCopulaFactory::FrankCopulaFactory():
-  DistributionFactoryImplementation()
+FrankCopulaFactory::FrankCopulaFactory() : ArchimedeanCopulaFactory()
 {
   // Nothing to do
 }
 
 /* Virtual constructor */
-FrankCopulaFactory * FrankCopulaFactory::clone() const
-{
-  return new FrankCopulaFactory(*this);
-}
+FrankCopulaFactory *FrankCopulaFactory::clone() const { return new FrankCopulaFactory(*this); }
 
 /* Here is the interface that all derived class must implement */
 
-Distribution FrankCopulaFactory::build(const Sample & sample) const
-{
-  return buildAsFrankCopula(sample).clone();
-}
+Distribution FrankCopulaFactory::build(const Point &parameters) const { return buildAsFrankCopula(parameters).clone(); }
 
-Distribution FrankCopulaFactory::build(const Point & parameters) const
-{
-  return buildAsFrankCopula(parameters).clone();
-}
+Distribution FrankCopulaFactory::build() const { return buildAsFrankCopula().clone(); }
 
-Distribution FrankCopulaFactory::build() const
+FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Sample &sample) const
 {
-  return buildAsFrankCopula().clone();
-}
-
-FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Sample & sample) const
-{
-  if (sample.getSize() == 0) throw InvalidArgumentException(HERE) << "Error: cannot build a FrankCopula distribution from an empty sample";
-  if (sample.getDimension() != 2) throw InvalidArgumentException(HERE) << "Error: cannot build a FrankCopula distribution from a sample of dimension not equal to 2";
-  if (SpecFunc::HasNaN(sample)) throw InvalidArgumentException(HERE) << "Error: cannot build a FrankCopula distribution from a sample containing NaN";
+  if (sample.getSize() == 0)
+    throw InvalidArgumentException(HERE) << "Error: cannot build a FrankCopula distribution from an empty sample";
+  if (sample.getDimension() != 2)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a FrankCopula distribution from a sample of dimension not equal to 2";
+  if (SpecFunc::HasNaN(sample))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a FrankCopula distribution from a sample containing NaN";
   Scalar tau = sample.computeKendallTau().operator()(0, 1);
-  if (tau == 1.0) throw InvalidArgumentException(HERE) << "Error: cannot build a FrankCopula distribution from a sample with Kendall tau equal to 1";
-  if (tau == -1.0) throw InvalidArgumentException(HERE) << "Error: cannot build a FrankCopula distribution from a sample with Kendall tau equal to -1";
-  if (!std::isfinite(tau)) throw InvalidArgumentException(HERE) << "Error: cannot build a FrankCopula distribution from a sample with non-finite Kendall tau";
+  if (tau == 1.0)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a FrankCopula distribution from a sample with Kendall tau equal to 1";
+  if (tau == -1.0)
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a FrankCopula distribution from a sample with Kendall tau equal to -1";
+  if (!std::isfinite(tau))
+    throw InvalidArgumentException(HERE)
+        << "Error: cannot build a FrankCopula distribution from a sample with non-finite Kendall tau";
   if (tau == 0.0)
   {
     FrankCopula result(0.0);
@@ -104,9 +100,13 @@ FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Sample & sample) const
   }
   const Scalar maxTheta = theta;
   const Scalar maxTau = tauTheta;
-  const Function f(bindMethod<FrankCopulaFactory, Point, Point>(*this, &FrankCopulaFactory::KendallTauFromParameter, 1, 1));
+  const Function f(
+      bindMethod<FrankCopulaFactory, Point, Point>(*this, &FrankCopulaFactory::KendallTauFromParameter, 1, 1));
   // Solve the constraint equation
-  Brent solver(ResourceMap::GetAsScalar( "FrankCopulaFactory-AbsolutePrecision" ), ResourceMap::GetAsScalar( "FrankCopulaFactory-RelativePrecision" ), ResourceMap::GetAsScalar( "FrankCopulaFactory-ResidualPrecision" ), ResourceMap::GetAsUnsignedInteger( "FrankCopulaFactory-MaximumIteration" ));
+  Brent solver(ResourceMap::GetAsScalar("FrankCopulaFactory-AbsolutePrecision"),
+               ResourceMap::GetAsScalar("FrankCopulaFactory-RelativePrecision"),
+               ResourceMap::GetAsScalar("FrankCopulaFactory-ResidualPrecision"),
+               ResourceMap::GetAsUnsignedInteger("FrankCopulaFactory-MaximumIteration"));
   theta = solver.solve(f, tau, minTheta, maxTheta, minTau, maxTau);
   FrankCopula result(isTauNegative ? -theta : theta);
   result.setDescription(sample.getDescription());
@@ -114,7 +114,7 @@ FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Sample & sample) const
   return result;
 }
 
-FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Point & parameters) const
+FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Point &parameters) const
 {
   try
   {
@@ -128,15 +128,30 @@ FrankCopula FrankCopulaFactory::buildAsFrankCopula(const Point & parameters) con
   }
 }
 
-FrankCopula FrankCopulaFactory::buildAsFrankCopula() const
-{
-  return FrankCopula();
-}
+FrankCopula FrankCopulaFactory::buildAsFrankCopula() const { return FrankCopula(); }
 
 // Compute Kendall's tau from Frank copula's parameter. It is an increasing function
-Point FrankCopulaFactory::KendallTauFromParameter(const Point & theta) const
+Point FrankCopulaFactory::KendallTauFromParameter(const Point &theta) const
 {
   return Point(1, FrankCopula(theta[0]).getKendallTau()(0, 1));
+}
+
+Point FrankCopulaFactory::getThetaBounds() const
+{
+  Point bounds(2);
+  bounds[0] = -100.0;
+  bounds[1] = 100.0;
+  return bounds;
+}
+
+Point FrankCopulaFactory::SpearmanCorrelationFromParameter(const Point &theta) const
+{
+  return Point(1, buildAsFrankCopula(theta).getSpearmanCorrelation().operator()(0, 1));
+}
+
+Point FrankCopulaFactory::MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const
+{
+  return Point(1, buildAsFrankCopula(theta).computeLogPDF(sample).computeMean()[0]);
 }
 
 END_NAMESPACE_OPENTURNS

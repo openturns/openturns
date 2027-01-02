@@ -9,6 +9,7 @@
 #include "openturns/OTAlgorithm.hxx"
 #include "openturns/OTModel.hxx"
 #include "openturns/OTDistribution.hxx"
+#include "openturns/ArchimedeanCopulaFactory.hxx"
 %}
 
 %include typemaps.i

@@ -27,17 +27,24 @@
         R[1, 0] = 0.3
         copula = ot.StudentCopula(3.0, R)
     else:
-        copula = ot.{{ objname }}()
+        try:
+            copula = ot.{{ objname }}()
+        except AttributeError:
+            import openturns.experimental as otexp_mod
+            copula = getattr(otexp_mod, "{{ objname }}")()
     if copula.getDimension() == 1:
         copula = ot.{{ objname }}(2)
     copula.setDescription(["$u_1$", "$u_2$"])
-    pdf_graph = copula.drawPDF()
-    cdf_graph = copula.drawCDF()
+    pdf_graph = copula.drawPDF() if copula.isContinuous() else None
+    cdf_graph = copula.drawCDF() if copula.isContinuous() else None
     fig = plt.figure(figsize=(10, 4))
-    pdf_axis = fig.add_subplot(121)
-    cdf_axis = fig.add_subplot(122)
-    otv.View(pdf_graph, figure=fig, axes=[pdf_axis], add_legend=False, square_axes=True)
-    otv.View(cdf_graph, figure=fig, axes=[cdf_axis], add_legend=False, square_axes=True)
+    if pdf_graph is not None:
+        pdf_axis = fig.add_subplot(121)
+        cdf_axis = fig.add_subplot(122)
+        otv.View(pdf_graph, figure=fig, axes=[pdf_axis], add_legend=False, square_axes=True)
+        otv.View(cdf_graph, figure=fig, axes=[cdf_axis], add_legend=False, square_axes=True)
+    else:
+        fig.text(0.5, 0.5, "Not continuous: no PDF/CDF plot", ha="center")
     title = str(copula)[:100].split("\n")[0]
     fig.suptitle(title)
 

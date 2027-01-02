@@ -21,37 +21,38 @@
 #ifndef OPENTURNS_ALIMIKHAILHAQCOPULAFACTORY_HXX
 #define OPENTURNS_ALIMIKHAILHAQCOPULAFACTORY_HXX
 
-#include "openturns/OTprivate.hxx"
-#include "openturns/DistributionFactoryImplementation.hxx"
 #include "openturns/AliMikhailHaqCopula.hxx"
+#include "openturns/ArchimedeanCopulaFactory.hxx"
+#include "openturns/OTprivate.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
-
-
 
 /**
  * @class AliMikhailHaqCopulaFactory
  */
-class OT_API AliMikhailHaqCopulaFactory
-  : public DistributionFactoryImplementation
+class OT_API AliMikhailHaqCopulaFactory : public ArchimedeanCopulaFactory
 {
   CLASSNAME
 public:
-
   /** Default constructor */
   AliMikhailHaqCopulaFactory();
 
   /** Virtual constructor */
-  AliMikhailHaqCopulaFactory * clone() const override;
+  AliMikhailHaqCopulaFactory *clone() const override;
+
+  /* Hooks of the ArchimedeanCopulaFactory base */
+  Point getThetaBounds() const override;
+  Point KendallTauFromParameter(const Point &theta) const override;
+  Point SpearmanCorrelationFromParameter(const Point &theta) const override;
+  Point MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const override;
 
   /* Here is the interface that all derived class must implement */
   using DistributionFactoryImplementation::build;
 
-  Distribution build(const Sample & sample) const override;
-  Distribution build(const Point & parameters) const override;
+  Distribution build(const Point &parameters) const override;
   Distribution build() const override;
-  AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Sample & sample) const;
-  AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Point & parameters) const;
+  AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Sample &sample) const;
+  AliMikhailHaqCopula buildAsAliMikhailHaqCopula(const Point &parameters) const;
   AliMikhailHaqCopula buildAsAliMikhailHaqCopula() const;
 
 private:
@@ -59,7 +60,6 @@ private:
   Scalar KendallTauFromParameter(const Scalar theta) const;
 
 }; /* class AliMikhailHaqCopulaFactory */
-
 
 END_NAMESPACE_OPENTURNS
 

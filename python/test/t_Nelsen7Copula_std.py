@@ -1,0 +1,204 @@
+#! /usr/bin/env python
+
+import math as m
+import openturns as ot
+import openturns.experimental as otexp
+import openturns.testing as ott
+
+ot.TESTPREAMBLE()
+
+# Table 4.1 row 13: C_1=Pi, attained at theta=1 only
+assert otexp.Nelsen7Copula(1.0).hasIndependentCopula()
+for theta in [0.5, 2.0, 5.0]:
+    assert not otexp.Nelsen7Copula(theta).hasIndependentCopula()
+
+# Instantiate one distribution object
+dim = 2
+copula = otexp.Nelsen7Copula(2.0)
+print("Copula ", repr(copula))
+print("Copula ", copula)
+print("Theta ", copula.getTheta())
+print("Mean ", repr(copula.getMean()))
+print("Covariance ", repr(copula.getCovariance()))
+
+print("Elliptical distribution= ", copula.isElliptical())
+print("Elliptical copula= ", copula.hasEllipticalCopula())
+print("Independent copula= ", copula.hasIndependentCopula())
+
+# Test for realization of distribution
+oneRealization = copula.getRealization()
+print("oneRealization=", repr(oneRealization))
+
+# Test for sampling
+size = 20000
+oneSample = copula.getSample(size)
+print("oneSample=", repr(oneSample[:2]))
+assert oneSample.getMin()[0] >= 0.0 and oneSample.getMax()[0] <= 1.0
+assert oneSample.getMin()[1] >= 0.0 and oneSample.getMax()[1] <= 1.0
+
+# CDF must match the book formula C=exp(1-[(1-ln u)^theta+(1-ln v)^theta-1]^{1/theta})
+for theta in [0.5, 1.0, 2.0, 5.0]:
+    c = otexp.Nelsen7Copula(theta)
+    for u, v in [
+        (0.3, 0.4),
+        (0.5, 0.5),
+        (0.9, 0.95),
+        (0.05, 0.1),
+        (0.0, 0.5),
+        (1.0, 0.5),
+    ]:
+        if u <= 0.0 or v <= 0.0:
+            ref = 0.0
+        elif u >= 1.0 and v >= 1.0:
+            ref = 1.0
+        elif u >= 1.0:
+            ref = v
+        elif v >= 1.0:
+            ref = u
+        else:
+            a, b = 1.0 - m.log(u), 1.0 - m.log(v)
+            ref = m.exp(1.0 - (a**theta + b**theta - 1.0) ** (1.0 / theta))
+        ott.assert_almost_equal(c.computeCDF([u, v]), ref, 1e-12, 1e-12)
+
+
+def dphi1(theta, t):
+    return -theta * t ** (-1.0) * (1.0 - m.log(t)) ** (theta - 1.0)
+
+
+def dphi2(theta, t):
+    a = 1.0 - m.log(t)
+    return theta * t**-2.0 * a ** (theta - 2.0) * (a + theta - 1.0)
+
+
+def dphi3(theta, t):
+    a = 1.0 - m.log(t)
+    return (
+        -theta
+        * t**-3.0
+        * a ** (theta - 3.0)
+        * (2.0 * a * a + 3.0 * (theta - 1.0) * a + (theta - 1.0) * (theta - 2.0))
+    )
+
+
+# Density reference via the generic Archimedean formula c=-phi''(psi)*phi'(u)*
+# phi'(v)/phi'(psi)^3, plus an independent finite-difference check against the
+# CDF; DDF is the gradient of the PDF
+for theta in [0.5, 1.0, 2.0, 5.0]:
+    c = otexp.Nelsen7Copula(theta)
+    for u, v in [(0.5, 0.5), (0.9, 0.95), (0.05, 0.05)]:
+        s = c.computeArchimedeanGenerator(u) + c.computeArchimedeanGenerator(v)
+        psi = c.computeInverseArchimedeanGenerator(s)
+        P = dphi1(theta, psi)
+        Q = dphi2(theta, psi)
+        R = dphi3(theta, psi)
+        pu = dphi1(theta, u)
+        pv = dphi1(theta, v)
+        ref = -Q * pu * pv / P**3
+        ott.assert_almost_equal(c.computePDF([u, v]), ref, 1e-12, 1e-12)
+        ott.assert_almost_equal(c.computeLogPDF([u, v]), m.log(ref), 1e-12, 1e-12)
+        h = 1e-4
+        fd = (
+            c.computeCDF([u + h, v + h])
+            - c.computeCDF([u - h, v + h])
+            - c.computeCDF([u + h, v - h])
+            + c.computeCDF([u - h, v - h])
+        ) / (4.0 * h * h)
+        ott.assert_almost_equal(c.computePDF([u, v]), fd, 1e-6, 1e-6)
+        psu = pu / P
+        psv = pv / P
+        refU = (
+            -R * psu * pu * pv / P**3
+            - Q * dphi2(theta, u) * pv / P**3
+            + 3.0 * Q * Q * psu * pu * pv / P**4
+        )
+        refV = (
+            -R * psv * pu * pv / P**3
+            - Q * dphi2(theta, v) * pu / P**3
+            + 3.0 * Q * Q * psv * pu * pv / P**4
+        )
+        ott.assert_almost_equal(c.computeDDF([u, v]), [refU, refV], 1e-12, 1e-12)
+
+# Conditional CDF F(v|u)=A^{theta-1} S^{(1-theta)/theta} exp(1-W)/u with
+# A=1-ln(u), S=A^theta+B^theta-1, B=1-ln(v), W=S^{1/theta}, plus its inversion
+# round-trip
+for theta in [0.5, 1.0, 2.0, 5.0]:
+    c = otexp.Nelsen7Copula(theta)
+    for u in [0.05, 0.5, 0.95]:
+        a = 1.0 - m.log(u)
+        for v in [0.05, 0.5, 0.95]:
+            b = 1.0 - m.log(v)
+            S = a**theta + b**theta - 1.0
+            W = S ** (1.0 / theta)
+            ref = a ** (theta - 1.0) * S ** ((1.0 - theta) / theta) * m.exp(1.0 - W) / u
+            ott.assert_almost_equal(c.computeConditionalCDF(v, [u]), ref, 1e-12, 1e-12)
+        for p in [0.05, 0.25, 0.5, 0.75, 0.95]:
+            q = c.computeConditionalQuantile(p, [u])
+            assert 0.0 <= q <= 1.0 and m.isfinite(q)
+            ott.assert_almost_equal(c.computeConditionalCDF(q, [u]), p, 1e-9, 1e-9)
+
+# Kendall tau: base numerical evaluation vs empirical
+for theta in [0.5, 1.0, 2.0, 5.0]:
+    c = otexp.Nelsen7Copula(theta)
+    sample = c.getSample(20000)
+    ott.assert_almost_equal(
+        c.getKendallTau()[0, 1], sample.computeKendallTau()[0, 1], 0.02, 0.02
+    )
+
+# Tail dependence indices are 0
+for theta in [0.5, 2.0]:
+    c = otexp.Nelsen7Copula(theta)
+    ott.assert_almost_equal(
+        c.computeUpperTailDependenceMatrix()[0, 1], 0.0, 1e-12, 1e-12
+    )
+    ott.assert_almost_equal(
+        c.computeLowerTailDependenceMatrix()[0, 1], 0.0, 1e-12, 1e-12
+    )
+
+# Sampler must reproduce the joint CDF at fixed points
+for theta in [1.0, 2.0, 5.0]:
+    c = otexp.Nelsen7Copula(theta)
+    sample = c.getSample(20000)
+    for u0, v0 in [(0.5, 0.5), (0.2, 0.8), (0.9, 0.1)]:
+        empirical = sum(1 for p in sample if p[0] <= u0 and p[1] <= v0) / float(
+            sample.getSize()
+        )
+        ott.assert_almost_equal(empirical, c.computeCDF([u0, v0]), 0.02, 0.02)
+
+# Quantile round trip on the diagonal
+for theta in [0.5, 1.0, 2.0, 5.0]:
+    c = otexp.Nelsen7Copula(theta)
+    for q in [1e-12, 0.1, 0.5, 0.9, m.nextafter(1.0, 0.0)]:
+        qq = c.computeQuantile(q)
+        ott.assert_almost_equal(c.computeCDF(qq), q, 1e-9, 1e-9)
+        ott.assert_almost_equal(qq[0], qq[1], 1e-12, 1e-12)
+
+# Large theta: the log-space PDF and scaled DDF stay finite
+c = otexp.Nelsen7Copula(500.0)
+ott.assert_almost_equal(c.computePDF([0.5, 0.5]), 147.7171616594912, 1e-9, 1e-9)
+ott.assert_almost_equal(
+    c.computeDDF([0.5, 0.5]),
+    [-60.563538136598524, -60.563538136598524],
+    1e-9,
+    1e-9,
+)
+
+# nan and infinite theta are rejected, not silently accepted
+for bad in [float("nan"), float("inf")]:
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen7Copula(bad)
+    with ott.assert_raises(TypeError):
+        otexp.Nelsen7Copula(2.0).setTheta(bad)
+# non-positive theta is rejected
+with ott.assert_raises(TypeError):
+    otexp.Nelsen7Copula(0.0)
+with ott.assert_raises(TypeError):
+    otexp.Nelsen7Copula(-1.0)
+
+validation = ott.DistributionValidation(copula)
+validation.run()
+
+# Changing theta must invalidate the cached covariance
+c_cov = otexp.Nelsen7Copula(2.0)
+c_cov.getCovariance()
+c_cov.setTheta(4.0)
+ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen7Copula(4.0).getCovariance(), 1e-12, 1e-12)

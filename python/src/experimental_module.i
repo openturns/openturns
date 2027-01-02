@@ -90,6 +90,12 @@
 %include DivFreeModel.i
 
 /* Uncertainty/Distribution */
+// ArchimedeanCopulaFactory is wrapped in the model_copula module so that the
+// historical copula factories deriving from it keep their base class; re-export
+// it here to keep the openturns.experimental API.
+%pythoncode %{
+from openturns.model_copula import ArchimedeanCopulaFactory
+%}
 %include ChristoffelDistribution.i
 %include CumulativeDistributionNetworkFactory.i
 %include Kent.i
@@ -101,6 +107,42 @@
 %include MultivariateHypergeometricFactory.i
 %include MultivariatePolya.i
 %include MultivariatePolyaFactory.i
+%include Nelsen1Copula.i
+%include Nelsen1CopulaFactory.i
+%include Joe93Copula.i
+%include Joe93CopulaFactory.i
+%include Nelsen2Copula.i
+%include Nelsen2CopulaFactory.i
+%include Nelsen3Copula.i
+%include Nelsen3CopulaFactory.i
+%include Nelsen4Copula.i
+%include Nelsen5Copula.i
+%include Nelsen6Copula.i
+%include Nelsen7Copula.i
+%include Nelsen8Copula.i
+%include GenestGhoudiCopula.i
+%include GenestGhoudiCopulaFactory.i
+%include Nelsen9Copula.i
+%include Nelsen10Copula.i
+%include Nelsen11Copula.i
+%include Nelsen12Copula.i
+%include Nelsen13Copula.i
+%include Nelsen14Copula.i
+%include Nelsen15Copula.i
+%include GumbelBarnettCopula.i
+%include Nelsen15CopulaFactory.i
+%include Nelsen10CopulaFactory.i
+%include Nelsen14CopulaFactory.i
+%include Nelsen13CopulaFactory.i
+%include Nelsen12CopulaFactory.i
+%include Nelsen11CopulaFactory.i
+%include Nelsen9CopulaFactory.i
+%include Nelsen8CopulaFactory.i
+%include Nelsen7CopulaFactory.i
+%include Nelsen6CopulaFactory.i
+%include Nelsen5CopulaFactory.i
+%include Nelsen4CopulaFactory.i
+%include GumbelBarnettCopulaFactory.i
 %include PiecewiseLinearDistribution.i
 %include TruncatedDistributionFactory.i
 %include SquaredNormalFactory.i
