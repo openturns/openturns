@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+import cmath
+import math
 import openturns as ot
 import openturns.testing as ott
 
@@ -70,3 +72,33 @@ with ott.assert_raises(TypeError):
 # --- DiscreteCompoundDistribution: huge transforms are rejected ---
 with ott.assert_raises(Exception):
     ot.DiscreteCompoundDistribution(ot.Binomial(2097152, 0.5), ot.Poisson(2.0))
+
+# --- DiscreteCompoundDistribution: characteristic and log-characteristic functions ---
+# Bernoulli(0.5) thinned Poisson(20) is Poisson(10); the checked support is
+# reconstructed by FFT from computeProbabilities, so the agreement with the
+# closed-form Poisson law is limited by the FFT probability accuracy.
+for t in [0.0, 0.3, -1.7, 5.0, 100.0]:
+    cf = distribution.computeCharacteristicFunction(t)
+    poissonCF = poisson_distribution.computeCharacteristicFunction(t)
+    ott.assert_almost_equal(cf, poissonCF, 1e-6, 0.0)
+    logCF = distribution.computeLogCharacteristicFunction(t)
+    poissonLogCF = poisson_distribution.computeLogCharacteristicFunction(t)
+    ott.assert_almost_equal(cmath.exp(logCF), cf, 1e-12, 1e-15)
+    ott.assert_almost_equal(logCF.real, poissonLogCF.real, 1e-6, 1e-12)
+    phaseDifference = (
+        logCF.imag - poissonLogCF.imag + math.pi
+    ) % (2.0 * math.pi) - math.pi
+    ott.assert_almost_equal(phaseDifference, 0.0, 0.0, 1e-6)
+    ott.assert_almost_equal(
+        distribution.computeCharacteristicFunction(-t),
+        cf.conjugate(),
+        1e-12,
+        1e-15,
+    )
+    ott.assert_almost_equal(
+        distribution.computeLogCharacteristicFunction(-t),
+        logCF.conjugate(),
+        1e-12,
+        1e-15,
+    )
+assert distribution.computeLogCharacteristicFunction(0.0) == 0.0

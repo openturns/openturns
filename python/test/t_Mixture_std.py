@@ -1,5 +1,6 @@
 #! /usr/bin/env python
 
+import cmath
 import math
 
 import openturns as ot
@@ -472,3 +473,46 @@ for x in [-1.0, 0.0, 75.0]:
     )
 ot.ResourceMap.SetAsUnsignedInteger(smallKey, smallSize)
 ot.ResourceMap.SetAsUnsignedInteger(largeKey, largeSize)
+
+# --- Mixture: direct logarithmic characteristic function ---
+mixture_logcf = ot.Mixture(
+    [ot.Normal(0.0, 1.0), ot.Normal(2.0, 1.0)], [0.3, 0.7]
+)
+assert mixture_logcf.computeLogCharacteristicFunction(0.0) == 0.0
+for x in [1.0e-6, 0.5, -1.5]:
+    log_cf = mixture_logcf.computeLogCharacteristicFunction(x)
+    cf = mixture_logcf.computeCharacteristicFunction(x)
+    expected_cf = 0.3 * cmath.exp(-0.5 * x * x) + 0.7 * cmath.exp(
+        1j * 2.0 * x - 0.5 * x * x
+    )
+    ott.assert_almost_equal(cf, expected_cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(cmath.exp(log_cf), cf, 1e-12, 1e-12)
+    ott.assert_almost_equal(
+        mixture_logcf.computeLogCharacteristicFunction(-x),
+        log_cf.conjugate(),
+        1e-12,
+        1e-14,
+    )
+# At a large argument every atom characteristic function underflows, while
+# the mixture logarithm remains finite and keeps the relative weights.
+large_x = 1000.0
+large_logcf = mixture_logcf.computeLogCharacteristicFunction(large_x)
+expected_large = -0.5 * large_x * large_x + cmath.log(
+    0.3 + 0.7 * cmath.exp(1j * 2.0 * large_x)
+)
+assert math.isfinite(large_logcf.real) and math.isfinite(large_logcf.imag)
+ott.assert_almost_equal(large_logcf.real, expected_large.real, 1e-12, 1e-10)
+phase_diff = (
+    large_logcf.imag - expected_large.imag + math.pi
+) % (2.0 * math.pi) - math.pi
+ott.assert_almost_equal(phase_diff, 0.0, 0.0, 1e-10)
+assert abs(cmath.exp(large_logcf)) == 0.0
+assert abs(mixture_logcf.computeCharacteristicFunction(large_x)) == 0.0
+# A component whose asymptotic expansion is rejected keeps its accurate log-CF
+chi_mixture = ot.Mixture([ot.Chi(20.0), ot.Normal(0.0, 1.0)], [0.4, 0.6])
+chi_mix_cf = chi_mixture.computeCharacteristicFunction(10.0)
+chi_mix_logcf = chi_mixture.computeLogCharacteristicFunction(10.0)
+ott.assert_almost_equal(chi_mix_cf.real, 4.894208549294904e-11, 1e-8, 1e-300)
+ott.assert_almost_equal(chi_mix_cf.imag, -6.086938032739522e-13, 1e-8, 1e-300)
+ott.assert_almost_equal(chi_mix_logcf.real, -23.7403061117822, 1e-8, 0.0)
+ott.assert_almost_equal(chi_mix_logcf.imag, -0.012436380998082199, 1e-8, 0.0)

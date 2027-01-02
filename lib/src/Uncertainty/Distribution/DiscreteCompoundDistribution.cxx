@@ -232,6 +232,12 @@ Complex DiscreteCompoundDistribution::computeCharacteristicFunction(const Scalar
   return distribution_.computeCharacteristicFunction(x);
 }
 
+/* Get the logarithm of the characteristic function of the distribution */
+Complex DiscreteCompoundDistribution::computeLogCharacteristicFunction(const Scalar x) const
+{
+  return distribution_.computeLogCharacteristicFunction(x);
+}
+
 /* Get the generating function of the distribution, i.e. psi(z) = E(z^X) */
 Complex DiscreteCompoundDistribution::computeGeneratingFunction(const Complex & z) const
 {

@@ -84,6 +84,8 @@ The following :class:`~openturns.ResourceMap` keys are used:
 - ``Student-RectangularProbabilityAlgorithm`` (``String``, default: ``Genz``): algorithm used to compute rectangular probabilities in large dimension, either ``Genz`` (quasi-Monte Carlo) or ``Ridgway`` (sequential Monte Carlo, more robust for tail probabilities [fasano2025]_).
 - ``Student-SmallDimension`` (``UnsignedInteger``, default: ``6``): below this dimension, the CDF is computed by numerical integration instead of Monte Carlo.
 
+The inverse CDF evaluation follows [shaw2006]_.
+
 Examples
 --------
 Create a distribution:

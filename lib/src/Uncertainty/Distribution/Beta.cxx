@@ -26,6 +26,7 @@
 #include "openturns/Distribution.hxx"
 #include "openturns/Arcsine.hxx"
 #include "openturns/Uniform.hxx"
+#include "HyperGeomFunctions.hxx"
 
 BEGIN_NAMESPACE_OPENTURNS
 
@@ -295,11 +296,42 @@ Complex Beta::computeCharacteristicFunction(const Scalar x) const
   LOGDEBUG(OSS(true) << "alpha=" << alpha_ << ", beta=" << beta_ << ", x=" << x << ", rs=" << res);
   return res;
 #else
+  const Complex argument(0.0, (b_ - a_) * x);
+  if ((std::abs(argument) >= 50.0)
+      && HyperGeomFunctions::isHyperGeom1F1AsymptoticAvailable(alpha_, alpha_ + beta_, argument))
+  {
+    LOGDEBUG("Use SpecFunc::HyperGeom_1_1 asymptotic branch");
+    return std::exp(Complex(0.0, a_ * x)) * SpecFunc::HyperGeom_1_1(alpha_, (alpha_ + beta_), argument);
+  }
   LOGDEBUG("Use generic implementation");
   const Complex res = DistributionImplementation::computeCharacteristicFunction(x);
   LOGDEBUG(OSS(true) << "alpha=" << alpha_ << ", beta=" << beta_ << ", x=" << x << ", rs=" << res);
   return res;
 #endif
+}
+
+/* Get the logarithm of the characteristic function of the distribution */
+Complex Beta::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (x == 0.0) return Complex(0.0);
+  const Complex argument(0.0, (b_ - a_) * x);
+  Bool useDirect = (std::abs(argument) >= 50.0)
+                   && HyperGeomFunctions::isHyperGeom1F1AsymptoticAvailable(alpha_, alpha_ + beta_, argument);
+#ifdef OPENTURNS_HAVE_MPC
+  useDirect = true;
+#endif
+  if (useDirect)
+  {
+    const Complex logHypergeometric = SpecFunc::LogHyperGeom_1_1(alpha_, alpha_ + beta_, argument);
+    const Scalar locationPhase = a_ * x;
+    const Complex direction = std::exp(Complex(0.0, locationPhase))
+                              * std::exp(Complex(0.0, logHypergeometric.imag()));
+    Scalar phase = locationPhase + logHypergeometric.imag();
+    if (std::abs(std::exp(Complex(0.0, phase)) - direction) > 1e-8)
+      phase = std::atan2(direction.imag(), direction.real());
+    return Complex(logHypergeometric.real(), phase);
+  }
+  return DistributionImplementation::computeLogCharacteristicFunction(x);
 }
 
 /* Get the roughness, i.e. the L2-norm of the PDF */

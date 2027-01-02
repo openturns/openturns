@@ -27,8 +27,8 @@ ccdf=0.0954395
 survival=0.0954395
 Inverse survival=class=Point name=Unnamed dimension=1 values=[0.0406605]
 Survival(inverse survival)=0.95
-characteristic function=(0.999937,0.0129291)
-log characteristic function=(2.03228e-05,0.0129292)
+characteristic function=(0.999893,0.0129285)
+log characteristic function=(-2.38785e-05,0.0129291)
 pdf gradient     =class=Point name=Unnamed dimension=2 values=[-1.31286,-2.40895]
 pdf gradient (FD)=class=Point name=Unnamed dimension=2 values=[-1.31286,-2.40895]
 cdf gradient     =class=Point name=Unnamed dimension=2 values=[0.082705,0.127416]

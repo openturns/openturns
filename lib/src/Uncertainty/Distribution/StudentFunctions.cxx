@@ -114,8 +114,9 @@ Scalar StudentCDF(const Scalar nu,
 
 
 /* The algorithm is based on the following article:
-   William T. Shaw, "New methods for simulating the Student T-distribution - direct use of the inverse cumulative distribution"
-   eprint http://eprints.maths.ox.ac.uk/184/1/tdist.pdf
+   William T. Shaw, "Sampling Student's T distribution - use of the inverse
+   cumulative distribution function", Journal of Computational Finance 9(4)
+   (2006) 37--73, https://doi.org/10.21314/JCF.2006.150.
 */
 Scalar StudentQuantile(const Scalar nu,
                        const Scalar p,
@@ -254,7 +255,8 @@ namespace
 /* Reference:                                                                                               */
 /* Denise Benton, K. Krishnamoorthy, "Computing discrete mixtures of continuous distributions: noncentral   */
 /* chisquare, noncentral t and the distribution of the square of the sample multiple correlation            */
-/* coefficient", Computational Statistics & Data Analysis, 43 (2003) pp 249-267                             */
+/* coefficient", Computational Statistics & Data Analysis, 43(2) (2003) pp. 249-267,                         */
+/* https://doi.org/10.1016/S0167-9473(02)00283-9                                                             */
 Scalar NonCentralStudentCDFSeries(const Scalar nu,
                                   const Scalar delta,
                                   const Scalar x,

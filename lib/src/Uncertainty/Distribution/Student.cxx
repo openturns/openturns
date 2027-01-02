@@ -18,6 +18,7 @@
  *  along with this library.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
+#include <algorithm>
 #include <cmath>
 
 #include "openturns/Student.hxx"
@@ -381,6 +382,77 @@ Scalar Student::computeProbability(const Interval & interval) const
     return DistFunc::pStudentOrthantND(lowerBounds, upperBounds, mean_, cholesky_, nu_);
   }
   throw InvalidArgumentException(HERE) << "Error: unknown rectangular probability algorithm=" << algorithm << ", expected Genz or Ridgway";
+}
+
+/* Compute the characteristic function of the distribution */
+Complex Student::computeCharacteristicFunction(const Scalar x) const
+{
+  return std::exp(computeLogCharacteristicFunction(x));
+}
+
+/* Compute the logarithm of the characteristic function of the distribution */
+Complex Student::computeLogCharacteristicFunction(const Scalar x) const
+{
+  if (dimension_ != 1) throw InvalidDimensionException(HERE) << "Student: cannot use computeCharacteristicFunction with dimension > 1";
+  const Scalar phase = mean_[0] * x;
+  const Scalar absX = std::abs(x);
+  if ((absX == 0.0) || (sigma_[0] == 0.0)) return Complex(0.0, phase);
+  const Scalar a = 0.5 * nu_;
+  // For X = mu + sigma T_nu, the standardized CF is
+  // F(z) = 2 (z/2)^a K_a(z) / Gamma(a) with a = nu/2 and z = sqrt(nu) sigma |x|.
+  const Scalar z = std::sqrt(nu_) * sigma_[0] * absX;
+  Scalar logReal = 0.0;
+  Bool seriesDone = false;
+  if (a >= 10.0)
+  {
+    // Small to moderate argument series of the normalized CF:
+    // F(z) = sum_{k>=0} (z^2/4)^k/(k!(1-a)_k) + (subdominant branch).
+    // The subdominant branch is below double precision when its logarithmic bound is very negative.
+    const Scalar logSecondBound = std::log(M_PI) - SpecFunc::LogGamma(a) - SpecFunc::LogGamma(a + 1.0) + 2.0 * a * std::log(0.5 * z);
+    if (logSecondBound < -40.0)
+    {
+      const Scalar z2Over4 = 0.25 * z * z;
+      Scalar term = 1.0;
+      Scalar sum = 1.0;
+      Scalar maxTermAbs = 1.0;
+      Bool converged = false;
+      Bool illConditioned = false;
+      for (UnsignedInteger k = 1; k < SpecFunc::MaximumIteration; ++k)
+      {
+        const Scalar denominator = 1.0 * k * (1.0 * k - a);
+        if (denominator == 0.0)
+        {
+          illConditioned = true;
+          break;
+        }
+        term *= z2Over4 / denominator;
+        sum += term;
+        maxTermAbs = std::max(maxTermAbs, std::abs(term));
+        if (std::abs(term) <= 0.5 * SpecFunc::ScalarEpsilon * std::abs(sum))
+        {
+          converged = true;
+          break;
+        }
+        if (maxTermAbs > 1.0e2 * std::abs(sum))
+        {
+          illConditioned = true;
+          break;
+        }
+      }
+      if (converged && !illConditioned && (sum > 0.0) && std::isfinite(sum))
+      {
+        logReal = std::log(sum);
+        seriesDone = true;
+      }
+    }
+  }
+  if (!seriesDone)
+  {
+    logReal = a * std::log(z) + SpecFunc::LogBesselK(a, z) - (a - 1.0) * M_LN2 - SpecFunc::LogGamma(a);
+    // Guard against tiny positive roundoff at x close to 0
+    if (logReal > 0.0) logReal = 0.0;
+  }
+  return Complex(logReal, phase);
 }
 
 /* Compute the entropy of the distribution */
