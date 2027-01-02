@@ -43,3 +43,13 @@ try:
     ott.assert_almost_equal(theta, defaultEstimated.getTheta(), 1e-9, 0.0)
 finally:
     ot.ResourceMap.SetAsScalar("AliMikhailHaqCopulaFactory-ThetaEpsilon", 1.0e-14)
+
+# The typed sample builder applies a known theta before computing Kendall's tau
+typedKnownFactory = ot.AliMikhailHaqCopulaFactory()
+typedKnownFactory.setKnownParameter([0], [0.5])
+tauOneSample = ot.Sample([[0.2, 0.2], [0.8, 0.8]])
+tauOneSample.setDescription(["X", "Y"])
+typedResult = typedKnownFactory.buildAsAliMikhailHaqCopula(tauOneSample)
+assert isinstance(typedResult, ot.AliMikhailHaqCopula)
+ott.assert_almost_equal(typedResult.getTheta(), 0.5)
+assert list(typedResult.getDescription()) == ["X", "Y"]

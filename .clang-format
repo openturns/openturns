@@ -1,0 +1,8 @@
+# Codifies the house C++ style of this repository: Allman braces (opening
+# brace on its own line), as seen e.g. in lib/src/Uncertainty/Distribution/
+# ClaytonCopula.cxx. clang-format (and the cpp-lsp auto-formatting) discovers
+# this file for every C/C++ source under the repository root.
+BasedOnStyle: LLVM
+BreakBeforeBraces: Allman
+ColumnLimit: 120
+ReflowComments: false

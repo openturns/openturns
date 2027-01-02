@@ -26,6 +26,7 @@
 %include DistributionParameters.i
 %include DistributionFactoryImplementation.i
 %include DistributionFactory.i
+%include ArchimedeanCopulaFactory.i
 %include EllipticalDistribution.i
 %include ArchimedeanCopula.i
 %include SklarCopula.i

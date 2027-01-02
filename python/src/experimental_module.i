@@ -90,6 +90,10 @@
 %include DivFreeModel.i
 
 /* Uncertainty/Distribution */
+// ArchimedeanCopulaFactory is wrapped in the model_copula module so that the
+%pythoncode %{
+from openturns.model_copula import ArchimedeanCopulaFactory
+%}
 %include ChristoffelDistribution.i
 %include CumulativeDistributionNetworkFactory.i
 %include Kent.i
