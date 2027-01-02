@@ -32,6 +32,9 @@
 %include BaseFuncCollection.i
 %import base_module.i
 
+/* Base/Geom */
+%include ConvexPolytope.i
+
 /* Base/Stat */
 %import statistics_module.i
 

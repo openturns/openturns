@@ -148,11 +148,11 @@ simplices1 = [[0, 1, 2]]
 mesh1 = ot.Mesh(vertices1, simplices1)
 mesh2 = ot.IntervalMesher([2] * 2).build(ot.Interval([-1.0] * 2, [1.0] * 2))
 intersection = mesh1.intersect(mesh2)
-# welded output: shared vertices merged, 4 vertices and 2 simplices.
-# Vertex order depends on the weld union-find/nanoflann traversal, so
-# compare the sorted vertex sets instead of exact equality.
+# conforming output: shared vertices are identified by exact canonical
+# provenance and emitted once, giving 4 vertices and 2 simplices.
+# Compare the sorted vertex sets instead of the exact order.
 ott.assert_almost_equal(intersection.getVolume(), 0.75)
-assert intersection.getVerticesNumber() == 4, "vertices not welded"
+assert intersection.getVerticesNumber() == 4, "shared vertices not merged"
 assert intersection.getSimplicesNumber() == 2, "wrong simplices number"
 ott.assert_almost_equal(
     sorted([list(v) for v in intersection.getVertices()]),
@@ -166,10 +166,10 @@ interEmpty = mesh1.intersect(meshFar)
 assert interEmpty.getSimplicesNumber() == 0, "expected empty intersection"
 assert interEmpty.getVerticesNumber() == 0, "expected no vertices"
 
-# The weld tolerance scales with the coordinate magnitude: far from the
-# origin, copies of the same crossing computed from different triangle
-# pairs differ by more than a few ulps and must still be welded. With a
-# tolerance relative to the mesh extent only (the former
+# Canonical provenance identifies overlay vertices exactly regardless of the
+# coordinate magnitude: far from the origin, copies of the same crossing
+# computed from different triangle pairs still map to one vertex. With a
+# geometric-proximity weld relative to the mesh extent only (the former
 # SpecFunc::Precision * range), this case kept 10 vertices instead of 8.
 farVertices1 = [
     [1000000.0486993039, 999999.5140417002],
@@ -188,7 +188,7 @@ farMesh2 = ot.Mesh(farVertices2, [[0, 1, 2], [0, 2, 3]])
 farIntersection = farMesh1.intersect(farMesh2)
 assert (
     farIntersection.getVerticesNumber() == 8
-), "vertices not welded far from the origin"
+), "shared vertices not merged far from the origin"
 assert farIntersection.getSimplicesNumber() == 7, "wrong simplices number"
 x0 = max(farVertices1[0][0], farVertices2[0][0])
 x1 = min(farVertices1[1][0], farVertices2[1][0])

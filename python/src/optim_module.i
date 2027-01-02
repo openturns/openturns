@@ -74,6 +74,7 @@ OT::Ceres::Initialize();
 %import geom_module.i
 %import BaseGeomTemplateDefs.i
 %include LevelSet.i
+%include LevelSetIntersectionMesher.i
 %include LevelSetMesher.i
 
 /* At last we include template definitions */

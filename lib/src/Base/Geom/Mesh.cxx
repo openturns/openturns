@@ -20,10 +20,7 @@
  */
 #include <fstream>
 #include <algorithm>
-#include <array>
-#include <deque>
 #include <set>
-#include <vector>
 
 #include "openturns/Mesh.hxx"
 #include "openturns/PersistentObjectFactory.hxx"
@@ -36,8 +33,8 @@
 #include "openturns/PolygonArray.hxx"
 #include "openturns/Collection.hxx"
 #include "openturns/SpecFunc.hxx"
-#include "openturns/KDTree.hxx"
 #include "openturns/PlatformInfo.hxx"
+#include "ConvexIntersection.hxx"
 
 
 BEGIN_NAMESPACE_OPENTURNS
@@ -114,18 +111,22 @@ UnsignedInteger Mesh::getIntrinsicDimension() const
   UnsignedInteger intrinsicDimension = verticesPerSimplex - 1;
   for (UnsignedInteger i = 0; i < simplicesNumber; ++i)
   {
-    std::set< UnsignedInteger > indices;
-    indices.insert(simplices_(i, 0));
+    // Find the first repeated vertex index with a small quadratic scan.  A
+    // std::set here allocated one tree node per vertex index and dominated
+    // every call to intersect() in low dimension.  Read the simplex row once
+    // through its iterator instead of paying a virtual accessor per entry.
+    const IndicesCollection::const_iterator row = simplices_.cbegin_at(i);
     UnsignedInteger firstRepeat = verticesPerSimplex;
     for (UnsignedInteger j = 1; j < verticesPerSimplex; ++j)
     {
-      const UnsignedInteger vertexIndex = simplices_(i, j);
-      if (indices.find(vertexIndex) != indices.end())
-      {
-        firstRepeat = j;
-        break;
-      }
-      indices.insert(vertexIndex);
+      const UnsignedInteger vertexIndex = row[j];
+      for (UnsignedInteger k = 0; k < j; ++k)
+        if (row[k] == vertexIndex)
+        {
+          firstRepeat = j;
+          break;
+        }
+      if (firstRepeat != verticesPerSimplex) break;
     }
     if (i == 0)
       intrinsicDimension = firstRepeat - 1;
@@ -1245,467 +1246,27 @@ Mesh Mesh::intersect(const Mesh & other) const
 {
   if (getDimension() != other.getDimension())
     throw InvalidArgumentException(HERE) << "Expected a mesh of dimension " << getDimension() << " got " << other.getDimension();
-  if (getDimension() != 2)
-    throw NotYetImplementedException(HERE) << "Cannot compute intersection of a Mesh of dimension != 2";
-
-  // Sutherland-Hodgman clip of a convex subject polygon by the half-planes
-  // of a CCW clip triangle, on raw doubles (no allocation in the hot loop).
-  // Points on the boundary are kept. Used as an alternative to the per-pair
-  // convex triangle clip. A triangle clipped by three
-  // half-planes keeps at most 6 vertices in exact arithmetic
-  // (up to 9 under floating-point sign alternation).
-  struct TriangleClipper
+  const Bool bothFullDimension = (getIntrinsicDimension() == getDimension())
+                                 && (other.getIntrinsicDimension() == other.getDimension());
+  const Bool bothConvex = bothFullDimension && isConvex() && other.isConvex();
+  if (getDimension() >= 1)
   {
-    static Scalar cross(Scalar ax, Scalar ay, Scalar bx, Scalar by, Scalar px, Scalar py)
+    try
     {
-      return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+      if (bothConvex)
+        return ConvexIntersection::Intersect(*this, other);
+      return ConvexIntersection::IntersectGeneral(*this, other);
     }
-
-    // clip n-vertex convex polygon (sx, sy) by the left of edge a->b.
-    // Returns the output vertex count: n + 1 in exact arithmetic,
-    // up to n + n / 2 under floating-point sign alternation.
-    static UnsignedInteger clipHalfPlane(const Scalar * sx, const Scalar * sy,
-                                         const UnsignedInteger n,
-                                         Scalar ax, Scalar ay, Scalar bx, Scalar by,
-                                         Scalar * ox, Scalar * oy)
+    catch (const NotYetImplementedException &)
     {
-      if (!n)
-        return 0;
-      UnsignedInteger m = 0;
-      Scalar previousX = sx[n - 1];
-      Scalar previousY = sy[n - 1];
-      Scalar previousSide = cross(ax, ay, bx, by, previousX, previousY);
-      for (UnsignedInteger i = 0; i < n; ++ i)
-      {
-        const Scalar currentX = sx[i];
-        const Scalar currentY = sy[i];
-        const Scalar currentSide = cross(ax, ay, bx, by, currentX, currentY);
-        if (currentSide >= 0.0)
-        {
-          if (previousSide < 0.0)
-          {
-            // entering: add the crossing (linear interpolation)
-            const Scalar fraction = previousSide / (previousSide - currentSide);
-            ox[m] = previousX + fraction * (currentX - previousX);
-            oy[m] = previousY + fraction * (currentY - previousY);
-            ++ m;
-          }
-          ox[m] = currentX;
-          oy[m] = currentY;
-          ++ m;
-        }
-        else if (previousSide >= 0.0)
-        {
-          // exiting: add the crossing only
-          const Scalar fraction = previousSide / (previousSide - currentSide);
-          ox[m] = previousX + fraction * (currentX - previousX);
-          oy[m] = previousY + fraction * (currentY - previousY);
-          ++ m;
-        }
-        previousX = currentX;
-        previousY = currentY;
-        previousSide = currentSide;
-      }
-      return m;
-    }
-  };
-
-  const UnsignedInteger simplicesNumber = getSimplicesNumber();
-  const UnsignedInteger otherSimplicesNumber = other.getSimplicesNumber();
-  // Precompute triangle bounding boxes to reject disjoint pairs without overlay
-  Sample lower1(simplicesNumber, 2);
-  Sample upper1(simplicesNumber, 2);
-  for (UnsignedInteger i1 = 0; i1 < simplicesNumber; ++ i1)
-  {
-    Point minTri(2, SpecFunc::Infinity);
-    Point maxTri(2, -SpecFunc::Infinity);
-    for (UnsignedInteger j1 = 0; j1 < 3; ++ j1)
-    {
-      const Point vertex(vertices_[simplices_(i1, j1)]);
-      for (UnsignedInteger k = 0; k < 2; ++ k)
-      {
-        minTri[k] = std::min(minTri[k], vertex[k]);
-        maxTri[k] = std::max(maxTri[k], vertex[k]);
-      }
-    }
-    lower1[i1] = minTri;
-    upper1[i1] = maxTri;
-  }
-  Sample lower2(otherSimplicesNumber, 2);
-  Sample upper2(otherSimplicesNumber, 2);
-  for (UnsignedInteger i2 = 0; i2 < otherSimplicesNumber; ++ i2)
-  {
-    Point minTri(2, SpecFunc::Infinity);
-    Point maxTri(2, -SpecFunc::Infinity);
-    for (UnsignedInteger j2 = 0; j2 < 3; ++ j2)
-    {
-      const Point vertex(other.vertices_[other.simplices_(i2, j2)]);
-      for (UnsignedInteger k = 0; k < 2; ++ k)
-      {
-        minTri[k] = std::min(minTri[k], vertex[k]);
-        maxTri[k] = std::max(maxTri[k], vertex[k]);
-      }
-    }
-    lower2[i2] = minTri;
-    upper2[i2] = maxTri;
-  }
-
-  // Candidate triangle pairs: dense product below the grid threshold, AABB
-  // uniform-grid candidates above (exact overlap re-test, sort-unique
-  // dedup). Grouped by first index for cache locality.
-  const UnsignedInteger toDoSize = simplicesNumber * otherSimplicesNumber;
-  const UnsignedInteger gridThreshold = ResourceMap::GetAsUnsignedInteger("Mesh-GridThreshold");
-  Collection<Indices> pairs(0);
-  if (toDoSize > gridThreshold)
-  {
-    Point globalLower(2, SpecFunc::Infinity);
-    Point globalUpper(2, -SpecFunc::Infinity);
-    for (UnsignedInteger i1 = 0; i1 < simplicesNumber; ++ i1)
-      for (UnsignedInteger k = 0; k < 2; ++ k)
-      {
-        globalLower[k] = std::min(globalLower[k], lower1(i1, k));
-        globalUpper[k] = std::max(globalUpper[k], upper1(i1, k));
-      }
-    for (UnsignedInteger i2 = 0; i2 < otherSimplicesNumber; ++ i2)
-      for (UnsignedInteger k = 0; k < 2; ++ k)
-      {
-        globalLower[k] = std::min(globalLower[k], lower2(i2, k));
-        globalUpper[k] = std::max(globalUpper[k], upper2(i2, k));
-      }
-    UnsignedInteger cellsPerSide = static_cast<UnsignedInteger>(std::ceil(std::sqrt(std::sqrt(1.0 * toDoSize))));
-    cellsPerSide = std::max(cellsPerSide, static_cast<UnsignedInteger>(1));
-    UnsignedInteger totalCells = cellsPerSide * cellsPerSide;
-    while ((totalCells > 16384) && (cellsPerSide > 1))
-    {
-      cellsPerSide /= 2;
-      totalCells = cellsPerSide * cellsPerSide;
-    }
-    Point cellSize(2);
-    for (UnsignedInteger k = 0; k < 2; ++ k)
-    {
-      cellSize[k] = (globalUpper[k] - globalLower[k]) / cellsPerSide;
-      if (!(cellSize[k] > 0.0))
-        cellSize[k] = 1.0;
-    }
-    // Grid cells store one packed 64-bit word per simplex: the simplex index
-    // occupies the 32 low bits and the pass number (0 for this mesh, 1 for
-    // the other mesh) occupies the 8 most significant bits. The 24 middle
-    // bits are unused padding keeping the two fields independent, so that
-    // the pass test is a single shift and the index an AND mask.
-    constexpr UnsignedInteger passShift = 56;
-    constexpr Unsigned64BitsInteger simplexMask = 0x00ffffffffffffffULL;
-    Collection< Collection<Unsigned64BitsInteger> > grid(totalCells);
-    Indices global1(0);
-    Indices global2(0);
-    for (UnsignedInteger pass = 0; pass < 2; ++ pass)
-    {
-      const Sample & lower = pass ? lower2 : lower1;
-      const Sample & upper = pass ? upper2 : upper1;
-      const UnsignedInteger count = pass ? otherSimplicesNumber : simplicesNumber;
-      Indices & globals = pass ? global2 : global1;
-      for (UnsignedInteger i = 0; i < count; ++ i)
-      {
-        UnsignedInteger x0 = static_cast<UnsignedInteger>((lower(i, 0) - globalLower[0]) / cellSize[0]);
-        UnsignedInteger x1 = static_cast<UnsignedInteger>((upper(i, 0) - globalLower[0]) / cellSize[0]);
-        UnsignedInteger y0 = static_cast<UnsignedInteger>((lower(i, 1) - globalLower[1]) / cellSize[1]);
-        UnsignedInteger y1 = static_cast<UnsignedInteger>((upper(i, 1) - globalLower[1]) / cellSize[1]);
-        x0 = std::min(x0, cellsPerSide - 1);
-        x1 = std::min(x1, cellsPerSide - 1);
-        y0 = std::min(y0, cellsPerSide - 1);
-        y1 = std::min(y1, cellsPerSide - 1);
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64)
-        {
-          globals.add(i);
-          continue;
-        }
-        for (UnsignedInteger cx = x0; cx <= x1; ++ cx)
-          for (UnsignedInteger cy = y0; cy <= y1; ++ cy)
-            grid[cx + cy * cellsPerSide].add((static_cast<Unsigned64BitsInteger>(pass) << passShift) | i);
-      }
-    }
-    // Pair keys pack two 32-bit simplex indices: the first index in the high
-    // 32 bits, the second in the low 32 bits, so that sorting groups the
-    // pairs by first index.
-    Collection<Unsigned64BitsInteger> keys(0);
-    for (UnsignedInteger g = 0; g < global1.getSize(); ++ g)
-      for (UnsignedInteger j = 0; j < otherSimplicesNumber; ++ j)
-        keys.add((static_cast<Unsigned64BitsInteger>(global1[g]) << 32) | j);
-    for (UnsignedInteger g = 0; g < global2.getSize(); ++ g)
-      for (UnsignedInteger i = 0; i < simplicesNumber; ++ i)
-        keys.add((static_cast<Unsigned64BitsInteger>(i) << 32) | global2[g]);
-    for (UnsignedInteger cell = 0; cell < totalCells; ++ cell)
-    {
-      const Collection<Unsigned64BitsInteger> & content = grid[cell];
-      for (UnsignedInteger a = 0; a < content.getSize(); ++ a)
-      {
-        // keep the entries of the first pass only
-        if (content[a] >> passShift)
-          continue;
-        const UnsignedInteger i1 = static_cast<UnsignedInteger>(content[a] & simplexMask);
-        for (UnsignedInteger b = 0; b < content.getSize(); ++ b)
-        {
-          // keep the entries of the second pass only
-          if (!(content[b] >> passShift))
-            continue;
-          const UnsignedInteger i2 = static_cast<UnsignedInteger>(content[b] & simplexMask);
-          // exact overlap re-test: sharing a cell is not sufficient
-          if ((upper1(i1, 0) < lower2(i2, 0)) || (upper2(i2, 0) < lower1(i1, 0))
-              || (upper1(i1, 1) < lower2(i2, 1)) || (upper2(i2, 1) < lower1(i1, 1)))
-            continue;
-          keys.add((static_cast<Unsigned64BitsInteger>(i1) << 32) | i2);
-        }
-      }
-    }
-    std::sort(keys.begin(), keys.end());
-    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    LOGDEBUG(OSS() << "Mesh::intersect grid filter: " << toDoSize << " pairs -> " << keys.getSize() << " candidates");
-    for (UnsignedInteger q = 0; q < keys.getSize(); ++ q)
-    {
-      Indices pair(2);
-      pair[0] = static_cast<UnsignedInteger>(keys[q] >> 32);
-      pair[1] = static_cast<UnsignedInteger>(keys[q] & 0xffffffffu);
-      pairs.add(pair);
+#ifndef OPENTURNS_HAVE_BOOST
+      if ((getDimension() == 2) && bothFullDimension)
+        return ConvexIntersection::IntersectLegacy2D(*this, other);
+#endif
+      throw;
     }
   }
-  else
-  {
-    for (UnsignedInteger i1 = 0; i1 < simplicesNumber; ++ i1)
-      for (UnsignedInteger i2 = 0; i2 < otherSimplicesNumber; ++ i2)
-      {
-        Indices pair(2);
-        pair[0] = i1;
-        pair[1] = i2;
-        pairs.add(pair);
-      }
-  }
-  Sample vertices(0, 2);
-  Collection<Indices> simplices;
-  // compute the intersection as union of intersection of triangle combinations from each mesh
-  UnsignedInteger cursor = 0;
-  while (cursor < pairs.getSize())
-  {
-    const UnsignedInteger i1 = pairs[cursor][0];
-    {
-      for (; (cursor < pairs.getSize()) && (pairs[cursor][0] == i1); ++ cursor)
-      {
-        const UnsignedInteger i2 = pairs[cursor][1];
-        // bounding-box reject: touching boxes (shared edge/vertex) are kept
-        if ((upper1(i1, 0) < lower2(i2, 0)) || (upper2(i2, 0) < lower1(i1, 0))
-            || (upper1(i1, 1) < lower2(i2, 1)) || (upper2(i2, 1) < lower1(i1, 1)))
-          continue;
-        {
-          // convex triangle clip
-
-          const Point s0(vertices_[simplices_(i1, 0)]);
-          const Point s1(vertices_[simplices_(i1, 1)]);
-          const Point s2(vertices_[simplices_(i1, 2)]);
-          std::array<Scalar, 3> subjectX = {s0[0], s1[0], s2[0]};
-          std::array<Scalar, 3> subjectY = {s0[1], s1[1], s2[1]};
-          if ((s1[0] - s0[0]) * (s2[1] - s0[1]) - (s1[1] - s0[1]) * (s2[0] - s0[0]) < 0.0)
-          {
-            subjectX[1] = s2[0];
-            subjectY[1] = s2[1];
-            subjectX[2] = s1[0];
-            subjectY[2] = s1[1];
-          }
-          const Point c0(other.vertices_[other.simplices_(i2, 0)]);
-          const Point c1(other.vertices_[other.simplices_(i2, 1)]);
-          const Point c2(other.vertices_[other.simplices_(i2, 2)]);
-          // floating-point sign alternation near the clip line can add up to
-          // floor(n/2) vertices per pass: 3 -> 4 -> 6 -> 9
-          std::array<Scalar, 9> bufferX[2];
-          std::array<Scalar, 9> bufferY[2];
-          UnsignedInteger count = 3;
-          if ((c1[0] - c0[0]) * (c2[1] - c0[1]) - (c1[1] - c0[1]) * (c2[0] - c0[0]) >= 0.0)
-          {
-            count = TriangleClipper::clipHalfPlane(subjectX.data(), subjectY.data(), 3, c0[0], c0[1], c1[0], c1[1], bufferX[0].data(), bufferY[0].data());
-            count = TriangleClipper::clipHalfPlane(bufferX[0].data(), bufferY[0].data(), count, c1[0], c1[1], c2[0], c2[1], bufferX[1].data(), bufferY[1].data());
-            count = TriangleClipper::clipHalfPlane(bufferX[1].data(), bufferY[1].data(), count, c2[0], c2[1], c0[0], c0[1], bufferX[0].data(), bufferY[0].data());
-          }
-          else
-          {
-            count = TriangleClipper::clipHalfPlane(subjectX.data(), subjectY.data(), 3, c0[0], c0[1], c2[0], c2[1], bufferX[0].data(), bufferY[0].data());
-            count = TriangleClipper::clipHalfPlane(bufferX[0].data(), bufferY[0].data(), count, c2[0], c2[1], c1[0], c1[1], bufferX[1].data(), bufferY[1].data());
-            count = TriangleClipper::clipHalfPlane(bufferX[1].data(), bufferY[1].data(), count, c1[0], c1[1], c0[0], c0[1], bufferX[0].data(), bufferY[0].data());
-          }
-          // drop zero-area slivers from touching contacts (same output as
-          // the overlay dropping empty results); threshold relative to the
-          // input triangles so true thin overlaps are kept
-          Scalar outputArea2 = 0.0;
-          if (count >= 3)
-          {
-            for (UnsignedInteger j3 = 0; j3 < count; ++ j3)
-            {
-              const UnsignedInteger j4 = (j3 + 1) % count;
-              outputArea2 += bufferX[0][j3] * bufferY[0][j4] - bufferX[0][j4] * bufferY[0][j3];
-            }
-          }
-          const Scalar subjectArea = std::abs((s1[0] - s0[0]) * (s2[1] - s0[1]) - (s1[1] - s0[1]) * (s2[0] - s0[0]));
-          const Scalar clipArea = std::abs((c1[0] - c0[0]) * (c2[1] - c0[1]) - (c1[1] - c0[1]) * (c2[0] - c0[0]));
-          if ((count >= 3) && (std::abs(outputArea2) > SpecFunc::Precision * (subjectArea + clipArea)))
-          {
-            const UnsignedInteger offset = vertices.getSize();
-            for (UnsignedInteger j3 = 0; j3 < count; ++ j3)
-              vertices.add(Point({bufferX[0][j3], bufferY[0][j3]}));
-            for (UnsignedInteger j3 = 0; j3 < count - 2; ++ j3)
-              simplices.add(Indices({offset, offset + j3 + 1, offset + j3 + 2}));
-          }
-        }
-      } // pairs of i1
-    } // current i1
-  } // pairs
-  const UnsignedInteger fullSize = vertices.getSize();
-  if (!fullSize)
-  {
-    const IndicesCollection simplices2(0, 3);
-    return Mesh(vertices, simplices2);
-  }
-  // Weld coincident vertices: shared input edges produce duplicated points,
-  // one per intersecting pair, which must be merged (transitive closure).
-  Indices parent(fullSize);
-  parent.fill();
-  // iterative find with full path compression
-  auto find = [&](UnsignedInteger x) -> UnsignedInteger
-  {
-    UnsignedInteger root = x;
-    while (root != parent[root])
-      root = parent[root];
-    while (x != root)
-    {
-      const UnsignedInteger next = parent[x];
-      parent[x] = root;
-      x = next;
-    }
-    return root;
-  };
-  // Crossing coordinates are linear interpolations of the input vertices,
-  // so their rounding error scales with the coordinate magnitude, not only
-  // with the mesh extent. Use the Mesh-WeldEpsilon ResourceMap key relative
-  // to the vertex range plus the largest coordinate magnitude: well above a
-  // few ulps, far below any meaningful mesh edge length.
-  Scalar maxAbs = 0.0;
-  for (UnsignedInteger i = 0; i < fullSize; ++ i)
-    for (UnsignedInteger d = 0; d < 2; ++ d)
-      maxAbs = std::max(maxAbs, std::abs(vertices(i, d)));
-  const Scalar tolerance = ResourceMap::GetAsScalar("Mesh-WeldEpsilon") * (vertices.computeRange().norm() + maxAbs);
-  // radius neighbours via nanoflann when available, brute force otherwise
-  // (minimal configurations build without nanoflann, where queryRadius
-  // throws NotYetImplementedException)
-  if (PlatformInfo::HasFeature("nanoflann"))
-  {
-    const KDTree tree(vertices);
-    for (UnsignedInteger i = 0; i < fullSize; ++ i)
-    {
-      Point distance;
-      const Indices nearest(tree.queryRadius(vertices[i], tolerance, distance));
-      for (UnsignedInteger k = 0; k < nearest.getSize(); ++ k)
-      {
-        const UnsignedInteger j = nearest[k];
-        if (j == i)
-          continue;
-        const UnsignedInteger rootI = find(i);
-        const UnsignedInteger rootJ = find(j);
-        if (rootI != rootJ)
-          parent[rootI] = rootJ;
-      }
-    }
-  }
-  else
-  {
-    // Sorted sweep: only vertices whose x coordinate differs by at most the
-    // tolerance can be welded, so ordering by x and stopping the inner loop
-    // at that distance replaces the all-pairs scan with a near-linear one on
-    // meshes with well-separated vertices.
-    Indices order(fullSize);
-    order.fill();
-    std::sort(order.begin(), order.end(), [&](const UnsignedInteger a, const UnsignedInteger b)
-    {
-      return vertices(a, 0) < vertices(b, 0);
-    });
-    for (UnsignedInteger p = 0; p < fullSize; ++ p)
-    {
-      const UnsignedInteger i = order[p];
-      for (UnsignedInteger q = p + 1; (q < fullSize) && (vertices(order[q], 0) - vertices(i, 0) <= tolerance); ++ q)
-      {
-        const UnsignedInteger j = order[q];
-        Scalar squaredDistance = 0.0;
-        for (UnsignedInteger k = 0; k < 2; ++ k)
-        {
-          const Scalar delta = vertices(i, k) - vertices(j, k);
-          squaredDistance += delta * delta;
-        }
-        if (squaredDistance <= tolerance * tolerance)
-        {
-          const UnsignedInteger rootI = find(i);
-          const UnsignedInteger rootJ = find(j);
-          if (rootI != rootJ)
-            parent[rootI] = rootJ;
-        }
-      }
-    }
-  }
-  Indices compressedVertexMap(fullSize, fullSize);
-  UnsignedInteger nRoots = 0;
-  for (UnsignedInteger i = 0; i < fullSize; ++ i)
-  {
-    const UnsignedInteger r = find(i);
-    if (compressedVertexMap[r] >= fullSize)
-    {
-      compressedVertexMap[r] = nRoots;
-      ++ nRoots;
-    }
-  }
-  Sample verticesCompressed(nRoots, 2);
-  Indices sizes(nRoots, 0);
-  for (UnsignedInteger i = 0; i < fullSize; ++ i)
-  {
-    const UnsignedInteger idx = compressedVertexMap[find(i)];
-    for (UnsignedInteger d = 0; d < 2; ++ d)
-      verticesCompressed(idx, d) += vertices(i, d);
-    sizes[idx] += 1;
-  }
-  for (UnsignedInteger i = 0; i < nRoots; ++ i)
-  {
-    const Scalar invSize = 1.0 / sizes[i];
-    for (UnsignedInteger d = 0; d < 2; ++ d)
-      verticesCompressed(i, d) *= invSize;
-  }
-  for (UnsignedInteger i = 0; i < fullSize; ++ i)
-    compressedVertexMap[i] = compressedVertexMap[find(i)];
-  // remap simplices, dropping degenerate ones created by the merge
-  Collection<Indices> weldedSimplices;
-  for (UnsignedInteger i = 0; i < simplices.getSize(); ++ i)
-  {
-    const UnsignedInteger v0 = compressedVertexMap[simplices[i][0]];
-    const UnsignedInteger v1 = compressedVertexMap[simplices[i][1]];
-    const UnsignedInteger v2 = compressedVertexMap[simplices[i][2]];
-    if ((v0 == v1) || (v1 == v2) || (v0 == v2))
-      continue;
-    Indices simplex(3);
-    simplex[0] = v0;
-    simplex[1] = v1;
-    simplex[2] = v2;
-    weldedSimplices.add(simplex);
-  }
-  // compact vertices left unused by degenerate removal
-  Indices usedVertex(nRoots, 0);
-  for (UnsignedInteger i = 0; i < weldedSimplices.getSize(); ++ i)
-    for (UnsignedInteger j = 0; j < 3; ++ j)
-      usedVertex[weldedSimplices[i][j]] = 1;
-  Indices compactMap(nRoots, nRoots);
-  UnsignedInteger compactSize = 0;
-  for (UnsignedInteger i = 0; i < nRoots; ++ i)
-    if (usedVertex[i])
-      compactMap[i] = compactSize++;
-  Sample compactVertices(compactSize, 2);
-  for (UnsignedInteger i = 0; i < nRoots; ++ i)
-    if (usedVertex[i])
-      compactVertices[compactMap[i]] = verticesCompressed[i];
-  IndicesCollection simplices2(weldedSimplices.getSize(), 3);
-  for (UnsignedInteger i = 0; i < weldedSimplices.getSize(); ++ i)
-    for (UnsignedInteger j = 0; j < 3; ++ j)
-      simplices2(i, j) = compactMap[weldedSimplices[i][j]];
-  return Mesh(compactVertices, simplices2);
+  throw NotYetImplementedException(HERE) << "Cannot compute intersection of a zero-dimensional mesh";
 }
 
 Mesh Mesh::getSubMesh(const Indices & simplicesIndices) const

@@ -236,20 +236,37 @@ Scalar TruncatedOverMesh::computeProbabilityContinuous(const Interval & interval
     probability = 1.0;
   else
   {
-    try
+    // A box with a zero-width direction has zero measure under the continuous
+    // distribution. Avoid handing the resulting degenerate mesh to
+    // Mesh::intersect(), which rejects degenerate simplices.
+    const Point lowerBound(interval2.getLowerBound());
+    const Point upperBound(interval2.getUpperBound());
+    Bool hasZeroWidth = false;
+    for (UnsignedInteger coordinate = 0; coordinate < getDimension(); ++coordinate)
+      if (!(lowerBound[coordinate] < upperBound[coordinate]))
+      {
+        hasZeroWidth = true;
+        break;
+      }
+    if (mesh_.getIntrinsicDimension() == getDimension() && hasZeroWidth)
+      probability = 0.0;
+    else
     {
-      const Mesh intervalMesh(mesh_.intersect(IntervalMesher(Indices(getDimension(), 1)).build(interval2)));
+      try
+      {
+        const Mesh intervalMesh(mesh_.intersect(IntervalMesher(Indices(getDimension(), 1)).build(interval2)));
 
-      // integrate pdf over simplices of the quadrant/mesh intersection
-      SimplicialCubature integrationAlgorithm;
-      const UnsignedInteger setMaximumCallsNumber = ResourceMap::GetAsUnsignedInteger("TruncatedOverMesh-MaximumIntegrationNodesNumber");
-      integrationAlgorithm.setMaximumCallsNumber(setMaximumCallsNumber);
-      probability = integrationAlgorithm.integrate(PDFWrapper(distribution_.getImplementation()->clone()), intervalMesh)[0];
-    }
-    catch (const NotYetImplementedException &)
-    {
-      // no boost support
-      probability = integrationAlgorithm_.integrate(PDFWrapper(this), interval2)[0];
+        // integrate pdf over simplices of the quadrant/mesh intersection
+        SimplicialCubature integrationAlgorithm;
+        const UnsignedInteger maximumCallsNumber = ResourceMap::GetAsUnsignedInteger("TruncatedOverMesh-MaximumIntegrationNodesNumber");
+        integrationAlgorithm.setMaximumCallsNumber(maximumCallsNumber);
+        probability = normalizationFactor_ * integrationAlgorithm.integrate(PDFWrapper(distribution_.getImplementation()->clone()), intervalMesh)[0];
+      }
+      catch (const NotYetImplementedException &)
+      {
+        // no boost support
+        probability = integrationAlgorithm_.integrate(PDFWrapper(this), interval2)[0];
+      }
     }
   }
   return probability;

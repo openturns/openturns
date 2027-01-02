@@ -249,6 +249,7 @@ ot_add_python_module(experimental experimental_module.i
                      QuadraticProgrammingProblem.i QuadraticProgrammingProblem_doc.i
                      SCIP.i SCIP_doc.i
                      SparseMatrix.i SparseMatrix_doc.i
+                     ConvexPolytope.i ConvexPolytope_doc.i
                      BasisOrthonormalizationAlgorithm.i BasisOrthonormalizationAlgorithm_doc.i
                      GaussLPQuadrature.i GaussLPQuadrature_doc.i
                      GaussLPQuadratureRule.i GaussLPQuadratureRule_doc.i
@@ -735,6 +736,7 @@ ot_add_python_module(optim optim_module.i
                       Pagmo.i Pagmo_doc.i
                       NLopt.i NLopt_doc.i
                       LevelSet.i LevelSet_doc.i
+                      LevelSetIntersectionMesher.i LevelSetIntersectionMesher_doc.i
                       LevelSetMesher.i LevelSetMesher_doc.i
                       BaseOptimTemplateDefs.i
                    )
