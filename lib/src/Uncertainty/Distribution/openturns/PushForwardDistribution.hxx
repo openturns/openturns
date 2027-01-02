@@ -42,6 +42,14 @@ class OT_API PushForwardDistribution
   CLASSNAME
 public:
 
+  /** Range computation mode */
+  enum RangeMode
+  {
+    SAMPLING = 0,
+    OPTIMIZATION = 1,
+    USER = 2
+  };
+
   /** Default constructor */
   PushForwardDistribution();
 
@@ -104,6 +112,13 @@ public:
   void setSolver(const Solver & solver);
   Solver getSolver() const;
 
+  /** Range computation mode accessor */
+  void setRangeMode(const RangeMode rangeMode);
+  RangeMode getRangeMode() const;
+
+  /** User supplied range accessor, switches to USER mode */
+  void setRange(const Interval & range) override;
+
   /** Method save() stores the object through the StorageManager */
   void save(Advocate & adv) const override;
 
@@ -120,6 +135,12 @@ protected:
 
   /** Compute the numerical range of the distribution given the parameters values */
   void computeRange() override;
+
+  /** Compute the range in SAMPLING mode */
+  void computeRangeBySampling();
+
+  /** Compute the range in OPTIMIZATION mode */
+  void computeRangeByOptimization();
 
 private:
 
@@ -190,6 +211,15 @@ private:
 
   /** Solver used to invert the function */
   Solver solver_;
+
+  /** Way the range of the distribution is computed */
+  RangeMode rangeMode_;
+
+  /** Range supplied by the user in USER mode */
+  Interval userRange_;
+
+  /** Whether a range has been supplied by the user */
+  Bool hasUserRange_;
 }; /* class PushForwardDistribution */
 
 

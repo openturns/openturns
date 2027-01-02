@@ -50,12 +50,17 @@ logpdf = distribution.computeLogPDF([x])
 print(f"log pdf({x})= {logpdf:.12g}")
 ott.assert_almost_equal(logpdf, math.log(distribution.computePDF([x])), 1e-4, 0.0)
 
-# Range: finite, contains the reference support
+# Range: the default optimization mode clips the unbounded antecedent support
+# to a finite search box and flags both bounds as not proven finite
 rangeValue = distribution.getRange()
 print("range=", rangeValue)
 assert rangeValue.getDimension() == 1
+assert list(rangeValue.getFiniteLowerBound()) == [0]
+assert list(rangeValue.getFiniteUpperBound()) == [0]
 assert rangeValue.contains([0.0])
-assert not rangeValue.contains([50.0])
+assert rangeValue.contains([50.0])
+assert math.isfinite(rangeValue.getLowerBound()[0])
+assert math.isfinite(rangeValue.getUpperBound()[0])
 
 # Affine moments are analytical, not Monte-Carlo estimates: for Y = 2 X
 # with X ~ Normal(0, 1), the mean is 0 and the standard deviation is 2
