@@ -28,6 +28,9 @@ print("Covariance ", repr(copula.getCovariance()))
 print("Elliptical distribution= ", copula.isElliptical())
 print("Elliptical copula= ", copula.hasEllipticalCopula())
 print("Independent copula= ", copula.hasIndependentCopula())
+# tau stays finite at the smallest normal theta
+assert otexp.Nelsen9Copula(1e-310).getKendallTau()[0, 1] == -1.0
+
 print("Continuous=", copula.isContinuous())
 
 # Test for realization of distribution
@@ -211,4 +214,6 @@ validation.run()
 c_cov = otexp.Nelsen9Copula(1.0)
 c_cov.getCovariance()
 c_cov.setTheta(2.0)
-ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen9Copula(2.0).getCovariance(), 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c_cov.getCovariance(), otexp.Nelsen9Copula(2.0).getCovariance(), 1e-12, 1e-12
+)

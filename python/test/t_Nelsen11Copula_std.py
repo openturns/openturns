@@ -24,6 +24,10 @@ print("Covariance ", repr(copula.getCovariance()))
 print("Elliptical distribution= ", copula.isElliptical())
 print("Elliptical copula= ", copula.hasEllipticalCopula())
 print("Independent copula= ", copula.hasIndependentCopula())
+# the conditioning endpoint u=1 carries no mass below q<1
+assert otexp.Nelsen11Copula(2.0).computeConditionalCDF(0.5, [1.0]) == 0.0
+assert otexp.Nelsen11Copula(2.0).computeConditionalCDF(1.0, [1.0]) == 1.0
+
 print("Continuous=", copula.isContinuous())
 
 # Test for realization of distribution
@@ -208,7 +212,9 @@ ott.assert_almost_equal(c.computeConditionalCDF(0.5, [0.5]), 0.5, 1e-12, 1e-12)
 c = otexp.Nelsen11Copula(2.0)
 ott.assert_almost_equal(c.computeArchimedeanGenerator(1.0), 0.0, 0.0, 0.0)
 ott.assert_almost_equal(c.computeArchimedeanGeneratorDerivative(1.0), 0.0, 0.0, 0.0)
-ott.assert_almost_equal(c.computeArchimedeanGeneratorSecondDerivative(1.0), 0.0, 0.0, 0.0)
+ott.assert_almost_equal(
+    c.computeArchimedeanGeneratorSecondDerivative(1.0), 0.0, 0.0, 0.0
+)
 ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(0.2), 0.0, 0.0, 0.0)
 ott.assert_almost_equal(c.computeInverseArchimedeanGenerator(1.0), 0.0, 0.0, 0.0)
 
@@ -227,4 +233,6 @@ validation.run()
 c_cov = otexp.Nelsen11Copula(2.0)
 c_cov.getCovariance()
 c_cov.setTheta(4.0)
-ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen11Copula(4.0).getCovariance(), 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c_cov.getCovariance(), otexp.Nelsen11Copula(4.0).getCovariance(), 1e-12, 1e-12
+)

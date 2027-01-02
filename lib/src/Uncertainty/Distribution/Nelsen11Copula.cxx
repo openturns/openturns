@@ -160,8 +160,7 @@ Scalar Nelsen11Copula::computePDF(const Point &point) const
   const Scalar factor = theta_ - 2.0 / q;
   if (!(factor > 0.0))
     return 0.0;
-  const Scalar logDensity = std::log(factor) - theta_ * d - 2.0 * ell -
-                            2.0 * std::log((1.0 - u) * (1.0 - v) * q);
+  const Scalar logDensity = std::log(factor) - theta_ * d - 2.0 * ell - 2.0 * std::log((1.0 - u) * (1.0 - v) * q);
   return std::exp(logDensity);
 }
 
@@ -200,8 +199,7 @@ Point Nelsen11Copula::computeDDF(const Point &point) const
   const Scalar factor = theta_ - 2.0 / q;
   if (!(factor > 0.0))
     return Point(2, 0.0);
-  const Scalar logDensity = std::log(factor) - theta_ * d - 2.0 * ell -
-                            2.0 * std::log((1.0 - u) * (1.0 - v) * q);
+  const Scalar logDensity = std::log(factor) - theta_ * d - 2.0 * ell - 2.0 * std::log((1.0 - u) * (1.0 - v) * q);
   const Scalar density = std::exp(logDensity);
   // The logarithmic derivative along u follows from the log density above:
   // dq/du=r_u^2*p with p=1/(1+exp(theta*(r_u-r_v))), which gives
@@ -209,12 +207,10 @@ Point Nelsen11Copula::computeDDF(const Point &point) const
   const Scalar pU = Nelsen11CopulaLogistic(theta_ * (ru - rv));
   const Scalar pV = 1.0 - pU;
   const Scalar denominator = q - 2.0 / theta_;
-  const Scalar dlogcdu = 2.0 * ru +
-                         ru * ru * (theta_ * (2.0 * pU - 1.0) - 2.0 * pU / q +
-                                    2.0 * pU / (theta_ * q * denominator));
-  const Scalar dlogcdv = 2.0 * rv +
-                         rv * rv * (theta_ * (2.0 * pV - 1.0) - 2.0 * pV / q +
-                                    2.0 * pV / (theta_ * q * denominator));
+  const Scalar dlogcdu =
+      2.0 * ru + ru * ru * (theta_ * (2.0 * pU - 1.0) - 2.0 * pU / q + 2.0 * pU / (theta_ * q * denominator));
+  const Scalar dlogcdv =
+      2.0 * rv + rv * rv * (theta_ * (2.0 * pV - 1.0) - 2.0 * pV / q + 2.0 * pV / (theta_ * q * denominator));
   Point ddf(2);
   ddf[0] = density * dlogcdu;
   ddf[1] = density * dlogcdv;
@@ -274,6 +270,10 @@ Scalar Nelsen11Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
     return 0.0;
   if (!(v < 1.0))
     return 1.0;
+  // u=1 is the conditioning endpoint: the conditional law of V given U=1 puts
+  // no mass below v<1, so the right-continuous conditional CDF is 0 there
+  if (u >= 1.0)
+    return (v >= 1.0) ? 1.0 : 0.0;
   // F(v|u)=dC/du=theta^2*exp(theta/(u-1))/((u-1)^2*S*log(S)^2) in the
   // support S<exp(-theta) and 0 in the clip region; evaluated in log space
   const Scalar ru = 1.0 / (1.0 - u);

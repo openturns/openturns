@@ -208,4 +208,6 @@ assert c_def.getTheta() == 0.25
 c_cov = otexp.Nelsen5Copula(0.1)
 c_cov.getCovariance()
 c_cov.setTheta(0.25)
-ott.assert_almost_equal(c_cov.getCovariance(), otexp.Nelsen5Copula(0.25).getCovariance(), 1e-12, 1e-12)
+ott.assert_almost_equal(
+    c_cov.getCovariance(), otexp.Nelsen5Copula(0.25).getCovariance(), 1e-12, 1e-12
+)

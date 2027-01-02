@@ -28,6 +28,12 @@ print("Covariance ", repr(copula.getCovariance()))
 print("Elliptical distribution= ", copula.isElliptical())
 print("Elliptical copula= ", copula.hasEllipticalCopula())
 print("Independent copula= ", copula.hasIndependentCopula())
+# the generator complement survives tiny thetas
+assert otexp.Nelsen15Copula(1e-20).computeArchimedeanGenerator(0.5) > 0.0
+assert (
+    otexp.Nelsen15Copula(0.5).computeArchimedeanGeneratorSecondDerivative(1.0) == 0.25
+)
+
 print("Continuous=", copula.isContinuous())
 
 # Test for realization of distribution

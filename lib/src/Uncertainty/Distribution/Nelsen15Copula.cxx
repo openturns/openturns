@@ -222,7 +222,7 @@ Scalar Nelsen15Copula::computeArchimedeanGenerator(const Scalar t) const
     return M_PI_2;
   if (t >= 1.0)
     return 0.0;
-  return std::asin(1.0 - std::pow(t, theta_));
+  return std::asin(-std::expm1(theta_ * std::log(t)));
 }
 
 /* Compute the inverse of the archimedean generator
@@ -237,7 +237,10 @@ Scalar Nelsen15Copula::computeInverseArchimedeanGenerator(const Scalar t) const
     return 0.0;
   if (t <= 0.0)
     return 1.0;
-  return std::exp(std::log1p(-std::sin(t)) / theta_);
+  // 1-sin(t) through cos(t)^2/(1+sin(t)): sin(t) rounds to one near pi/2
+  const Scalar sinT = std::sin(t);
+  const Scalar logOneMinusSin = (t > M_PI_4) ? 2.0 * std::log(std::cos(t)) - std::log1p(sinT) : std::log1p(-sinT);
+  return std::exp(logOneMinusSin / theta_);
 }
 
 /* Compute the derivative of the archimedean generator */
@@ -256,7 +259,7 @@ Scalar Nelsen15Copula::computeArchimedeanGeneratorSecondDerivative(const Scalar 
   if (t <= 0.0)
     return SpecFunc::Infinity;
   if (t >= 1.0)
-    return 0.0;
+    return theta_ * (1.0 - theta_); // phi''(1)=theta*(1-theta)
   const Scalar x = std::pow(t, theta_);
   return theta_ * std::pow(t, 0.5 * theta_ - 2.0) * (2.0 - theta_ - x) / std::pow(2.0 - x, 1.5);
 }

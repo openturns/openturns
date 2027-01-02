@@ -30,6 +30,48 @@ CLASSNAMEINIT(Nelsen9Copula)
 
 static const Factory<Nelsen9Copula> Factory_Nelsen9Copula;
 
+namespace
+{
+Scalar Nelsen9CopulaLogAbsFirstDerivative(const Scalar theta, const Scalar t)
+{
+  return std::log(theta + t * t) - 2.0 * std::log(t);
+}
+
+Scalar Nelsen9CopulaLogInverseGenerator(const Scalar theta, const Scalar s)
+{
+  const Scalar x = s + theta - 1.0;
+  const Scalar twoRoot = 2.0 * std::sqrt(theta);
+  if (x < 0.0)
+    return std::log(0.5 * (std::hypot(x, twoRoot) - x));
+  if (x == 0.0)
+    return 0.5 * std::log(theta);
+  // psi=2*theta/(root+x); scale root+x by x so large s does not overflow
+  return std::log(2.0 * theta) - std::log(x) - std::log1p(std::hypot(1.0, twoRoot / x));
+}
+
+Scalar Nelsen9CopulaLogDensity(const Scalar theta, const Scalar u, const Scalar v, const Scalar logPsi)
+{
+  const Scalar logAbsFirstPsi = std::log(theta + std::exp(2.0 * logPsi)) - 2.0 * logPsi;
+  return std::log(2.0 * theta) - 3.0 * logPsi + Nelsen9CopulaLogAbsFirstDerivative(theta, u) +
+         Nelsen9CopulaLogAbsFirstDerivative(theta, v) - 3.0 * logAbsFirstPsi;
+}
+
+Scalar Nelsen9CopulaDDFComponent(const Scalar theta, const Scalar x, const Scalar logPsi, const Scalar logDensity)
+{
+  const Scalar logAbsFirstPsi = std::log(theta + std::exp(2.0 * logPsi)) - 2.0 * logPsi;
+  const Scalar logPsu = Nelsen9CopulaLogAbsFirstDerivative(theta, x) - logAbsFirstPsi;
+  const Scalar logMag1 = std::log(3.0) - logPsi + logPsu;
+  const Scalar logMag2 =
+      std::log(3.0) + std::log(2.0 * theta) - logPsi - std::log(theta + std::exp(2.0 * logPsi)) + logPsu;
+  const Scalar logMagB = std::log(2.0 * theta) - std::log(x) - std::log(theta + x * x);
+  const Scalar maxLog = std::max(logMag1, std::max(logMag2, logMagB));
+  const Scalar signedSum = std::exp(logMag2 - maxLog) - std::exp(logMag1 - maxLog) - std::exp(logMagB - maxLog);
+  if (signedSum == 0.0)
+    return 0.0;
+  return std::copysign(std::exp(logDensity + maxLog + std::log(std::fabs(signedSum))), signedSum);
+}
+} // namespace
+
 /* Default constructor */
 Nelsen9Copula::Nelsen9Copula() : ArchimedeanCopula(), theta_(0.5)
 {
@@ -102,20 +144,47 @@ Point Nelsen9Copula::computeQuantile(const Scalar prob, const Bool tail) const
     return tail ? getRange().getUpperBound() : getRange().getLowerBound();
   if (prob == 1.0)
     return tail ? getRange().getLowerBound() : getRange().getUpperBound();
+  // For large theta scale B by theta so neither 4*theta nor B overflows; the
+  // small-theta branch keeps the cancellation-free negative-B root
+  if (theta_ > 1.0)
+  {
+    const Scalar scaledB = (1.0 + 1.0 / q) - (1.0 + q) / theta_;
+    const Scalar twoRoot = 4.0 / std::sqrt(theta_);
+    const Scalar u = 4.0 / (std::hypot(scaledB, twoRoot) + scaledB);
+    return Point(2, u);
+  }
   const Scalar B = theta_ - 1.0 - q + theta_ / q;
   const Scalar root = std::hypot(B, 4.0 * std::sqrt(theta_));
   const Scalar u = (B >= 0.0) ? 4.0 * theta_ / (root + B) : (-B + root) / 4.0;
   return Point(2, u);
 }
 
+/* Get the PDF of the distribution */
+Scalar Nelsen9Copula::computePDF(const Point &point) const
+{
+  const UnsignedInteger dimension = getDimension();
+  if (point.getDimension() != dimension)
+    throw InvalidArgumentException(HERE) << "Error: the given point must have dimension=" << dimension
+                                         << ", here dimension=" << point.getDimension();
+
+  const Scalar u = point[0];
+  const Scalar v = point[1];
+  // A copula has a null PDF outside of ]0, 1[^2
+  if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
+    return 0.0;
+  if (theta_ == 0.0)
+    return 0.0;
+  const Scalar s = computeArchimedeanGenerator(u) + computeArchimedeanGenerator(v);
+  const Scalar logPsi = Nelsen9CopulaLogInverseGenerator(theta_, s);
+  return std::exp(Nelsen9CopulaLogDensity(theta_, u, v, logPsi));
+}
+
 /* Get the DDF of the distribution
  *
  * OT's DDF convention is the gradient of the PDF (ClaytonCopula::computeDDF),
  * verified by DistributionValidation::checkDDF against a finite difference of
- * the PDF. With c=-Q*pu*pv/P^3, P=phi'(psi), Q=phi''(psi), the product rule
- * gives dc/du=-R*psu*pu*pv/P^3-Q*phi2u*pv/P^3+3*Q^2*psu*pu*pv/P^4, where
- * psu=pu/P is the derivative of psi along u and phi2u=phi''(u); dc/dv is
- * symmetric.
+ * the PDF. The derivative is evaluated as c*d(log c)/du in log space to avoid
+ * overflowing the products of generator derivatives.
  */
 Point Nelsen9Copula::computeDDF(const Point &point) const
 {
@@ -129,22 +198,14 @@ Point Nelsen9Copula::computeDDF(const Point &point) const
   // A copula has a null DDF outside of ]0, 1[^2
   if ((u <= 0.0) || (u >= 1.0) || (v <= 0.0) || (v >= 1.0))
     return Point(2, 0.0);
+  if (theta_ == 0.0)
+    return Point(2, 0.0);
   const Scalar s = computeArchimedeanGenerator(u) + computeArchimedeanGenerator(v);
-  const Scalar psi = computeInverseArchimedeanGenerator(s);
-  const Scalar P = computeArchimedeanGeneratorDerivative(psi);
-  const Scalar Q = computeArchimedeanGeneratorSecondDerivative(psi);
-  const Scalar R = computeArchimedeanGeneratorThirdDerivative(psi);
-  const Scalar pu = computeArchimedeanGeneratorDerivative(u);
-  const Scalar pv = computeArchimedeanGeneratorDerivative(v);
-  const Scalar phi2u = computeArchimedeanGeneratorSecondDerivative(u);
-  const Scalar phi2v = computeArchimedeanGeneratorSecondDerivative(v);
-  const Scalar psu = pu / P;
-  const Scalar psv = pv / P;
-  const Scalar P3 = P * P * P;
-  const Scalar P4 = P3 * P;
+  const Scalar logPsi = Nelsen9CopulaLogInverseGenerator(theta_, s);
+  const Scalar logDensity = Nelsen9CopulaLogDensity(theta_, u, v, logPsi);
   Point ddf(2);
-  ddf[0] = (-R * psu * pu * pv / P3) + (-Q * phi2u * pv / P3) + (3.0 * Q * Q * psu * pu * pv / P4);
-  ddf[1] = (-R * psv * pu * pv / P3) + (-Q * phi2v * pu / P3) + (3.0 * Q * Q * psv * pu * pv / P4);
+  ddf[0] = Nelsen9CopulaDDFComponent(theta_, u, logPsi, logDensity);
+  ddf[1] = Nelsen9CopulaDDFComponent(theta_, v, logPsi, logDensity);
   return ddf;
 }
 
@@ -172,7 +233,17 @@ Scalar Nelsen9Copula::computeCDF(const Point &point) const
     return u;
   // C=(S+sqrt(S^2+4*theta))/2 with S=u+v-1-theta*(1/u+1/v-1); for S<0 the
   // sum S+sqrt(S^2+4*theta) cancels, so use the rationalized form -2*theta/
-  // (sqrt(S^2+4*theta)-S)
+  // (sqrt(S^2+4*theta)-S). For theta>1 scale S by theta to avoid overflow.
+  if (theta_ == 0.0)
+    return std::max(0.0, u + v - 1.0);
+  if (theta_ > 1.0)
+  {
+    const Scalar scaledS = (u + v - 1.0) / theta_ - (1.0 / u + 1.0 / v - 1.0);
+    const Scalar scaledRoot = std::hypot(scaledS, 2.0 / std::sqrt(theta_));
+    if (scaledS >= 0.0)
+      return 0.5 * theta_ * (scaledS + scaledRoot);
+    return 2.0 / (scaledRoot - scaledS);
+  }
   const Scalar S = u + v - 1.0 - theta_ * (1.0 / u + 1.0 / v - 1.0);
   const Scalar root = std::hypot(S, 2.0 * std::sqrt(theta_));
   if (S >= 0.0)
@@ -304,8 +375,11 @@ CorrelationMatrix Nelsen9Copula::getKendallTau() const
     tau(1, 0) = -1.0;
     return tau;
   }
-  tau(0, 1) = 4.0 * theta_ - 4.0 * theta_ * std::log1p(1.0 / theta_) -
-              4.0 * std::sqrt(theta_) * (theta_ - 1.0) * std::atan(1.0 / std::sqrt(theta_)) - 1.0;
+  // log((theta+1)/theta) without forming 1/theta when theta<1: the reciprocal
+  // would overflow for theta near the smallest normal number
+  const Scalar logRatio = (theta_ < 1.0) ? (std::log1p(theta_) - std::log(theta_)) : std::log1p(1.0 / theta_);
+  tau(0, 1) = 4.0 * theta_ - 4.0 * theta_ * logRatio -
+              4.0 * (theta_ - 1.0) * (std::sqrt(theta_) * std::atan(1.0 / std::sqrt(theta_))) - 1.0;
   return tau;
 }
 

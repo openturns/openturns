@@ -67,6 +67,10 @@ public:
   using ArchimedeanCopula::computeQuantile;
   Point computeQuantile(const Scalar prob, const Bool tail = false) const override;
 
+  /** Get the PDF of the distribution */
+  using ArchimedeanCopula::computePDF;
+  Scalar computePDF(const Point &point) const override;
+
   /** Get the DDF of the distribution */
   using ArchimedeanCopula::computeDDF;
   Point computeDDF(const Point &point) const override;

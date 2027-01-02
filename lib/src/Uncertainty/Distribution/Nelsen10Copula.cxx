@@ -152,7 +152,6 @@ Scalar Nelsen10CopulaGeneratorThirdOverSecond(const Scalar t, const Scalar theta
   return ratio + cOverC - 1.0 / (1.0 + t) - bOverB;
 }
 
-
 /** Logistic function 1/(1+exp(-x)), overflow-free */
 Scalar Nelsen10CopulaLogistic(const Scalar x)
 {
@@ -196,13 +195,8 @@ Nelsen10CopulaLogBData Nelsen10CopulaComputeLogB(const Scalar lu, const Scalar l
 }
 
 /** Derivative of the log density along x for theta>0 */
-Scalar Nelsen10CopulaPositiveDLogDensity(const Scalar x,
-                                         const Scalar lx,
-                                         const Scalar lOther,
-                                         const Scalar ax,
-                                         const Scalar aOther,
-                                         const Scalar a1,
-                                         const Scalar theta,
+Scalar Nelsen10CopulaPositiveDLogDensity(const Scalar x, const Scalar lx, const Scalar lOther, const Scalar ax,
+                                         const Scalar aOther, const Scalar a1, const Scalar theta,
                                          const Nelsen10CopulaLogBData &bData)
 {
   const Scalar lc = std::log(2.0);
@@ -241,11 +235,27 @@ Nelsen10CopulaDensityData Nelsen10CopulaComputeDensityData(const Scalar u, const
   const Scalar logAbsTheta = std::log(std::fabs(theta));
   const Scalar logNumC = Nelsen10CopulaLogAdd(logAbsTheta + la1, lau + lav);
   Nelsen10CopulaDensityData data;
-  if (theta > 0.0)
+  if ((theta > 0.0) && (theta < 1.0))
+  {
+    // For small theta the factored bracket B loses the O(theta) correction
+    // when logB-la1 is divided by theta; use the |A| logarithms there
+    const Scalar logOnePlusX = Nelsen10CopulaLogOnePlusX(u, v, theta);
+    const Scalar psi = SpecFunc::Clip01(std::expm1(-logOnePlusX / theta));
+    const Scalar logPpsi = Nelsen10CopulaLogAbsGeneratorDerivative(psi, theta);
+    const Scalar logQpsi = std::log(theta) + Nelsen10CopulaLogAbsC(psi, theta) - 2.0 * std::log1p(psi) -
+                           2.0 * Nelsen10CopulaLogAbsB(psi, theta);
+    const Scalar logPu = Nelsen10CopulaLogAbsGeneratorDerivative(u, theta);
+    const Scalar logPv = Nelsen10CopulaLogAbsGeneratorDerivative(v, theta);
+    data.logDensity = logQpsi + logPu + logPv - 3.0 * logPpsi;
+    const Scalar ratioOverP =
+        Nelsen10CopulaGeneratorThirdOverSecond(psi, theta) - 3.0 * Nelsen10CopulaGeneratorSecondOverFirst(psi, theta);
+    data.dLogDU = ratioOverP * std::exp(logPu - logPpsi) + Nelsen10CopulaGeneratorSecondOverFirst(u, theta);
+    data.dLogDV = ratioOverP * std::exp(logPv - logPpsi) + Nelsen10CopulaGeneratorSecondOverFirst(v, theta);
+  }
+  else if (theta > 0.0)
   {
     const Nelsen10CopulaLogBData bData = Nelsen10CopulaComputeLogB(lu, lv, theta);
-    data.logDensity = logNumC - theta * bData.D - 2.0 * bData.logB - bData.M -
-                      (bData.logB - la1) / theta;
+    data.logDensity = logNumC - theta * bData.D - 2.0 * bData.logB - bData.M - (bData.logB - la1) / theta;
     const Scalar au = std::exp(lau);
     const Scalar av = std::exp(lav);
     const Scalar a1 = std::exp(la1);
@@ -479,13 +489,17 @@ Scalar Nelsen10Copula::computeConditionalCDF(const Scalar xj, const Point &xcond
   const Scalar logA1 = Nelsen10CopulaLogAbsA(1.0, theta_);
   const Scalar logAv = Nelsen10CopulaLogAbsA(v, theta_);
   Scalar logF = 0.0;
-  if (theta_ > 0.0)
+  if (theta_ >= 1.0)
   {
     const Scalar lu = std::log1p(u);
     const Scalar lv = std::log1p(v);
     const Nelsen10CopulaLogBData bData = Nelsen10CopulaComputeLogB(lu, lv, theta_);
-    logF = -(theta_ + 1.0) * std::max(0.0, lu - lv) + logAv -
-           (1.0 + 1.0 / theta_) * bData.logB + logA1 / theta_;
+    logF = -(theta_ + 1.0) * std::max(0.0, lu - lv) + logAv - (1.0 + 1.0 / theta_) * bData.logB + logA1 / theta_;
+  }
+  else if (theta_ > 0.0)
+  {
+    const Scalar logOnePlusX = Nelsen10CopulaLogOnePlusX(u, v, theta_);
+    logF = -((theta_ + 1.0) / theta_) * logOnePlusX - (theta_ + 1.0) * std::log1p(u) + (logAv - logA1);
   }
   else
   {
