@@ -31,7 +31,7 @@ static const Factory<ClaytonCopulaFactory> Factory_ClaytonCopulaFactory;
 
 /* Default constructor */
 ClaytonCopulaFactory::ClaytonCopulaFactory()
-  : DistributionFactoryImplementation()
+  : ArchimedeanCopulaFactory()
 {
   // Nothing to do
 }
@@ -44,10 +44,6 @@ ClaytonCopulaFactory * ClaytonCopulaFactory::clone() const
 
 /* Here is the interface that all derived class must implement */
 
-Distribution ClaytonCopulaFactory::build(const Sample & sample) const
-{
-  return buildAsClaytonCopula(sample).clone();
-}
 
 Distribution ClaytonCopulaFactory::build(const Point & parameters) const
 {
@@ -91,6 +87,29 @@ ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula(const Point & parameter
 ClaytonCopula ClaytonCopulaFactory::buildAsClaytonCopula() const
 {
   return ClaytonCopula();
+}
+
+Point ClaytonCopulaFactory::getThetaBounds() const
+{
+  Point bounds(2);
+  bounds[0] = -1.0;
+  bounds[1] = 100.0;
+  return bounds;
+}
+
+Point ClaytonCopulaFactory::KendallTauFromParameter(const Point &theta) const
+{
+  return Point(1, theta[0] / (theta[0] + 2.0));
+}
+
+Point ClaytonCopulaFactory::SpearmanCorrelationFromParameter(const Point &theta) const
+{
+  return Point(1, buildAsClaytonCopula(theta).getSpearmanCorrelation().operator()(0, 1));
+}
+
+Point ClaytonCopulaFactory::MeanLogLikelihoodFromParameter(const Point &theta, const Sample &sample) const
+{
+  return Point(1, buildAsClaytonCopula(theta).computeLogPDF(sample).computeMean()[0]);
 }
 
 END_NAMESPACE_OPENTURNS
