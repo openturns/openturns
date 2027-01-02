@@ -123,6 +123,7 @@
 %include Nelsen14Copula.i
 %include Nelsen15Copula.i
 %include GumbelBarnettCopula.i
+%include Nelsen10CopulaFactory.i
 %include Nelsen14CopulaFactory.i
 %include Nelsen13CopulaFactory.i
 %include Nelsen12CopulaFactory.i
