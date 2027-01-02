@@ -532,3 +532,13 @@ for x in [1.0, 10.0, 50.0]:
     ott.assert_almost_equal(
         h_pow.computePDF(x), h_ref.computePDF(x), 1e-6, 1e-6
     )
+
+# Adjacent floating point bounds must keep the grid inside the support and
+# nondecreasing: rounding can push a convex combination outside [xMin, xMax]
+a_tight = 1.0e10
+b_tight = a_tight + 2.0**-19
+d_tight = ot.CompositeDistribution(
+    ot.SymbolicFunction("x", "sqrt(x - 10000000000.0 + 1e-6)"),
+    ot.Uniform(a_tight, b_tight),
+)
+assert math.isfinite(d_tight.getMean()[0])

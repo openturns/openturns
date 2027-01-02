@@ -4,6 +4,9 @@ import openturns as ot
 import openturns.testing as ott
 import os
 
+# A file-backed Study needs a libxml2-enabled build
+HAVE_LIBXML2 = ot.PlatformInfo.HasFeature("libxml2")
+
 f = ot.SymbolicFunction(
     ot.Description.BuildDefault(5, "x"),
     [
@@ -259,20 +262,67 @@ assert evalHess.getParameterDimension() == 1
 ott.assert_almost_equal(evalHess.hessian([1.0, 2.0])[0, 0, 0], 6.0)
 with ott.assert_raises(Exception):
     evalHess.hessian([1.0])
+# Direct parametric children start with an empty base parameter and expose
+# their parameter through the wrapped evaluation; comparing the effective
+# parameter keeps them equal after a setParameter(getParameter()) round trip
+paramEvaluation = hessParam.getEvaluation().getImplementation()
+paramGradient = ot.ParametricGradient(paramEvaluation)
+restoredGradient = ot.ParametricGradient(paramEvaluation)
+restoredGradient.setParameter(restoredGradient.getParameter())
+assert ot.Gradient(paramGradient) == ot.Gradient(restoredGradient)
+paramHessian = ot.ParametricHessian(paramEvaluation)
+restoredHessian = ot.ParametricHessian(paramEvaluation)
+restoredHessian.setParameter(restoredHessian.getParameter())
+assert ot.Hessian(paramHessian) == ot.Hessian(restoredHessian)
+identityParam = ot.SymbolicFunction(["x0", "x1"], ["x0", "x1"])
+composedGradient = ot.ComposedGradient(
+    ot.Gradient(paramGradient),
+    identityParam.getEvaluation(),
+    identityParam.getGradient(),
+)
+restoredComposedGradient = ot.ComposedGradient(
+    ot.Gradient(restoredGradient),
+    identityParam.getEvaluation(),
+    identityParam.getGradient(),
+)
+assert composedGradient == restoredComposedGradient
+composedHessian = ot.ComposedHessian(
+    ot.Gradient(paramGradient),
+    ot.Hessian(paramHessian),
+    identityParam.getEvaluation(),
+    identityParam.getGradient(),
+    identityParam.getHessian(),
+)
+restoredComposedHessian = ot.ComposedHessian(
+    ot.Gradient(restoredGradient),
+    ot.Hessian(restoredHessian),
+    identityParam.getEvaluation(),
+    identityParam.getGradient(),
+    identityParam.getHessian(),
+)
+assert composedHessian == restoredComposedHessian
+otherParamEvaluation = ot.ParametricFunction(hessFunc, [2], [4.0]).getEvaluation().getImplementation()
+assert ot.Gradient(paramGradient) != ot.Gradient(
+    ot.ParametricGradient(otherParamEvaluation)
+)
+assert ot.Hessian(paramHessian) != ot.Hessian(
+    ot.ParametricHessian(otherParamEvaluation)
+)
 hessSame = ot.ParametricFunction(hessFunc, [2], [3.0]).getHessian()
 hessOther = ot.ParametricFunction(hessFunc, [2], [4.0]).getHessian()
 assert hess == hessSame
 assert hess != hessOther
 assert not (hess == hessOther)
-study = ot.Study()
-study.setStorageManager(ot.XMLStorageManager("parametric_hessian.xml"))
-study.add("h", hess)
-study.save()
-loadedStudy = ot.Study()
-loadedStudy.setStorageManager(ot.XMLStorageManager("parametric_hessian.xml"))
-loadedStudy.load()
-loadedHess = ot.Hessian()
-loadedStudy.fillObject("h", loadedHess)
-assert loadedHess == hess
-ott.assert_almost_equal(loadedHess.hessian([1.0, 2.0])[0, 0, 0], 6.0)
-os.remove("parametric_hessian.xml")
+if HAVE_LIBXML2:
+    study = ot.Study()
+    study.setStorageManager(ot.XMLStorageManager("parametric_hessian.xml"))
+    study.add("h", hess)
+    study.save()
+    loadedStudy = ot.Study()
+    loadedStudy.setStorageManager(ot.XMLStorageManager("parametric_hessian.xml"))
+    loadedStudy.load()
+    loadedHess = ot.Hessian()
+    loadedStudy.fillObject("h", loadedHess)
+    assert loadedHess == hess
+    ott.assert_almost_equal(loadedHess.hessian([1.0, 2.0])[0, 0, 0], 6.0)
+    os.remove("parametric_hessian.xml")

@@ -58,7 +58,8 @@ ComposedGradient * ComposedGradient::clone() const
 /* Comparison operator */
 Bool ComposedGradient::operator ==(const ComposedGradient & other) const
 {
-  return hasEqualBase(other) && true;
+  if (this == &other) return true;
+  return (getParameter() == other.getParameter()) && (leftGradient_ == other.leftGradient_) && (rightFunction_ == other.rightFunction_) && (rightGradient_ == other.rightGradient_);
 }
 
 /* String converter */

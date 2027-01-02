@@ -25,6 +25,9 @@
 #include <Python.h>
 #include <csignal>
 #include <cstring>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include "openturns/ComplexTensor.hxx"
 #include "openturns/TriangularMatrix.hxx"
 #include "openturns/SymmetricMatrix.hxx"
@@ -2073,6 +2076,1376 @@ void pickleLoad(Advocate & adv, PyObject * & pyObj, const String attributName = 
 }
 
 
+
+inline
+void pythonClearComparisonError()
+{
+  if (PyErr_ExceptionMatches(PyExc_KeyboardInterrupt)
+      || PyErr_ExceptionMatches(PyExc_SystemExit))
+    handleException();
+  PyErr_Clear();
+}
+
+inline
+Bool pythonHasAttribute(PyObject * object, const char * name)
+{
+  ScopedPyObjectPointer attribute(PyObject_GetAttrString(object, name));
+  if (!attribute.isNull())
+    return true;
+  if (PyErr_ExceptionMatches(PyExc_AttributeError))
+  {
+    PyErr_Clear();
+    return false;
+  }
+  handleException();
+  return false;
+}
+
+// Immutable scalar atoms and immutable container values have no mutable
+// aliasing semantics to preserve across callback state graphs; exact scalar
+// and tuple/frozenset values are excluded so structurally equal code metadata
+// constants reconstructed separately by dill are not reported as inconsistent
+// sharing.  All other objects are mapped consistently so that a shared
+// reference on one side corresponds to a shared reference on the other.
+inline
+Bool pythonTracksObjectIdentity(PyObject * value)
+{
+  return !(PyUnicode_CheckExact(value)
+           || PyBytes_CheckExact(value)
+           || PyLong_CheckExact(value)
+           || PyFloat_CheckExact(value)
+           || PyComplex_CheckExact(value)
+           || PyBool_Check(value)
+           || PyTuple_CheckExact(value)
+           || PyFrozenSet_CheckExact(value));
+}
+
+// Comparison-local cache of checked Python object pairs.  It owns references
+// to both members of every cached pair so shared subgraphs are traversed once
+// while addresses cannot be recycled during the comparison.  A consistent
+// bidirectional identity map rejects comparisons where a shared mutable
+// object on one side corresponds to two distinct objects on the other.
+class PythonStateComparisonCache
+{
+public:
+  enum class PairStatus
+  {
+    New,
+    Visited,
+    Conflict
+  };
+
+  PythonStateComparisonCache() = default;
+  PythonStateComparisonCache(const PythonStateComparisonCache &) = delete;
+  PythonStateComparisonCache & operator=(const PythonStateComparisonCache &) = delete;
+
+  ~PythonStateComparisonCache()
+  {
+    for (auto checkedPair : checkedPairs_)
+    {
+      Py_XDECREF(checkedPair.first);
+      Py_XDECREF(checkedPair.second);
+    }
+  }
+
+  PairStatus status(PyObject * first, PyObject * second) const
+  {
+    const auto firstMapping = firstToSecond_.find(first);
+    if (firstMapping != firstToSecond_.end())
+    {
+      if (firstMapping->second != second)
+        return PairStatus::Conflict;
+      if (checkedPairs_.find(std::make_pair(first, second)) != checkedPairs_.end())
+        return PairStatus::Visited;
+    }
+    const auto secondMapping = secondToFirst_.find(second);
+    if ((secondMapping != secondToFirst_.end()) && (secondMapping->second != first))
+      return PairStatus::Conflict;
+    if (checkedPairs_.find(std::make_pair(first, second)) != checkedPairs_.end())
+      return PairStatus::Visited;
+    return PairStatus::New;
+  }
+
+  void add(PyObject * first, PyObject * second)
+  {
+    checkedPairs_.insert(std::make_pair(first, second));
+    Py_INCREF(first);
+    Py_INCREF(second);
+    if (pythonTracksObjectIdentity(first) && pythonTracksObjectIdentity(second))
+    {
+      firstToSecond_[first] = second;
+      secondToFirst_[second] = first;
+    }
+  }
+
+private:
+  struct PairHash
+  {
+    std::size_t operator()(const std::pair<PyObject *, PyObject *> & pair) const noexcept
+    {
+      const std::size_t firstHash = std::hash<PyObject *>()(pair.first);
+      const std::size_t secondHash = std::hash<PyObject *>()(pair.second);
+      const std::size_t goldenRatio = 0x9e3779b9UL;
+      return firstHash ^ (secondHash + goldenRatio + (firstHash << 6) + (firstHash >> 2));
+    }
+  };
+
+  std::unordered_set<std::pair<PyObject *, PyObject *>, PairHash> checkedPairs_;
+  std::unordered_map<PyObject *, PyObject *> firstToSecond_;
+  std::unordered_map<PyObject *, PyObject *> secondToFirst_;
+};
+
+// Compare Python type objects, accepting distinct class objects with the same
+// module and qualified name (dill may recreate classes when unpickling).
+inline
+Bool pythonTypesEqual(PyObject * first, PyObject * second)
+{
+  PyTypeObject * firstType = Py_TYPE(first);
+  PyTypeObject * secondType = Py_TYPE(second);
+  if (firstType == secondType)
+    return true;
+  ScopedPyObjectPointer firstModule(PyObject_GetAttrString(reinterpret_cast<PyObject *>(firstType), "__module__"));
+  if (firstModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer secondModule(PyObject_GetAttrString(reinterpret_cast<PyObject *>(secondType), "__module__"));
+  if (secondModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer firstName(PyObject_GetAttrString(reinterpret_cast<PyObject *>(firstType), "__qualname__"));
+  if (firstName.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer secondName(PyObject_GetAttrString(reinterpret_cast<PyObject *>(secondType), "__qualname__"));
+  if (secondName.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const int moduleComparison = PyObject_RichCompareBool(firstModule.get(), secondModule.get(), Py_EQ);
+  if (moduleComparison < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const int nameComparison = PyObject_RichCompareBool(firstName.get(), secondName.get(), Py_EQ);
+  if (nameComparison < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  return (moduleComparison == 1) && (nameComparison == 1);
+}
+
+inline
+Bool pythonStateObjectsEqual(PyObject * first,
+                             PyObject * second,
+                             PythonStateComparisonCache & comparisonCache);
+
+inline
+Bool pythonStateAttributesEqual(PyObject * first,
+                                PyObject * second,
+                                const char * const * attributeNames,
+                                const UnsignedInteger attributeCount,
+                                PythonStateComparisonCache & comparisonCache)
+{
+  for (UnsignedInteger i = 0; i < attributeCount; ++i)
+  {
+    ScopedPyObjectPointer firstValue(PyObject_GetAttrString(first, attributeNames[i]));
+    if (firstValue.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    ScopedPyObjectPointer secondValue(PyObject_GetAttrString(second, attributeNames[i]));
+    if (secondValue.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (!pythonStateObjectsEqual(firstValue.get(), secondValue.get(), comparisonCache))
+      return false;
+  }
+  return true;
+}
+
+inline
+Bool pythonUnicodeToString(PyObject * text, String & output)
+{
+#ifdef Py_LIMITED_API
+  ScopedPyObjectPointer encodedBytes(PyUnicode_AsUTF8String(text));
+  if (encodedBytes.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const char * rawText = PyBytes_AsString(encodedBytes.get());
+  if (rawText == nullptr)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  output = rawText;
+#else
+  const char * rawText = PyUnicode_AsUTF8(text);
+  if (rawText == nullptr)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  output = rawText;
+#endif
+  return true;
+}
+
+// Thread synchronization primitives carry no callback behavior.  Python
+// versions before 3.12 store an RLock inside functools.cached_property, so
+// comparing their observable state keeps identical cached-property descriptors
+// equal while distinguishing meaningfully different lock states.
+inline
+Bool pythonIsThreadSynchronizationPrimitive(PyObject * value)
+{
+  ScopedPyObjectPointer threadModule(PyImport_ImportModule("_thread"));
+  if (threadModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const char * const lockTypeNames[] = {"LockType", "RLock"};
+  for (UnsignedInteger i = 0; i < 2; ++i)
+  {
+    ScopedPyObjectPointer lockType(PyObject_GetAttrString(threadModule.get(), lockTypeNames[i]));
+    if (lockType.isNull())
+    {
+      pythonClearComparisonError();
+      continue;
+    }
+    if (reinterpret_cast<PyObject *>(Py_TYPE(value)) == lockType.get())
+      return true;
+  }
+  return false;
+}
+
+inline
+Bool pythonThreadSynchronizationPrimitiveBooleanState(PyObject * primitive,
+                                                      const char * methodName,
+                                                      Bool & state)
+{
+  ScopedPyObjectPointer result(PyObject_CallMethod(primitive, const_cast<char *>(methodName), nullptr));
+  if (result.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const int truth = PyObject_IsTrue(result.get());
+  if (truth < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  state = (truth == 1);
+  return true;
+}
+
+inline
+Bool pythonThreadSynchronizationPrimitiveDepthState(PyObject * primitive,
+                                                     UnsignedInteger & depth)
+{
+  ScopedPyObjectPointer result(PyObject_CallMethod(primitive, const_cast<char *>("_recursion_count"), nullptr));
+  if (result.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const long rawDepth = PyLong_AsLong(result.get());
+  if ((rawDepth == -1) && PyErr_Occurred())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  if (rawDepth < 0)
+    return false;
+  depth = static_cast<UnsignedInteger>(rawDepth);
+  return true;
+}
+
+inline
+Bool pythonThreadSynchronizationPrimitiveLocked(PyObject * primitive,
+                                                Bool useLockedMethod,
+                                                Bool & locked)
+{
+  if (useLockedMethod)
+    return pythonThreadSynchronizationPrimitiveBooleanState(primitive, "locked", locked);
+  // Some RLock implementations have no global locked() method. An RLock held
+  // by the calling thread is globally locked and reentrant acquisition would
+  // not distinguish it from an unlocked one, so check ownership first.
+  if (pythonHasAttribute(primitive, "_is_owned"))
+  {
+    Bool owned = false;
+    if (!pythonThreadSynchronizationPrimitiveBooleanState(primitive, "_is_owned", owned))
+      return false;
+    if (owned)
+    {
+      locked = true;
+      return true;
+    }
+  }
+  // Probe a non-blocking acquisition and release it immediately: successful
+  // acquisition proves the primitive was globally unlocked, failure proves it
+  // is held by another thread. The observable state is unchanged on return.
+  ScopedPyObjectPointer acquired(PyObject_CallMethod(primitive, const_cast<char *>("acquire"), "O", Py_False));
+  if (acquired.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const int truth = PyObject_IsTrue(acquired.get());
+  if (truth < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  locked = (truth != 1);
+  if (!locked)
+  {
+    ScopedPyObjectPointer released(PyObject_CallMethod(primitive, const_cast<char *>("release"), nullptr));
+    if (released.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+  }
+  return true;
+}
+
+inline
+Bool pythonThreadSynchronizationPrimitiveStateEqual(PyObject * first, PyObject * second)
+{
+  // Compare the global lock state where available, so an unlocked primitive
+  // and one held by another thread are never conflated. Ownership and
+  // recursion depth are relative to the calling thread and refine the state
+  // only once the primitives are known to be globally locked.
+  const Bool firstHasLocked = pythonHasAttribute(first, "locked");
+  const Bool secondHasLocked = pythonHasAttribute(second, "locked");
+  if (firstHasLocked != secondHasLocked)
+    return false;
+  const Bool firstHasOwned = pythonHasAttribute(first, "_is_owned");
+  const Bool secondHasOwned = pythonHasAttribute(second, "_is_owned");
+  if (firstHasOwned != secondHasOwned)
+    return false;
+  const Bool firstHasDepth = pythonHasAttribute(first, "_recursion_count");
+  const Bool secondHasDepth = pythonHasAttribute(second, "_recursion_count");
+  if (firstHasDepth != secondHasDepth)
+    return false;
+  Bool firstLocked = false;
+  Bool secondLocked = false;
+  if (!pythonThreadSynchronizationPrimitiveLocked(first, firstHasLocked, firstLocked)
+      || !pythonThreadSynchronizationPrimitiveLocked(second, secondHasLocked, secondLocked))
+    return false;
+  if (firstLocked != secondLocked)
+    return false;
+  if (!firstLocked)
+    return true;
+  // Both primitives are globally locked: a plain lock has no further
+  // observable state, while an RLock owned by the current thread on both
+  // sides can have its recursion depth compared.
+  if (!firstHasOwned)
+    return true;
+  Bool firstOwned = false;
+  Bool secondOwned = false;
+  if (!pythonThreadSynchronizationPrimitiveBooleanState(first, "_is_owned", firstOwned)
+      || !pythonThreadSynchronizationPrimitiveBooleanState(second, "_is_owned", secondOwned))
+    return false;
+  if (firstOwned != secondOwned)
+    return false;
+  // A lock held by another thread has no observable recursion depth from the
+  // calling thread: both are locked with no difference visible here.
+  if (!firstOwned)
+    return true;
+  if (firstHasDepth)
+  {
+    UnsignedInteger firstDepth = 0;
+    UnsignedInteger secondDepth = 0;
+    if (!pythonThreadSynchronizationPrimitiveDepthState(first, firstDepth)
+        || !pythonThreadSynchronizationPrimitiveDepthState(second, secondDepth))
+      return false;
+    return firstDepth == secondDepth;
+  }
+  return true;
+}
+
+inline
+Bool pythonIsGlobalOpcode(const String & opName)
+{
+  return (opName == "LOAD_GLOBAL")
+      || (opName == "STORE_GLOBAL")
+      || (opName == "DELETE_GLOBAL")
+      || (opName == "LOAD_NAME")
+      || (opName == "STORE_NAME")
+      || (opName == "DELETE_NAME")
+      || (opName == "LOAD_FROM_DICT_OR_GLOBALS");
+}
+
+// Retrieve the effective builtins mapping retained by a function. Python
+// functions expose it as __builtins__; older versions fall back to the
+// __builtins__ entry of the globals dictionary.
+inline
+Bool pythonFunctionBuiltins(PyObject * function,
+                            PyObject * globals,
+                            ScopedPyObjectPointer & builtins)
+{
+  builtins = PyObject_GetAttrString(function, "__builtins__");
+  if (!builtins.isNull())
+    return true;
+  if (!PyErr_ExceptionMatches(PyExc_AttributeError))
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  PyErr_Clear();
+  ScopedPyObjectPointer builtinsKey(PyUnicode_FromString("__builtins__"));
+  if (builtinsKey.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  PyObject * value = PyDict_GetItemWithError(globals, builtinsKey.get());
+  if (value == nullptr)
+  {
+    if (PyErr_Occurred())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    return true;
+  }
+  Py_INCREF(value);
+  builtins = value;
+  return true;
+}
+
+// Resolve a global name from a function globals dictionary, falling back to
+// its effective __builtins__ mapping. Returns a new reference or nullptr when
+// absent; lookupFailed distinguishes an absent name from a Python error.
+inline
+PyObject * pythonLookupBinding(PyObject * globals,
+                                PyObject * builtins,
+                                PyObject * name,
+                                Bool & lookupFailed)
+{
+  lookupFailed = false;
+  PyObject * value = PyDict_GetItemWithError(globals, name);
+  if (value != nullptr)
+  {
+    Py_INCREF(value);
+    return value;
+  }
+  if (PyErr_Occurred())
+  {
+    pythonClearComparisonError();
+    lookupFailed = true;
+    return nullptr;
+  }
+  if (builtins == nullptr)
+    return nullptr;
+  PyObject * builtinsDict = nullptr;
+  ScopedPyObjectPointer builtinsDictHolder;
+  if (PyDict_Check(builtins))
+    builtinsDict = builtins;
+  else
+  {
+    builtinsDictHolder = PyObject_GetAttrString(builtins, "__dict__");
+    if (builtinsDictHolder.isNull() || !PyDict_Check(builtinsDictHolder.get()))
+    {
+      pythonClearComparisonError();
+      lookupFailed = true;
+      return nullptr;
+    }
+    builtinsDict = builtinsDictHolder.get();
+  }
+  value = PyDict_GetItemWithError(builtinsDict, name);
+  if (value != nullptr)
+  {
+    Py_INCREF(value);
+    return value;
+  }
+  if (PyErr_Occurred())
+  {
+    pythonClearComparisonError();
+    lookupFailed = true;
+  }
+  return nullptr;
+}
+
+inline
+Bool pythonCodeGlobalsEqual(PyObject * code,
+                            PyObject * firstGlobals,
+                            PyObject * secondGlobals,
+                            PyObject * firstBuiltins,
+                            PyObject * secondBuiltins,
+                            PythonStateComparisonCache & comparisonCache)
+{
+  ScopedPyObjectPointer disModule(PyImport_ImportModule("dis"));
+  if (disModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer getInstructions(PyObject_GetAttrString(disModule.get(), "get_instructions"));
+  if (getInstructions.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer instructions(PyObject_CallFunctionObjArgs(getInstructions.get(), code, nullptr));
+  if (instructions.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer iterator(PyObject_GetIter(instructions.get()));
+  if (iterator.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  while (true)
+  {
+    ScopedPyObjectPointer instruction(PyIter_Next(iterator.get()));
+    if (instruction.isNull())
+      break;
+    ScopedPyObjectPointer opNameObject(PyObject_GetAttrString(instruction.get(), "opname"));
+    if (opNameObject.isNull() || !PyUnicode_Check(opNameObject.get()))
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    String opName;
+    if (!pythonUnicodeToString(opNameObject.get(), opName))
+      return false;
+    if (!pythonIsGlobalOpcode(opName))
+      continue;
+    ScopedPyObjectPointer name(PyObject_GetAttrString(instruction.get(), "argval"));
+    if (name.isNull() || !PyUnicode_Check(name.get()))
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    Bool firstFailed = false;
+    Bool secondFailed = false;
+    ScopedPyObjectPointer firstValue(pythonLookupBinding(firstGlobals, firstBuiltins, name.get(), firstFailed));
+    ScopedPyObjectPointer secondValue(pythonLookupBinding(secondGlobals, secondBuiltins, name.get(), secondFailed));
+    if (firstFailed || secondFailed)
+      return false;
+    if (firstValue.isNull() != secondValue.isNull())
+      return false;
+    if (firstValue.get() && !pythonStateObjectsEqual(firstValue.get(), secondValue.get(), comparisonCache))
+      return false;
+  }
+  if (PyErr_Occurred())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer constants(PyObject_GetAttrString(code, "co_consts"));
+  if (constants.isNull() || !PyTuple_Check(constants.get()))
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const Py_ssize_t constantCount = PySequence_Size(constants.get());
+  for (Py_ssize_t i = 0; i < constantCount; ++i)
+  {
+    ScopedPyObjectPointer constant(PySequence_GetItem(constants.get(), i));
+    if (constant.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    const Bool isCode = pythonHasAttribute(constant.get(), "co_code");
+    if (isCode && !pythonCodeGlobalsEqual(constant.get(), firstGlobals, secondGlobals,
+                                          firstBuiltins, secondBuiltins, comparisonCache))
+      return false;
+  }
+  return true;
+}
+
+inline
+Bool pythonFunctionGlobalsEqual(PyObject * first,
+                                PyObject * second,
+                                PythonStateComparisonCache & comparisonCache)
+{
+  ScopedPyObjectPointer firstGlobals(PyObject_GetAttrString(first, "__globals__"));
+  if (firstGlobals.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer secondGlobals(PyObject_GetAttrString(second, "__globals__"));
+  if (secondGlobals.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer firstCode(PyObject_GetAttrString(first, "__code__"));
+  if (firstCode.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer secondCode(PyObject_GetAttrString(second, "__code__"));
+  if (secondCode.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  if (!PyDict_Check(firstGlobals.get()) || !PyDict_Check(secondGlobals.get()))
+    return false;
+  ScopedPyObjectPointer firstBuiltins;
+  if (!pythonFunctionBuiltins(first, firstGlobals.get(), firstBuiltins))
+    return false;
+  ScopedPyObjectPointer secondBuiltins;
+  if (!pythonFunctionBuiltins(second, secondGlobals.get(), secondBuiltins))
+    return false;
+  return pythonCodeGlobalsEqual(firstCode.get(), firstGlobals.get(), secondGlobals.get(),
+                                firstBuiltins.get(), secondBuiltins.get(), comparisonCache);
+}
+
+inline
+Bool pythonCompareSlot(PyObject * first,
+                       PyObject * second,
+                       PyObject * slotNameObject,
+                       PyObject * ownerClass,
+                       PythonStateComparisonCache & comparisonCache)
+{
+  if (!PyUnicode_Check(slotNameObject))
+    return false;
+  String attributeName;
+  if (!pythonUnicodeToString(slotNameObject, attributeName))
+    return false;
+  if ((attributeName.size() > 2) && (attributeName[0] == '_') && (attributeName[1] == '_')
+      && !((attributeName.size() > 4) && (attributeName[attributeName.size() - 2] == '_')
+           && (attributeName[attributeName.size() - 1] == '_')))
+  {
+    ScopedPyObjectPointer classNameObject(PyObject_GetAttrString(ownerClass, "__name__"));
+    if (classNameObject.get() && PyUnicode_Check(classNameObject.get()))
+    {
+      String className;
+      if (pythonUnicodeToString(classNameObject.get(), className))
+      {
+        while (!className.empty() && (className[0] == '_'))
+          className.erase(0, 1);
+        if (!className.empty())
+          attributeName = "_" + className + attributeName;
+      }
+    }
+    if (PyErr_Occurred())
+      pythonClearComparisonError();
+  }
+  if ((attributeName == "__dict__") || (attributeName == "__weakref__"))
+    return true;
+  ScopedPyObjectPointer firstValue(PyObject_GetAttrString(first, attributeName.c_str()));
+  Bool firstPresent = true;
+  if (firstValue.isNull())
+  {
+    if (!PyErr_ExceptionMatches(PyExc_AttributeError))
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    pythonClearComparisonError();
+    firstPresent = false;
+  }
+  ScopedPyObjectPointer secondValue(PyObject_GetAttrString(second, attributeName.c_str()));
+  Bool secondPresent = true;
+  if (secondValue.isNull())
+  {
+    if (!PyErr_ExceptionMatches(PyExc_AttributeError))
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    pythonClearComparisonError();
+    secondPresent = false;
+  }
+  if (firstPresent != secondPresent)
+    return false;
+  if (!firstPresent)
+    return true;
+  return pythonStateObjectsEqual(firstValue.get(), secondValue.get(), comparisonCache);
+}
+
+inline
+Bool pythonSlotsEqual(PyObject * first,
+                      PyObject * second,
+                      Bool & compared,
+                      PythonStateComparisonCache & comparisonCache)
+{
+  compared = false;
+  ScopedPyObjectPointer mro(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(first)), "__mro__"));
+  if (mro.isNull() || !PyTuple_Check(mro.get()))
+  {
+    pythonClearComparisonError();
+    return true;
+  }
+  const Py_ssize_t classCount = PySequence_Size(mro.get());
+  for (Py_ssize_t i = 0; i < classCount; ++i)
+  {
+    ScopedPyObjectPointer cls(PySequence_GetItem(mro.get(), i));
+    if (cls.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    ScopedPyObjectPointer slots(PyObject_GetAttrString(cls.get(), "__slots__"));
+    if (slots.isNull())
+    {
+      pythonClearComparisonError();
+      continue;
+    }
+    if (PyUnicode_Check(slots.get()))
+    {
+      compared = true;
+      if (!pythonCompareSlot(first, second, slots.get(), cls.get(), comparisonCache))
+        return false;
+    }
+    else if (PyDict_Check(slots.get()))
+    {
+      compared = true;
+      ScopedPyObjectPointer slotNames(PySequence_List(slots.get()));
+      if (slotNames.isNull())
+      {
+        pythonClearComparisonError();
+        return false;
+      }
+      const Py_ssize_t slotCount = PySequence_Size(slotNames.get());
+      for (Py_ssize_t j = 0; j < slotCount; ++j)
+      {
+        ScopedPyObjectPointer slotName(PySequence_GetItem(slotNames.get(), j));
+        if (slotName.isNull())
+        {
+          pythonClearComparisonError();
+          return false;
+        }
+        if (!pythonCompareSlot(first, second, slotName.get(), cls.get(), comparisonCache))
+          return false;
+      }
+    }
+    else if (PyTuple_Check(slots.get()) || PyList_Check(slots.get()))
+    {
+      compared = true;
+      const Py_ssize_t slotCount = PySequence_Size(slots.get());
+      for (Py_ssize_t j = 0; j < slotCount; ++j)
+      {
+        ScopedPyObjectPointer slotName(PySequence_GetItem(slots.get(), j));
+        if (slotName.isNull())
+        {
+          pythonClearComparisonError();
+          return false;
+        }
+        if (!pythonCompareSlot(first, second, slotName.get(), cls.get(), comparisonCache))
+          return false;
+      }
+    }
+  }
+  return true;
+}
+
+inline
+Bool pythonTypeInfrastructureName(const String & name)
+{
+  return (name == "__module__")
+      || (name == "__qualname__")
+      || (name == "__doc__")
+      || (name == "__dict__")
+      || (name == "__weakref__")
+      || (name == "__slots__")
+      || (name == "__annotations__")
+      || (name == "__firstlineno__")
+      || (name == "__static_attributes__");
+}
+
+inline
+Bool pythonMappingContainsKey(PyObject * mapping, PyObject * key)
+{
+  ScopedPyObjectPointer value(PyObject_GetItem(mapping, key));
+  if (!value.isNull())
+    return true;
+  if (PyErr_ExceptionMatches(PyExc_KeyError))
+  {
+    PyErr_Clear();
+    return false;
+  }
+  handleException();
+  return false;
+}
+
+// Slot member descriptors only define instance layout; their values are
+// compared through __slots__ on the instances themselves.
+inline
+Bool pythonIsSlotDescriptor(PyObject * value)
+{
+  ScopedPyObjectPointer typesModule(PyImport_ImportModule("types"));
+  if (typesModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer memberType(PyObject_GetAttrString(typesModule.get(), "MemberDescriptorType"));
+  if (memberType.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  return reinterpret_cast<PyObject *>(Py_TYPE(value)) == memberType.get();
+}
+
+// Compare a single behavior entry from two class dictionaries.  Method
+// wrappers, properties, callable entries and descriptors are compared
+// recursively; slot member descriptors and the __dict__/__weakref__
+// descriptors only define layout and do not take part in the behavior
+// comparison.
+inline
+Bool pythonTypeEntryEqual(PyObject * firstValue,
+                          PyObject * secondValue,
+                          PythonStateComparisonCache & comparisonCache)
+{
+  if (firstValue == secondValue)
+    return pythonStateObjectsEqual(firstValue, secondValue, comparisonCache);
+  const Bool firstHasFunc = pythonHasAttribute(firstValue, "__func__");
+  const Bool secondHasFunc = pythonHasAttribute(secondValue, "__func__");
+  if (firstHasFunc || secondHasFunc)
+  {
+    if (!firstHasFunc || !secondHasFunc)
+      return false;
+    if (Py_TYPE(firstValue) != Py_TYPE(secondValue))
+      return false;
+    static const char * const wrapperAttributes[] = {"__func__"};
+    return pythonStateAttributesEqual(firstValue, secondValue, wrapperAttributes, 1, comparisonCache);
+  }
+  const Bool firstHasFget = pythonHasAttribute(firstValue, "fget");
+  const Bool secondHasFget = pythonHasAttribute(secondValue, "fget");
+  if (firstHasFget || secondHasFget)
+  {
+    if (!firstHasFget || !secondHasFget)
+      return false;
+    if (Py_TYPE(firstValue) != Py_TYPE(secondValue))
+      return false;
+    static const char * const propertyAttributes[] = {"fget", "fset", "fdel"};
+    return pythonStateAttributesEqual(firstValue, secondValue, propertyAttributes, 3, comparisonCache);
+  }
+  const Bool firstCallable = PyCallable_Check(firstValue) != 0;
+  const Bool secondCallable = PyCallable_Check(secondValue) != 0;
+  if (firstCallable || secondCallable)
+  {
+    if (!firstCallable || !secondCallable)
+      return false;
+    return pythonStateObjectsEqual(firstValue, secondValue, comparisonCache);
+  }
+  const Bool firstIsSlotDescriptor = pythonIsSlotDescriptor(firstValue);
+  const Bool secondIsSlotDescriptor = pythonIsSlotDescriptor(secondValue);
+  if (firstIsSlotDescriptor || secondIsSlotDescriptor)
+  {
+    if (!firstIsSlotDescriptor || !secondIsSlotDescriptor)
+      return false;
+    static const char * const slotDescriptorAttributes[] = {"__name__"};
+    return pythonStateAttributesEqual(firstValue, secondValue, slotDescriptorAttributes, 1, comparisonCache);
+  }
+  const Bool firstHasDescriptorGet = pythonHasAttribute(firstValue, "__get__");
+  const Bool secondHasDescriptorGet = pythonHasAttribute(secondValue, "__get__");
+  if (firstHasDescriptorGet != secondHasDescriptorGet)
+    return false;
+  return pythonStateObjectsEqual(firstValue, secondValue, comparisonCache);
+}
+
+inline
+Bool pythonTypeDictsEqual(PyObject * firstClass,
+                          PyObject * secondClass,
+                          PythonStateComparisonCache & comparisonCache)
+{
+  ScopedPyObjectPointer firstDict(PyObject_GetAttrString(firstClass, "__dict__"));
+  if (firstDict.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer secondDict(PyObject_GetAttrString(secondClass, "__dict__"));
+  if (secondDict.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer firstKeys(PyMapping_Keys(firstDict.get()));
+  if (firstKeys.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer secondKeys(PyMapping_Keys(secondDict.get()));
+  if (secondKeys.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const Py_ssize_t firstKeyCount = PySequence_Size(firstKeys.get());
+  if (firstKeyCount < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  for (Py_ssize_t i = 0; i < firstKeyCount; ++i)
+  {
+    ScopedPyObjectPointer key(PySequence_GetItem(firstKeys.get(), i));
+    if (key.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (!PyUnicode_Check(key.get()))
+      continue;
+    String keyName;
+    if (!pythonUnicodeToString(key.get(), keyName))
+      return false;
+    if (pythonTypeInfrastructureName(keyName))
+      continue;
+    if (!pythonMappingContainsKey(secondDict.get(), key.get()))
+      return false;
+    ScopedPyObjectPointer firstValue(PyObject_GetItem(firstDict.get(), key.get()));
+    if (firstValue.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    ScopedPyObjectPointer secondValue(PyObject_GetItem(secondDict.get(), key.get()));
+    if (secondValue.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (!pythonTypeEntryEqual(firstValue.get(), secondValue.get(), comparisonCache))
+      return false;
+  }
+  const Py_ssize_t secondKeyCount = PySequence_Size(secondKeys.get());
+  if (secondKeyCount < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  for (Py_ssize_t i = 0; i < secondKeyCount; ++i)
+  {
+    ScopedPyObjectPointer key(PySequence_GetItem(secondKeys.get(), i));
+    if (key.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (!PyUnicode_Check(key.get()))
+      continue;
+    String keyName;
+    if (!pythonUnicodeToString(key.get(), keyName))
+      return false;
+    if (pythonTypeInfrastructureName(keyName))
+      continue;
+    if (!pythonMappingContainsKey(firstDict.get(), key.get()))
+      return false;
+  }
+  return true;
+}
+
+// Compare the behavior defined by two distinct classes sharing the same module
+// and qualified name, such as local classes created by a factory or recreated
+// by dill.  Shared base classes are identical and do not need comparison.
+inline
+Bool pythonTypeMethodsEqual(PyObject * first,
+                            PyObject * second,
+                            PythonStateComparisonCache & comparisonCache)
+{
+  ScopedPyObjectPointer firstMro(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(first)), "__mro__"));
+  if (firstMro.isNull() || !PyTuple_Check(firstMro.get()))
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer secondMro(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(second)), "__mro__"));
+  if (secondMro.isNull() || !PyTuple_Check(secondMro.get()))
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const Py_ssize_t firstClassCount = PySequence_Size(firstMro.get());
+  const Py_ssize_t secondClassCount = PySequence_Size(secondMro.get());
+  if ((firstClassCount < 0) || (secondClassCount < 0))
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  if (firstClassCount != secondClassCount)
+    return false;
+  for (Py_ssize_t i = 0; i < firstClassCount; ++i)
+  {
+    ScopedPyObjectPointer firstClass(PySequence_GetItem(firstMro.get(), i));
+    ScopedPyObjectPointer secondClass(PySequence_GetItem(secondMro.get(), i));
+    if (firstClass.isNull() || secondClass.isNull())
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (firstClass.get() == secondClass.get())
+      continue;
+    if (!pythonTypeDictsEqual(firstClass.get(), secondClass.get(), comparisonCache))
+      return false;
+  }
+  return true;
+}
+
+inline
+Bool pythonInstancesEqual(PyObject * first,
+                          PyObject * second,
+                          Bool & compared,
+                          PythonStateComparisonCache & comparisonCache)
+{
+  compared = false;
+  ScopedPyObjectPointer firstDict(PyObject_GetAttrString(first, "__dict__"));
+  if (firstDict.isNull())
+    pythonClearComparisonError();
+  ScopedPyObjectPointer secondDict(PyObject_GetAttrString(second, "__dict__"));
+  if (secondDict.isNull())
+    pythonClearComparisonError();
+  const Bool firstHasDict = firstDict.get() && PyDict_Check(firstDict.get());
+  const Bool secondHasDict = secondDict.get() && PyDict_Check(secondDict.get());
+  if (firstHasDict || secondHasDict)
+  {
+    if (!firstHasDict || !secondHasDict)
+      return false;
+    if (!pythonStateObjectsEqual(firstDict.get(), secondDict.get(), comparisonCache))
+      return false;
+    compared = true;
+  }
+  const Bool firstHasPartial = pythonHasAttribute(first, "func")
+                               && pythonHasAttribute(first, "args")
+                               && pythonHasAttribute(first, "keywords");
+  const Bool secondHasPartial = pythonHasAttribute(second, "func")
+                                && pythonHasAttribute(second, "args")
+                                && pythonHasAttribute(second, "keywords");
+  if (firstHasPartial || secondHasPartial)
+  {
+    if (!firstHasPartial || !secondHasPartial)
+      return false;
+    static const char * const partialAttributes[] = {"func", "args", "keywords"};
+    if (!pythonStateAttributesEqual(first, second, partialAttributes, 3, comparisonCache))
+      return false;
+    compared = true;
+  }
+  Bool slotsCompared = false;
+  if (!pythonSlotsEqual(first, second, slotsCompared, comparisonCache))
+    return false;
+  compared = compared || slotsCompared;
+  if ((Py_TYPE(first) != Py_TYPE(second))
+      && !pythonTypeMethodsEqual(first, second, comparisonCache))
+    return false;
+  return true;
+}
+
+// Check whether a value uses the default identity comparison of object, in
+// which case structural state comparison is conclusive for distinct
+// instances. Types that define their own __eq__ (such as ndarray subclasses)
+// must also compare their native value state.
+inline
+Bool pythonUsesDefaultObjectEquality(PyObject * value)
+{
+  ScopedPyObjectPointer builtinsModule(PyImport_ImportModule("builtins"));
+  if (builtinsModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer objectType(PyObject_GetAttrString(builtinsModule.get(), "object"));
+  if (objectType.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer objectEquality(PyObject_GetAttrString(objectType.get(), "__eq__"));
+  if (objectEquality.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer typeEquality(PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(value)), "__eq__"));
+  if (typeEquality.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  return typeEquality.get() == objectEquality.get();
+}
+
+// Recursively compare two Python callback-state values.  Bound methods compare
+// their function and receiver; functions compare by bytecode, constants,
+// defaults, closure and relevant global bindings; code objects by their code
+// fields; dictionaries compare key by key; lists and tuples compare element
+// by element; closure cells compare their contents; instances compare their
+// dictionary, slot values and partial arguments; and any other object compares
+// through Python equality (or elementwise equality for array-like results).
+// Pairs already under comparison are treated as equal so self-referential
+// state terminates.
+inline
+Bool pythonStateObjectsEqualImpl(PyObject * first,
+                                 PyObject * second,
+                                 PythonStateComparisonCache & comparisonCache)
+{
+  const Bool firstHasSelf = pythonHasAttribute(first, "__self__");
+  const Bool secondHasSelf = pythonHasAttribute(second, "__self__");
+  const Bool firstHasFunc = pythonHasAttribute(first, "__func__");
+  const Bool secondHasFunc = pythonHasAttribute(second, "__func__");
+  const Bool firstIsMethod = firstHasSelf && firstHasFunc;
+  const Bool secondIsMethod = secondHasSelf && secondHasFunc;
+  if (firstIsMethod || secondIsMethod)
+  {
+    if (!firstIsMethod || !secondIsMethod)
+      return false;
+    static const char * const methodAttributes[] = {"__func__", "__self__"};
+    return pythonStateAttributesEqual(first, second, methodAttributes, 2, comparisonCache);
+  }
+  const Bool firstHasCode = pythonHasAttribute(first, "__code__");
+  const Bool secondHasCode = pythonHasAttribute(second, "__code__");
+  if (firstHasCode || secondHasCode)
+  {
+    if (!firstHasCode || !secondHasCode)
+      return false;
+    static const char * const functionAttributes[] = {
+      "__code__", "__defaults__", "__kwdefaults__", "__closure__",
+      "__annotations__", "__dict__", "__module__", "__qualname__"
+    };
+    if (!pythonStateAttributesEqual(first, second, functionAttributes, 8, comparisonCache))
+      return false;
+    return pythonFunctionGlobalsEqual(first, second, comparisonCache);
+  }
+  const Bool firstHasBytecode = pythonHasAttribute(first, "co_code");
+  const Bool secondHasBytecode = pythonHasAttribute(second, "co_code");
+  if (firstHasBytecode || secondHasBytecode)
+  {
+    if (!firstHasBytecode || !secondHasBytecode)
+      return false;
+    static const char * const codeAttributes[] = {
+      "co_code", "co_consts", "co_names", "co_varnames", "co_freevars",
+      "co_cellvars", "co_argcount", "co_posonlyargcount", "co_kwonlyargcount",
+      "co_flags", "co_firstlineno", "co_filename", "co_name"
+    };
+    return pythonStateAttributesEqual(first, second, codeAttributes, 13, comparisonCache);
+  }
+  Bool instancesCompared = false;
+  if (!pythonInstancesEqual(first, second, instancesCompared, comparisonCache))
+    return false;
+  if (PyDict_Check(first))
+  {
+    if (PyDict_Size(first) != PyDict_Size(second))
+      return false;
+    PyObject * key = nullptr;
+    PyObject * value = nullptr;
+    Py_ssize_t position = 0;
+    while (PyDict_Next(first, &position, &key, &value))
+    {
+      PyObject * otherValue = PyDict_GetItemWithError(second, key);
+      if (otherValue == nullptr)
+      {
+        pythonClearComparisonError();
+        return false;
+      }
+      if (!pythonStateObjectsEqual(value, otherValue, comparisonCache))
+        return false;
+    }
+    return true;
+  }
+  if (PyList_Check(first) || PyTuple_Check(first))
+  {
+    const Py_ssize_t size = PySequence_Size(first);
+    if (size != PySequence_Size(second))
+      return false;
+    for (Py_ssize_t i = 0; i < size; ++i)
+    {
+      ScopedPyObjectPointer firstItem(PySequence_GetItem(first, i));
+      ScopedPyObjectPointer secondItem(PySequence_GetItem(second, i));
+      if (firstItem.isNull() || secondItem.isNull())
+      {
+        pythonClearComparisonError();
+        return false;
+      }
+      if (!pythonStateObjectsEqual(firstItem.get(), secondItem.get(), comparisonCache))
+        return false;
+    }
+    return true;
+  }
+#ifdef Py_LIMITED_API
+  ScopedPyObjectPointer typesModule(PyImport_ImportModule("types"));
+  if (typesModule.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer cellType(PyObject_GetAttrString(typesModule.get(), "CellType"));
+  if (cellType.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const Bool firstIsCell = reinterpret_cast<PyObject *>(Py_TYPE(first)) == cellType.get();
+  const Bool secondIsCell = reinterpret_cast<PyObject *>(Py_TYPE(second)) == cellType.get();
+#else
+  const Bool firstIsCell = PyCell_Check(first) != 0;
+  const Bool secondIsCell = PyCell_Check(second) != 0;
+#endif
+  if (firstIsCell || secondIsCell)
+  {
+    if (!firstIsCell || !secondIsCell)
+      return false;
+    ScopedPyObjectPointer firstContents(PyObject_GetAttrString(first, "cell_contents"));
+    Bool firstEmpty = false;
+    if (firstContents.isNull())
+    {
+      if (!PyErr_ExceptionMatches(PyExc_ValueError))
+      {
+        pythonClearComparisonError();
+        return false;
+      }
+      PyErr_Clear();
+      firstEmpty = true;
+    }
+    ScopedPyObjectPointer secondContents(PyObject_GetAttrString(second, "cell_contents"));
+    Bool secondEmpty = false;
+    if (secondContents.isNull())
+    {
+      if (!PyErr_ExceptionMatches(PyExc_ValueError))
+      {
+        pythonClearComparisonError();
+        return false;
+      }
+      PyErr_Clear();
+      secondEmpty = true;
+    }
+    if (firstEmpty || secondEmpty)
+      return firstEmpty && secondEmpty;
+    return pythonStateObjectsEqual(firstContents.get(), secondContents.get(), comparisonCache);
+  }
+  if (instancesCompared && pythonUsesDefaultObjectEquality(first))
+    return true;
+  ScopedPyObjectPointer firstShape(PyObject_GetAttrString(first, "shape"));
+  if (firstShape.isNull())
+    pythonClearComparisonError();
+  ScopedPyObjectPointer secondShape(PyObject_GetAttrString(second, "shape"));
+  if (secondShape.isNull())
+    pythonClearComparisonError();
+  const Bool firstHasShape = !firstShape.isNull();
+  const Bool secondHasShape = !secondShape.isNull();
+  if (firstHasShape || secondHasShape)
+  {
+    if (!firstHasShape || !secondHasShape)
+      return false;
+    const int shapeComparison = PyObject_RichCompareBool(firstShape.get(), secondShape.get(), Py_EQ);
+    if (shapeComparison < 0)
+    {
+      pythonClearComparisonError();
+      return false;
+    }
+    if (shapeComparison != 1)
+      return false;
+  }
+  const int comparison = PyObject_RichCompareBool(first, second, Py_EQ);
+  if (comparison == 1)
+    return true;
+  if (comparison == 0)
+  {
+    const Bool firstIsSynchronizationPrimitive = pythonIsThreadSynchronizationPrimitive(first);
+    const Bool secondIsSynchronizationPrimitive = pythonIsThreadSynchronizationPrimitive(second);
+    if (!firstIsSynchronizationPrimitive || !secondIsSynchronizationPrimitive)
+      return false;
+    return pythonThreadSynchronizationPrimitiveStateEqual(first, second);
+  }
+  if (!PyErr_ExceptionMatches(PyExc_ValueError))
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  pythonClearComparisonError();
+  ScopedPyObjectPointer elementwise(PyObject_RichCompare(first, second, Py_EQ));
+  if (elementwise.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  ScopedPyObjectPointer allResult(PyObject_CallMethod(elementwise.get(), const_cast<char *>("all"), nullptr));
+  if (allResult.isNull())
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  const int allComparison = PyObject_IsTrue(allResult.get());
+  if (allComparison < 0)
+  {
+    pythonClearComparisonError();
+    return false;
+  }
+  return allComparison == 1;
+}
+
+inline
+Bool pythonStateObjectsEqual(PyObject * first,
+                             PyObject * second,
+                             PythonStateComparisonCache & comparisonCache)
+{
+  if ((first == nullptr) || (second == nullptr))
+    return false;
+  Py_INCREF(first);
+  Py_INCREF(second);
+  ScopedPyObjectPointer firstRef(first);
+  ScopedPyObjectPointer secondRef(second);
+  const PythonStateComparisonCache::PairStatus pairStatus = comparisonCache.status(first, second);
+  if (pairStatus == PythonStateComparisonCache::PairStatus::Conflict)
+    return false;
+  if (pairStatus == PythonStateComparisonCache::PairStatus::Visited)
+    return true;
+  if ((first != second) && !pythonTypesEqual(first, second))
+    return false;
+  comparisonCache.add(first, second);
+  if (first == second)
+    return true;
+  return pythonStateObjectsEqualImpl(first, second, comparisonCache);
+}
+
+// Compare two Python wrapper objects by their callback state.  An unchanged
+// deep copy preserves the top-level functions and containers while creating
+// new instances for stateful callables; the recursive comparison above keeps
+// such copies equal and returns false for different callbacks.
+inline
+Bool pythonCallablesEqual(PyObject * first, PyObject * second)
+{
+  if (first == second)
+    return true;
+  if ((first == nullptr) || (second == nullptr))
+    return false;
+  const PyGILState_STATE gilState = PyGILState_Ensure();
+  Bool equal = false;
+  try
+  {
+    PythonStateComparisonCache comparisonCache;
+    equal = pythonStateObjectsEqual(first, second, comparisonCache);
+    if (PyErr_Occurred())
+      handleException();
+  }
+  catch (...)
+  {
+    PyGILState_Release(gilState);
+    throw;
+  }
+  PyGILState_Release(gilState);
+  return equal;
+}
 
 inline
 PyObject* deepCopy(PyObject* pyObj)

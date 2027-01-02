@@ -71,7 +71,8 @@ SymbolicGradient * SymbolicGradient::clone() const
 /* Comparison operator */
 Bool SymbolicGradient::operator ==(const SymbolicGradient & other) const
 {
-  return (p_evaluation_ == other.p_evaluation_);
+  if (this == &other) return true;
+  return *p_evaluation_ == *other.p_evaluation_;
 }
 
 /* String converter */

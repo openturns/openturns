@@ -71,6 +71,9 @@ public:
   /** Hessian method */
   SymmetricTensor hessian(const Point & inP) const override;
 
+  /** Accessor for the underlying hessian */
+  Pointer<HessianImplementation> getHessian() const;
+
   /** Accessor for input point dimension */
   UnsignedInteger getInputDimension() const override;
 

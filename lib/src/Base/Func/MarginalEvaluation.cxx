@@ -75,7 +75,8 @@ MarginalEvaluation * MarginalEvaluation::clone() const
 /* Comparison operator */
 Bool MarginalEvaluation::operator ==(const MarginalEvaluation & other) const
 {
-  return hasEqualBase(other) && (this == &other);
+  if (this == &other) return true;
+  return hasEqualBase(other) && (indices_ == other.indices_) && (*p_evaluation_ == *other.p_evaluation_);
 }
 
 /* String converter */
@@ -181,6 +182,19 @@ UnsignedInteger MarginalEvaluation::getOutputDimension() const
 Bool MarginalEvaluation::isParallel() const
 {
   return p_evaluation_->isParallel();
+}
+
+/* Linearity accessors */
+Bool MarginalEvaluation::isLinear() const
+{
+  return p_evaluation_->isLinear();
+}
+
+Bool MarginalEvaluation::isLinearlyDependent(const UnsignedInteger index) const
+{
+  if (index >= getInputDimension())
+    throw InvalidDimensionException(HERE) << "index (" << index << ") exceeds function input dimension (" << getInputDimension() << ")";
+  return p_evaluation_->isLinearlyDependent(index);
 }
 
 /* Gradient according to the marginal parameters */

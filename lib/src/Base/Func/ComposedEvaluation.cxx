@@ -49,9 +49,10 @@ ComposedEvaluation * ComposedEvaluation::clone() const
 }
 
 /* Comparison operator */
-Bool ComposedEvaluation::operator ==(const ComposedEvaluation & ) const
+Bool ComposedEvaluation::operator ==(const ComposedEvaluation & other) const
 {
-  return true;
+  if (this == &other) return true;
+  return hasEqualBase(other) && (leftFunction_ == other.leftFunction_) && (rightFunction_ == other.rightFunction_);
 }
 
 /* Get the i-th marginal function */

@@ -92,9 +92,17 @@ PythonHessian::~PythonHessian()
 }
 
 /* Comparison operator */
-Bool PythonHessian::operator ==(const PythonHessian & ) const
+Bool PythonHessian::operator ==(const PythonHessian & other) const
 {
-  return true;
+  if (this == &other)
+    return true;
+  return hasEqualBase(other) && pythonCallablesEqual(pyObj_, other.pyObj_);
+}
+
+Bool PythonHessian::equals(const HessianImplementation & other) const
+{
+  const PythonHessian * p_other = dynamic_cast<const PythonHessian *>(&other);
+  return p_other && (*this == *p_other);
 }
 
 /* String converter */
