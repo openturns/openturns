@@ -46,6 +46,7 @@
 %import algo_module.i
 %include SlicedInverseRegressionResult.i
 %include SlicedInverseRegression.i
+%include PocketFFT.i
 %include CuhreIntegration.i
 
 /* Uncertainty/Distribution */
