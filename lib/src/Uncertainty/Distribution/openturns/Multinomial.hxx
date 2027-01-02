@@ -161,6 +161,9 @@ private:
   /** Compute the numerical range of the distribution given the parameters values */
   void computeRange() override;
 
+  /** Compute the PDF of an atom from its integer coordinates */
+  Scalar computePDFForAtom(const Indices & atomIndices) const;
+
   /** Compute the generating function of a sum of truncated Poisson distributions as needed in the computeCDF() method */
   Complex computeGlobalPhi(const Complex & z,
                            const Indices & x) const;

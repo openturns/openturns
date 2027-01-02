@@ -339,6 +339,46 @@ for a, _ in mass3:
         dist3.computeLogPDF(a), math.log(dist3.computePDF(a)), 1e-12, 1e-15
     )
 
+# Regression: eta = 0 turns the error control off, it must not turn the CDF
+# off. The spectral normalization used to stay at zero when the damping was
+# disabled, so the CDF was identically zero.
+ot.ResourceMap.SetAsScalar("MultivariateHypergeometric-eta", 0.0)
+dist_eta0 = otexp.MultivariateHypergeometric(6, [4, 5, 6])
+ot.ResourceMap.SetAsScalar("MultivariateHypergeometric-eta", 1.0e-9)
+dist_eta = otexp.MultivariateHypergeometric(6, [4, 5, 6])
+mass = [(a, pdf_formula(6, [4, 5, 6], a)) for a in iter_atoms(6, [4, 5, 6])]
+for x, _ in mass:
+    rec = sum(m for y, m in mass if all(y[i] <= x[i] for i in range(3)))
+    ott.assert_almost_equal(dist_eta0.computeCDF(x), rec, 1e-9, 1e-9)
+    ott.assert_almost_equal(
+        dist_eta0.computeCDF(x), dist_eta.computeCDF(x), 1e-12, 1e-12
+    )
+# The interval probabilities follow the same route, and the eta accessor keeps
+# the eta = 0 convention the ResourceMap path uses
+interval_eta = ot.Interval([1.0, 1.0, 2.0], [2.0, 2.0, 3.0])
+prob_eta = dist_eta.computeProbability(interval_eta)
+assert prob_eta > 0.0
+ott.assert_almost_equal(
+    dist_eta0.computeProbability(interval_eta), prob_eta, 1e-10, 1e-10
+)
+default_eta = dist_eta.getEta()
+dist_eta.setEta(0.0)
+assert dist_eta.getEta() == 0.0
+ott.assert_almost_equal(
+    dist_eta.computeProbability(interval_eta), prob_eta, 1e-10, 1e-10
+)
+ott.assert_almost_equal(
+    dist_eta.computeCDF([2.0, 2.0, 2.0]),
+    dist_eta0.computeCDF([2.0, 2.0, 2.0]),
+    1e-12,
+    1e-12,
+)
+dist_eta.setEta(default_eta)
+assert dist_eta.getEta() == default_eta
+ott.assert_almost_equal(
+    dist_eta.computeProbability(interval_eta), prob_eta, 1e-12, 1e-12
+)
+
 # DistributionValidation
 ot.Log.Show(ot.Log.TRACE)
 validation = ott.DistributionValidation(distribution)

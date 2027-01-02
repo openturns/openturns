@@ -187,10 +187,11 @@ void MultivariatePolya::updateSpectral()
   U_ = q_ / c_;
   t_ = U_ / (U_ + n_);
   // Best overall performance for Poisson's formula, see reference
-  if ((eta_ > 0.0) && (n_ > 0))
+  if (n_ > 0)
   {
-    r_ = std::pow(eta_, 1.0 / (2.0 * n_));
-    normalizationCDF_ = std::exp(-(1.0 * n_) * std::log(r_) - std::log(2.0 * n_) - (SpecFunc::LogGamma(U_ + n_) - SpecFunc::LogGamma(U_) - SpecFunc::LogGamma(1.0 * n_ + 1.0) + U_ * std::log(t_) + n_ * std::log(1.0 - t_)));
+    r_ = PoissonFormula::dampingRadius(eta_, n_);
+    const Scalar logDiametralMass = SpecFunc::LogGamma(U_ + n_) - SpecFunc::LogGamma(U_) - SpecFunc::LogGamma(1.0 * n_ + 1.0) + U_ * std::log(t_) + n_ * std::log(1.0 - t_);
+    normalizationCDF_ = PoissonFormula::cdfNormalization(r_, n_, logDiametralMass);
   }
 }
 
@@ -441,7 +442,7 @@ Complex MultivariatePolya::computeLocalPhi(const Complex & z,
 
 /* Get the CDF of the distribution
    Algorithm described in:
-   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, submitted (2011).
+   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8.
 */
 Scalar MultivariatePolya::computeCDF(const Point & point) const
 {
@@ -512,7 +513,8 @@ Scalar MultivariatePolya::computeCDF(const Point & point) const
   n_, r_, normalizationCDF_, getClassName());
 }
 
-/* Compute the probability content of an interval */
+/* Compute the probability content of an interval using the spectral algorithm of:
+   R. Lebrun, "Efficient time/space algorithm to compute rectangular probabilities of multinomial, multivariate hypergeometric and multivariate Polya distributions", Statistics and Computing, 23(5), 615-623, 2013, DOI: 10.1007/s11222-012-9334-8. */
 Scalar MultivariatePolya::computeProbability(const Interval & interval) const
 {
   const UnsignedInteger dimension = getDimension();
@@ -576,14 +578,9 @@ Scalar MultivariatePolya::computeProbability(const Interval & interval) const
   if (sigmaB == n_) return computePDF(bP);
   // Here we know that 0 <= a[j] < b[j] <= n
   const UnsignedInteger nA = n_ - sigmaA;
-  Scalar r = 1.0;
-  Scalar logCoefNorm = 0.0;
   // Here r is not necessarily equal to r_ as nA can allow for a reduction
-  if (eta_ > 0.0)
-  {
-    r = std::pow(eta_, 1.0 / (2.0 * nA));
-    logCoefNorm = nA * std::log(r);
-  }
+  const Scalar r = PoissonFormula::dampingRadius(eta_, nA);
+  const Scalar logCoefNorm = (1.0 * nA) * std::log(r);
   // Diametral term
   const Scalar logBinomPDF = SpecFunc::LogGamma(U_ + n_) - SpecFunc::LogGamma(U_) - SpecFunc::LogGamma(1.0 * n_ + 1.0) + U_ * std::log(t_) + n_ * std::log(1.0 - t_);
   return PoissonFormula::computeProbability([&](const Complex & z)
